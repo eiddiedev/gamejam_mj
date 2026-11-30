@@ -21,6 +21,7 @@ static func build(world) -> void:
 	build_emplacements(world)
 	build_groundwork(world)
 	build_ruin_details(world)
+	build_landmarks(world)
 
 static func build_contact_shadows(world) -> void:
 	Detail.contact(world, Vector2(267, 158), Vector2(32, 27), Color("#505e50"), -0.25)
@@ -450,6 +451,46 @@ static func build_groundwork(world) -> void:
 			reeds(world, at, index * 1.91)
 		else:
 			world.stone(at.x, at.y, 7.0 + index % 3 * 2.0, 5.0, 0.15, MORTAR.lightened((index % 3) * 0.09), index * 0.18)
+
+static func build_landmarks(world) -> void:
+	world.sculpture("枯木环堡 · 悬灯与断塔", func():
+		hanging_lantern(world, Vector2(492, 146), 2.55, 0.62)
+		hanging_lantern(world, Vector2(546, 178), 2.38, 0.54)
+		hanging_lantern(world, Vector2(267, 152), 2.25, 0.44)
+		if world.route_distance(Vector2(76, 392)) > 24.0 and world.slot_distance(Vector2(76, 392)) > 24.0:
+			marsh_cairn(world, Vector2(76, 392), 0.35)
+		if world.route_distance(Vector2(716, 182)) > 24.0 and world.slot_distance(Vector2(716, 182)) > 24.0:
+			marsh_cairn(world, Vector2(716, 182), -0.42))
+
+static func hanging_lantern(world, at: Vector2, top_y: float, drop: float) -> void:
+	var iron := Color("#3b4442")
+	var glow := Color("#e7b35d")
+	var chain := PackedVector3Array([
+		world.at(at.x, at.y, top_y),
+		world.at(at.x, at.y, top_y - drop),
+	])
+	world.mesh.tube(chain, PackedFloat32Array([0.018, 0.018]), iron, 5, 0.02)
+	var body_y := top_y - drop - 0.22
+	world.stone(at.x, at.y, 7.2, 7.2, 0.07, iron, 0.4, body_y + 0.18)
+	world.ellipsoid(world.at(at.x, at.y, body_y + 0.04), Vector3(0.14, 0.16, 0.14), glow, 6, 5)
+	world.stone(at.x, at.y, 6.4, 6.4, 0.06, iron, 0.4, body_y - 0.14)
+
+static func marsh_cairn(world, at: Vector2, yaw: float) -> void:
+	world.stone(at.x, at.y, 24.0, 22.0, 0.36, MORTAR, yaw, 0.0)
+	world.stone(at.x - 1.5, at.y + 1.0, 17.5, 16.0, 0.82, STONE, yaw + 0.12, 0.32)
+	world.stone(at.x - 2.0, at.y + 1.2, 12.0, 11.5, 0.62, CAP.darkened(0.08), yaw - 0.08, 1.08)
+	# Leaning tattered keep banner
+	var pole := PackedVector3Array([
+		world.at(at.x + 6.0, at.y - 4.0, 0.30),
+		world.at(at.x + 9.0, at.y - 5.0, 1.95),
+	])
+	world.mesh.tube(pole, PackedFloat32Array([0.04, 0.026]), BARK, 5, 0.03)
+	var top := pole[1]
+	var dir := Vector3(cos(yaw), 0.0, sin(yaw))
+	world.mesh.quad(top + Vector3(0, -0.06, 0), top + dir * 0.48 + Vector3(0, -0.16, 0),
+		top + dir * 0.38 + Vector3(0, -0.68, 0), top + Vector3(0, -0.58, 0), Color("#46645a"))
+	reeds(world, at + Vector2(-14, 11), yaw * 2.1)
+	reeds(world, at + Vector2(13, 12), yaw * 2.1 + 1.4)
 
 static func masonry_scrub(world, center: Vector2) -> void:
 	for i in range(6):

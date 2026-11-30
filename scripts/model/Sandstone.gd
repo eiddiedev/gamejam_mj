@@ -13,6 +13,7 @@ static func build(world) -> void:
 	build_escarpments(world)
 	build_ruins(world)
 	build_ossuary(world)
+	build_landmarks(world)
 	build_emplacements(world)
 	build_dry_scrub(world)
 
@@ -408,6 +409,74 @@ static func build_emplacements(world) -> void:
 		world.stone(p.x,p.y+8.2,5.9,5.4,0.086,CLAY,i * 0.035)
 		world.stone(p.x,p.y-8.2,6.2,4.8,0.075,MASONRY,-i * 0.038)
 	world.stone(359,321,31.0,11.0,0.043,UMBER.darkened(0.18),-0.11)
+
+static func build_landmarks(world) -> void:
+	world.sculpture("蚀沙古台 · 断日石碑", func():
+		sun_obelisk(world, Vector2(574, 172), 2.95, 2.35, 0.24, Vector2(-0.18, 0.14))
+		sun_obelisk(world, Vector2(218, 206), 2.02, 1.45, -0.32, Vector2(0.14, 0.10))
+		desert_banner(world, Vector2(204, 198), 2.04, 1.32, 0.18)
+		desert_banner(world, Vector2(558, 165), 2.95, 1.45, -0.22)
+		if world.route_distance(Vector2(698, 168)) > 22.0 and world.slot_distance(Vector2(698, 168)) > 22.0:
+			colossus_crest(world, Vector2(698, 168)))
+
+static func sun_obelisk(world, at: Vector2, base_y: float, height: float, yaw: float, tilt: Vector2) -> void:
+	var bronze := Color("#c69754")
+	var dark_stone := MASONRY.darkened(0.18)
+	var tiers := 6
+	for i in range(tiers):
+		var t0 := float(i) / tiers
+		var t1 := float(i + 1) / tiers
+		var w := lerpf(16.5, 8.2, t0)
+		var d := lerpf(13.5, 6.8, t0)
+		var drift := tilt * (t0 * height * 10.0)
+		var tone := bronze if i in [2, 4] else (MASONRY.lightened(0.06) if i == tiers - 1 else dark_stone.lerp(OCHRE, t0 * 0.45))
+		world.stone(at.x + drift.x, at.y + drift.y, w, d, (t1 - t0) * height + 0.04, tone, yaw, base_y + t0 * height)
+	# Fractured pyramidion cap
+	var top_drift := tilt * (height * 10.0)
+	var peak: Vector3 = world.at(at.x + top_drift.x, at.y + top_drift.y, base_y + height + 0.48)
+	var r := 0.28
+	var base_center: Vector3 = world.at(at.x + top_drift.x, at.y + top_drift.y, base_y + height)
+	var corners: Array[Vector3] = [
+		base_center + Vector3(-r, 0, -r),
+		base_center + Vector3(r, 0, -r),
+		base_center + Vector3(r, 0, r),
+		base_center + Vector3(-r, 0, r),
+	]
+	for k in range(4):
+		var a: Vector3 = corners[k]
+		var b: Vector3 = corners[(k + 1) % 4]
+		var n := (b - a).cross(peak - a).normalized()
+		world.mesh.triangle(a, b, peak, bronze.lightened(0.08 if k % 2 == 0 else -0.06), n)
+
+static func desert_banner(world, at: Vector2, base_y: float, height: float, yaw: float) -> void:
+	var pole := PackedVector3Array([
+		world.at(at.x, at.y, base_y),
+		world.at(at.x + 2.0, at.y - 1.0, base_y + height * 0.55),
+		world.at(at.x + 4.5, at.y - 2.0, base_y + height),
+	])
+	world.mesh.tube(pole, PackedFloat32Array([0.045, 0.036, 0.025]), Color("#5a4434"), 6, 0.04)
+	var top := pole[2]
+	var dir := Vector3(cos(yaw), 0.0, sin(yaw))
+	var cloth_a := Color("#9b4834")
+	var cloth_b := Color("#c48e4e")
+	var p0 := top + Vector3(0, -0.08, 0)
+	var p1 := top + dir * 0.52 + Vector3(0, -0.18, 0)
+	var p2 := top + dir * 0.88 + Vector3(0, -0.58, 0)
+	var p3 := top + dir * 0.34 + Vector3(0, -0.74, 0)
+	var p4 := top + Vector3(0, -0.56, 0)
+	world.mesh.quad(p0, p1, p3, p4, cloth_a)
+	world.mesh.triangle(p1, p2, p3, cloth_b, Vector3.UP)
+
+static func colossus_crest(world, at: Vector2) -> void:
+	world.ellipsoid(world.from_floor(at, 0.42), Vector3(0.74, 0.46, 0.62), BONE.darkened(0.08), 8, 6)
+	for side: float in [-1.0, 1.0]:
+		var horn := PackedVector3Array([
+			world.at(at.x + side * 6.0, at.y - 2.0, 0.56),
+			world.at(at.x + side * 19.0, at.y - 11.0, 0.98),
+			world.at(at.x + side * 28.0, at.y - 24.0, 1.48),
+			world.at(at.x + side * 24.0, at.y - 34.0, 1.88),
+		])
+		world.mesh.smooth_tube(horn, PackedFloat32Array([0.16, 0.13, 0.085, 0.025]), BONE.lightened(0.06), 7, 0.08)
 
 static func talus(world, center: Vector2) -> void:
 	for i in range(5):

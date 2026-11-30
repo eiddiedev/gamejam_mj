@@ -17,12 +17,17 @@ static func build(world) -> void:
 		world.ellipsoid(world.from_floor(at+Vector2(-7,5),height*1.09),Vector3(0.57,height*0.41,0.51),
 			world.weathered(FROST,0.046),7,5)
 	for index in range(12):
-		var y := index*45.0 + 35
-		var x: float = 757 - sin(index*0.8)*23.0
-		var height: float = world.random.randf_range(0.75,2.19)
-		world.ellipsoid(world.at(x,y,height*0.27),Vector3(0.67,height,1.0),
-			world.weathered(STONE,0.09),7,6)
-		world.stone(x,y+5,25,26,0.08,world.weathered(SNOW,0.08),0.2,height*1.06)
+		var y := index * 45.0 + 35.0
+		var x: float = 758.0 - sin(index * 0.8) * 21.0
+		var height: float = world.random.randf_range(0.75, 2.19)
+		var base_col: Color = world.weathered(STONE, 0.09)
+		var snow_col: Color = world.weathered(SNOW, 0.08)
+		var yaw := 0.25 + sin(index * 1.37) * 0.45
+		world.stone(x, y, 27.0 + (index % 3) * 4.5, 32.0 + (index % 2) * 6.0, height * 0.65,
+			base_col.darkened(0.14), yaw, 0.0)
+		world.stone(x - 3.5, y + 2.0, 18.5 + (index % 2) * 3.5, 21.0, height * 0.48,
+			base_col, yaw + 0.32, height * 0.60)
+		world.stone(x - 5.0, y + 3.0, 13.0, 15.0, 0.14, snow_col, yaw + 0.15, height * 1.04)
 	wall_walk(world)
 	Relic.build(world)
 	for index in range(37):
@@ -34,6 +39,7 @@ static func build(world) -> void:
 		if index%3==0:
 			world.ellipsoid(world.from_floor(at,0.10),Vector3(0.39,0.31,0.35),
 				world.weathered(ICED,0.10),7,5)
+	build_landmarks(world)
 
 static func wall_walk(world) -> void:
 	var wall := PackedVector2Array([Vector2(233,119),Vector2(286,146),Vector2(338,176),Vector2(395,213),Vector2(454,241)])
@@ -157,6 +163,47 @@ static func gate_flagstones(world) -> void:
 	for data in [[492.0,258.0,10.1,6.8],[504.0,247.0,12.4,8.5],[511.0,242.0,10.3,6.2],
 			[521.0,232.0,11.6,8.1],[534.0,221.0,12.3,7.4],[545.0,215.0,11.0,8.1]]:
 		world.stone(data[0], data[1], data[2], data[3], 0.035, ICED, 0.47, 0.018)
+
+static func build_landmarks(world) -> void:
+	world.sculpture("黑曜长墙 · 霜旗与冰碑", func():
+		siege_banner(world, Vector2(262, 133), 2.34, 1.38, 0.45)
+		siege_banner(world, Vector2(315, 165), 2.30, 1.42, 0.48)
+		siege_banner(world, Vector2(368, 195), 2.26, 1.44, 0.52)
+		siege_banner(world, Vector2(458, 227), 2.82, 1.52, 0.38)
+		if world.route_distance(Vector2(68, 178)) > 24.0 and world.slot_distance(Vector2(68, 178)) > 24.0:
+			frost_monolith(world, Vector2(68, 178), 2.15, 0.28)
+		if world.route_distance(Vector2(186, 316)) > 24.0 and world.slot_distance(Vector2(186, 316)) > 24.0:
+			frost_monolith(world, Vector2(186, 316), 1.65, -0.35))
+
+static func siege_banner(world, at: Vector2, base_y: float, height: float, yaw: float) -> void:
+	var pole := PackedVector3Array([
+		world.at(at.x, at.y, base_y),
+		world.at(at.x + 1.5, at.y + 0.5, base_y + height),
+	])
+	world.mesh.tube(pole, PackedFloat32Array([0.042, 0.026]), DARK.darkened(0.25), 5, 0.03)
+	var top := pole[1]
+	var dir := Vector3(cos(yaw), 0.0, sin(yaw))
+	var cloth := Color("#2c3f4d")
+	var trim := Color("#6cb5a8")
+	var p0 := top + Vector3(0, -0.06, 0)
+	var p1 := top + dir * 0.56 + Vector3(0, -0.16, 0)
+	var p2 := top + dir * 0.94 + Vector3(0, -0.52, 0)
+	var p3 := top + dir * 0.42 + Vector3(0, -0.74, 0)
+	var p4 := top + Vector3(0, -0.60, 0)
+	world.mesh.quad(p0, p1, p3, p4, cloth)
+	world.mesh.triangle(p1, p2, p3, trim, Vector3.UP)
+
+static func frost_monolith(world, at: Vector2, height: float, yaw: float) -> void:
+	var vein := Color("#55b2a3")
+	world.stone(at.x, at.y, 18.0, 15.0, height * 0.55, DARK, yaw, 0.0)
+	world.stone(at.x - 1.5, at.y + 1.0, 13.0, 11.0, height * 0.45, STONE, yaw + 0.14, height * 0.50)
+	world.stone(at.x - 2.0, at.y + 1.5, 9.0, 8.5, 0.16, SNOW, yaw + 0.14, height * 0.94)
+	# Glowing frost-teal crystal shard leaning against monolith
+	var shard := PackedVector3Array([
+		world.at(at.x + 7.0, at.y + 4.0, 0.05),
+		world.at(at.x + 10.5, at.y + 6.5, height * 0.58),
+	])
+	world.mesh.tube(shard, PackedFloat32Array([0.14, 0.02]), vein, 5, 0.05)
 
 static func turret(world, at: Vector2, height: float) -> void:
 	for row in range(8):
