@@ -283,9 +283,9 @@ func add_record(parent: Control, text: String, color: Color = Atlas.CREAM) -> vo
 func show_settings() -> void:
 	var panel := make_modal("守夜手册", "操控与设置", "", close_modal, Rect2(320, 126, 640, 548))
 	Atlas.label(panel, "音量调节", Rect2(30, 110, 580, 24), 16, Atlas.GOLD, true)
-	add_volume_slider(panel, "总音量", "master", RunState.master_volume, 140)
-	add_volume_slider(panel, "环境氛围", "ambience", RunState.ambience_volume, 178)
-	add_volume_slider(panel, "战斗音效", "sfx", RunState.sfx_volume, 216)
+	Atlas.volume_slider(panel, "总音量", "master", RunState.master_volume, 140)
+	Atlas.volume_slider(panel, "环境氛围", "ambience", RunState.ambience_volume, 178)
+	Atlas.volume_slider(panel, "战斗音效", "sfx", RunState.sfx_volume, 216)
 	Atlas.fill(panel, Rect2(30, 260, 580, 1), Atlas.EDGE)
 	Atlas.label(panel, "按键与核心机制", Rect2(30, 272, 580, 24), 16, Atlas.GOLD, true)
 	var left_keys := "WASD  移动守夜人\n左键  轻击 / 长按蓄力重击\nShift  冲刺闪避\nE  建造 / 修缮 / 添火 / 采集"
@@ -297,22 +297,6 @@ func show_settings() -> void:
 	loop_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	Atlas.button(panel, "返回行图", Rect2(117, 482, 406, 46), close_modal, true, 18)
 
-func add_volume_slider(panel: Control, caption: String, channel: String, initial: float, y: float) -> void:
-	Atlas.label(panel, caption, Rect2(30, y + 2, 92, 26), 15, Atlas.CREAM, true)
-	var slider := HSlider.new()
-	slider.position = Vector2(128, y + 6)
-	slider.size = Vector2(400, 20)
-	slider.min_value = 0.0
-	slider.max_value = 100.0
-	slider.step = 5.0
-	slider.value = roundf(initial * 100.0)
-	Atlas.style_slider(slider)
-	panel.add_child(slider)
-	var readout := Atlas.label(panel, "%d%%" % roundi(slider.value), Rect2(540, y + 2, 70, 26), 15, Atlas.GOLD)
-	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	slider.value_changed.connect(func(v: float):
-		RunState.set_volume(channel, v / 100.0)
-		readout.text = "%d%%" % roundi(v))
 
 func make_modal(tag: String, title: String, description: String, cancel := Callable(),
 		bounds := Rect2(365, 192, 550, 416)) -> Panel:

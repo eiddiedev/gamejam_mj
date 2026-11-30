@@ -1,0 +1,196 @@
+extends CharacterBody3D
+
+const Layout = preload("res://scripts/valley/ValleyLayout.gd")
+const Relief = preload("res://scripts/valley/ValleyRelief.gd")
+const Water = preload("res://scripts/valley/ValleyWater.gd")
+const Figure = preload("res://scripts/valley/SurveyWatcher.gd")
+const MAX_STEP_HEIGHT := .38
+const STEP_CLEARANCE := .014
+var figure := Figure.new()
+var camera_yaw := 0.0
+var travel := Vector2.ZERO
+var water: Water
+var wading_depth := 0.0
+var input_enabled := true
+var reading_atlas := false
+var speed_multiplier := 1.0
+var allow_sprint := true
+var safe_position := Vector3.ZERO
+var previous_feet := Vector3.ZERO
+var previous_heading := PI
+var heading := PI
+var visual_step_offset := 0.0
+var previous_step_offset := 0.0
+var step_hit := KinematicCollision3D.new()
+
+func _ready() -> void:
+	name = "Watcher"
+	floor_snap_length = .43
+	floor_max_angle = deg_to_rad(45)
+	floor_constant_speed = true
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = .29
+	capsule.height = 1.73
+	var shape := CollisionShape3D.new()
+	shape.shape = capsule
+	shape.position.y = .865
+	add_child(shape)
+	figure.top_level = true
+	figure.name = "TravellingWatcher"
+	add_child(figure)
+	figure.rotation.y = PI
+
+func place_at(pixel: Vector2) -> void:
+	var at := Layout.pixels_to_world(pixel)
+	global_position = Vector3(at.x, Relief.height_at(at)+.11, at.y)
+	velocity = Vector3.ZERO
+	wading_depth = 0.0
+	if water:
+		water.reset_contact()
+	safe_position = global_position
+	previous_feet = global_position
+	visual_step_offset = 0.0
+	previous_step_offset = 0.0
+	figure.global_position = global_position
+	reset_physics_interpolation()
+
+func _physics_process(delta: float) -> void:
+	if reading_atlas:
+		travel = Vector2.ZERO
+	elif input_enabled:
+		var right := float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+		var down := float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
+	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 3.75
+	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth)
+	var at := Vector2(position.x,position.z)
+	var limit := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * .5 - Vector2.ONE
+	var next := (at+wish*delta).clamp(-limit,limit)
+	wish = (next-at)/delta
+	velocity.x = move_toward(velocity.x,wish.x,delta*23.0)
+	velocity.z = move_toward(velocity.z,wish.y,delta*23.0)
+	var drift := Vector2(velocity.x, velocity.z) * delta
+	if drift.length_squared() > .000001 and not can_wade_to(at + drift):
+		# Keep the component that follows the bank when walking diagonally into it.
+		var along_x := Vector2(drift.x, 0)
+		var along_z := Vector2(0, drift.y)
+		if absf(drift.x) > absf(drift.y) and can_wade_to(at + along_x):
+			velocity.z = 0.0
+		elif absf(drift.y) > .0001 and can_wade_to(at + along_z):
+			velocity.x = 0.0
+		elif can_wade_to(at + along_x):
+			velocity.z = 0.0
+		else:
+			velocity.x = 0.0
+			velocity.z = 0.0
+	if not is_on_floor():
+		velocity.y = maxf(-26.0,velocity.y-18.0*delta)
+	else:
+		velocity.y = -.35
+	var before := position
+	previous_feet = global_position
+	previous_heading = heading
+	previous_step_offset = visual_step_offset
+	visual_step_offset = move_toward(visual_step_offset,0.0,delta*3.1)
+	var from := global_transform
+	var grounded := is_on_floor()
+	var horizontal := Vector3(velocity.x,0.0,velocity.z)*delta
+	move_and_slide()
+	if grounded and is_on_wall() and horizontal.length_squared() > .000001:
+		var progress := (global_position-from.origin).dot(horizontal)
+		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
+			visual_step_offset = maxf(-MAX_STEP_HEIGHT,visual_step_offset-(global_position.y-from.origin.y))
+	elif grounded and is_on_floor() and from.origin.y-global_position.y > .09:
+		visual_step_offset = minf(MAX_STEP_HEIGHT,visual_step_offset+from.origin.y-global_position.y)
+	wading_depth = Water.depth_at(global_position)
+	if wading_depth > Water.WADE_LIMIT or position.y < -14:
+		position = safe_position
+		wading_depth = Water.depth_at(global_position)
+		velocity = Vector3.ZERO
+	elif is_on_floor():
+		safe_position = position
+	var step := Vector2(position.x-before.x,position.z-before.z)
+	if step.length() < 1.0:
+		animate(step,delta)
+		if water:
+			water.update_contact(global_position, step, delta)
+
+# Sample the tread just past the face the capsule actually touched. A single
+# point only proposes the height; the entire capsule must still fit on the
+# way up and across, including under overhanging lintels.
+func try_step_up(from: Transform3D, horizontal: Vector3) -> bool:
+	var wall_point := Vector3.ZERO
+	var opposition := .0
+	var forward := horizontal.normalized()
+	var min_floor_normal := cos(floor_max_angle)
+	for i in get_slide_collision_count():
+		var slide := get_slide_collision(i)
+		for j in slide.get_collision_count():
+			var normal := slide.get_normal(j)
+			if normal.y >= min_floor_normal:
+				continue
+			var inward := Vector3(-normal.x,0.0,-normal.z).normalized()
+			var alignment := inward.dot(forward)
+			if alignment > opposition:
+				opposition = alignment
+				wall_point = slide.get_position(j)+inward*.055
+	if opposition < .05:
+		return false
+	wall_point.y = from.origin.y
+	var probe := PhysicsRayQueryParameters3D.create(wall_point+Vector3.UP*(MAX_STEP_HEIGHT+.003),
+			wall_point+Vector3.UP*.018,collision_mask,[get_rid()])
+	var tread := get_world_3d().direct_space_state.intersect_ray(probe)
+	if tread.is_empty() or tread.normal.y < min_floor_normal:
+		return false
+	var height: float = tread.position.y-from.origin.y
+	if height < .025 or height > MAX_STEP_HEIGHT+.002:
+		return false
+	var lift := height+STEP_CLEARANCE
+	if test_move(from,Vector3.UP*lift,step_hit):
+		lift = step_hit.get_travel().y
+		if lift < height+safe_margin:
+			return false
+	var raised := from.translated(Vector3.UP*lift)
+	if test_move(raised,horizontal):
+		return false
+	var landing := raised.translated(horizontal)
+	if test_move(landing,Vector3.DOWN*(lift+STEP_CLEARANCE),step_hit) and step_hit.get_normal().y >= min_floor_normal:
+		landing.origin += step_hit.get_travel()
+	global_transform = landing
+	return true
+
+func can_wade_to(point: Vector2) -> bool:
+	var surface := Water.surface_at(point)
+	if surface == -INF or Relief.height_at(point) >= surface - Water.WADE_LIMIT:
+		return true
+	# In a deep channel, look for a reachable foot support. This also handles
+	# the lower gallery running beneath the viaduct, and exposed ford stones.
+	var wet_limit := surface - Water.WADE_LIMIT
+	var start := Vector3(point.x, global_position.y + MAX_STEP_HEIGHT + .04, point.y)
+	if start.y <= wet_limit:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(start, Vector3(point.x, wet_limit - .002, point.y), collision_mask, [get_rid()])
+	var support := get_world_3d().direct_space_state.intersect_ray(query)
+	return not support.is_empty() and support.normal.y >= cos(floor_max_angle)
+
+func animate(step: Vector2, delta: float) -> void:
+	if step.length_squared() > .000001:
+		heading = lerp_angle(heading,atan2(step.x,step.y),1-exp(-15*delta))
+	figure.animate_walk(step.length(),delta)
+
+func apply_combat_motion(motion: Vector3) -> Vector3:
+	var wanted := global_position + motion
+	if can_wade_to(Vector2(wanted.x,wanted.z)):
+		move_and_collide(motion)
+	return global_position
+
+# Render the travel figure and the following camera from the same two physics
+# samples. The collider itself stays on the fixed physics tick.
+func render_feet() -> Vector3:
+	var fraction := Engine.get_physics_interpolation_fraction()
+	return previous_feet.lerp(global_position,fraction) + Vector3.UP*lerpf(previous_step_offset,visual_step_offset,fraction)
+
+func _process(_delta: float) -> void:
+	figure.global_position = render_feet()
+	if not figure.in_combat:
+		figure.rotation.y = lerp_angle(previous_heading, heading, Engine.get_physics_interpolation_fraction())

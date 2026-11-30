@@ -88,7 +88,7 @@ func body_height(radius: float, airborne: bool) -> float:
 
 func center(at: Vector2, airborne: bool, radius := 12.0) -> Vector3:
 	var height := 0.79 if airborne else LOW_STEP + body_height(radius, false) * 0.5
-	return model.screen_floor(at, height)
+	return model.to_global(model.screen_floor(at, height))
 
 func terrain_allows(at: Vector2, radius: float, airborne: bool) -> bool:
 	if not area.grow(-radius).has_point(at):

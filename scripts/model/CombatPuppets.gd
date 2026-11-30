@@ -34,8 +34,10 @@ var fallen: Array[Dictionary] = []
 var lantern_asset: PackedScene
 var lantern_mount: Node3D
 var sword_mount: Node3D
+var draw_local_watcher := true
 
-func setup(model: Node3D, level: Node2D) -> void:
+func setup(model: Node3D, level: Node2D, include_watcher := true) -> void:
+	draw_local_watcher = include_watcher
 	name = "Articulated combat figures"
 	floor_model = model
 	battle = level
@@ -65,11 +67,17 @@ func sync(delta: float) -> void:
 				root.queue_free()
 			actors.erase(source)
 	step_fallen(delta)
-	var watcher: Watcher = combat.watcher
-	var player_rig := use_actor(watcher, -1)
-	lantern_mount = player_rig.lantern
-	sword_mount = player_rig.sword
-	pose_watcher(watcher, player_rig, battle.player, delta, false)
+	if draw_local_watcher:
+		var watcher: Watcher = combat.watcher
+		var player_rig := use_actor(watcher, -1)
+		lantern_mount = player_rig.lantern
+		sword_mount = player_rig.sword
+		(player_rig.root as Node3D).visible = battle.has_local_watcher()
+		if battle.has_local_watcher():
+			pose_watcher(watcher, player_rig, battle.player, delta, false)
+		else:
+			player_rig.placed = false
+			player_rig.reset_feet = true
 	var ally: Watcher = combat.ally
 	if ally != null:
 		pose_watcher(ally, use_actor(ally, -2), ally.position, delta, true)
@@ -79,6 +87,15 @@ func sync(delta: float) -> void:
 		enemy.draw_body = false
 		var rig := use_actor(enemy, enemy.kind)
 		pose_enemy(enemy, rig, delta)
+
+func clear_night_actors() -> void:
+	for source in actors.keys():
+		if not is_instance_valid(source) or source is Enemy:
+			(actors[source].root as Node3D).queue_free()
+			actors.erase(source)
+	for pose in fallen:
+		(pose.rig.root as Node3D).queue_free()
+	fallen.clear()
 
 func step_fallen(delta: float) -> void:
 	for index in range(fallen.size() - 1, -1, -1):
@@ -595,7 +612,17 @@ func pose_sword_arm(rig: Dictionary, draw: float, sweep: float, recovery: float,
 
 func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var root: Node3D = rig.root
-	root.visible = enemy.kind != Enemy.SHADE or enemy.lit
+	if enemy.kind == Enemy.SHADE:
+		var target := 1.0 if enemy.lit else 0.0
+		var reveal := move_toward(float(rig.get("reveal",0.0)),target,delta*(2.8 if enemy.lit else 4.2))
+		var material: StandardMaterial3D = rig.material
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color.a = smoothstep(0.,1.,reveal)
+		rig.reveal = reveal
+		root.visible = reveal > 0.
+		if not root.visible:
+			rig.placed = false
+			rig.reset_feet = true
 	if not root.visible:
 		return
 	if enemy.kind == Enemy.MOTH:

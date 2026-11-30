@@ -11,7 +11,10 @@ config_version=5
 [application]
 
 config/name="长夜守望者"
-run/main_scene="res://scenes/main/Main.tscn"
+run/main_scene="res://scenes/valley/ValleyVigil.tscn"
+run/main_scene.legacy_main="res://scenes/main/Main.tscn"
+run/main_scene.valley_walk="res://scenes/valley/ValleyWalk.tscn"
+run/main_scene.valley_vigil="res://scenes/valley/ValleyVigil.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="NightWatcher"
 config/features=PackedStringArray("4.7", "GL Compatibility")
@@ -35,8 +38,14 @@ project/assembly_name="长夜守望者"
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.legacy_main="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.valley_walk="forward_plus"
+renderer/rendering_method.valley_vigil="forward_plus"
+anti_aliasing/quality/use_taa.valley_walk=true
+anti_aliasing/quality/use_taa.valley_vigil=true
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/msaa_3d.valley_walk=0
 environment/defaults/default_clear_color=Color(0.025, 0.034, 0.038, 1)

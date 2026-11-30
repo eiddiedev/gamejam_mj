@@ -2,6 +2,8 @@ extends Node2D
 
 signal completed(won: bool)
 signal return_requested
+signal march_advance_requested
+signal march_resolved(won: bool)
 
 const Maps = preload("res://scripts/battle/BattleMaps.gd")
 const Timekeeping = preload("res://scripts/battle/DayNightManager.gd")
@@ -27,6 +29,25 @@ const TOWER_IDS := ["brazier", "ballista", "barricade", "oil"]
 @export_range(0, 3) var biome := 0
 @export var elite := false
 @export var boss := false
+
+var march_mode := false
+var march_space: World3D
+var march_present := false:
+	set(value):
+		if march_present == value:
+			return
+		march_present = value
+		if march_mode and is_node_ready():
+			update_march_presence()
+var march_world_night := false:
+	set(value):
+		march_world_night = value
+		if march_mode:
+			night = march_world_night or march_defending
+var march_motion: Callable
+var march_defending := false
+var march_departed_xp := 0
+var march_departed_kills := 0
 
 var run: Node
 var combat: Node2D
@@ -114,9 +135,10 @@ func _ready() -> void:
 	install_layout()
 	hazards.setup(self)
 	input_sys.setup(self)
-	shade = CanvasModulate.new()
-	shade.color = Color("#cbcbb7")
-	add_child(shade)
+	if not march_mode:
+		shade = CanvasModulate.new()
+		shade.color = Color("#cbcbb7")
+		add_child(shade)
 	scenery = Scenery.new()
 	scenery.name = "Hand-inked battlefield"
 	add_child(scenery)
@@ -133,6 +155,7 @@ func _ready() -> void:
 	combat = Combat.new()
 	add_child(combat)
 	combat.setup(self)
+	combat.apply_watch_relics()
 	if combat.has_signal("enemy_slain"):
 		combat.enemy_slain.connect(on_enemy_slain)
 	scenery.attach_combat()
@@ -142,7 +165,7 @@ func _ready() -> void:
 	hud.build_requested.connect(build_selected)
 	hud.upgrade_requested.connect(upgrade_selected)
 	hud.build_cancelled.connect(close_build)
-	hud.advance_requested.connect(start_night)
+	hud.advance_requested.connect(request_night)
 	hud.pause_requested.connect(toggle_pause)
 	hud.resume_requested.connect(toggle_pause)
 	hud.return_requested.connect(leave_battle)
@@ -151,6 +174,9 @@ func _ready() -> void:
 	audio_sys = AudioSys.new()
 	add_child(audio_sys)
 	audio_sys.setup()
+	if march_mode:
+		hud.hide()
+		update_march_presence()
 	refresh_lights()
 	refresh_view()
 
@@ -201,36 +227,43 @@ func _physics_process(delta: float) -> void:
 	if paused or ended:
 		return
 	clock += delta
-	phases.advance(delta)
-	aim = player.direction_to(get_global_mouse_position())
-	if aim.is_zero_approx():
-		aim = Vector2.RIGHT
-	move_watcher(delta)
-	tick_environment(delta)
-	if night:
+	if not march_mode or march_defending:
+		phases.advance(delta)
+	if not march_mode:
+		aim = player.direction_to(get_local_mouse_position())
+		if aim.is_zero_approx():
+			aim = Vector2.RIGHT
+		move_watcher(delta)
+	if not march_mode or march_defending or march_present:
+		tick_environment(delta)
+	if night and (not march_mode or march_defending):
 		night_age += delta
 		hurt_fire(delta * (0.8 if biome == 3 else 0.4))
-		if ended:
+		if ended or (march_mode and not march_defending):
 			return
-		if lantern_on:
-			var oil_drain := 0.75 * (0.70 if run.relics.has("灯油石瓶") else 1.0)
-			oil = maxf(0.0, oil - delta * oil_drain)
-			if oil == 0.0:
-				lantern_on = false
-				announce("提灯无油。回篝火旁按 Q 借火。")
 		spawner.release(night_age, spawn_arrival)
+	if night and has_local_watcher() and lantern_on:
+		oil = maxf(0.0, oil - delta * 0.75 * (0.70 if run.relics.has("灯油石瓶") else 1.0))
+		if oil == 0.0:
+			lantern_on = false
+			announce("提灯无油。回篝火旁按 Q 借火。")
 	refresh_lights()
-	combat.tick(delta)
+	if not march_mode or march_defending or march_present:
+		combat.tick(delta)
 	if ended:
 		return
-	if not night and phases.left == 0.0:
+	if march_mode:
+		if march_defending and spawner.remaining() == 0 and combat.count_enemies() == 0:
+			finish_march_defense(true)
+	elif not night and phases.left == 0.0:
 		start_night()
 	elif night and spawner.remaining() == 0 and combat.count_enemies() == 0:
 		if phases.night_number == Timekeeping.NIGHTS:
 			finish_battle(true)
 		else:
 			next_dusk()
-	hud.next_frame(delta)
+	if has_local_watcher():
+		hud.next_frame(delta)
 	visual_elapsed += delta
 	if visual_elapsed >= 1.0 / 30.0:
 		visual_elapsed = 0.0
@@ -238,6 +271,8 @@ func _physics_process(delta: float) -> void:
 
 
 func move_watcher(delta: float) -> void:
+	if paused or ended or not has_local_watcher():
+		return
 	var direction := input_sys.read_move_direction()
 	still = still + delta if direction.is_zero_approx() else 0.0
 	if not direction.is_zero_approx():
@@ -246,12 +281,12 @@ func move_watcher(delta: float) -> void:
 		if combat.has_method(&"player_move_factor"):
 			speed *= combat.player_move_factor()
 		var motion := speed * delta * direction
-		var next := motion_against_world(player, motion, PLAYER_RADIUS)
+		var next := move_watcher_in_world(player, motion, PLAYER_RADIUS)
 		var remainder := player + motion - next
 		player = next
 		if remainder.length_squared() > 0.1:
-			player = motion_against_world(player, Vector2(remainder.x, 0.0), PLAYER_RADIUS)
-			player = motion_against_world(player, Vector2(0.0, remainder.y), PLAYER_RADIUS)
+			player = move_watcher_in_world(player, Vector2(remainder.x, 0.0), PLAYER_RADIUS)
+			player = move_watcher_in_world(player, Vector2(0.0, remainder.y), PLAYER_RADIUS)
 	if open_slot >= 0 and player.distance_to(slot_points[open_slot]) > SLOT_REACH + 16.0:
 		close_build()
 
@@ -262,6 +297,12 @@ func can_walk(at: Vector2) -> bool:
 
 func motion_against_world(start: Vector2, motion: Vector2, radius: float, airborne := false) -> Vector2:
 	return collision.sweep(start, motion, radius, airborne)
+
+
+func move_watcher_in_world(start: Vector2, motion: Vector2, radius: float) -> Vector2:
+	if march_mode and march_motion.is_valid():
+		return march_motion.call(start, motion, radius)
+	return motion_against_world(start, motion, radius)
 
 
 func route_for_actor(lane: int, radius := 15.0) -> PackedVector2Array:
@@ -281,9 +322,38 @@ func pace_factor(at: Vector2) -> float:
 	return hazards.pace_factor(at)
 
 
+func has_local_watcher() -> bool:
+	return not march_mode or march_present
+
+
+func update_march_presence() -> void:
+	audio_sys.ambience.stream_paused = not march_present
+	audio_sys.drone.stream_paused = not march_present
+	scenery.set_combat_audio(march_present)
+	if not march_present:
+		if open_slot >= 0:
+			close_build()
+		cancel_pointer_attack()
+		hud.hide()
+		scenery.hide_support_range()
+	refresh_lights()
+
+
+func request_night() -> void:
+	if march_mode:
+		if march_present and not paused:
+			march_advance_requested.emit()
+	else:
+		start_night()
+
+
 func start_night() -> void:
-	if ended or paused or night:
+	if march_mode or ended or paused or night:
 		return
+	begin_night()
+
+
+func begin_night() -> void:
 	close_build()
 	phases.start_night()
 	night = true
@@ -295,6 +365,69 @@ func start_night() -> void:
 	play_cue("wave")
 	announce("夜幕合拢。提灯扫暗处，挥剑护住篝火。")
 	refresh_view()
+
+
+func march_begin_night(wave_index: int, is_boss: bool, is_elite: bool) -> void:
+	if not march_mode or march_defending:
+		return
+	phases.night_number = clampi(wave_index + 1, 1, Timekeeping.NIGHTS)
+	boss = is_boss
+	elite = is_elite
+	if fire_hp <= 0.0:
+		fire_hp = clampf(run.fire_start, 1.0, 100.0)
+	march_defending = true
+	begin_night()
+
+
+func march_end_night() -> void:
+	if not march_mode:
+		return
+	march_defending = false
+	march_world_night = false
+	night_age = 0.0
+	show_routes = false
+	phases.phase = Timekeeping.Phase.DUSK
+	phases.age = 0.0
+	phases.left = 0.0
+	spawner.cursor = spawner.schedule.size()
+	hazards.reset_weather()
+	combat.clear_enemies()
+	combat.effects_layer.effects.clear()
+	combat.effects_layer.spirits.clear()
+	scenery.puppets.clear_night_actors()
+	scenery.impact.clear_night_effects()
+	refresh_lights()
+	refresh_view()
+
+
+func finish_march_defense(success: bool) -> void:
+	if not march_defending:
+		return
+	march_defending = false
+	if not success:
+		combat.clear_enemies()
+	play_cue("dawn" if success else "lost")
+	march_resolved.emit(success)
+
+
+func march_transfer_watcher(destination: Node2D) -> void:
+	if not march_mode or not destination.march_mode or destination == self:
+		return
+	march_departed_xp = combat.xp
+	march_departed_kills = combat.kills
+	destination.combat.enemy_sys.xp = combat.xp + maxi(0, destination.combat.xp - destination.march_departed_xp)
+	destination.combat.enemy_sys.kills = combat.kills + maxi(0, destination.combat.kills - destination.march_departed_kills)
+	destination.perks = perks.duplicate()
+	destination.night_rank = night_rank
+	destination.rank_previous = rank_previous
+	destination.rank_target = rank_target
+	destination.oil = oil
+	destination.lantern_on = lantern_on
+	destination.still = still
+	destination.input_sys.attack_held = input_sys.attack_held
+	combat.player_sys.transfer_to(destination.combat.player_sys, destination.player - player)
+	if destination.combat.xp >= destination.rank_target and destination.night_rank < 5:
+		destination.open_night_perks.call_deferred()
 
 
 func next_dusk() -> void:
@@ -319,14 +452,16 @@ func spawn_arrival(kind: int, lane: int) -> void:
 
 
 func on_enemy_slain(_species: int, _experience: int, _where: Vector2) -> void:
-	if not ended and not perk_open and not perk_pending and night_rank < 5 and combat.xp >= rank_target:
+	if has_local_watcher() and not ended and not perk_open and not perk_pending and night_rank < 5 and combat.xp >= rank_target:
 		perk_pending = true
 		open_night_perks.call_deferred()
 
 
 func open_night_perks() -> void:
 	perk_pending = false
-	if ended or perk_open or paused or night_rank >= 5 or combat.xp < rank_target:
+	if march_mode and night and not march_defending:
+		return
+	if not has_local_watcher() or ended or perk_open or paused or night_rank >= 5 or combat.xp < rank_target:
 		return
 	perk_open = true
 	cancel_pointer_attack()
@@ -405,7 +540,7 @@ func refresh_lights() -> void:
 	if fire_hp > 0.0:
 		active.append({"position": fire_point, "radius": lerpf(62.0, 219.0, fire_hp / 100.0) * radius_scale,
 			"energy": 1.33, "height": scenery.model.hearth_light.position.y})
-	if lantern_on and oil > 0.0:
+	if has_local_watcher() and lantern_on and oil > 0.0:
 		var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths, still)
 		var lamp := {"position": player, "radius": 152.0 * radius_scale * rule["radius"] * (1.0 + perks["lamp"] * 0.16), "energy": 0.70,
 			"color": Color("#ffcb81"), "height": 0.8}
@@ -435,8 +570,6 @@ func build_view_state() -> ViewState:
 	state.oil = oil
 	state.embers = run.embers
 	state.bone = run.bone
-	state.spawner_remaining = spawner.remaining()
-	state.live_enemies = combat.count_enemies()
 	state.player_hp = combat.player_hp
 	state.player_hp_max = combat.player_hp_max
 	state.xp = combat.xp
@@ -453,7 +586,7 @@ func build_view_state() -> ViewState:
 
 
 func populate_inspection(state: ViewState) -> void:
-	if paused or ended:
+	if paused or ended or not has_local_watcher():
 		return
 	var selecting: bool = open_slot >= 0 and hud.is_menu_open()
 	var selected: int = open_slot if selecting else hovered_support()
@@ -480,7 +613,7 @@ func populate_inspection(state: ViewState) -> void:
 
 
 func hovered_support() -> int:
-	var cursor: Vector2 = get_global_mouse_position()
+	var cursor: Vector2 = get_local_mouse_position()
 	var selected := -1
 	var nearest := 25.0 ** 2
 	for index in slot_points.size():
@@ -493,6 +626,8 @@ func hovered_support() -> int:
 
 
 func sync_hud() -> void:
+	if not has_local_watcher():
+		return
 	var state := build_view_state()
 	if state.inspect_visible:
 		scenery.show_support_range(state.inspect_at, state.inspect_current, state.inspect_planned)
@@ -502,6 +637,8 @@ func sync_hud() -> void:
 
 
 func sync_inspection() -> void:
+	if not has_local_watcher():
+		return
 	var state := build_view_state()
 	if state.inspect_visible:
 		scenery.show_support_range(state.inspect_at, state.inspect_current, state.inspect_planned)
@@ -514,7 +651,8 @@ func refresh_view() -> void:
 	var dark := Color("#647791") if night else Color("#d0d3bb")
 	if weather_left > 0.0 and biome == 0:
 		dark = dark.lerp(Color("#5e7c73"), 0.36)
-	shade.color = shade.color.lerp(dark, 0.23)
+	if shade != null:
+		shade.color = shade.color.lerp(dark, 0.23)
 	light_manager.refresh_visuals(clock)
 	scenery.update_art()
 	if audio_sys != null:
@@ -523,13 +661,16 @@ func refresh_view() -> void:
 
 
 func hurt_fire(amount: float, enemy_hit := false) -> void:
-	if ended:
+	if ended or (march_mode and not march_defending):
 		return
 	fire_hp = maxf(0.0, fire_hp - amount)
-	if enemy_hit and amount > 0.0:
+	if enemy_hit and amount > 0.0 and has_local_watcher():
 		hud.flash_fire()
 	if fire_hp <= 0.0:
-		finish_battle(false)
+		if march_mode:
+			finish_march_defense(false)
+		else:
+			finish_battle(false)
 
 
 func heal_fire(amount: float) -> void:
@@ -538,7 +679,8 @@ func heal_fire(amount: float) -> void:
 
 
 func announce(words: String) -> void:
-	hud.announce(words)
+	if has_local_watcher():
+		hud.announce(words)
 
 
 func closest(points: Array[Vector2], reach: float) -> int:
@@ -547,7 +689,8 @@ func closest(points: Array[Vector2], reach: float) -> int:
 
 func support_muzzle(index: int) -> Vector2:
 	var fixture: Node3D = scenery.reliquary.contents[index]
-	return scenery.model.camera.unproject_position(fixture.to_global(Vector3(0.0, 0.23, 0.0)))
+	var offset := Vector3(0.0, 0.422, 0.41) if support_kind[index] == "ballista" else Vector3(0.0, 0.23, 0.0)
+	return scenery.model.camera.unproject_position(fixture.to_global(offset))
 
 
 func available_supply() -> int:
@@ -577,7 +720,8 @@ func open_build(index: int) -> void:
 	for item in options:
 		item["compatible"] = item["kind"] == support_kind[index]
 		item["site"] = support_name[index]
-	hud.open_build(options, combat.upgrade_options(index), index, support_muzzle(index))
+	var marker := get_global_transform_with_canvas() * support_muzzle(index) if march_mode else support_muzzle(index)
+	hud.open_build(options, combat.upgrade_options(index), index, marker)
 	sync_inspection()
 
 
@@ -598,11 +742,17 @@ func upgrade_selected() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	input_sys.handle_input(event)
+	if can_receive_battle_input():
+		input_sys.handle_input(event)
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	input_sys.handle_unhandled_input(event)
+	if can_receive_battle_input():
+		input_sys.handle_unhandled_input(event)
+
+
+func can_receive_battle_input() -> bool:
+	return has_local_watcher() and (not march_mode or not hud.is_march_map_open())
 
 
 func cancel_pointer_attack() -> void:
@@ -651,5 +801,5 @@ func acknowledge_battle() -> void:
 
 
 func play_cue(cue_name: String) -> void:
-	if audio_sys != null:
+	if has_local_watcher() and audio_sys != null:
 		audio_sys.play_cue(cue_name)

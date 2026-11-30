@@ -6,10 +6,19 @@ const DRONE_RATE := 22050
 const DRONE_SECONDS := 8.0
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
-	"wood": -15.0,
-	"wall": -14.0,
-	"fuel": -15.0,
-	"burn": -14.0,
+	"hammer": -6.5,
+	"bowstring": -10.0,
+	"swish": -12.0,
+	"shear": -10.5,
+	"bone": -9.5,
+	"iron": -9.5,
+	"thud": -9.5,
+	"rite": -13.0,
+	"wood": -5.5,
+	"refused": -10.0,
+	"wall": -6.0,
+	"fuel": -7.0,
+	"burn": -7.5,
 	"hit": -16.0,
 	"moth": -15.0,
 	"shadow": -15.0,
@@ -18,9 +27,10 @@ const CUE_GAIN_DB := {
 	"dawn": -12.0,
 	"lost": -12.0,
 }
-const PITCHED_CUES := ["wood", "wall", "fuel", "burn", "hit", "moth", "shadow"]
+const PITCHED_CUES := ["wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
 const CUE_COOLDOWN_MS := 45
 
+static var vigil_drone: AudioStreamWAV
 var ambience: AudioStreamPlayer
 var drone: AudioStreamPlayer
 var cue: AudioStreamPlayer
@@ -48,7 +58,9 @@ func setup() -> void:
 	ambience.play()
 
 	drone = AudioStreamPlayer.new()
-	drone.stream = build_vigil_drone()
+	if not vigil_drone:
+		vigil_drone = build_vigil_drone()
+	drone.stream = vigil_drone
 	drone.volume_db = target_drone_db + RunState.ambience_gain_db()
 	drone.pitch_scale = target_drone_pitch
 	add_child(drone)
@@ -76,7 +88,9 @@ func play_cue(cue_name: String) -> void:
 	var voice := acquire_voice()
 	voice.stream = stream
 	voice.volume_db = float(CUE_GAIN_DB.get(cue_name, -16.0)) + RunState.sfx_gain_db()
-	if cue_name in PITCHED_CUES:
+	if cue_name == "refused":
+		voice.pitch_scale = .67
+	elif cue_name in PITCHED_CUES:
 		voice.pitch_scale = float(PITCH_CYCLE[pitch_cursor % PITCH_CYCLE.size()])
 		pitch_cursor += 1
 	else:
@@ -128,7 +142,7 @@ func _exit_tree() -> void:
 func resolve_stream(cue_name: String) -> AudioStream:
 	if stream_cache.has(cue_name):
 		return stream_cache[cue_name]
-	var path := "res://audio/%s.wav" % cue_name
+	var path := "res://audio/%s.wav" % ("wood" if cue_name == "refused" else cue_name)
 	if not ResourceLoader.exists(path):
 		return null
 	var loaded := load(path) as AudioStream

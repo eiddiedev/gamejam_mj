@@ -52,8 +52,10 @@ var air: AudioStreamPlayer
 var contact: AudioStreamPlayer
 var rite_voice: AudioStreamPlayer
 var sounds: Dictionary = {}
+var mixer: BattleAudio
 
-func setup(model: Node3D, fight: Node2D) -> void:
+func setup(model: Node3D, fight: Node2D, shared_audio: BattleAudio = null) -> void:
+	mixer = shared_audio
 	landscape = model
 	combat = fight
 	var wedge := PrismMesh.new()
@@ -123,10 +125,33 @@ func setup(model: Node3D, fight: Node2D) -> void:
 	rite_voice.volume_db = -13.0
 	add_child(rite_voice)
 	for voice in ["swish","shear","bone","iron","thud","rite","moth"]:
-		sounds[voice] = texture_of_sound(voice)
+		if mixer:
+			if not mixer.stream_cache.has(voice) and voice != "moth":
+				mixer.stream_cache[voice] = texture_of_sound(voice)
+		else:
+			sounds[voice] = texture_of_sound(voice)
 
 func camera_offset() -> Vector2:
 	return camera_displacement
+
+func clear_night_effects() -> void:
+	camera_displacement = Vector2.ZERO
+	camera_velocity = Vector2.ZERO
+	feedback_left = 0.0
+	flare_left = 0.0
+	wave_left = 0.0
+	contact_edge_left = 0.0
+	glint.hide()
+	wave_view.hide()
+	ribbon_view.hide()
+	blade_marks.clear()
+	light_contacts.clear()
+	for fragment in fragments:
+		fragment.life = 0.0
+		fragment.body.hide()
+	air.stop()
+	contact.stop()
+	rite_voice.stop()
 
 func kick(direction: Vector2, force: float) -> void:
 	camera_displacement = (camera_displacement - direction * force).limit_length(JOLT_LIMIT)
@@ -195,18 +220,23 @@ func moth_contact(where: Vector2, direction: Vector2, destination: int, _moth: N
 
 func moth_impact_origin(where: Vector2, destination: int) -> Vector3:
 	var field = combat.battle
+	if field.scenery == null:
+		return landscape.screen_floor(where,0.85)
 	if destination == combat.MothDestination.LANTERN:
 		var lamp: Node3D = field.scenery.puppets.lantern_mount
 		if is_instance_valid(lamp):
-			return lamp.to_global(Vector3(0.0,-0.14,0.0))
+			return to_local(lamp.to_global(Vector3(0.0,-0.14,0.0)))
 	elif destination == combat.MothDestination.BRAZIER:
 		var index: int = field.slot_points.find(where)
 		if index >= 0:
 			var bowl: Node3D = field.scenery.reliquary.cradles[index]
-			return bowl.to_global(Vector3.UP*0.49)
+			return to_local(bowl.to_global(Vector3.UP*0.49))
 	return landscape.screen_floor(where,0.43)
 
 func play_voice(player: AudioStreamPlayer, title: String) -> void:
+	if mixer:
+		mixer.play_cue(title)
+		return
 	player.stream = sounds[title]
 	player.pitch_scale = random.randf_range(0.95,1.09)
 	player.play()
@@ -292,8 +322,8 @@ func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> voi
 		if blade_marks[index].life <= 0.0:
 			blade_marks.remove_at(index)
 	if swinging:
-		var root := grip.to_global(Vector3(0.0, 0.33, 0.0))
-		var edge := grip.to_global(Vector3(0.0, 0.73, 0.0))
+		var root := to_local(grip.to_global(Vector3(0.0, 0.33, 0.0)))
+		var edge := to_local(grip.to_global(Vector3(0.0, 0.73, 0.0)))
 		if not light_contacts.is_empty() and not heavy:
 			capture_contact_edge(edge)
 		var rim := edge + (edge - root) * (0.30 if heavy else 0.12)
@@ -325,13 +355,13 @@ func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> voi
 
 func capture_contact_edge(tip: Vector3) -> void:
 	var camera: Camera3D = landscape.camera
-	var tip_on_screen := camera.unproject_position(tip)
+	var tip_on_screen := camera.unproject_position(to_global(tip))
 	var player: Vector2 = combat.watcher.position
 	var furthest := 75.0 ** 2
 	for target in light_contacts:
-		var ground := camera.unproject_position(Vector3(target.x, 0.0, target.z))
+		var ground := camera.unproject_position(to_global(Vector3(target.x, 0.0, target.z)))
 		var distance := player.distance_squared_to(ground)
-		var gap := tip_on_screen.distance_to(camera.unproject_position(target))
+		var gap := tip_on_screen.distance_to(camera.unproject_position(to_global(target)))
 		if distance <= furthest or gap < 14.0 or gap > 56.0:
 			continue
 		furthest = distance
@@ -386,7 +416,7 @@ func emit_fragment(origin: Vector3, index: int, spark: bool, directional := Vect
 	var width := random.randf_range(0.022, 0.041) if spark else random.randf_range(0.043, 0.102)
 	fragment.size = Vector3(width, width * 0.9, width * (3.5 if spark else 1.2))
 	fragment.body.position = origin + Vector3(cos(angle), 0.0, sin(angle)) * 0.08
-	fragment.body.look_at(fragment.body.position + fragment.velocity)
+	fragment.body.look_at(fragment.body.global_position + fragment.velocity)
 	fragment.body.scale = fragment.size
 	fragment.body.material_override = pigment if pigment != null else (warm_materials if spark else chalk_materials)[index % SPARK_COLORS.size()]
 	fragment.body.show()

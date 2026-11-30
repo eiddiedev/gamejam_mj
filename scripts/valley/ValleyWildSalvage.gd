@@ -1,0 +1,40 @@
+extends RefCounted
+
+# Signed yield (bones positive, embers negative), followed by surveyed dry spots
+# around a landmark. Pick a spot once per expedition, shared across all camps.
+const LANDMARKS := [
+	[3, Vector2(360,850), Vector2(362,833), Vector2(374,847)],
+	[3, Vector2(344,756), Vector2(347,771), Vector2(350,752)],
+	[-2, Vector2(294,815), Vector2(285,820), Vector2(266,806)],
+	[2, Vector2(303,791), Vector2(296,786), Vector2(302,812)],
+	[1, Vector2(291,882), Vector2(266,883), Vector2(294,874)],
+	[-3, Vector2(439,922), Vector2(451,930), Vector2(457,925)],
+	[2, Vector2(468,889), Vector2(475,887)],
+	[-1, Vector2(498,832), Vector2(502,853), Vector2(510,851)],
+	[-2, Vector2(421,906), Vector2(430,887), Vector2(412,909)],
+	[1, Vector2(383,489)],
+	[-2, Vector2(426,492), Vector2(434,488), Vector2(434,495)],
+	[2, Vector2(460,481), Vector2(458,495), Vector2(451,496)],
+	[-2, Vector2(1170,632), Vector2(1155,638), Vector2(1177,641)],
+	[1, Vector2(1182,632), Vector2(1195,624), Vector2(1189,632)],
+	[2, Vector2(1166,598), Vector2(1174,588), Vector2(1181,597)],
+	[1, Vector2(1112,445)],
+	[-2, Vector2(1161,414), Vector2(1140,401), Vector2(1156,408)],
+	[-2, Vector2(880,241), Vector2(895,237), Vector2(889,242)],
+	[2, Vector2(952,220), Vector2(943,224), Vector2(962,227)],
+	[1, Vector2(393,127), Vector2(404,126), Vector2(405,133)],
+	[-2, Vector2(408,168), Vector2(428,154), Vector2(416,147)],
+	[3, Vector2(1114,102), Vector2(1090,109)],
+	[-2, Vector2(1140,116), Vector2(1134,125), Vector2(1138,132)],
+]
+
+static func roll() -> Array:
+	var result := []
+	for group: Array in LANDMARKS:
+		var point: Vector2 = group[randi_range(1,group.size()-1)]
+		var amount: int = group[0]
+		if amount > 0:
+			result.append([point,"骨材 ×%d" % amount,amount,0,"loose_bone"])
+		else:
+			result.append([point,"余烬 ×%d" % -amount,0,-amount,"loose_ember"])
+	return result

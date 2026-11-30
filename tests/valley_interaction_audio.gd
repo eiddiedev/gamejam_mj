@@ -1,0 +1,166 @@
+extends SceneTree
+# Exercise the live input handler and capture mixed PCM, including in an exported PCK.
+var world
+var campaign
+var errors := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		errors += 1
+		push_error(message)
+
+func press(key: Key) -> void:
+	send_key(key,true)
+	send_key(key,false)
+
+func send_key(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = down
+	root.push_input(event,true)
+
+func stand(pixel: Vector2) -> void:
+	world.walker.place_at(pixel)
+	world.focus = world.walker.position
+	campaign.step(.11)
+	world.update_camera(0.)
+
+func voice_playing(id: String) -> bool:
+	var stream: AudioStream = campaign.audio.resolve_stream(id)
+	for player in campaign.audio.cue_pool:
+		if player.playing and player.stream == stream:
+			return true
+	return false
+
+func run() -> void:
+	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	campaign = world.campaign
+	if campaign == null or campaign.encounters.is_empty():
+		quit(1)
+		return
+	world.set_foreground(true)
+	if DisplayServer.get_name() == "headless":
+		campaign.audio.setup()
+	await physics_frame
+	await physics_frame
+	stand(Vector2(395,825))
+	var output := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--capture-path="):
+			output = arg.trim_prefix("--capture-path=")
+	if not output.is_empty() and DisplayServer.get_name() != "headless":
+		for i in 6:
+			await RenderingServer.frame_post_draw
+		check(root.get_texture().get_image().save_png(output) == OK,"Saving in-game preview failed")
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	var field = campaign.current
+	var mix := AudioEffectCapture.new()
+	AudioServer.add_bus_effect(0,mix)
+	var effect_index := AudioServer.get_bus_effect_count(0)-1
+	campaign.audio.ambience.stream_paused = true
+	campaign.audio.drone.stream_paused = true
+	stand(field.manifest.cache[1][0])
+	await create_timer(.14).timeout
+	mix.clear_buffer()
+	press(KEY_E)
+	check(voice_playing("wood"),"Picking up bones did not start an audio voice")
+	var start := Time.get_ticks_msec()
+	while Time.get_ticks_msec()-start < 260:
+		await process_frame
+	var frames := mix.get_buffer(mix.get_frames_available())
+	var peak := 0.
+	for sample in frames:
+		peak = maxf(peak,maxf(absf(sample.x),absf(sample.y)))
+	check(peak > .025,"Picking up a real cache produced no audible signal on the master bus")
+	stand(field.manifest.sites[0][1])
+	var bones: int = campaign.run.bone
+	campaign.run.embers = 0
+	send_key(KEY_E,true)
+	check(voice_playing("hammer"),"Holding E should start hammering")
+	campaign.step(.95)
+	check(campaign.chronicle.work_bar.visible and field.combat.towers[0].level == 0,"Incomplete work must show progress")
+	send_key(KEY_E,false)
+	campaign.step(2.)
+	check(campaign.run.bone == bones and field.combat.towers[0].level == 0,"Cancelled work consumed materials")
+	send_key(KEY_E,true)
+	for i in 149: campaign.step(1./60.)
+	check(field.combat.towers[0].level == 0,"Holding less than 2.5 seconds completed an installation")
+	campaign.step(.02)
+	send_key(KEY_E,false)
+	check(voice_playing("wall") and field.combat.towers[0].level == 1 and campaign.run.bone == bones-8,"Fence completion must consume only bone and play construction audio")
+	campaign.run.embers = 55
+	campaign.run.bone = 0
+	stand(field.manifest.sites[2][1])
+	send_key(KEY_E,true)
+	for i in 151: campaign.step(1./60.)
+	send_key(KEY_E,false)
+	check(field.combat.towers[2].level == 1 and campaign.run.embers == 42,"Lamp installation should consume only embers")
+	var late = campaign.encounters[4].combat.tower_sys
+	check(late.cost("barricade",2,0).x == 0 and late.cost("barricade",3,0).x > 0 and late.cost("barricade",3,0).y > 0,"Only the final chain gate upgrade needs both materials")
+	stand(Vector2(460,792))
+	check(not campaign.chronicle.note.visible,"A hint plate remained away from interactions")
+	press(KEY_F)
+	check(voice_playing("fuel"),"Toggling the lamp did not play a cue")
+	field.fire_hp = 64.
+	stand(field.manifest.fire)
+	press(KEY_Q)
+	check(field.fire_hp > 64. and voice_playing("fuel"),"Fuel interaction failed")
+	stand(campaign.discoveries.PLACES[0][1])
+	press(KEY_G)
+	check(is_instance_valid(campaign.discoveries.overlay),"Opening a discovery failed")
+	press(KEY_ESCAPE)
+	press(KEY_ESCAPE)
+	check(is_instance_valid(campaign.settings),"Esc did not open the volume settings")
+	if is_instance_valid(campaign.settings):
+		var sliders = campaign.settings.find_children("*","HSlider",true,false)
+		check(sliders.size() == 3,"Three working audio channels required")
+		sliders[2].value = 0
+		for voice in campaign.audio.cue_pool: voice.stop()
+		campaign.audio.play_cue("wood")
+		check(not voice_playing("wood") and campaign.run.sfx_volume == 0.,"Effects slider failed to mute")
+		sliders[2].value = 100
+		press(KEY_ESCAPE)
+	check(not campaign.modal_open(),"Closing settings did not return control")
+	stand(field.manifest.fire)
+	campaign.begin_night()
+	press(KEY_SPACE)
+	var ribbon_seen := false
+	for i in 20:
+		field.step_guard(1./60.)
+		campaign.lighting.step(1./60.)
+		ribbon_seen = ribbon_seen or campaign.lighting.impact.ribbon_view.visible
+	check(voice_playing("swish") and ribbon_seen,"A normal swing should produce audible air and a visible blade trail on a miss")
+	var shade = field.combat.spawn(field.combat.Enemy.SHADE,0)
+	shade.lit = true
+	campaign.lighting.figures.sync(.1)
+	var rig: Dictionary = campaign.lighting.figures.actors[shade]
+	check(rig.material.albedo_color.a > 0. and rig.material.albedo_color.a < .9,"A newly lit shade should fade in")
+	shade.lit = false
+	campaign.lighting.figures.sync(.4)
+	check(not rig.root.visible,"A shade should disappear when the light is gone")
+	var tower = field.combat.towers[1]
+	tower.install("ballista",1,87.)
+	var foe = field.combat.spawn(0,0)
+	foe.position = tower.position + Vector2.RIGHT * 21.
+	field.player = foe.position
+	field.lantern_on = true
+	field.aim = Vector2.RIGHT
+	field.refresh_lights()
+	check(field.combat.tower_sys.fire_ballista(tower,field.combat.enemies) and voice_playing("bowstring"),"A real ballista shot should release its string")
+	AudioServer.remove_bus_effect(0,effect_index)
+	print("Interaction checks: ",errors," errors; audio driver ",AudioServer.get_driver_name(),", pickup peak ",linear_to_db(peak)," dBFS")
+	campaign.audio.stop_all()
+	world.queue_free()
+	await process_frame
+	# Let the mixer release stopped streams before tearing the AudioServer down.
+	var settle := Time.get_ticks_msec()
+	while Time.get_ticks_msec()-settle < 300:
+		await process_frame
+	quit(1 if errors else 0)

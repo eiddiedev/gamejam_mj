@@ -23,6 +23,8 @@ const FONT = preload("res://typeface.tres")
 const HEADING = preload("res://heading.tres")
 const DISPLAY = preload("res://display.tres")
 const ViewState = preload("res://scripts/data/BattleViewState.gd")
+const MarchGuide = preload("res://scenes/ui/MarchNavigation.gd")
+const Fields = preload("res://scripts/battle/BattleMaps.gd")
 const TOWERS := ["烽火盆", "骨弩台", "誓言路障", "火油槽"]
 const DESCRIPTIONS := ["驱散黑暗并显露影潜者", "远程攻击，优先消灭飞蛾", "挡住地面敌人，保护后方工事", "拖慢敌人，可用提灯引燃"]
 const WINDOW_SIZE := Vector2(1280, 800)
@@ -39,7 +41,6 @@ var slain_label: Label
 var resource: Label
 var bone_label: Label
 var oil_label: Label
-var remaining: Label
 var notice: Label
 var notice_plate: Control
 var environment: Label
@@ -72,6 +73,9 @@ var inspection_panel: Control
 var inspect_at := Vector2.ZERO
 var inspect_marker := Vector2.ZERO
 var inspect_radius := 0.0
+var march: MarchGuide
+var march_seconds := 0.0
+var state_ended := false
 
 func _ready() -> void:
 	root = Control.new()
@@ -133,7 +137,6 @@ func _ready() -> void:
 	for location_text in banner.get_children():
 		location_text.add_theme_color_override("font_shadow_color", Color("#071011"))
 		location_text.add_theme_constant_override("shadow_offset_y", 2)
-	remaining = centered(root, "", 13, Rect2(528, 43, 224, 21), MIST)
 	environment = label(root, "", 12, Rect2(21, 63, 348, 36), MIST)
 	environment.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	environment.add_theme_color_override("font_shadow_color", Color("#050f10"))
@@ -166,6 +169,36 @@ func set_place(place: String, landscape: String) -> void:
 	root.get_node("Location/Place").text = place
 	root.get_node("Location/Land").text = landscape
 
+func set_march_status(step: int, place: String, target_name: String, defending: bool, seconds: float,
+		near_target: bool, player_world: Vector2, waypoint_world: Vector2, camp_positions: PackedVector2Array) -> void:
+	if march == null:
+		march = MarchGuide.new()
+		root.add_child(march)
+		march.setup(self)
+		root.get_node("Location").hide()
+	march_seconds = seconds
+	march.set_status(step, place, target_name, defending, near_target, player_world, waypoint_world, camp_positions)
+	apply_march_header()
+
+func toggle_march_map() -> void:
+	if march != null and not is_instance_valid(pause_menu) and not is_instance_valid(result_menu):
+		march.toggle_overview()
+
+func is_march_map_open() -> bool:
+	return march != null and march.overview.visible
+
+func apply_march_header() -> void:
+	nightfall = march.defending
+	phase.text = "第%d夜 · %s" % [march.step + 1, "守夜" if nightfall else "行进"]
+	var seconds := ceili(maxf(march_seconds, 0.0))
+	if march_seconds < 0.0 and not nightfall:
+		timer.text = "赶路"
+	else:
+		timer.text = "清理余敌" if nightfall and seconds == 0 else "%02d:%02d" % [seconds / 60, seconds % 60]
+	advance.visible = not state_ended and not nightfall and march.at_target
+	advance_hint.visible = advance.visible
+	instruments.queue_redraw()
+
 func is_menu_open() -> bool:
 	return is_instance_valid(menu)
 
@@ -174,6 +207,7 @@ func update_status(level) -> void:
 
 func apply_state(state: ViewState) -> void:
 	var seconds := ceili(state.phase_left)
+	state_ended = state.ended
 	nightfall = state.night
 	phase.text = "第%d夜 · %s" % [state.night_number, "深夜" if nightfall else "黄昏"]
 	timer.text = "清理余敌" if nightfall and seconds == 0 else "%02d:%02d" % [seconds / 60, seconds % 60]
@@ -183,9 +217,6 @@ func apply_state(state: ViewState) -> void:
 	resource.text = str(state.embers)
 	bone_label.text = str(state.bone)
 	oil_label.text = "%d%%" % ceili(state.oil)
-	remaining.text = "待来袭  %d" % state.spawner_remaining if state.spawner_remaining > 0 \
-		else "场内  %d" % state.live_enemies
-	remaining.visible = nightfall and not state.ended
 	var maximum := maxf(1.0, state.player_hp_max)
 	var hp := clampf(state.player_hp, 0.0, maximum)
 	var new_fraction := clampf(hp / maximum, 0.0, 1.0)
@@ -210,6 +241,8 @@ func apply_state(state: ViewState) -> void:
 	hint.text = state.action_hint
 	action.visible = not state.action_hint.is_empty() and not is_instance_valid(menu) and not state.ended
 	apply_inspection(state)
+	if march != null:
+		apply_march_header()
 	instruments.queue_redraw()
 
 func toggle_fullscreen() -> void:
@@ -280,6 +313,9 @@ func open_build(items: Array[Dictionary], current: Dictionary, slot_index: int,
 	action.hide()
 	inspection_panel.hide()
 	inspection.hide()
+	if march != null:
+		open_restoration(items, current, anchor)
+		return
 	var shown: Array[int] = []
 	for index in items.size():
 		if items[index].get("compatible", true):
@@ -332,6 +368,41 @@ func open_build(items: Array[Dictionary], current: Dictionary, slot_index: int,
 		upgrade_button = button(menu, cost, Rect2(23, 132, 228, 36), upgrade_requested.emit, 15, true)
 		upgrade_button.disabled = not current["allowed"]
 
+func open_restoration(items: Array[Dictionary], current: Dictionary, anchor: Vector2) -> void:
+	var kind: int = TOWERS.size()
+	for option in items.size():
+		if items[option].get("compatible", false):
+			kind = option
+			break
+	if kind >= items.size():
+		return
+	var site: String = items[kind].get("site", "遗迹工事")
+	var service: Array = Fields.SITE_DETAILS[Fields.site_trait_for_name(site)]
+	var width := 304.0
+	var height := 184.0
+	var open_right := anchor.x + width + 49.0 < WINDOW_SIZE.x
+	var x := anchor.x + 27.0 if open_right else anchor.x - width - 27.0
+	var y := clampf(anchor.y - height * 0.46, 112.0, 742.0 - height)
+	menu = mount(root, Rect2(clampf(x, 20.0, 1260.0 - width), y, width, height), true)
+	menu.draw.connect(draw_context_tail.bind(menu, anchor, open_right))
+	menu.draw.connect(draw_plate.bind(menu, true))
+	label(menu, site, 19, Rect2(22, 12, 230, 29), PAPER, HEADING)
+	button(menu, "×", Rect2(255, 13, 30, 27), request_build_close, 17).tooltip_text = "关闭 · Esc"
+	var note := label(menu, service[1], 14, Rect2(24, 45, 252, 55), MIST)
+	note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	var is_repaired := not current.is_empty()
+	var option: Dictionary = current if is_repaired else items[kind]
+	var cost := "已加固至三级" if is_repaired and current.level >= 3 else str(option.cost)
+	label(menu, cost, 13, Rect2(25, 98, 248, 21), GOLD)
+	var work := upgrade_requested.emit if is_repaired else build_requested.emit.bind(kind)
+	var command := "加固 Lv.%d → Lv.%d" % [current.level, int(current.level) + 1] if is_repaired else String(service[0])
+	if is_repaired and current.level >= 3:
+		command = "工事已整修"
+	var perform := button(menu, command, Rect2(24, 125, 255, 34), work, 15, true)
+	perform.disabled = not option.allowed
+	if not perform.disabled:
+		perform.grab_focus.call_deferred()
+
 func draw_context_tail(pane: Control, anchor: Vector2, right: bool) -> void:
 	var local_anchor := anchor - pane.position
 	var edge_y := clampf(local_anchor.y, 37.0, pane.size.y - 39.0)
@@ -351,6 +422,8 @@ func close_build() -> void:
 	menu = null
 
 func show_pause() -> void:
+	if is_march_map_open():
+		march.toggle_overview()
 	pause_menu = mount(root, Rect2(410, 144, 460, 512), true)
 	pause_menu.draw.connect(draw_plate.bind(pause_menu, true))
 	var medallion := mount(pause_menu, Rect2(203, 18, 54, 54))
@@ -365,7 +438,7 @@ func show_pause() -> void:
 	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button(pause_menu, "继续守夜", Rect2(78, 326, 304, 52), resume_requested.emit, 19, true)
-	button(pause_menu, "返回行图", Rect2(78, 394, 304, 48), return_requested.emit, 17)
+	button(pause_menu, "重新开始行程" if march != null else "返回行图", Rect2(78, 394, 304, 48), return_requested.emit, 17)
 
 func _add_pause_slider(parent: Control, caption: String, channel: String, initial: float, y: float) -> void:
 	label(parent, caption, 14, Rect2(38, y, 74, 26), PAPER, HEADING)
@@ -392,6 +465,8 @@ func hide_pause() -> void:
 
 func show_result(won: bool, reason := "") -> void:
 	close_build()
+	if is_march_map_open():
+		march.toggle_overview()
 	var curtain := ColorRect.new()
 	curtain.size = Vector2(1280, 800)
 	curtain.color = Color("#071012c9")

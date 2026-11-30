@@ -6,6 +6,8 @@ const FIRE := Color("#ff9a48")
 const STONE := Color("#607271")
 const HIDE := Color("#724c39")
 
+var site_trait := ""
+var signal_glow := 0.0
 var kind := ""
 var level := 0
 var max_health := 0.0

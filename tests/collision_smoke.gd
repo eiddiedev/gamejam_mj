@@ -23,7 +23,7 @@ func run_checks() -> void:
 	var rules := battle_script.get_script_constant_map()
 	for biome in range(4):
 		await check_region(biome, rules.PLAYER_RADIUS, rules.SLOT_REACH)
-	await check_valley_eye_ballista()
+	await check_valley_battery()
 	await check_transformed_terrain()
 	await check_occupied_bridges()
 	print("Night Watcher mesh collision: %d checks, %d failed" % [checks, failures])
@@ -31,21 +31,19 @@ func run_checks() -> void:
 
 func check_region(biome: int, watcher_radius: float, interaction_range: float) -> void:
 	var region: Dictionary = Terrain.MAPS[biome]
-	var view := make_view()
-	var model := Model.new()
-	view.add_child(model)
-	model.build_region(biome)
-	var resolver := Collision.new()
+	var scene: PackedScene = load("res://scenes/levels/BaseBattleLevel.tscn")
+	var battle := scene.instantiate()
+	battle.biome = biome
+	root.add_child(battle)
+	battle.set_physics_process(false)
+	battle.ambience.stop()
+	battle.ambience.stream = null
+	var model: Model = battle.scenery.model
+	var resolver: Collision = battle.collision
 	var bridges: Array[Vector2] = []
 	bridges.assign(Array(Terrain.line(region.get("bridges", []))))
 	var paths := Terrain.polygons(region["routes"])
 	var detours := Terrain.polygons(region.get("detours", []))
-	resolver.setup(model, Terrain.ART.grow(-8.0), Terrain.polygons(region.get("water", [])), bridges, paths)
-	var extra: Array[MeshInstance3D] = []
-	for mesh in model.find_children("*", "MeshInstance3D", true, false):
-		if mesh.get_meta(&"walk_obstacle", false):
-			extra.append(mesh)
-	resolver.register_meshes(extra)
 	await physics_frame
 	await physics_frame
 	var hearth := Terrain.point(region["fire"])
@@ -57,6 +55,11 @@ func check_region(biome: int, watcher_radius: float, interaction_range: float) -
 		check_valley_saddle(resolver, watcher_radius)
 	if biome == 3:
 		check_obsidian_gates(resolver, watcher_radius)
+	var found_ruins := 0
+	for ruin: MeshInstance3D in battle.scenery.reliquary.fittings:
+		if ruin.mesh.get_faces().size() > 30 and ruin.has_node("Walking collision"):
+			found_ruins += 1
+	verify(found_ruins == Terrain.SUPPORTS[biome].size(), "%d native fieldworks have ruin geometry and matching collision" % biome)
 	var reachable := connected_ground(resolver, watcher, watcher_radius)
 	for site: Array in Terrain.SUPPORTS[biome]:
 		var anchor := Terrain.point(site[0])
@@ -81,7 +84,7 @@ func check_region(biome: int, watcher_radius: float, interaction_range: float) -
 				for index in range(1, route.size()):
 					clear = clear and resolver.traverse_clear(route[index - 1], route[index], radius)
 				verify(clear, "%d bridge %d lane %d radius %d sweeps to the hearth" % [biome, state, lane, radius])
-	view.queue_free()
+	battle.queue_free()
 	await process_frame
 
 func check_valley_fossils(model: Model, resolver: Collision) -> void:
@@ -231,7 +234,7 @@ func check_valley_saddle(resolver: Collision, watcher_radius: float) -> void:
 		verify(clear and last.is_equal_approx(arm_end) and traveled <= arm_start.distance_to(arm_end) * 1.65,
 			"A local route around the Valley arm break stays reachable for radius %d" % radius)
 
-func check_valley_eye_ballista() -> void:
+func check_valley_battery() -> void:
 	var scene: PackedScene = load("res://scenes/levels/Level01_FallenKing.tscn")
 	var battle := scene.instantiate()
 	root.add_child(battle)
@@ -240,8 +243,8 @@ func check_valley_eye_ballista() -> void:
 	battle.ambience.stream = null
 	await physics_frame
 	await physics_frame
-	var eye: Node = battle.combat.towers[1]
-	var anchor: Vector2 = eye.position
+	var battery: Node = battle.combat.towers[1]
+	var anchor: Vector2 = battery.position
 	var reachable := connected_ground(battle.collision, battle.player, battle.PLAYER_RADIUS)
 	var distance := INF
 	for stand in reachable:
@@ -249,14 +252,16 @@ func check_valley_eye_ballista() -> void:
 		if gap < distance:
 			distance = gap
 			battle.player = stand
-	verify(distance < battle.SLOT_REACH ** 2, "The elevated eye ballista can be reached from the normal Valley spawn")
+	verify(distance < battle.SLOT_REACH ** 2, "The Valley stone battery can be reached from the normal spawn")
+	while battle.available_supply() >= 0:
+		battle.interact()
 	battle.interact()
-	verify(battle.open_slot == 1, "Normal interaction opens the eye ballista socket")
+	verify(battle.open_slot == 1, "Normal interaction opens the stone battery restoration")
 	battle.build_selected(1)
-	verify(eye.kind == "ballista" and eye.level == 1, "The eye socket accepts its ballista through normal build controls")
+	verify(battery.kind == "ballista" and battery.level == 1, "The ruined platform accepts its ballista through normal repair controls")
 	battle.scenery.reliquary.sync(battle.clock)
 	var fixture: MeshInstance3D = battle.scenery.reliquary.contents[1]
-	var muzzle := fixture.to_global(Vector3(0.0, 0.23, 0.0))
+	var muzzle := fixture.to_global(Vector3(0.0, 0.422, 0.41))
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.035
 	var placement := PhysicsShapeQueryParameters3D.new()
@@ -264,29 +269,29 @@ func check_valley_eye_ballista() -> void:
 	placement.collision_mask = Collision.MASK
 	placement.transform = Transform3D(Basis.IDENTITY, muzzle)
 	verify(battle.scenery.model.get_world_3d().direct_space_state.intersect_shape(placement, 1).is_empty(),
-		"The installed eye ballista muzzle sits in open terrain space")
+		"The restored battery muzzle sits in open terrain space")
 	battle.start_night()
-	verify(eye_aims_at_lane(battle, eye, reachable), "The elevated eye ballista damages a lit lane enemy and emits its shot from the muzzle")
+	verify(battery_aims_at_lane(battle, battery, reachable), "The restored battery damages a lit lane enemy and emits its shot from the muzzle")
 	battle.cue.stop()
 	battle.cue.stream = null
 	battle.queue_free()
 	await process_frame
 
-func eye_aims_at_lane(battle: Node, eye: Node, reachable: PackedVector2Array) -> bool:
+func battery_aims_at_lane(battle: Node, battery: Node, reachable: PackedVector2Array) -> bool:
 	for lane in range(battle.paths.size()):
 		var route: PackedVector2Array = battle.route_for_actor(lane, 10.0)
 		for step in range(1, route.size()):
 			var count := maxi(1, ceili(route[step-1].distance_to(route[step]) / 18.0))
 			for sample in range(count):
 				var target := route[step-1].lerp(route[step], float(sample) / count)
-				if target.distance_to(eye.position) > battle.combat.inspect_radius(1):
+				if target.distance_to(battery.position) > battle.combat.inspect_radius(1):
 					continue
 				if not light_lane_from_ground(battle, target, reachable):
 					continue
 				var crawler = battle.combat.spawn(battle.Combat.Enemy.CRAWLER, lane)
 				crawler.position = target
 				var initial: float = crawler.health
-				var fired: bool = battle.combat.tower_sys.fire_ballista(eye, battle.combat.enemies)
+				var fired: bool = battle.combat.tower_sys.fire_ballista(battery, battle.combat.enemies)
 				var effects: Array[Dictionary] = battle.combat.effects_layer.effects
 				var traced: bool = effects.any(func(effect: Dictionary) -> bool:
 					return effect.has("b") and effect.a.is_equal_approx(battle.support_muzzle(1)))

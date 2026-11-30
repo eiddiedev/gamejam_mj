@@ -12,6 +12,12 @@ const STRIKE_TIMINGS := [
 ]
 const STRIKE_CROSSING := 0.54
 const DASH_TIME := 0.134
+const ACTION_FIELDS := [
+	&"player_hp_max", &"player_hp", &"injury", &"safety_grace", &"dash_grace", &"dash_left",
+	&"dash_travel", &"dash_direction", &"dash_extent", &"dash_origin", &"charge_started",
+	&"charge_seconds", &"combo", &"combo_left", &"slash_left", &"strike_heavy", &"strike_facing",
+	&"strike_clock", &"strike_timing", &"strike_total", &"hit_pause", &"queued_strike", &"last_player",
+]
 
 var combat: Node2D
 var battle: Node2D
@@ -51,6 +57,28 @@ func setup(owner_combat: Node2D, level: Node2D, oaths: Node, watcher_node: Watch
 	watcher = watcher_node
 	ally = ally_node
 	last_player = battle.player
+
+
+func transfer_to(destination: PlayerCombat, shift: Vector2) -> void:
+	var state := capture_action_state()
+	state[&"dash_origin"] += shift
+	state[&"last_player"] += shift
+	destination.restore_action_state(state)
+
+
+func capture_action_state() -> Dictionary:
+	var state := {&"dash_pose": watcher.dash}
+	for field: StringName in ACTION_FIELDS:
+		state[field] = get(field)
+	return state
+
+
+func restore_action_state(state: Dictionary) -> void:
+	for field: StringName in ACTION_FIELDS:
+		set(field, state[field])
+	watcher.dash = state[&"dash_pose"]
+	watcher.strike_direction = strike_facing
+	watcher.strike_duration = strike_total
 
 
 func tick(delta: float, enemies: Array[Enemy]) -> void:
@@ -157,7 +185,7 @@ func advance_strike(delta: float, enemies: Array[Enemy]) -> void:
 	var unloading := maxf(0.0, minf(crossing, advanced) - maxf(strike_timing.x, prior))
 	if unloading > 0.0:
 		var motion := strike_facing * unloading * (185.0 if strike_heavy else 112.0)
-		battle.player = combat.move_in_world(battle.player, motion, 12.0)
+		battle.player = battle.move_watcher_in_world(battle.player, motion, 12.0)
 	strike_clock = advanced
 	if prior < crossing and advanced >= crossing:
 		strike_clock = crossing
@@ -224,7 +252,7 @@ func dash(enemies: Array[Enemy]) -> bool:
 		return false
 	var start: Vector2 = battle.player
 	var direction: Vector2 = battle.aim.normalized()
-	var destination: Vector2 = combat.move_in_world(start, direction * 112.0, 12.0)
+	var destination: Vector2 = battle.move_watcher_in_world(start, direction * 112.0, 12.0)
 	if destination.distance_squared_to(start) < 8.0 ** 2:
 		return false
 	cancel_charge()
@@ -255,11 +283,11 @@ func advance_dash(delta: float) -> void:
 	var fraction := 1.0 - dash_travel / DASH_TIME
 	var swept := 1.0 - pow(1.0 - fraction, 1.72)
 	var wanted := dash_origin + dash_direction * dash_extent * swept
-	battle.player = combat.move_in_world(battle.player, wanted - battle.player, 12.0)
+	battle.player = battle.move_watcher_in_world(battle.player, wanted - battle.player, 12.0)
 
 
 func hurt_player(amount: float, attacker: Vector2) -> bool:
-	if not battle.night or dash_grace > 0.0 or safety_grace > 0.0:
+	if not battle.has_local_watcher() or not battle.night or dash_grace > 0.0 or safety_grace > 0.0:
 		return false
 	player_hp = maxf(0.0, player_hp - amount)
 	injury = 1.85
@@ -282,7 +310,7 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 		safety_grace = 2.0
 		battle.announce("受伤退回篝火 · 损失 7 余烬")
 	else:
-		battle.player = combat.move_in_world(origin, attacker.direction_to(origin) * 9.0, 12.0)
+		battle.player = battle.move_watcher_in_world(origin, attacker.direction_to(origin) * 9.0, 12.0)
 	return true
 
 

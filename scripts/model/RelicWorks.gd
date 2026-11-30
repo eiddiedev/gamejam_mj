@@ -3,13 +3,13 @@ extends Node3D
 const Ink = preload("res://scripts/model/MeshBuilder.gd")
 const Fields = preload("res://scripts/battle/BattleMaps.gd")
 const Walk = preload("res://scripts/battle/BattleCollision.gd")
+const Sites = preload("res://scripts/model/SiteStructures.gd")
 const WROUGHT := Color("#4a4130")
 const IRON := Color("#889188")
 const BONE := Color("#c0b398")
 const BRASS := Color("#94775a")
 const CHAR := Color("#49352e")
 const OIL := Color("#885b39")
-const EYE_PIVOT := 0.66
 
 var ground
 var level
@@ -32,20 +32,15 @@ func setup(world: Node3D, field: Node2D) -> void:
 		var rack := Node3D.new()
 		rack.name = site[3]
 		rack.position = ground.at(pair[0], pair[1], site[1])
-		if String(site[2]) == "oil":
+		var trait_id: String = site[4]
+		if trait_id == "tar" or trait_id == "sluice":
 			rack.rotation.y = -0.45 if index % 2 else 0.42
 		add_child(rack)
 		cradles.append(rack)
-		var profile: String = site[2]
 		var details := Ink.new()
-		build_socket(details, profile)
-		var eye_mount: bool = index == 1 and level.biome in [0, 3]
-		if eye_mount:
-			eye_braces(details)
+		Sites.build_ruin(details, trait_id, level.biome, index)
 		fittings.append(paint_mesh(details, rack))
 		var built := paint_mesh(Ink.new(), rack)
-		if eye_mount:
-			built.position.z = EYE_PIVOT
 		contents.append(built)
 		var bulk := StaticBody3D.new()
 		bulk.name = "Installed iron and timber collision"
@@ -80,21 +75,25 @@ func setup(world: Node3D, field: Node2D) -> void:
 		torch_bounce.append(glow)
 		appearances.append("")
 		level.combat.towers[index].hide()
+	level.register_environment_collision(fittings)
 
 func sync(clock: float) -> void:
 	for index in range(cradles.size()):
 		var piece = level.combat.towers[index]
+		var trait_id: String = Fields.SUPPORTS[level.biome][index][4]
 		var signature := "%s:%s" % [piece.kind, piece.level]
 		if appearances[index] != signature:
 			appearances[index] = signature
-			redraw(index, piece.kind, piece.level)
+			redraw(index, piece.kind, piece.level, trait_id)
 		var flame := flames[index]
-		flame.visible = (piece.kind == "brazier" and piece.lit) or (piece.kind == "oil" and piece.burn > 0.0)
+		flame.visible = (trait_id in ["beacon", "kiln"] and piece.lit) or (trait_id == "tar" and piece.burn > 0.0)
 		var glow := torch_bounce[index]
 		glow.visible = flame.visible
 		if flame.visible:
 			var flash := 1.0 + 0.14 * sin(clock * 11.0 + index) + 0.08 * sin(clock * 18.4 + index)
-			flame.position = Vector3(0, 0.35 if piece.kind == "brazier" else 0.041, 0)
+			var vent := Vector3(0, 0.24, 0.35) if trait_id == "kiln" else Vector3(0, 0.35 if trait_id == "beacon" else 0.041, 0)
+			flame.position = vent
+			glow.position = vent + Vector3.UP * 0.22
 			flame.scale = Vector3(1.0, flash, 1.0) * (0.63 + piece.level * 0.12)
 			flame.rotation.y = sin(clock * 5.3 + index) * 0.43
 			glow.light_energy = flash * (0.65 + 0.14 * piece.level)
@@ -109,17 +108,15 @@ func sync(clock: float) -> void:
 			mount.rotation.y = 0.0
 			mount.position.y = 0.0
 
-func redraw(index: int, profile: String, rank: int) -> void:
+func redraw(index: int, profile: String, rank: int, trait_id: String) -> void:
 	var details := Ink.new()
-	match profile:
-		"brazier":
-			brazier(details, rank)
-		"ballista":
-			bow(details, rank, index == 1 and level.biome in [0, 3])
-		"barricade":
-			shutter(details, rank)
-		"oil":
-			oil_bed(details, rank)
+	if rank > 0:
+		match trait_id:
+			"beacon": brazier(details, rank)
+			"battery": bow(details, rank)
+			"gate": shutter(details, rank)
+			"tar": oil_bed(details, rank)
+			_: Sites.build_machine(details, trait_id, rank, level.biome)
 	contents[index].mesh = details.build()
 	var hull: ConcavePolygonShape3D = null
 	if rank > 0 and profile in ["brazier", "ballista", "barricade"]:
@@ -132,7 +129,7 @@ func redraw(index: int, profile: String, rank: int) -> void:
 
 func occupies_fixture(index: int) -> bool:
 	var fixture := contents[index]
-	var player_local: Vector3 = fixture.to_local(ground.screen_floor(level.player))
+	var player_local: Vector3 = fixture.to_local(ground.to_global(ground.screen_floor(level.player)))
 	var bounds := fixture.get_aabb()
 	var footprint := Rect2(Vector2(bounds.position.x, bounds.position.z), Vector2(bounds.size.x, bounds.size.z))
 	return footprint.grow(level.PLAYER_RADIUS / ground.PIXELS + 0.03).has_point(Vector2(player_local.x, player_local.z))
@@ -143,32 +140,6 @@ func paint_mesh(builder: RefCounted, parent: Node3D) -> MeshInstance3D:
 	out.material_override = ground.material
 	parent.add_child(out)
 	return out
-
-func build_socket(mesh: RefCounted, profile: String) -> void:
-	match profile:
-		"brazier":
-			for point in [Vector3(-0.29,0,0.1), Vector3(0.30,-0.02,0.04), Vector3(0.01,0.0,-0.24)]:
-				mesh.block(point,0.23,0.17,0.20,point.x,IRON,0.044,0,false)
-			mesh.tube(PackedVector3Array([Vector3(0,-0.025,0),Vector3(0,0.075,0)]), PackedFloat32Array([0.29,0.22]),WROUGHT,9)
-		"ballista":
-			for side in [-1.0,1.0]:
-				mesh.block(Vector3(side*0.20,-0.06,0.024),0.125,0.20,0.29,side*0.09,BRASS,0.026,0,false)
-				mesh.block(Vector3(side*0.20,0.06,0.10),0.049,0.12,0.12,side*0.10,IRON,0.013,0,false)
-		"barricade":
-			for side in [-1.0, 1.0]:
-				mesh.block(Vector3(side*0.53,-0.05,-0.03),0.29,0.28,0.23,side*0.16,IRON,0.054,0,false)
-				mesh.block(Vector3(side*0.26,-0.015,0.033),0.16,0.11,0.30,side*0.09,WROUGHT,0.026,0,false)
-		"oil":
-			mesh.block(Vector3(0,-0.038,0),0.88,0.064,0.56,0,CHAR,0.13,0,false)
-			for side in [-1.0,1.0]:
-				mesh.block(Vector3(side*0.44,-0.024,0),0.12,0.09,0.58,0,WROUGHT,0.028,0,false)
-				mesh.block(Vector3(0,-0.028,side*0.30),0.88,0.10,0.12,0,IRON,0.031,0,false)
-
-func eye_braces(mesh: RefCounted) -> void:
-	for x in [-0.14, 0.14]:
-		mesh.tube(PackedVector3Array([Vector3(x, -0.105, 0.03), Vector3(x, -0.082, 0.38),
-			Vector3(x, 0.065, EYE_PIVOT)]), PackedFloat32Array([0.065, 0.052, 0.045]), WROUGHT, 6)
-	mesh.block(Vector3(0, 0.038, EYE_PIVOT), 0.34, 0.081, 0.26, 0.0, IRON, 0.056, 0.0, false)
 
 func brazier(mesh: RefCounted, rank: int) -> void:
 	for index in range(3):
@@ -185,10 +156,14 @@ func brazier(mesh: RefCounted, rank: int) -> void:
 		for side in [-1.0,1.0]:
 			mesh.block(Vector3(side*pan,0.33,0.01),0.113,0.12,0.18,0,BRASS.lightened(0.16),0.021,0,false)
 
-func bow(mesh: RefCounted, rank: int, eye: bool) -> void:
-	var bed := 0.43 if eye else 0.73
-	var height := 0.12 if eye else 0.24
-	var span := (0.40 if eye else 0.53) + rank*0.046
+func bow(mesh: RefCounted, rank: int) -> void:
+	var bed := 0.73
+	var height := 0.24
+	var span := 0.53 + rank*0.046
+	mesh.block(Vector3(0,0.022,0),0.40,0.070,0.47,0,CHAR,0.030,0.0,false)
+	mesh.tube(PackedVector3Array([Vector3(0,0.070,0),Vector3(0,0.24,0)]),
+		PackedFloat32Array([0.134,0.080]),IRON,9,0.03,false)
+	mesh.block(Vector3(0,0.19,-0.005),0.21,0.060,0.34,0,WROUGHT,0.022,0.0,false)
 	mesh.block(Vector3(0,height,0),0.13,0.14,bed,0,CHAR,0.025,0,false)
 	for side in [-1.0,1.0]:
 		var wing := Vector3(side*span,height+0.14,0.05)

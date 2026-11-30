@@ -22,7 +22,8 @@ func run_test() -> void:
 		capture_folder = arguments[0]
 		DirAccess.make_dir_recursive_absolute(capture_folder)
 	state.start_new()
-	campaign = load("res://scenes/main/Main.tscn").instantiate()
+	# Exercise the original atlas controller in isolation. march_smoke covers the game entry point.
+	campaign = load("res://scripts/campaign/Main.gd").new()
 	root.add_child(campaign)
 	await process_frame
 	await test_campaign()

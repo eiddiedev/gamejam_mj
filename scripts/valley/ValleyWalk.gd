@@ -1,0 +1,387 @@
+extends Node3D
+
+const Layout = preload("res://scripts/valley/ValleyLayout.gd")
+const Walker = preload("res://scripts/valley/ValleyWalker.gd")
+const WalkerOcclusion = preload("res://scripts/valley/ValleyOcclusion.gd")
+const Water = preload("res://scripts/valley/ValleyWater.gd")
+const TrailGuide = preload("res://scripts/valley/ValleyTrailGuide.gd")
+const Minimap = preload("res://scripts/valley/ValleyMinimap.gd")
+const Landmarks = preload("res://scripts/valley/look/SurveyLandmarks.gd")
+const CAMPS = preload("res://scripts/valley/ValleyCamps.gd")
+const VigilSites := preload("res://scripts/valley/ValleyVigilSites.gd")
+const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vector2(925,232)]
+const FIELD_YAW := deg_to_rad(-37.0)
+const FIELD_PITCH := deg_to_rad(46.0)
+const FIELD_DIRECTION := Vector3(sin(FIELD_YAW)*cos(FIELD_PITCH),sin(FIELD_PITCH),cos(FIELD_YAW)*cos(FIELD_PITCH))
+const FOLLOW_DISTANCE := 25.0
+const MIN_ZOOM := 9.0
+const MAX_ZOOM := 25.0
+const DEFAULT_ZOOM := 17.5
+const FIELD_FPS := 60
+const SAVER_FPS := 30
+const BACKGROUND_FPS := 12
+const WALKER_LAYER := 1 << 12
+const MAP_INK_LAYER := 1 << 13
+
+var walker := Walker.new()
+var occlusion_view := WalkerOcclusion.new()
+var camera := Camera3D.new()
+@onready var scenery: Node3D = $ValleyLandmarks
+var hud := CanvasLayer.new()
+var location_name := Label.new()
+var controls := Label.new()
+var focus := Vector3.ZERO
+var zoom_size := DEFAULT_ZOOM
+var target_zoom := DEFAULT_ZOOM
+var in_overview := false
+var terrain_only := false
+var nearest := -1
+var help_left := 12.0
+var player_dot := Panel.new()
+var atlas_environment: Environment
+var camp_sites := Layout.camps()
+var trail_guide := TrailGuide.new()
+var minimap := Minimap.new()
+@export var campaign_mode := false
+var campaign: Node3D
+var power_saver := false
+var foreground := true
+var previous_fps := 0
+var manages_frame_limit := false
+
+func _ready() -> void:
+	DisplayServer.window_set_title("长夜守望者 · 陨王河谷")
+	var environment: Environment = $Daylight/ValleyAtmosphere.environment
+	setup_frame_limits()
+	adjust_display()
+	get_window().size_changed.connect(adjust_display)
+	atlas_environment = environment.duplicate()
+	atlas_environment.background_mode = Environment.BG_COLOR
+	atlas_environment.background_color = Color("#263339")
+	atlas_environment.fog_enabled = false
+	var fires := CAMPS.new()
+	scenery.add_child(fires)
+	$ValleyLandmarks/PlacedScenery.add_child(Landmarks.new())
+	walker.water = Water.new()
+	add_child(walker.water)
+	walker.water.bind_to($RiverAndCrossings)
+	add_child(walker)
+	camera.name = "FieldCamera"
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.near = .65
+	camera.far = 950
+	camera.cull_mask &= ~MAP_INK_LAYER
+	add_child(camera)
+	camera.make_current()
+	add_illustration_pass()
+	make_hud(fires)
+	# The solo field survey opens at the illustrated hearth. The atlas and
+	# camp shortcuts provide access to the full valley from the first frame.
+	move_to_camp(0 if campaign_mode else 2)
+	if campaign_mode:
+		campaign = load("res://scripts/valley/ValleyVigil.gd").new()
+		campaign.name = "Vigil"
+		add_child(campaign)
+		campaign.setup(self)
+		if not campaign.survey:
+			controls.modulate.a = 0.
+			help_left = 0.
+	if "--terrain-only" in OS.get_cmdline_user_args():
+		set_terrain_only(true)
+	if manages_frame_limit:
+		capture_map(environment)
+
+func setup_frame_limits() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	manages_frame_limit = true
+	previous_fps = Engine.max_fps
+	set_foreground(get_window().has_focus())
+	get_window().focus_entered.connect(set_foreground.bind(true))
+	get_window().focus_exited.connect(set_foreground.bind(false))
+
+func _exit_tree() -> void:
+	if manages_frame_limit:
+		Engine.max_fps = previous_fps
+	var viewport := get_viewport()
+	if viewport and (in_overview or not foreground):
+		viewport.disable_3d = false
+
+func set_foreground(active: bool) -> void:
+	foreground = active
+	if not active and campaign:
+		campaign.cancel_pointer_charge()
+	process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	apply_frame_limit()
+
+func apply_frame_limit() -> void:
+	if manages_frame_limit:
+		var limit := SAVER_FPS if power_saver or in_overview else FIELD_FPS
+		if not foreground:
+			limit = BACKGROUND_FPS
+		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
+	get_viewport().disable_3d = in_overview or not foreground
+
+func capture_map(daylight: Environment) -> void:
+	# The north-up capture and the route overlays use the same world extent.
+	var viewport := SubViewport.new()
+	viewport.name = "ValleyMapCapture"
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	viewport.gui_disable_input = true
+	viewport.world_3d = get_world_3d()
+	viewport.size = Vector2i(Layout.MAP_SIZE)
+	add_child(viewport)
+	var survey := Camera3D.new()
+	survey.projection = Camera3D.PROJECTION_ORTHOGONAL
+	survey.size = Layout.MAP_SIZE.y * Layout.METERS_PER_PIXEL
+	survey.far = 620.
+	survey.environment = daylight.duplicate()
+	survey.environment.background_mode = Environment.BG_COLOR
+	survey.environment.background_color = Color("#456563")
+	survey.environment.fog_enabled = false
+	survey.environment.volumetric_fog_enabled = false
+	survey.environment.ssao_enabled = false
+	survey.environment.ambient_light_color = Color("#e0dfbe")
+	survey.environment.ambient_light_energy = .82
+	survey.cull_mask = camera.cull_mask & ~(WALKER_LAYER | WalkerOcclusion.PAPER_LAYER | preload("res://scripts/valley/look/VigilMark.gd").LAYER)
+	viewport.add_child(survey)
+	survey.transform = Transform3D(Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP),Vector3.UP * 385.)
+	survey.make_current()
+	var overlay := ShaderMaterial.new()
+	overlay.shader = preload("res://scripts/valley/look/valley_map_ink.gdshader")
+	overlay.render_priority = -120
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.,2.)
+	quad.material = overlay
+	var ink := MeshInstance3D.new()
+	ink.mesh = quad
+	ink.layers = MAP_INK_LAYER
+	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ink.position.z = -2.
+	survey.cull_mask |= ink.layers
+	survey.add_child(ink)
+	for piece: VisualInstance3D in walker.figure.find_children("*","VisualInstance3D",true,false):
+		piece.layers = WALKER_LAYER
+	await RenderingServer.frame_post_draw
+	var pixels := viewport.get_texture().get_image()
+	viewport.queue_free()
+	if pixels == null or pixels.is_empty():
+		return
+	pixels.generate_mipmaps()
+	var page := ImageTexture.create_from_image(pixels)
+	minimap.set_map_texture(page)
+	trail_guide.set_map_texture(page)
+
+# Keep the interface at native resolution. On a Retina-sized window, the
+# temporal upscaler reconstructs the 3D image from a smaller shading buffer.
+func adjust_display() -> void:
+	if RenderingServer.get_current_rendering_method() != "forward_plus":
+		return
+	var viewport := get_viewport()
+	var extent := get_window().size
+	if extent.x < 1 or extent.y < 1:
+		return
+	var pixel_budget := 740_000.0 if power_saver else 1_440_000.0
+	var scale_factor := clampf(sqrt(pixel_budget / float(extent.x * extent.y)),.5,1.0)
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	if scale_factor < .94:
+		viewport.use_taa = false
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_METALFX_TEMPORAL if RenderingServer.get_current_rendering_driver_name() == "metal" else Viewport.SCALING_3D_MODE_FSR2
+		viewport.scaling_3d_scale = scale_factor
+	else:
+		viewport.scaling_3d_scale = 1.0
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.use_taa = true
+
+func add_illustration_pass() -> void:
+	var paper := ShaderMaterial.new()
+	paper.shader = preload("res://scripts/valley/look/valley_illustration.gdshader")
+	# Draw over opaque stone and ground, then let translucent flames and water
+	# render normally. The HUD uses its own CanvasLayer above the whole 3D pass.
+	paper.render_priority = -120
+	var page := QuadMesh.new()
+	page.size = Vector2(2,2)
+	page.material = paper
+	var pass_mesh := MeshInstance3D.new()
+	pass_mesh.name = "IllustratedLandscape"
+	pass_mesh.layers = WalkerOcclusion.PAPER_LAYER
+	pass_mesh.mesh = page
+	pass_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pass_mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	pass_mesh.ignore_occlusion_culling = true
+	pass_mesh.position.z = -2.0
+	camera.add_child(pass_mesh)
+	add_child(occlusion_view)
+	occlusion_view.setup(self,camera,walker.figure,paper)
+
+
+func move_to_camp(index: int) -> void:
+	walker.place_at(START_PIXELS[index])
+	if in_overview:
+		set_atlas_open(false)
+	focus = walker.position
+	location_name.text = Layout.CAMP_NAMES[index]
+	update_camera(1.0)
+	trail_guide.set_destination((index + 1) % START_PIXELS.size())
+	trail_guide.update_position(walker.global_position, false)
+	update_hints()
+
+func set_terrain_only(enabled: bool) -> void:
+	terrain_only = enabled
+	scenery.visible = not enabled
+	scenery.process_mode = Node.PROCESS_MODE_DISABLED if enabled else Node.PROCESS_MODE_INHERIT
+	update_hints()
+	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
+
+func _process(delta: float) -> void:
+	focus = focus.lerp(walker.render_feet(), 1-exp(-10*delta))
+	update_camera(delta)
+	if campaign:
+		campaign.present(delta)
+	var pos2 := Vector2(walker.position.x,walker.position.z)
+	var p := Layout.world_to_pixels(pos2)
+	var which := 0
+	var best := INF
+	for i in camp_sites.size():
+		var d := p.distance_squared_to(camp_sites[i])
+		if d<best:
+			which=i
+			best=d
+	if which!=nearest:
+		nearest = which
+		location_name.text = Layout.CAMP_NAMES[which]
+	help_left = maxf(0.0,help_left-delta)
+	controls.modulate.a = move_toward(controls.modulate.a,1.0 if help_left>0 or in_overview else 0.0,delta*2)
+	player_dot.visible = in_overview
+	if in_overview:
+		player_dot.position = trail_guide.project_atlas(walker.position) - player_dot.size*.5
+	trail_guide.update_position(walker.render_feet(),in_overview)
+
+func _physics_process(delta: float) -> void:
+	if campaign:
+		campaign.step(delta)
+
+func update_camera(delta: float) -> void:
+	var feet := walker.render_feet()
+	walker.reading_atlas = in_overview or (campaign != null and (campaign.modal_open() or campaign.failed or campaign.finished))
+	minimap.visible = not in_overview
+	if minimap.visible:
+		var heading := lerp_angle(walker.previous_heading,walker.heading,Engine.get_physics_interpolation_fraction())
+		minimap.update_view(feet,heading)
+	walker.camera_yaw = 0.0 if in_overview else FIELD_YAW
+	if in_overview:
+		camera.environment = atlas_environment
+		camera.size = maxf(338,450.0/get_viewport().get_visible_rect().size.aspect())
+		camera.look_at_from_position(Vector3(0,418,85),Vector3(0,8,0),Vector3.UP)
+		occlusion_view.follow(camera,feet,false,delta)
+		return
+	camera.environment = null
+	zoom_size = lerpf(zoom_size,target_zoom,1-exp(-14.0*delta))
+	camera.size = zoom_size
+	var center := focus + Vector3.UP*.92 - Vector3(sin(FIELD_YAW),0.0,cos(FIELD_YAW))*zoom_size*.12
+	camera.look_at_from_position(center+FIELD_DIRECTION*FOLLOW_DISTANCE,center,Vector3.UP)
+	occlusion_view.follow(camera,feet,true,delta)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if campaign and not campaign.survey and campaign.handle(event):
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		if not in_overview and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			var steps: float = event.factor if event.factor > .0 else 1.0
+			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				steps = -steps
+			target_zoom = clampf(target_zoom*pow(.88,steps),MIN_ZOOM,MAX_ZOOM)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_M:
+				set_atlas_open(not in_overview)
+			KEY_F2:
+				if not campaign or campaign.survey:
+					set_terrain_only(not terrain_only)
+			KEY_H, KEY_F1:
+				help_left = 12.0
+			KEY_F10:
+				power_saver = not power_saver
+				apply_frame_limit()
+				adjust_display()
+				update_hints()
+				help_left = 0.0 if campaign_mode else 8.0
+			KEY_1,KEY_2,KEY_3,KEY_4:
+				if not campaign or campaign.survey:
+					move_to_camp(event.physical_keycode-KEY_1)
+			KEY_ESCAPE:
+				if in_overview:
+					set_atlas_open(false)
+
+func set_atlas_open(open: bool) -> void:
+	if open != in_overview and campaign and not campaign.survey:
+		campaign.current.play_cue("fuel" if open else "wood")
+	in_overview = open
+	if not open and campaign and campaign.next_camp:
+		trail_guide.set_destination(campaign.active)
+	if open and campaign:
+		campaign.cancel_pointer_charge()
+	apply_frame_limit()
+	update_camera(0.0)
+	trail_guide.update_position(walker.render_feet(),open)
+	update_hints()
+	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
+
+func make_hud(fires: Node3D) -> void:
+	add_child(hud)
+	hud.add_child(location_name)
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Songti SC","Noto Serif CJK SC","Microsoft YaHei","Hiragino Sans GB"])
+	location_name.add_theme_font_override("font",font)
+	location_name.add_theme_font_size_override("font_size",26)
+	location_name.add_theme_color_override("font_color",Color("#f3e8cb"))
+	location_name.add_theme_color_override("font_outline_color",Color("#162019"))
+	location_name.add_theme_constant_override("outline_size",4)
+	location_name.position = Vector2(26,20)
+	hud.add_child(trail_guide)
+	var starts: Array = START_PIXELS.duplicate()
+	var titles: Array = Layout.CAMP_NAMES.duplicate()
+	if campaign_mode:
+		starts = VigilSites.CAMPS.map(func(site): return site.fire)
+		titles = VigilSites.CAMPS.map(func(site): return site.title)
+	trail_guide.setup(camera,starts,font,titles)
+	trail_guide.close_requested.connect(set_atlas_open.bind(false))
+	hud.add_child(minimap)
+	minimap.setup(trail_guide,fires,font)
+	if campaign_mode:
+		minimap.campfires.clear()
+		for site: Dictionary in VigilSites.CAMPS:
+			minimap.add_camp(Layout.pixels_to_world(site.fire))
+	minimap.atlas_requested.connect(set_atlas_open.bind(true))
+	hud.add_child(controls)
+	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	controls.offset_left = 22
+	controls.offset_top = -37
+	controls.offset_bottom = -8
+	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls.add_theme_font_size_override("font_size",15)
+	controls.add_theme_constant_override("outline_size",5)
+	controls.add_theme_color_override("font_outline_color",Color("#18201c"))
+	update_hints()
+	hud.add_child(player_dot)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#ffdd81")
+	style.border_color = Color("#342b1d")
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(8)
+	player_dot.add_theme_stylebox_override("panel",style)
+	player_dot.size = Vector2(13,13)
+	player_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	player_dot.hide()
+
+func update_hints() -> void:
+	var terrain_hint := "显示景观" if terrain_only else "单看地形"
+	if in_overview:
+		controls.text = "点营地名  标记路线     M / Esc  返回行走"
+	elif campaign_mode and (not campaign or not campaign.survey):
+		controls.text = "WASD 行走   E 采集 / 修建   G 调查   Enter 提前入夜   Esc 设置   鼠标 / 空格 挥剑   Shift 冲刺   F 提灯   M 总览"
+	else:
+		controls.text = "WASD / 方向键  行走     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
+	if not in_overview:
+		controls.text += "   F10  " + ("省电 30 帧" if power_saver else "切换省电模式")

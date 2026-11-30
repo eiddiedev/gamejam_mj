@@ -1,0 +1,202 @@
+extends RefCounted
+
+const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const Relief := preload("res://scripts/valley/ValleyRelief.gd")
+const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
+# Each point reuses an existing landmark or cache on the walking map.
+const PLACES := [
+	["巨骨低语", Vector2(406,806), "断剑旁的弩机上刻着誓文。触碰剑痕可得一枚史诗铭文，下一夜敌人的移速提高 15%。"],
+	["余烬营地", Vector2(461,910), "搁浅的补给船里还有干柴和工具。取走一捆干柴，或在船板上重绘一张工事蓝图。"],
+	["铸誓祭坛", Vector2(391,136), "旧烽台下的誓石仍有余温。选一道誓言刻入武器，也可花 30 余烬刷新一次候选。"],
+	["冻僵的逃兵", Vector2(909,229), "军车后传来喘息。分给逃兵三十点灯油，他会替你巡守下一夜。行囊里还剩一份干粮。"],
+	["断路铁匠铺", Vector2(420,445), "驿站旧炉里留着淬火骨钉。花 30 余烬重铸一张蓝图，或拆走炉架上的骨材。"],
+	["盲眼守灯人", Vector2(1184,617), "水门的守灯人把旧遗物攥在掌心。他想借一点营火，也欢迎有人陪他歇脚。"],
+	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆里藏着誓文。可以用自己的灯油引燃旧冢，或带走石匣里的补给。"],
+	["极北商旅残车", Vector2(925,228), "倒在墙外的货橇还压着整箱军械。撬开箱盖的动静会引来追兵。"]
+]
+# Discovery supplies and inhabitants become available when their camp is opened.
+const HOME := [0,6,7,5,2,3,8,5]
+
+var campaign: Node3D
+var spent: Dictionary = {}
+var signs: Array[Label3D] = []
+var deserter := preload("res://scripts/valley/SurveyWatcher.gd").new()
+var overlay: Control
+var pending_wood := false
+
+func setup(owner: Node3D) -> void:
+	campaign = owner
+	for place: Array in PLACES:
+		var xz := Layout.pixels_to_world(place[1])
+		var sign := Label3D.new()
+		sign.text = "◇  " + str(place[0])
+		sign.font = Atlas.HEADER
+		sign.outline_modulate = Color("#33271c")
+		sign.outline_size = 7
+		sign.layers = preload("res://scripts/valley/look/VigilMark.gd").LAYER
+		sign.position = Vector3(xz.x,Relief.height_at(xz)+1.8,xz.y)
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.modulate = Atlas.GOLD
+		sign.font_size = 42
+		sign.pixel_size = .009
+		sign.visibility_range_end = 36
+		sign.hide()
+		campaign.add_child(sign)
+		signs.append(sign)
+	var wagon := Layout.pixels_to_world(PLACES[3][1]) + Vector2(.75,.35)
+	deserter.position = Vector3(wagon.x,Relief.height_at(wagon),wagon.y)
+	deserter.rotation.y = -.64
+	deserter.hide()
+	deserter.process_mode = Node.PROCESS_MODE_DISABLED
+	campaign.add_child(deserter)
+
+func nearest() -> int:
+	var feet: Vector3 = campaign.world.walker.global_position
+	var here := Vector2(feet.x,feet.z)
+	var result := -1
+	var nearest_range := 3.1
+	for i in PLACES.size():
+		var distance := here.distance_to(Layout.pixels_to_world(PLACES[i][1]))
+		var visible_here: bool = HOME[i] in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
+		signs[i].visible = visible_here
+		if visible_here and distance < nearest_range:
+			nearest_range = distance
+			result = i
+	if deserter.visible != signs[3].visible:
+		deserter.visible = signs[3].visible
+		deserter.process_mode = Node.PROCESS_MODE_INHERIT if deserter.visible else Node.PROCESS_MODE_DISABLED
+	return result
+
+func close(play_sound := true) -> void:
+	if is_instance_valid(overlay):
+		overlay.hide()
+		overlay.queue_free()
+		overlay = null
+		if play_sound: campaign.current.play_cue("wood")
+
+func open(i: int, blueprints := false) -> void:
+	if i < 0 or i != nearest():
+		return
+	close(false)
+	campaign.current.play_cue("fuel")
+	var shade := ColorRect.new()
+	shade.color = Color("#08120fba")
+	overlay = shade
+	campaign.world.hud.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(shade,Rect2(0,0,548,415),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,PLACES[i][0],Rect2(28,20,490,50),29,Atlas.GOLD,true)
+	Atlas.label(panel,PLACES[i][2],Rect2(28,81,490,80),18)
+	var actions: Array
+	match i:
+		0: actions = [["触碰剑痕",forge_here.bind(i),OathDatabase.epic_unowned(campaign.run.oaths).is_empty()]]
+		1,4:
+			if blueprints:
+				for kind: String in campaign.run.TOWERS:
+					actions.append(["重铸"+campaign.run.TOWERS[kind],upgrade.bind(i,kind),campaign.run.blueprints.get(kind,1)>=3])
+			elif i == 4:
+				actions = [["重燃锻炉 · 30 余烬换蓝图",open.bind(i,true),campaign.run.embers < 30 or not campaign.run.has_upgradeable_blueprint()],["拆取骨材 · 骨材 +32",accept.bind(i,"smith"),false]]
+			else:
+				actions = [["带走干柴 · 下一夜火势恢复 40",accept.bind(i,"wood"),false],["选择工事蓝图",open.bind(i,true),false]]
+		2: actions = [["在誓石前铸誓",forge_here.bind(i),false]]
+		3: actions = [["分出灯油 · 下夜助战",accept.bind(i,"ally"),campaign.current.oil<30.],["取走干粮 · 余烬 +60",accept.bind(i,"rations"),false]]
+		5: actions = [["分出 20 火势 · 换取守夜遗物",accept.bind(i,"relic"),campaign.current.fire_hp <= 40. or not campaign.run.has_unowned_relic()],["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false]]
+		6: actions = [["引燃旧冢 · 40 灯油换一次铸誓",forge_here.bind(i),campaign.current.oil < 40.],["收起封蜡灯油 · 灯油全满、余烬 +35",accept.bind(i,"oil"),false]]
+		7: actions = [["搬空军械箱 · 余烬 +55、骨材 +40，下夜敌速 +15%",accept.bind(i,"raid"),false],["取柴薪 · 火势 +25、骨材 +15",accept.bind(i,"skim"),false]]
+	actions.append(["离开",close,false])
+	var focused := false
+	for j in actions.size():
+		var row: Array = actions[j]
+		var button := Atlas.button(panel,row[0],Rect2(28,155+49*j,492,40),row[1],j==0)
+		button.disabled = row[2]
+		if not focused and not button.disabled:
+			button.grab_focus()
+			focused = true
+
+func upgrade(i: int, kind: String) -> void:
+	if spent.has(i) or (i == 4 and campaign.run.embers < 30):
+		return
+	if campaign.run.upgrade_blueprint(kind):
+		if i == 4: campaign.run.spend_embers(30)
+		finish(i,"已重铸"+campaign.run.TOWERS[kind]+"蓝图")
+
+func accept(i: int, reward: String) -> void:
+	if spent.has(i):
+		return
+	var words: String
+	match reward:
+		"wood":
+			pending_wood = true
+			words = "带上干柴，下一次入夜时添火"
+		"ally":
+			if campaign.current.oil < 30.: return
+			campaign.current.oil -= 30.
+			campaign.run.ally = true
+			words = "逃兵将在下一夜出营巡守"
+		"rations":
+			campaign.run.embers += 60
+			words = "获得 60 余烬"
+		"smith":
+			campaign.run.bone += 32
+			words = "拆取炉架 · 骨材 +32"
+		"relic":
+			if campaign.current.fire_hp <= 40.: return
+			var relic: String = campaign.run.grant_next_relic()
+			if relic.is_empty(): return
+			campaign.current.fire_hp -= 20.
+			words = "获得%s · %s" % [relic,campaign.run.RELICS[relic]]
+		"keep":
+			campaign.current.heal_fire(20.)
+			campaign.run.embers += 25
+			words = "守灯小憩 · 火势 +20、余烬 +25"
+		"oil":
+			campaign.current.oil = 100.
+			campaign.run.embers += 35
+			words = "灯油已满 · 余烬 +35"
+		"raid":
+			campaign.run.embers += 55
+			campaign.run.bone += 40
+			campaign.run.speed_bonus = maxf(campaign.run.speed_bonus,.15)
+			words = "搬走军械 · 下一夜敌人加快 15%"
+		"skim":
+			campaign.current.heal_fire(25.)
+			campaign.run.bone += 15
+			words = "带回柴薪 · 火势 +25、骨材 +15"
+		_: return
+	finish(i,words)
+
+func forge_here(i: int) -> void:
+	if spent.has(i):
+		return
+	var forced := ""
+	if i == 0:
+		var available := OathDatabase.epic_unowned(campaign.run.oaths)
+		if available.is_empty():
+			return
+		forced = available.pick_random()
+	if i == 6:
+		if campaign.current.oil < 40.: return
+		campaign.current.oil -= 40.
+	close(false)
+	campaign.current.play_cue("burn")
+	var forge := Forge.instantiate()
+	overlay = forge
+	campaign.world.hud.add_child(forge)
+	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	forge.chosen.connect(receive_oath.bind(i),CONNECT_ONE_SHOT)
+	forge.configure(campaign.run,forced,i==2)
+
+func receive_oath(id: String,i: int) -> void:
+	campaign.run.add_oath(id)
+	if i==0 and not id.is_empty():
+		campaign.run.speed_bonus = .15
+	finish(i,"誓石已读" if id.is_empty() else "铭文已刻入誓言")
+
+func finish(i: int, words: String) -> void:
+	spent[i] = true
+	signs[i].hide()
+	close(false)
+	campaign.current.play_cue("fuel")
+	campaign.announce(words)

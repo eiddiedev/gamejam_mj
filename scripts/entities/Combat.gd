@@ -71,6 +71,8 @@ var dash_travel: float:
 	get: return player_sys.dash_travel
 
 
+var iron_heart_equipped := false
+
 func setup(level: Node2D) -> void:
 	battle = level
 	oath_book = get_node("/root/OathDatabase")
@@ -85,20 +87,31 @@ func setup(level: Node2D) -> void:
 	campfire = FIRE_SCENE.instantiate() as Campfire
 	campfire.position = battle.fire_point
 	add_child(campfire)
-	if battle.run.ally:
-		ally = WATCHER_SCENE.instantiate() as Watcher
-		ally.modulate = Color("#92b1c4")
-		ally.scale = Vector2.ONE * 0.82
-		ally.position = battle.fire_point + Vector2(32.0, 22.0)
-		ally.lantern_on = false
-		add_child(ally)
+	set_watch_ally(battle.run.ally)
 	player_sys.setup(self, battle, oath_book, watcher, ally)
 	enemy_sys.setup(self, battle, oath_book, tower_sys)
+
+func apply_watch_relics() -> void:
 	if battle.run.relics.has("寒铁护心"):
-		player_sys.player_hp_max += 20.0
+		if not iron_heart_equipped:
+			player_sys.player_hp_max += 20.0
+			iron_heart_equipped = true
 		player_sys.player_hp = player_sys.player_hp_max
 	if battle.run.relics.has("长夜断笛"):
 		enemy_sys.xp += 6
+
+func set_watch_ally(enabled: bool) -> void:
+	if enabled and not is_instance_valid(ally):
+		ally = WATCHER_SCENE.instantiate() as Watcher
+		ally.modulate = Color("#92b1c4")
+		ally.scale = Vector2.ONE * .82
+		ally.position = battle.fire_point + Vector2(32.,22.)
+		ally.lantern_on = false
+		add_child(ally)
+	elif not enabled and is_instance_valid(ally):
+		ally.queue_free()
+		ally = null
+	player_sys.ally = ally
 
 
 func owned_oaths() -> Array:
@@ -181,6 +194,12 @@ func count_enemies() -> int:
 	return enemy_sys.count_enemies()
 
 
+func clear_enemies() -> void:
+	for enemy in enemy_sys.enemies:
+		enemy.removed = true
+	enemy_sys.prune_removed()
+
+
 func enemy_count() -> int:
 	return enemy_sys.count_enemies()
 
@@ -194,9 +213,10 @@ func reset_night() -> void:
 
 
 func tick(delta: float) -> void:
-	player_sys.tick(delta, enemy_sys.enemies)
+	if battle.has_local_watcher():
+		player_sys.tick(delta, enemy_sys.enemies)
 	var lantern_rule: Dictionary = oath_book.lantern_modifiers(owned_oaths(), battle.still)
-	var repair_rate: float = lantern_rule.repair if battle.lantern_on and battle.oil > 0.0 else 0.0
+	var repair_rate: float = lantern_rule.repair if battle.has_local_watcher() and battle.lantern_on and battle.oil > 0.0 else 0.0
 	tower_sys.step_all(delta, repair_rate, enemy_sys.enemies)
 	enemy_sys.tick_all(delta)
 	effects_layer.step(delta, enemy_sys.enemies)
@@ -206,7 +226,8 @@ func tick(delta: float) -> void:
 
 
 func refresh_art(delta: float) -> void:
-	player_sys.sync_art(delta)
+	if battle.has_local_watcher():
+		player_sys.sync_art(delta)
 	campfire.ratio = battle.fire_hp / 100.0
 	campfire.clock = battle.clock
 	campfire.queue_redraw()

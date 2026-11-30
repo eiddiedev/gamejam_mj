@@ -1,0 +1,117 @@
+extends RefCounted
+
+# Keep the route independent of the atlas pin the player can change mid-march.
+const Relief := preload("res://scripts/valley/ValleyRelief.gd")
+const CELL := .72
+const RADIUS := 12
+var last_progress := Vector2.ZERO
+var progress_time := 0.
+var path := PackedVector3Array()
+var cursor := 0
+var destination := Vector3.ZERO
+var previous_input := true
+
+func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int) -> void:
+	previous_input = walker.input_enabled
+	walker.input_enabled = false
+	walker.travel = Vector2.ZERO
+	walker.allow_sprint = false
+	walker.speed_multiplier = 1.65
+	destination = hearth
+	var graph: AStar3D = guide.network
+	var entry := graph.get_closest_point(walker.global_position)
+	if guide.crosses_deep_water(walker.global_position,graph.get_point_position(entry)):
+		var shortest := INF
+		for id in graph.get_point_ids():
+			var p := graph.get_point_position(id)
+			var gap := walker.global_position.distance_squared_to(p)
+			if gap < shortest and not guide.crosses_deep_water(walker.global_position,p):
+				entry = id
+				shortest = gap
+	path = graph.get_point_path(entry,guide.camp_ids[index])
+	path.append(hearth)
+	cursor = 0
+	last_progress = Vector2(walker.position.x,walker.position.z)
+	progress_time = 0.
+
+func advance(walker: CharacterBody3D, delta: float) -> bool:
+	var here := walker.global_position
+	var feet := Vector2(here.x,here.z)
+	if feet.distance_to(Vector2(destination.x,destination.z)) <= 1.65 and absf(here.y-destination.y)<1.65:
+		return true
+	while cursor < path.size()-1:
+		var next := path[cursor]
+		if feet.distance_to(Vector2(next.x,next.z)) > .48:
+			break
+		cursor += 1
+	progress_time += delta
+	if progress_time >= .65:
+		if feet.distance_squared_to(last_progress) < .28 ** 2:
+			_detour(walker,feet)
+		progress_time = 0.
+		last_progress = feet
+	var target := path[cursor]
+	walker.travel = feet.direction_to(Vector2(target.x,target.z))
+	return false
+
+# A repaired barricade or a player finishing behind a ruin can block the
+# connection to the road. Only then survey the nearby floor and head clearance.
+func _detour(walker: CharacterBody3D, feet: Vector2) -> void:
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(-RADIUS,-RADIUS,RADIUS*2+1,RADIUS*2+1)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = .37
+	capsule.height = 1.4
+	var space := walker.get_world_3d().direct_space_state
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = capsule
+	clearance.collision_mask = walker.collision_mask
+	clearance.exclude = [walker.get_rid()]
+	var floor_ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO,Vector3.DOWN,walker.collision_mask,[walker.get_rid()])
+	var ground := Relief.height_at(feet)
+	var on_deck := walker.position.y-ground > .65
+	for z in range(-RADIUS,RADIUS+1):
+		for x in range(-RADIUS,RADIUS+1):
+			var id := Vector2i(x,z)
+			var p := feet + Vector2(id)*CELL
+			var bed := Relief.height_at(p)
+			var estimate := maxf(walker.position.y,bed) if on_deck else bed
+			floor_ray.from = Vector3(p.x,estimate+.41,p.y)
+			floor_ray.to = Vector3(p.x,estimate-.92,p.y)
+			var floor_hit := space.intersect_ray(floor_ray)
+			var solid: bool = floor_hit.is_empty() or floor_hit.normal.y < cos(walker.floor_max_angle) or not walker.can_wade_to(p)
+			if not solid:
+				clearance.transform.origin = floor_hit.position + Vector3.UP*1.08
+				solid = not space.intersect_shape(clearance,1).is_empty()
+			grid.set_point_solid(id,solid)
+	grid.set_point_solid(Vector2i.ZERO,false)
+	var end := cursor
+	while end+1 < path.size() and feet.distance_to(Vector2(path[end+1].x,path[end+1].z)) < (RADIUS-1)*CELL:
+		end += 1
+	for rejoin in range(end,cursor-1,-1):
+		var target := Vector2(path[rejoin].x,path[rejoin].z)
+		var offset := (target-feet)/CELL
+		var span := maxf(absf(offset.x),absf(offset.y))
+		var goal := Vector2i((offset / maxf(1.,span/RADIUS)).round())
+		if grid.is_point_solid(goal) or goal == Vector2i.ZERO:
+			continue
+		var steps := grid.get_id_path(Vector2i.ZERO,goal)
+		if steps.size() < 2:
+			continue
+		var bypass := PackedVector3Array()
+		for k in range(1,steps.size()):
+			var p := feet+Vector2(steps[k])*CELL
+			bypass.append(Vector3(p.x,walker.position.y,p.y))
+		bypass.append_array(path.slice(rejoin))
+		path = bypass
+		cursor = 0
+		return
+
+func stop(walker: CharacterBody3D) -> void:
+	walker.travel = Vector2.ZERO
+	walker.input_enabled = previous_input
+	walker.speed_multiplier = 1.
+	walker.allow_sprint = true
+	path.clear()

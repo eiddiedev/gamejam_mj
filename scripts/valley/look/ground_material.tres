@@ -1,0 +1,37 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://scripts/valley/look/valley_ground.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/moss_color.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/moss_micro.jpg" id="3"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/earth_color.jpg" id="4"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/earth_micro.jpg" id="5"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/ochre_color.jpg" id="6"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/ochre_micro.jpg" id="7"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/frost_color.jpg" id="8"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/frost_micro.jpg" id="9"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/weathering.png" id="10"]
+
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/peat_color.jpg" id="11"]
+
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/lichen_color.jpg" id="12"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/field_pen.png" id="13"]
+
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/trail_survey.png" id="trail_map"]
+[ext_resource type="Texture2D" path="res://scripts/valley/look/ground/trail_gravel.png" id="trail_plate"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/moss_color = ExtResource("2")
+shader_parameter/moss_micro = ExtResource("3")
+shader_parameter/earth_color = ExtResource("4")
+shader_parameter/earth_micro = ExtResource("5")
+shader_parameter/ochre_color = ExtResource("6")
+shader_parameter/ochre_micro = ExtResource("7")
+shader_parameter/frost_color = ExtResource("8")
+shader_parameter/frost_micro = ExtResource("9")
+shader_parameter/weathering = ExtResource("10")
+shader_parameter/peat_color = ExtResource("11")
+shader_parameter/lichen_color = ExtResource("12")
+shader_parameter/field_pen = ExtResource("13")
+shader_parameter/trail_survey = ExtResource("trail_map")
+shader_parameter/trail_gravel = ExtResource("trail_plate")

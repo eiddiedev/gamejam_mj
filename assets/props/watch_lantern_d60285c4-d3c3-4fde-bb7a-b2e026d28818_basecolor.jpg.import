@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkigq8g4c3it2"
-path="res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.ctex"
+path.s3tc="res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.s3tc.ctex"
+path.etc2="res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "bbb07b710d731c5dc89a08d6b41cba95"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/props/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg"
-dest_files=["res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.ctex"]
+dest_files=["res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.s3tc.ctex", "res://.godot/imported/watch_lantern_d60285c4-d3c3-4fde-bb7a-b2e026d28818_basecolor.jpg-f018eb40edd81f8b4358172c1e769bf1.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

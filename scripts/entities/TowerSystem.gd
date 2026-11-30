@@ -1,6 +1,7 @@
 class_name TowerSystem
 extends RefCounted
 
+const Fields = preload("res://scripts/battle/BattleMaps.gd")
 const Slot = preload("res://scripts/entities/TowerController.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const TowerDef = preload("res://scripts/data/TowerData.gd")
@@ -44,15 +45,24 @@ func setup(owner_combat: Node2D, level: Node2D, oaths: Node) -> void:
 	for index: int in range(battle.slot_points.size()):
 		var slot := SLOT_SCENE.instantiate() as Slot
 		slot.position = battle.slot_points[index]
+		if battle.has_method(&"support_trait"):
+			slot.site_trait = battle.support_trait(index)
+		else:
+			slot.site_trait = Fields.SUPPORTS[battle.biome][index][4]
 		slot.high_ground = index in battle.high_slots
 		slot.name = "Slot %02d" % (index + 1)
 		combat.add_child(slot)
 		towers.append(slot)
 
 
-func cost(kind: String, level := 1) -> Vector2i:
+func cost(kind: String, level := 1, index := -1) -> Vector2i:
 	var data := get_def(kind)
-	return data.cost_at(level) if data != null else Vector2i.ZERO
+	if data == null:
+		return Vector2i.ZERO
+	var base := data.cost_at(level)
+	if index >= 0 and index < towers.size() and battle.has_method("installation_price"):
+		return battle.installation_price(index,level,base)
+	return base
 
 
 func affordable(price: Vector2i) -> bool:
@@ -60,6 +70,10 @@ func affordable(price: Vector2i) -> bool:
 
 
 func price_text(price: Vector2i) -> String:
+	if price.x == 0:
+		return "%d 骨材" % price.y
+	if price.y == 0:
+		return "%d 余烬" % price.x
 	return "%d 余烬  /  %d 骨材" % [price.x, price.y]
 
 
@@ -76,7 +90,7 @@ func build_options(index: int) -> Array[Dictionary]:
 	var choices: Array[Dictionary] = []
 	for kind: String in TOWER_ORDER:
 		var data := get_def(kind)
-		var price := data.cost_at(1)
+		var price := cost(kind,1,index)
 		var rank: int = battle.run.blueprints.get(kind, 1)
 		var open := index >= 0 and index < towers.size() and towers[index].level == 0
 		choices.append({"kind": kind, "name": data.display_name, "cost": price_text(price),
@@ -89,7 +103,7 @@ func upgrade_options(index: int) -> Dictionary:
 		return {}
 	var tower := towers[index]
 	var data := get_def(tower.kind)
-	var price := data.cost_at(tower.level + 1)
+	var price := cost(tower.kind,tower.level+1,index)
 	var allowed: bool = tower.level < 3 and affordable(price) and not battle.night
 	return {"kind": TOWER_ORDER.find(tower.kind), "name": data.display_name, "level": tower.level, "cost": price_text(price),
 		"allowed": allowed, "levels": data.descriptions_array()}
@@ -103,6 +117,11 @@ func inspect_radius(index: int, upgrade_preview := false) -> float:
 	var rank: int = battle.run.blueprints.get(kind, 1) if slot.level == 0 else slot.level
 	if upgrade_preview:
 		rank += 1
+	match slot.site_trait:
+		"kiln": return 64.0
+		"alarm": return 150.0 + rank * 14.0
+		"capstan": return 102.0 + rank * 12.0
+		"sluice": return 105.0 + rank * 12.0
 	match kind:
 		"ballista":
 			return ballista_radius(slot)
@@ -132,13 +151,13 @@ func build(index: int, kind: String) -> bool:
 	if battle.night or index < 0 or index >= towers.size() or data == null:
 		return false
 	var slot := towers[index]
-	if slot.level > 0 or not spend(data.cost_at(1)):
+	if slot.level > 0 or not spend(cost(kind,1,index)):
 		return false
 	var rank: int = clampi(battle.run.blueprints.get(kind, 1), 1, 3)
 	slot.install(kind, rank, data.health_at(rank))
 	refresh_links()
 	battle.play_cue("wall")
-	battle.announce("%s已建造 · Lv.%d" % [data.display_name, rank])
+	battle.announce("%s已修复 · Lv.%d" % [battle.support_name[index], rank])
 	combat.add_ring(slot.position, 36.0, FIELD_GOLD, 0.52)
 	return true
 
@@ -148,51 +167,71 @@ func upgrade(index: int) -> bool:
 		return false
 	var slot := towers[index]
 	var data := get_def(slot.kind)
-	if slot.level == 0 or slot.level >= 3 or data == null or not spend(data.cost_at(slot.level + 1)):
+	if slot.level == 0 or slot.level >= 3 or data == null or not spend(cost(slot.kind,slot.level+1,index)):
 		return false
 	slot.install(slot.kind, slot.level + 1, data.health_at(slot.level + 1))
 	refresh_links()
 	battle.play_cue("wall")
-	battle.announce("%s已升级 · Lv.%d" % [data.display_name, slot.level])
+	battle.announce("%s已加固 · Lv.%d" % [battle.support_name[index], slot.level])
 	combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.57)
 	return true
 
 
 func slot_hint(index: int, night: bool) -> String:
 	var slot := towers[index]
-	var data := get_def(slot.kind)
-	var label := data.display_name if data != null else ""
+	var label: String = battle.support_name[index]
 	if not night:
-		return "E  建造工事" if slot.level == 0 else "E  %s · Lv.%d" % [label, slot.level]
-	if slot.kind == "brazier" and not slot.lit:
-		return "E  重新点燃烽火盆（5 余烬）"
-	if slot.kind == "oil" and not slot.spent:
-		return "E  用提灯引燃火油"
-	if slot.health < slot.max_health - 0.01 and slot.health > 0.0:
-		return "E  修复 %s（8 余烬）" % label
+		return "E  查看" + label if slot.level == 0 else "E  %s · Lv.%d" % [label, slot.level]
+	match service_action(index):
+		"sluice": return "E  开闸放水"
+		"relight": return "E  恢复%s（5 余烬）" % label
+		"ignite": return "E  用提灯引燃火油"
+		"repair": return "E  修复 %s（%s）" % [label,price_text(repair_price(index))]
 	return ""
 
 
-func service_slot(index: int) -> bool:
+func service_action(index: int) -> StringName:
 	var slot := towers[index]
-	if slot.kind == "brazier" and not slot.lit:
-		return relight(index)
-	if slot.kind == "oil" and not slot.spent:
-		if not battle.lantern_on or battle.oil <= 0.0:
-			battle.announce("引燃火油需要开启提灯")
-			return false
-		return ignite_oil(index)
-	return repair(index)
+	if slot.level == 0 or slot.health <= 0.0:
+		return &""
+	if slot.site_trait == "sluice":
+		if slot.cooldown <= 0.0:
+			return &"sluice"
+	elif slot.kind == "brazier" and not slot.lit:
+		return &"relight"
+	elif slot.kind == "oil" and not slot.spent:
+		return &"ignite"
+	return &"repair" if slot.health < slot.max_health - 0.01 else &""
+
+
+func service_slot(index: int) -> bool:
+	match service_action(index):
+		"sluice": return release_sluice(towers[index],combat.enemies)
+		"relight": return relight(index)
+		"ignite":
+			if not battle.lantern_on or battle.oil <= 0.0:
+				battle.announce("引燃火油需要开启提灯")
+				return false
+			return ignite_oil(index)
+		"repair": return repair(index)
+	return false
+
+
+func repair_price(index: int) -> Vector2i:
+	if battle.has_method("installation_price"):
+		return battle.installation_price(index,1,Vector2i(8,6))
+	return Vector2i(8,0)
 
 
 func repair(index: int) -> bool:
 	if index < 0 or index >= towers.size():
 		return false
 	var slot := towers[index]
-	if slot.health <= 0.0 or slot.health >= slot.max_health - 0.01 or not spend(Vector2i(8, 0)):
+	if slot.health <= 0.0 or slot.health >= slot.max_health - 0.01 or not spend(repair_price(index)):
 		return false
 	slot.health = minf(slot.max_health, slot.health + 58.0)
-	combat.ember_spent("repair")
+	if repair_price(index).x > 0:
+		combat.ember_spent("repair")
 	battle.play_cue("wood")
 	battle.announce("工事已修复")
 	combat.add_ring(slot.position, 31.0, FIELD_GOLD, 0.48)
@@ -240,7 +279,12 @@ func extinguish(slot: Slot) -> bool:
 func light_sources() -> Array[Dictionary]:
 	var sources: Array[Dictionary] = []
 	for slot in towers:
-		if slot.kind == "brazier" and slot.lit and slot.health > 0.0:
+		if slot.site_trait == "alarm" and slot.level > 0:
+			if slot.signal_glow > 0.0:
+				sources.append({"position": slot.position, "radius": 150.0 + 14.0 * slot.level, "energy": 0.48, "ignore_occlusion": true})
+		elif slot.site_trait == "kiln" and slot.level > 0 and slot.lit:
+			sources.append({"position": slot.position, "radius": 64.0, "energy": 0.4})
+		elif slot.kind == "brazier" and slot.lit and slot.health > 0.0:
 			sources.append({"position": slot.position, "radius": brazier_radius(slot.level), "ignore_occlusion": slot.high_ground,
 				"energy": 0.66 if slot.level == 1 else 0.74})
 		elif slot.kind == "barricade" and (slot.level >= 3 or slot.will_time > 0.0):
@@ -282,7 +326,8 @@ func reset_night() -> void:
 		slot.will_used = false
 		slot.spent = false
 		slot.burn = 0.0
-		slot.cooldown = 0.0
+		slot.cooldown = 12.0 if slot.site_trait == "kiln" else 0.0
+		slot.signal_glow = 0.0
 	refresh_links()
 
 
@@ -296,6 +341,7 @@ func step_slot(slot: Slot, delta: float, repair_rate: float, enemies: Array[Enem
 	if slot.level == 0:
 		return
 	slot.flash = maxf(0.0, slot.flash - delta)
+	slot.signal_glow = maxf(0.0, slot.signal_glow - delta)
 	slot.disabled = maxf(0.0, slot.disabled - delta)
 	slot.sworn = maxf(0.0, slot.sworn - delta)
 	slot.cooldown = maxf(0.0, slot.cooldown - delta)
@@ -310,7 +356,11 @@ func step_slot(slot: Slot, delta: float, repair_rate: float, enemies: Array[Enem
 	if repair_rate > 0.0 and slot.position.distance_squared_to(battle.player) <= 170.0 ** 2:
 		repair_amount += repair_rate
 	slot.health = minf(slot.max_health, slot.health + repair_amount * delta)
-	if not battle.night:
+	if not battle.night or (battle.march_mode and not battle.march_defending):
+		return
+	if slot.site_trait in ["alarm", "capstan", "kiln", "sluice"]:
+		if slot.cooldown <= 0.0 and slot.disabled <= 0.0:
+			operate_works(slot, enemies)
 		return
 	match slot.kind:
 		"ballista":
@@ -326,6 +376,53 @@ func step_slot(slot: Slot, delta: float, repair_rate: float, enemies: Array[Enem
 			update_oil(slot, delta, enemies)
 
 
+func operate_works(slot: Slot, enemies: Array[Enemy]) -> void:
+	match slot.site_trait:
+		"kiln":
+			if slot.lit:
+				battle.run.embers += 2 + slot.level
+				slot.cooldown = 12.0
+				combat.add_ring(slot.position, 24.0, FIELD_GOLD, 0.4)
+		"alarm":
+			var radius := 150.0 + slot.level * 14.0
+			for foe in enemies:
+				if not foe.removed and foe.position.distance_to(slot.position) <= radius:
+					foe.marked = maxf(foe.marked, 2.5)
+					slot.signal_glow = 2.5
+			if slot.signal_glow > 0.0:
+				slot.cooldown = 6.0
+				combat.add_ring(slot.position, radius, Color("#cbb780"), 0.60)
+		"capstan":
+			var victim: Enemy
+			var nearest := 102.0 + 12.0 * slot.level
+			for foe in enemies:
+				var distance := foe.position.distance_to(slot.position)
+				if not foe.removed and foe.kind != Enemy.MOTH and distance < nearest:
+					nearest = distance
+					victim = foe
+			if victim != null:
+				victim.knock += victim.position.direction_to(slot.position) * minf(42.0, nearest)
+				victim.rooted = maxf(victim.rooted, 1.1 + 0.28 * slot.level)
+				slot.cooldown = 4.5
+				combat.add_shot(slot.position, victim.position, Color("#ad9c78"), 0.28)
+
+
+func release_sluice(slot: Slot, enemies: Array[Enemy]) -> bool:
+	var reach := 105.0 + 12.0 * slot.level
+	for foe in enemies:
+		if foe.removed or foe.kind == Enemy.MOTH or foe.position.distance_to(slot.position) > reach:
+			continue
+		var downstream: Vector2 = battle.fire_point.direction_to(foe.position)
+		foe.knock += downstream * (52.0 + 12.0 * slot.level)
+		foe.stagger = maxf(foe.stagger, 0.65)
+		foe.burned = 0.0
+	slot.cooldown = 9.0
+	battle.play_cue("wall")
+	combat.add_ring(slot.position, reach, Color("#a3c5c1"), 0.62)
+	battle.announce("水闸已开 · 洪流冲退近处的地面敌人")
+	return true
+
+
 func update_oil(slot: Slot, delta: float, enemies: Array[Enemy]) -> void:
 	if slot.burn > 0.0:
 		slot.burn = maxf(0.0, slot.burn - delta)
@@ -337,7 +434,7 @@ func update_oil(slot: Slot, delta: float, enemies: Array[Enemy]) -> void:
 				combat.damage_enemy(foe, (16.0 if slot.level == 1 else 19.0) * delta, true, true)
 		if slot.burn == 0.0:
 			combat.light_lost(slot.position)
-	elif not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
+	elif battle.has_local_watcher() and not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
 		var player_pos: Vector2 = battle.player
 		var lamp_radius := 152.0 if not battle.is_harsh_weather() or battle.biome != 0 else 106.4
 		var near_lamp: bool = battle.lantern_on and battle.oil > 0.0 and player_pos.distance_to(slot.position) <= lamp_radius
@@ -358,7 +455,7 @@ func ignite_oil(index: int) -> bool:
 
 
 func ignite(slot: Slot, enemies: Array[Enemy]) -> bool:
-	if slot.kind != "oil" or slot.spent:
+	if slot.kind != "oil" or slot.site_trait == "sluice" or slot.spent:
 		return false
 	slot.spent = true
 	slot.burn = 10.0 if slot.level == 3 else 6.0
@@ -463,6 +560,7 @@ func pierce(slot: Slot, chosen: Enemy, damage: float, radius: float, enemies: Ar
 func record_attack(slot: Slot, modifiers: Dictionary, critical: bool, is_lit: bool, is_salvo: bool) -> void:
 	slot.flash = 0.14
 	slot.idle = 0.0
+	battle.play_cue("bowstring")
 	if not is_salvo:
 		slot.cooldown = 1.2 * modifiers.attack_interval / modifiers.attack_speed
 	var effects_rule: Dictionary = oath_book.on_tower_attack(combat.owned_oaths(), is_lit, critical)

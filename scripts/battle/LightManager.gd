@@ -83,8 +83,8 @@ func strength_at(point: Vector2, ignore_occlusion := false) -> float:
 func is_blocked(a: Vector2, b: Vector2, height := 0.93) -> bool:
 	if a.distance_squared_to(b) < 9.0:
 		return false
-	shadow_ray.from = terrain.screen_floor(a, height)
-	shadow_ray.to = terrain.screen_floor(b, 1.0)
+	shadow_ray.from = terrain.to_global(terrain.screen_floor(a, height))
+	shadow_ray.to = terrain.to_global(terrain.screen_floor(b, 1.0))
 	return not terrain.get_world_3d().direct_space_state.intersect_ray(shadow_ray).is_empty()
 
 func _draw() -> void:

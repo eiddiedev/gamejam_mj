@@ -3,17 +3,19 @@ extends Node2D
 const MapData = preload("res://scripts/battle/BattleMaps.gd")
 const Landscape = preload("res://scripts/model/BattleModel.gd")
 const Works = preload("res://scripts/model/RelicWorks.gd")
+const GroundSalvage = preload("res://scripts/model/GroundSalvage.gd")
 const Impact = preload("res://scripts/model/BattleImpact.gd")
 const Puppets = preload("res://scripts/model/CombatPuppets.gd")
 const GOLD := Color("#ffe0a0")
 const TEAL := Color("#8adebc")
 const BLACK := Color("#152622")
-const SKY := Color("#a8c5c9")
 
 var battle
 var texture: Texture2D
+var shared_world := false
 var model: Landscape
 var reliquary: Node3D
+var salvage: GroundSalvage
 var puppets: Puppets
 var impact: Impact
 var combat_camera: Camera2D
@@ -29,14 +31,26 @@ func initialize(level) -> void:
 	battle = level
 	var view := SubViewport.new()
 	view.size = Vector2i(MapData.SIZE)
-	view.own_world_3d = true
-	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	shared_world = battle.march_mode and battle.march_space != null
+	if shared_world:
+		view.world_3d = battle.march_space
+		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	else:
+		view.own_world_3d = true
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.msaa_3d = Viewport.MSAA_2X
 	add_child(view)
 	model = Landscape.new()
+	if shared_world:
+		var origin: Vector2 = battle.position
+		model.position = Vector3(origin.x / Landscape.PIXELS, 0.0, origin.y / (Landscape.PIXELS * sin(Landscape.PITCH)))
 	view.add_child(model)
-	model.build_region(battle.biome)
-	texture = view.get_texture()
+	model.build_region(battle.biome, shared_world)
+	salvage = GroundSalvage.new()
+	model.add_child(salvage)
+	salvage.setup(model, battle)
+	if not shared_world:
+		texture = view.get_texture()
 	var fire := CPUParticles2D.new()
 	fire.position = battle.fire_point - Vector2(0, 12)
 	fire.amount = 22
@@ -122,17 +136,24 @@ func attach_combat() -> void:
 	puppets = Puppets.new()
 	model.add_child(puppets)
 	puppets.setup(model, battle)
-	combat_camera = Camera2D.new()
-	combat_camera.name = "Combat presentation camera"
-	combat_camera.position = MapData.SIZE * 0.5
-	add_child(combat_camera)
-	combat_camera.make_current()
+	if not battle.march_mode:
+		combat_camera = Camera2D.new()
+		combat_camera.name = "Combat presentation camera"
+		combat_camera.position = MapData.SIZE * 0.5
+		add_child(combat_camera)
+		combat_camera.make_current()
+
+func set_combat_audio(active: bool) -> void:
+	impact.air.volume_db = -14.0 if active else -80.0
+	impact.contact.volume_db = -9.5 if active else -80.0
+	impact.rite_voice.volume_db = -13.0 if active else -80.0
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(battle):
 		return
 	if battle.paused:
-		combat_camera.offset = Vector2.ZERO
+		if combat_camera != null:
+			combat_camera.offset = Vector2.ZERO
 		return
 	if is_instance_valid(puppets):
 		puppets.sync(delta)
@@ -140,27 +161,32 @@ func _process(delta: float) -> void:
 		reliquary.sync(battle.clock)
 	if is_instance_valid(impact):
 		impact.step(delta)
-		combat_camera.offset = impact.camera_offset()
-		impact.trace_blade(delta, puppets.sword_mount, battle.combat.watcher.swing > 0.0,
+		if combat_camera != null:
+			combat_camera.offset = impact.camera_offset()
+		var swinging: bool = battle.has_local_watcher() and battle.combat.watcher.swing > 0.0
+		impact.trace_blade(delta, puppets.sword_mount, swinging,
 			battle.combat.strike_heavy)
 	if is_instance_valid(model):
 		var range_factor: float = (0.70 if battle.biome == 0 and battle.weather_left > 0.0 else 1.0) * (1.0 + battle.perks["lamp"] * 0.16)
-		model.lantern(battle.player, battle.aim, battle.lantern_on and battle.oil > 0.0,
+		var lamp_on: bool = battle.has_local_watcher() and battle.lantern_on and battle.oil > 0.0
+		model.lantern(battle.player, battle.aim, lamp_on,
 			battle.night, range_factor, puppets.lantern_mount)
 
 func update_art() -> void:
 	model.animate(battle.clock, battle.bridge_closed, battle.crystals)
 	model.relight(battle.night, battle.fire_hp / 100.0, battle.clock)
+	salvage.sync()
 	fire_particles.emitting = battle.fire_hp > 0.0
 	queue_redraw()
 
 func _draw() -> void:
-	if not is_instance_valid(battle) or texture == null:
+	if not is_instance_valid(battle):
 		return
-	draw_texture_rect(texture, Rect2(Vector2.ZERO, MapData.SIZE), false)
+	if not shared_world and texture != null:
+		draw_texture_rect(texture, Rect2(Vector2.ZERO, MapData.SIZE), false)
 	if battle.show_routes:
 		draw_routes()
-	if not battle.night:
+	if not battle.night and battle.has_local_watcher():
 		draw_support_hints()
 	if battle.biome == 0:
 		draw_mud()
@@ -168,11 +194,6 @@ func _draw() -> void:
 		draw_bridges()
 	elif battle.biome == 3:
 		draw_crystals()
-	for item in battle.supplies:
-		if not item["available"]:
-			continue
-		var at: Vector2 = item["position"]
-		draw_supply(at, item["bone"] > 0, float(item["phase"]))
 	draw_weather()
 
 func draw_support_hints() -> void:
@@ -227,17 +248,6 @@ func draw_crystals() -> void:
 		if battle.crystal_pulse > 0.0:
 			draw_arc(at, 155.0 * (1.0 - battle.crystal_pulse / 1.2), 0, TAU, 92, Color(TEAL, battle.crystal_pulse * 0.35), 2.4, true)
 
-func draw_supply(at: Vector2, bone: bool, phase: float) -> void:
-	var t: float = sin(battle.clock * 1.9 + phase)
-	var color := SKY if bone else GOLD
-	draw_circle(at + Vector2(1, 3), 10.0, Color("#091211b5"), true, -1, true)
-	var chip := PackedVector2Array([at + Vector2(-8, 3), at + Vector2(-4, -6), at + Vector2(5, -5),
-		at + Vector2(8, 1), at + Vector2(2, 6)])
-	ink_shape(chip, color.darkened(0.18))
-	var cue := at + Vector2(0, -15 + t * 1.5)
-	draw_polyline(PackedVector2Array([cue + Vector2(-4,0), cue + Vector2(0,-5), cue + Vector2(4,0),
-		cue + Vector2(0,5), cue + Vector2(-4,0)]), Color(color, 0.64), 1.1, true)
-
 func draw_weather() -> void:
 	var active: bool = battle.weather_left > 0.0
 	if not active and battle.biome != 3:
@@ -251,7 +261,3 @@ func draw_weather() -> void:
 		var from := Vector2(x, y)
 		var length := 4.0 + (index % 4) * (6.0 if active else 1.0)
 		draw_line(from, from + Vector2(signf(wind) * length, length * 0.3), Color(tint, 0.27 if active else 0.19), 1.2, true)
-
-func ink_shape(points: PackedVector2Array, fill: Color) -> void:
-	draw_colored_polygon(points, fill)
-	draw_polyline(points + PackedVector2Array([points[0]]), BLACK, 1.5, true)

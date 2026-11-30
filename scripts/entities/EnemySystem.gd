@@ -152,7 +152,7 @@ func space_ground_enemies(delta: float) -> void:
 				continue
 			var along := between.normalized()
 			if along.is_zero_approx():
-				along = first.facing.orthogonal()
+				along = crowd_axis(first, second, clearance * 0.5)
 			var need := minf(correction_limit, clearance - between.length())
 			var give_first := footing(first)
 			var give_second := footing(second)
@@ -164,12 +164,27 @@ func space_ground_enemies(delta: float) -> void:
 			var remaining := need - first.position.distance_to(before)
 			if give_second > 0.0 and remaining > 0.0:
 				second.position = combat.move_in_world(second.position, along * remaining, second.radius)
-		if combat.dash_travel <= 0.0 and first.hit_hold <= 0.0:
+		if battle.has_local_watcher() and combat.dash_travel <= 0.0 and first.hit_hold <= 0.0:
 			var away: Vector2 = first.position - battle.player
 			var overlap := first.radius + 9.0 - away.length()
 			if overlap > 0.0:
 				var direction := away.normalized() if away.length_squared() > 0.01 else -first.facing
 				first.position = combat.move_in_world(first.position, direction * minf(overlap, correction_limit * 0.7), first.radius)
+
+
+func crowd_axis(first: Enemy, second: Enemy, distance: float) -> Vector2:
+	var across := first.facing.orthogonal()
+	var side_room := separation_room(first, second, across * distance)
+	# Adjacent walls can compress a same-center crowd along the usual lateral correction.
+	if side_room < distance - 0.05 and separation_room(first, second, first.facing * distance) > side_room:
+		return first.facing
+	return across
+
+
+func separation_room(first: Enemy, second: Enemy, motion: Vector2) -> float:
+	var first_end: Vector2 = combat.move_in_world(first.position, -motion, first.radius)
+	var second_end: Vector2 = combat.move_in_world(second.position, motion, second.radius)
+	return minf(first_end.distance_to(first.position), second_end.distance_to(second.position))
 
 
 func footing(foe: Enemy) -> float:
@@ -325,6 +340,8 @@ func reconnect_walker(foe: Enemy) -> void:
 
 
 func steer_at_watcher(foe: Enemy, speed: float, delta: float) -> bool:
+	if not battle.has_local_watcher():
+		return false
 	var origin: Vector2 = battle.player
 	if foe.kind == Enemy.SHADE and not foe.lit:
 		return false
@@ -368,7 +385,7 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		return true
 	if foe.tell <= 0.0:
 		return false
-	if foe.kind == Enemy.SHADE and not foe.lit and foe.attack_target == Enemy.TARGET_PLAYER:
+	if foe.attack_target == Enemy.TARGET_PLAYER and (not battle.has_local_watcher() or (foe.kind == Enemy.SHADE and not foe.lit)):
 		foe.tell = 0.0
 		foe.attack_target = Enemy.TARGET_NONE
 		return false
@@ -422,7 +439,7 @@ func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 			vessel = slot
 			nearest = distance
 			target = slot.position
-	if battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest and flight_allowed(foe, battle.player):
+	if battle.has_local_watcher() and battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest and flight_allowed(foe, battle.player):
 		lamp = true
 		target = battle.player
 	if speed > 0.0 and not advance_moth_flight(foe, target, speed * delta) and (lamp or vessel != null):

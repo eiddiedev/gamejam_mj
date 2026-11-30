@@ -1,0 +1,713 @@
+extends Node3D
+
+const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
+const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const Field := preload("res://scripts/valley/ValleyVigilField.gd")
+const Works := preload("res://scripts/valley/look/VigilWorks.gd")
+const Look := preload("res://scripts/valley/ValleyVigilLook.gd")
+const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
+const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
+const Audio := preload("res://scripts/battle/BattleAudio.gd")
+const DAY_BUDGET := 120.0
+const Escort := preload("res://scripts/valley/ValleyEscort.gd")
+const HAND_REACH := 86.
+const HEARTH_REACH := 145.
+const BUILT_IN_HEARTHS := [0,-1,1,2,-1,3,-1,-1,-1]
+var discoveries := preload("res://scripts/valley/ValleyDiscoveries.gd").new()
+var world: Node3D
+var run: Node
+var encounters: Array[Field] = []
+var works: Array[Works] = []
+var wild_supplies: Array[Dictionary] = []
+var current: Field
+var lighting := Look.new()
+var chronicle := Chronicle.new()
+var audio := Audio.new()
+var forge: Control
+var chapter := 0
+var active := 0
+var night_number := 1
+var side_spent: Array[int] = []
+var resumed_night := 1
+var next_camp := false
+var escort := Escort.new()
+var resume_preparation := DAY_BUDGET
+var settings: Control
+var failed := false
+var finished := false
+var aim_locked := false
+const WORK_SECONDS := 2.5
+const DAWN_SECONDS := 3.2
+var dawn_left := 0.
+var work_site := -1
+var work_elapsed := 0.
+var working_at_night := false
+var preparation := DAY_BUDGET
+var notification := ""
+var notification_time := 0.
+var next_hud_tick := 0.
+var gear: Dictionary = {}
+var survey := false
+var visited_camps: Array[int] = []
+var wood_left := 3
+var wood_carried := 0
+var wood_at_watch := Vector2i(3,0)
+
+func setup(valley: Node3D) -> void:
+	world = valley
+	run = get_node("/root/RunState")
+	survey = "--walk-only" in OS.get_cmdline_user_args()
+	if not survey:
+		run.start_new()
+		run.bone = 7
+		run.embers = 9
+	add_child(lighting)
+	add_child(audio)
+	if not survey and DisplayServer.get_name() != "headless":
+		audio.setup()
+	lighting.setup(world)
+	world.hud.add_child(chronicle)
+	var skiff := world.get_node_or_null("RiverAndCrossings/MooringRowboat") as Node3D
+	if skiff:
+		skiff.hide()
+	_repurpose_beacon()
+	_install_land()
+	select_site(0)
+	if not survey:
+		discoveries.setup(self)
+	if survey:
+		world.update_hints()
+
+func _repurpose_beacon() -> void:
+	var ruins: Node3D = world.scenery.get_node("Fortifications")
+	for object: Node3D in ruins.get_children():
+		if object.name in ["BeaconFireBasket","BeaconFuel","OldHillBeaconEmbers"]:
+			object.hide()
+		elif object is MeshInstance3D and object.mesh is QuadMesh and object.position.x < -95.:
+			object.hide()
+
+func _install_land() -> void:
+	for site: Dictionary in Sites.CAMPS:
+		var field := Field.new()
+		field.configure(world,site)
+		field.audio_sys = audio
+		add_child(field)
+		field.install_lanes()
+		field.report.connect(announce)
+		field.vigil_finished.connect(_finish_night.bind(field))
+		var scenery := Works.new()
+		scenery.name = site.id
+		scenery.field = field
+		world.scenery.get_node("PlacedScenery").add_child(scenery)
+		scenery.populate()
+		works.append(scenery)
+		encounters.append(field)
+		_apply_camp_state(encounters.size()-1)
+
+	if not survey:
+		for loot: Array in preload("res://scripts/valley/ValleyWildSalvage.gd").roll():
+			var pickup := works[0].make_pickup(loot)
+			pickup.node.hide()
+			wild_supplies.append(pickup)
+
+func _apply_camp_state(index: int) -> void:
+	var opened := survey or index in visited_camps
+	var usable := opened and index == active and not next_camp and not survey and not failed and not finished and dawn_left == 0.
+	var field := encounters[index]
+	works[index].set_activity(opened,usable and not field.ended)
+	if index == active:
+		for pickup in wild_supplies:
+			var distance := _pickup_distance_sq(pickup)
+			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and distance < 30. ** 2
+			pickup.node.visible = visible_here
+			pickup.mark.show_at(visible_here and distance < 13. ** 2,distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2)
+	var hearth: int = BUILT_IN_HEARTHS[index]
+	if hearth >= 0:
+		world.scenery.get_node("CampHearths").set_fuel(hearth,field.fire_hp / 100. if opened else 0.)
+
+
+func select_site(index: int, march := false) -> void:
+	cancel_pointer_charge()
+	var previous := active
+	active = index
+	current = encounters[index]
+	next_camp = march
+	current.ended = false
+	current.player = current.field_point(world.walker.global_position)
+	lighting.bind(current)
+	world.trail_guide.set_destination(index)
+	next_hud_tick = 0.
+	_apply_camp_state(previous)
+	if march:
+		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active)
+		_apply_camp_state(active)
+		announce("自动行军 · 前往" + current.manifest.title)
+	else:
+		_arrive()
+
+func _arrive() -> void:
+	var was_marching := next_camp
+	if was_marching:
+		escort.stop(world.walker)
+	next_camp = false
+	var first_visit := active not in visited_camps
+	if first_visit:
+		visited_camps.append(active)
+		current.lantern_on = true
+		current.combat.player_hp = current.combat.player_hp_max
+		current.fire_hp = 100.
+		current.oil = 100.
+	preparation = resume_preparation if was_marching and not first_visit else DAY_BUDGET
+	_apply_camp_state(active)
+	if not survey:
+		world.minimap.set_open_camps(visited_camps)
+	if not survey and (was_marching or current.optional):
+		current.play_cue("burn" if first_visit else "wood")
+	announce(("抵达，营火已燃。 " if was_marching and first_visit else "") + current.manifest.story)
+
+func cancel_pointer_charge() -> void:
+	work_site = -1
+	aim_locked = false
+	if is_instance_valid(current):
+		current.combat.cancel_charge()
+
+func step(delta: float) -> void:
+	if survey:
+		return
+	var reading: bool = world.in_overview or modal_open()
+	world.walker.reading_atlas = reading or failed or finished
+	if dawn_left > 0.:
+		if not reading:
+			dawn_left = maxf(0.,dawn_left-delta)
+			if dawn_left == 0.:
+				_reward_night(current)
+	elif not reading and not failed and not finished:
+		var pointer: Vector2 = world.get_viewport().get_mouse_position()
+		var from: Vector3 = world.camera.project_ray_origin(pointer)
+		var toward: Vector3 = world.camera.project_ray_normal(pointer)
+		var foot: Vector3 = world.walker.global_position
+		var depth := (foot.y+.60-from.y)/toward.y if absf(toward.y)>.001 else 0.
+		var direction := from+toward*depth-foot
+		var aimed := Vector2(direction.x,direction.z)
+		if aimed.length()>.20:
+			current.aim = aimed.normalized()
+		if next_camp:
+			current.player = current.field_point(foot)
+			if escort.advance(world.walker,delta):
+				_arrive()
+		else:
+			if not current.night and not current.ended:
+				preparation = maxf(0.,preparation-delta)
+				if preparation < .00001:
+					begin_night(true)
+			var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
+			world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
+				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
+			world.walker.allow_sprint = not current.night
+			current.step_guard(delta)
+	_step_work(delta,reading)
+	notification_time = maxf(0.,notification_time-delta)
+	next_hud_tick -= delta
+	if next_hud_tick <= 0.:
+		next_hud_tick = .10
+		var near_site := current.closest(current.slot_points,2.5*Field.UNITS)
+		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
+			if near_site >= 0 and not next_camp else Vector3.INF)
+		works[active].sync(not world.power_saver)
+		_apply_camp_state(active)
+		for i in range(Sites.MAIN_COUNT,works.size()):
+			var can_accept := not next_camp and not current.optional and not current.night and not failed and not finished and i not in side_spent
+			var distance := encounters[i].field_point(world.walker.global_position).length()
+			works[i].side_mark.show_at(can_accept and distance < 13. * Field.UNITS,distance < HEARTH_REACH)
+		audio.update_atmosphere(current.night,current.weather_left > 0. or current.night and current.biome == 3,
+			current.elite and current.night,current.fire_hp / 100.,reading or failed or finished)
+		_refresh_hud()
+
+func present(delta: float) -> void:
+	chronicle.visible = not survey and not world.in_overview and not modal_open()
+	if not world.in_overview:
+		lighting.step(delta)
+
+func collect(index: int) -> bool:
+	if index < 0 or index >= works[active].caches.size()+wild_supplies.size() or current.ended:
+		return false
+	var pickup := _supply_at(index)
+	if absf(world.walker.global_position.y - pickup.node.global_position.y) > 1.8:
+		return false
+	if not pickup.available or not works[active].usable or current.night or next_camp or _pickup_distance_sq(pickup)>(HAND_REACH/Field.UNITS) ** 2:
+		return false
+	var first_fence: bool = current.manifest.id == "fallen_king" and run.cycle == 1 and current.combat.towers[0].level == 0
+	var fence_price: int = current.combat.tower_sys.cost("barricade",1,0).y if first_fence else 0
+	var bone_before: int = run.bone
+	pickup.available = false
+	pickup.node.hide()
+	var bonus: bool = not pickup.loose and "残薪灰钵" in run.relics
+	var embers: int = pickup.embers + (4 if bonus else 0)
+	var bones: int = pickup.bone + (3 if bonus else 0)
+	run.embers += embers
+	run.bone += bones
+	current.play_cue("fuel" if bones == 0 and embers > 0 else "wood")
+	var receipt := PackedStringArray()
+	if not pickup.loose:
+		gear[current.manifest.id+"/"+pickup.name] = true
+		receipt.append(pickup.name)
+	if bones > 0:
+		receipt.append("骨材 +%d" % bones)
+	if embers > 0:
+		receipt.append("余烬 +%d" % embers)
+	if first_fence and bone_before < fence_price and run.bone >= fence_price:
+		receipt.append("够修断剑骨围栏了，靠近金色骨桩长按 E")
+	announce("拾取  " + "  ·  ".join(receipt))
+	return true
+
+func repair_installation(index: int) -> bool:
+	if current.night or next_camp or current.player.distance_to(current.slot_points[index])>HAND_REACH:
+		return false
+	var spec: Array = current.manifest.sites[index]
+	var slot = current.combat.towers[index]
+	if slot.level > 0 and slot.health <= 0.:
+		var price: Vector2i = current.combat.tower_sys.cost(spec[2],1,index)
+		if not current.combat.tower_sys.spend(price):
+			return false
+		slot.install(spec[2],slot.level,slot.max_health)
+		current.play_cue("wall")
+		works[active].sync()
+		announce("%s重新立起" % spec[3])
+		return true
+	if slot.level > 0:
+		return current.combat.upgrade(index)
+	if spec[6] != "" and not has_part(spec[6]):
+		announce("缺少 " + spec[6] + " · 在营地附近的废弃物资里找")
+		return false
+	var made: bool = current.combat.build(index,spec[2])
+	if made:
+		works[active].sync()
+	return made
+
+func has_part(part: String) -> bool:
+	return gear.get(current.manifest.id+"/"+part,false)
+
+func _near_fixture() -> int:
+	return current.closest(current.slot_points,HAND_REACH)
+
+func _pickup_distance_sq(pickup: Dictionary) -> float:
+	var offset: Vector3 = world.walker.global_position-pickup.node.global_position
+	return offset.x*offset.x+offset.z*offset.z
+
+func _supply_at(index: int) -> Dictionary:
+	var local := works[active].caches
+	return local[index] if index < local.size() else wild_supplies[index-local.size()]
+
+func _near_supply() -> int:
+	var best := (HAND_REACH/Field.UNITS)**2
+	var index := -1
+	for i in works[active].caches.size()+wild_supplies.size():
+		var supply := _supply_at(i)
+		var range_sq := _pickup_distance_sq(supply)
+		if supply.available and range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
+			best = range_sq
+			index = i
+	return index
+
+func _near_side() -> int:
+	if current.optional or current.night or next_camp or failed or finished:
+		return -1
+	var feet: Vector3 = world.walker.global_position
+	for i in range(Sites.MAIN_COUNT,encounters.size()):
+		if not i in side_spent and encounters[i].field_point(feet).length()<HEARTH_REACH:
+			return i
+	return -1
+
+func modal_open() -> bool:
+	return is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
+
+func _open_settings() -> void:
+	cancel_pointer_charge()
+	var curtain := ColorRect.new()
+	curtain.color = Color("#08120fc9")
+	settings = curtain
+	world.hud.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(curtain,Rect2(0,0,640,458),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"守夜手册",Rect2(30,17,550,48),30,Atlas.GOLD,true,true)
+	Atlas.volume_slider(panel,"总音量","master",run.master_volume,84.)
+	Atlas.volume_slider(panel,"环境氛围","ambience",run.ambience_volume,123.)
+	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,162.)
+	effects.drag_ended.connect(func(changed: bool):
+		if changed: current.play_cue("wood"))
+	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  查看地图     营火旁按 Enter 可提前入夜",Rect2(30,211,580,60),16)
+	Atlas.label(panel,"生命耗尽会受伤退回营火，最多损失 7 余烬。营火熄灭则本夜失守。\n灯油供提灯照敌。余烬养火，骨材修工事。后期部分三级工程两者都用。",Rect2(30,280,580,76),16,Atlas.MUTED)
+	Atlas.button(panel,"继续行程",Rect2(142,382,356,46),_close_settings,true).grab_focus()
+	current.play_cue("fuel")
+
+func _close_settings() -> void:
+	settings.hide()
+	settings.queue_free()
+	settings = null
+	current.play_cue("wood")
+
+func handle(event: InputEvent) -> bool:
+	if event is InputEventKey and event.physical_keycode == KEY_E and not event.pressed:
+		work_site = -1
+		next_hud_tick = 0.
+		return false
+	if is_instance_valid(settings):
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			_close_settings()
+		return true
+	if modal_open():
+		if discoveries.overlay is ColorRect and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+			discoveries.close()
+		return true
+	if world.in_overview:
+		return false
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		_open_settings()
+		return true
+	if dawn_left > 0.:
+		return true
+	if next_camp or failed or finished:
+		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
+			return false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not current.night:
+			return false
+		if event.pressed:
+			aim_locked = true
+			current.combat.start_charge()
+		elif aim_locked:
+			aim_locked = false
+			current.combat.release_attack()
+		return true
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return false
+	match event.physical_keycode:
+		KEY_G:
+			discoveries.open(discoveries.nearest())
+			return true
+		KEY_ENTER:
+			if finished:
+				continue_cycle()
+			elif failed:
+				retry()
+			else:
+				begin_night()
+			return true
+		KEY_E:
+			interact()
+			return true
+		KEY_F:
+			if current.oil>0.:
+				current.lantern_on = not current.lantern_on
+				current.play_cue("burn" if current.lantern_on else "fuel")
+			return true
+		KEY_Q:
+			if not failed and current.player.length()<HEARTH_REACH and (current.run.embers >= 9 or wood_carried>0):
+				if current.fire_hp<100. or current.oil<100.:
+					if wood_carried>0:
+						wood_carried -= 1
+						current.heal_fire(38.)
+					else:
+						run.embers -= 9
+						current.heal_fire(28.)
+						current.combat.ember_spent("fuel")
+					current.oil = minf(100.,current.oil+33.)
+					current.play_cue("fuel")
+					announce("添火 · 补充提灯油")
+			return true
+		KEY_R:
+			if current.ring_jaw():
+				return true
+			if current.biome==2 and current.manifest.has("lever"):
+				var lever := current.to_field(current.manifest.lever)
+				if current.player.distance_to(lever)<HEARTH_REACH and has_part("吊桥铁链"):
+					if current.toggle_crossing():
+						current.play_cue("wall")
+						announce("东桥升起 · 怪潮绕走外环" if current.detour_open else "东桥重新放下")
+			return true
+		KEY_SPACE, KEY_J:
+			if current.night:
+				current.combat.slash()
+			return true
+		KEY_SHIFT:
+			if current.night:
+				current.combat.dash()
+				return true
+	return false
+
+func interact() -> void:
+	if failed or finished:
+		return
+	var side := _near_side()
+	if side>=0:
+		side_spent.append(side)
+		resumed_night = night_number
+		resume_preparation = preparation
+		night_number = 1
+		next_camp = false
+		select_site(side)
+		return
+	if next_camp:
+		return
+	var supply := _near_supply()
+	if not current.night and supply >= 0:
+		collect(supply)
+		return
+	var installation := _near_fixture()
+	if installation>=0:
+		if current.night:
+			var spec: Array = current.manifest.sites[installation]
+			if spec[0]=="snow_kiln" and current.combat.towers[installation].level>0 and wood_left>0:
+				wood_left -= 1
+				wood_carried += 1
+				current.play_cue("wood")
+				announce("从柴仓取出一捆柴 · 回烽火按 Q 添柴")
+			elif current.combat.tower_sys.service_action(installation) == &"repair":
+				_start_work(installation)
+			else:
+				current.combat.service_slot(installation)
+		else:
+			_start_work(installation)
+
+func _work_cost(index: int) -> Vector2i:
+	var slot = current.combat.towers[index]
+	if current.night:
+		return current.combat.tower_sys.repair_price(index)
+	var level := 1 if slot.health <= 0. else mini(3,slot.level+1)
+	return current.combat.tower_sys.cost(current.support_kind[index],level,index)
+
+func _start_work(index: int) -> void:
+	var slot = current.combat.towers[index]
+	var site: Array = current.manifest.sites[index]
+	if work_site >= 0 or (not current.night and slot.level == 3 and slot.health > 0.):
+		return
+	if slot.level == 0 and site[6] != "" and not has_part(site[6]):
+		current.play_cue("refused")
+		announce("缺少" + str(site[6]))
+		return
+	var price := _work_cost(index)
+	if not current.combat.tower_sys.affordable(price):
+		current.play_cue("refused")
+		announce("材料不足 · 需要 " + current.combat.tower_sys.price_text(price))
+		return
+	work_site = index
+	working_at_night = current.night
+	work_elapsed = 0.
+	next_hud_tick = 0.
+	current.play_cue("hammer")
+
+func _step_work(delta: float,reading: bool) -> void:
+	if work_site < 0:
+		return
+	if reading or next_camp or failed or finished or working_at_night != current.night or _near_fixture() != work_site:
+		work_site = -1
+		return
+	var last_beat := floori(work_elapsed/.54)
+	work_elapsed += delta
+	if work_elapsed >= WORK_SECONDS:
+		var index := work_site
+		work_site = -1
+		if current.night:
+			current.combat.tower_sys.repair(index)
+		else:
+			repair_installation(index)
+	elif floori(work_elapsed/.54) > last_beat:
+		current.play_cue("hammer")
+
+func begin_night(automatic := false) -> bool:
+	if modal_open() or current.night or next_camp or failed or finished or current.ended:
+		return false
+	if not automatic and current.player.length()>HEARTH_REACH:
+		return false
+	world.set_atlas_open(false)
+	if discoveries.pending_wood:
+		current.heal_fire(40.)
+		discoveries.pending_wood = false
+	if "巡夜油芯" in run.relics:
+		current.oil = minf(100.,current.oil+16.)
+	current.combat.set_watch_ally(run.ally)
+	current.combat.apply_watch_relics()
+	wood_at_watch = Vector2i(wood_left,wood_carried)
+	current.begin_guard(night_number)
+	_apply_camp_state(active)
+	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
+	return true
+
+func _finish_night(success: bool,field: Field) -> void:
+	if field!=current:
+		return
+	if not success:
+		failed = true
+		announce("火种熄灭 · Enter 重试本夜")
+		return
+	cancel_pointer_charge()
+	dawn_left = DAWN_SECONDS
+	announce("天边泛白，守住了")
+
+func _reward_night(field: Field) -> void:
+	if field.elite and night_number == field.manifest.nights and field.manifest.id != "snow_stele":
+		run.grant_next_relic()
+	run.ally = false
+	run.speed_bonus = 0.
+	field.combat.set_watch_ally(false)
+	run.embers += (28 if field.elite else 16) + (10 if "极北余辉" in run.relics else 0)
+	run.bone += (13 if field.elite else 9) + (10 if "骨匠契印" in run.relics else 0)
+	if "守火铜环" in run.relics:
+		field.heal_fire(12.)
+	if field.optional:
+		if field.manifest.id=="wreck":
+			run.blueprints["barricade"] = maxi(2,run.blueprints.get("barricade",1))
+		elif field.manifest.id=="snow_stele":
+			_open_forge.call_deferred("")
+			return
+		elif not "巡夜油芯" in run.relics:
+			run.relics.append("巡夜油芯")
+		night_number = resumed_night
+		select_site(chapter,true)
+		return
+	if night_number<field.manifest.nights:
+		night_number += 1
+		field.ended = false
+		field.heal_fire(58.)
+		field.oil = minf(100.,field.oil+50.)
+		preparation = DAY_BUDGET
+		announce("黎明 · 工事保留，下一夜会有敌人从侧路来")
+		return
+	_open_forge.call_deferred("SWORE" if chapter==0 and run.cycle==1 else "")
+
+func _open_forge(forced: String) -> void:
+	forge = Forge.instantiate()
+	world.hud.add_child(forge)
+	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	forge.chosen.connect(_receive_oath,CONNECT_ONE_SHOT)
+	forge.configure(run,forced,false)
+
+func _receive_oath(id: String) -> void:
+	if id!="":
+		run.add_oath(id)
+	forge.queue_free()
+	forge = null
+	if current.optional:
+		night_number = resumed_night
+		select_site(chapter,true)
+		return
+	if chapter==Sites.MAIN_COUNT-1:
+		finished = true
+		announce("北墙守住了 · Enter 开启永夜轮回")
+		return
+	chapter += 1
+	night_number = 1
+	select_site(chapter,true)
+
+func retry() -> void:
+	current.restore_guard()
+	wood_left = wood_at_watch.x
+	wood_carried = wood_at_watch.y
+	var camp: Vector2 = current.manifest.fire
+	world.walker.place_at(camp+Vector2(-3.,7.))
+	current.player = current.field_point(world.walker.global_position)
+	failed = false
+	current.begin_guard(night_number)
+	_apply_camp_state(active)
+	announce("从前一次入夜前重新开始")
+
+func continue_cycle() -> void:
+	dawn_left = 0.
+	if next_camp:
+		escort.stop(world.walker)
+	run.start_next_cycle()
+	for item in encounters:
+		item.queue_free()
+	for item in works:
+		item.hide()
+		item.queue_free()
+	current = null
+	encounters.clear()
+	works.clear()
+	wild_supplies.clear()
+	chapter = 0
+	night_number = 1
+	active = 0
+	failed = false
+	finished = false
+	next_camp = false
+	side_spent.clear()
+	discoveries.spent.clear()
+	discoveries.pending_wood = false
+	wood_left = 3
+	wood_carried = 0
+	gear.clear()
+	visited_camps.clear()
+	world.walker.place_at(world.START_PIXELS[0])
+	_install_land()
+	select_site(0)
+
+func announce(message: String) -> void:
+	notification = message
+	notification_time = 3.
+
+func _refresh_hud() -> void:
+	var action := PackedStringArray()
+	var detail := ""
+	var seconds := ceili(preparation)
+	var phase := "距入夜 %d:%02d" % [floori(seconds / 60.),seconds % 60]
+	var side := _near_side()
+	var discovery := discoveries.nearest()
+	if failed:
+		phase = "失守"
+		action.append("Enter  重试本夜")
+	elif dawn_left > 0.:
+		phase = "破晓"
+	elif finished:
+		phase = "黎明"
+		action.append("Enter  进入下一轮")
+	elif next_camp:
+		phase = "白天 · 行军"
+	else:
+		if current.night:
+			var left := ceili(maxf(0.,current.watch_length-current.night_age))
+			phase = "距天亮 %d:%02d" % [floori(left/60.),left%60]
+		var fixture := _near_fixture()
+		var supply := -1 if current.night else _near_supply()
+		if work_site >= 0:
+			action.append("修缮中 · "+str(current.support_name[work_site]))
+			detail = "松开 E 取消"
+		elif side >= 0:
+			action.append("E  接受精英守夜 · "+str(encounters[side].manifest.title))
+		elif supply >= 0:
+			action.append("E  拾取 "+str(_supply_at(supply).name))
+			if active == 0 and supply == 1 and run.cycle == 1 and current.combat.towers[0].level == 0:
+				detail = "用这根骨材修好旁边的围栏，拦住西路来敌"
+		elif fixture >= 0:
+			var row: Array = current.manifest.sites[fixture]
+			var slot = current.combat.towers[fixture]
+			if current.night:
+				var hint: String = current.combat.slot_hint(fixture,true)
+				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
+					action.append("E  从柴仓取柴 · 还剩 %d 捆" % wood_left)
+				elif hint.begins_with("E"):
+					action.append(("长按 "+hint) if current.combat.tower_sys.service_action(fixture) == &"repair" else hint)
+			elif slot.level < 3 or slot.health <= 0.:
+				var verb := "加固" if slot.level > 0 and slot.health > 0. else "修复"
+				action.append("长按 E  " + verb + str(row[3]))
+				detail = current.combat.tower_sys.price_text(_work_cost(fixture))
+				if current.manifest.has("uses"):
+					detail = str(current.manifest.uses[row[0]]) + "  ·  " + detail
+				if slot.level == 0 and row[6] != "" and not has_part(row[6]):
+					detail += "  ·  缺少"+str(row[6])
+		if work_site < 0:
+			if current.player.length() < HEARTH_REACH:
+				if not current.night:
+					action.append("Enter  提前入夜")
+				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
+					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
+			if current.can_ring_jaw():
+				action.append("R  拉响颌骨" if current.echo_cooldown <= 0. else "骨鸣回息  %d 秒" % ceili(current.echo_cooldown))
+			if current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:
+				action.append("R  吊桥绞盘")
+			if discovery >= 0:
+				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
+	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
+	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress)

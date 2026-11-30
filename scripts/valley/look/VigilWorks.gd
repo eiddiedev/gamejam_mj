@@ -1,0 +1,659 @@
+extends Node3D
+
+const Mark := preload("res://scripts/valley/look/VigilMark.gd")
+const Brush := preload("res://scripts/model/MeshBuilder.gd")
+const Fittings := preload("res://scripts/model/RelicWorks.gd")
+const Devices := preload("res://scripts/model/SiteStructures.gd")
+const CutStone := preload("res://scripts/valley/crossings/cut_stone.gdshader")
+const Flame := preload("res://scripts/valley/look/ember_fire.gdshader")
+const ROAD := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const River := preload("res://scripts/valley/ValleyWater.gd")
+const ROOT := "res://assets/maps/valley/vigil/"
+const LIMESTONE := Color("#7d7a62")
+const TIMBER := Color("#63513d")
+const BONE := Color("#c2af8f")
+const HEMP := Color("#806752")
+const CAMP_TINT := [Color("#707867"),Color("#ae7e51"),Color("#788878"),Color("#929da5")]
+var field: Node2D
+var fittings := Fittings.new()
+var sites: Array[Dictionary] = []
+var caches: Array[Dictionary] = []
+var crystal_meshes: Array[Node3D] = []
+var lever: Node3D
+var crossing_door: StaticBody3D
+var fire: Node3D
+var jaw_line: MeshInstance3D
+var camp_flame: MeshInstance3D
+var opened := false
+var usable := false
+var winch_mark: Mark
+var side_mark: Mark
+var paint := StandardMaterial3D.new()
+var light_paint := StandardMaterial3D.new()
+static var woodland_meshes := {}
+
+func _ready() -> void:
+	add_child(fittings)
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	paint.roughness = .96
+	paint.metallic_specular = .14
+	light_paint.emission_enabled = true
+	light_paint.emission = Color("#77caba")
+	light_paint.albedo_color = Color("#497b76")
+	light_paint.emission_energy_multiplier = .60
+
+func populate() -> void:
+	for i in field.manifest.sites.size():
+		var spec: Array = field.manifest.sites[i]
+		var station := _anchor(spec[0],field.slot_points[i],spec[5])
+		var height: float = spec[7]
+		var stone := _stone(CAMP_TINT[field.biome])
+		var scores := Brush.new()
+		match spec[2]:
+			"ballista":
+				if spec[0] in ["round_tower","cut_bow"]:
+					var skin := _tower_skin(spec[0])
+					if not skin.is_empty() and ResourceLoader.exists(skin):
+						var shape := Vector3(3.3,height+.62,3.25) if spec[0]=="round_tower" else Vector3(3.95,height+.42,1.94)
+						_import_model(station,skin,shape)
+					else:
+						_round_tower(scores,height,spec[0])
+						_mesh(station,scores,stone)
+					_blocker(station,Vector3(2.30,height+.28,2.30),Vector3.UP*((height+.28)*.5))
+				elif spec[0] in ["court_bow","wall_bow","parapet_bow"]:
+					# Mountings on the existing curtain, bridge parapet and west wall.
+					for bracket in [-.36,.36]:
+						scores.block(Vector3(bracket,height-.40,.07),.18,.35,.54,.0,TIMBER,.024,.04,false)
+					scores.block(Vector3(0,height-.10,0),.97,.13,.77,0,TIMBER,.044,.03,false)
+					_mesh(station,scores,paint)
+				else:
+					for leg in [-.36,.36]:
+						Devices.beam(scores,Vector3(leg,.06,.33),Vector3(leg*.85,height,-.17),.14,TIMBER)
+						Devices.beam(scores,Vector3(leg,.06,-.33),Vector3(leg*.85,height,.17),.14,TIMBER)
+					scores.block(Vector3(0,height-.11,0),.96,.15,.77,.06,TIMBER,.053,.07,false)
+					_mesh(station,scores,paint)
+			"barricade":
+				if spec[4]=="capstan":
+					Devices.build_ruin(scores,"capstan",field.biome,i)
+				else:
+					for x in [-.8,.8]:
+						scores.block(Vector3(x,0,0),.29,.25,.37,.09,LIMESTONE,.06,.08,false)
+						scores.block(Vector3(x,.16,0),.098,.46,.12,-.08,TIMBER,.023,.10,false)
+				_mesh(station,scores,paint)
+			"oil":
+				for x in [-.46,.46]:
+					scores.block(Vector3(x,-.045,0),.26,.16,2.05,.015,LIMESTONE,.048,.025,false)
+				_mesh(station,scores,stone)
+			_:
+				if spec[0]=="snow_kiln":
+					_wood_store(station)
+				elif spec[4] in ["alarm","kiln"]:
+					Devices.build_ruin(scores,spec[4],field.biome,i)
+					_mesh(station,scores,paint)
+				else:
+					scores.block(Vector3.ZERO,.84,.43,.82,.11,LIMESTONE,.13,.07,false)
+					_mesh(station,scores,stone)
+		var equipment := MeshInstance3D.new()
+		equipment.position.y = height+.04
+		equipment.material_override = paint
+		equipment.set_meta("occlusion_opaque",true)
+		station.add_child(equipment)
+		var collider := _blocker(station,Vector3(1.60,.91,.25),Vector3.UP*.455) if spec[4]=="gate" else null
+		if collider:
+			collider.collision_layer = 0
+		var light := OmniLight3D.new()
+		light.light_color = Color("#ff9c55")
+		light.omni_range = 4.0
+		light.omni_attenuation = 1.36
+		light.light_energy = 2.4
+		light.position.y = .95
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 29.
+		light.distance_fade_length = 9.
+		light.hide()
+		station.add_child(light)
+		var flame := _flame(station,.62,.49)
+		flame.position.y = .52
+		flame.hide()
+		var mark := Mark.new()
+		mark.attach(station,maxf(.9, height + .74))
+		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0})
+	for loot: Array in field.manifest.cache:
+		caches.append(make_pickup(loot))
+	for cluster: Dictionary in field.crystals:
+		var at: Vector2 = cluster.position
+		var mound := _anchor("Rift crystals",at,0.)
+		var splinters := Brush.new()
+		for j in 5:
+			var foot := Vector3(cos(j*2.4)*.38,.023,sin(j*2.4)*.38)
+			var high := Vector3(foot.x*.65,.47+.19*(j%4),foot.z*.52)
+			splinters.tube(PackedVector3Array([foot,high*.83+foot*.17,high]),
+				PackedFloat32Array([.17,.126,.008]),Color.WHITE,5,.72,false)
+		_mesh(mound,splinters,light_paint)
+		crystal_meshes.append(mound)
+	if field.manifest.has("lever"):
+		lever = _anchor("East water gate winch",field.to_field(field.manifest.lever),1.27)
+		var gears := Brush.new()
+		var barrel := Brush.new()
+		barrel.tube(PackedVector3Array([Vector3(-.58,.58,0), Vector3(.58,.58,0)]),
+			PackedFloat32Array([.18,.18]),TIMBER,9,.30,false)
+		for x in [-.52,.52]:
+			gears.block(Vector3(x,0,0),.15,.79,.52,0,TIMBER,.023,.1,false)
+		_mesh(lever,gears,paint)
+		_mesh(lever,barrel,paint)
+		winch_mark = Mark.new()
+		winch_mark.attach(lever,1.38)
+		var bridgehead := _anchor("Old drawbridge gate",field.to_field(Vector2(1207,596.6)),.68)
+		var planks := Brush.new()
+		for i in 7:
+			planks.block(Vector3(-.93+float(i)*.31,.03,0),.27,1.67,.19,.0,TIMBER.lightened(.038*(i%3)),.025,.037,false)
+		for h in [.24,1.18]:
+			planks.block(Vector3(0,h,-.13),2.42,.13,.13,0,HEMP,.018,.0,false)
+		_mesh(bridgehead,planks,paint)
+		crossing_door = _blocker(bridgehead,Vector3(2.50,1.65,.32),Vector3.UP*.825)
+		crossing_door.collision_layer = 0
+		bridgehead.hide()
+	if field.optional or field.manifest.id in ["ossuary_hunt","high_bridge"]:
+		fire = _anchor("Night camp",Vector2.ZERO,0.)
+		var hearth := Brush.new()
+		for i in 9:
+			var angle := i*TAU/9.
+			hearth.block(Vector3(cos(angle)*.55,0,sin(angle)*.55),.31,.18,.24,angle,LIMESTONE,.05,.1,false)
+		_mesh(fire,hearth,_stone(LIMESTONE))
+		camp_flame = _flame(fire,1.25,1.23)
+		if field.optional:
+			side_mark = Mark.new()
+			side_mark.attach(fire,1.05)
+		if field.manifest.id == "wreck":
+			_ship()
+	if field.manifest.has("echo_origin"):
+		_rig_jaw_line()
+	_set_dressing()
+	_plant_landmarks()
+	_place_watch_relics()
+	if field.manifest.id=="high_bridge":
+		_bridge_guardians()
+
+# Paint the teammate's original landmark meshes at surveyed points on this terrain.
+func make_pickup(loot: Array) -> Dictionary:
+	var where: Vector2 = field.to_field(loot[0])
+	var pocket := _anchor("Salvage",where,where.angle())
+	if loot.size() > 4 and loot[4] == "upper_deck":
+		var road: AStar3D = field.stage.trail_guide.network
+		for id in road.get_point_ids():
+			var tread := road.get_point_position(id)
+			if Vector2(tread.x,tread.z).distance_squared_to(Vector2(pocket.position.x,pocket.position.z)) < 1.:
+				pocket.position.y = maxf(pocket.position.y,tread.y+.015)
+	var brush := Brush.new()
+	var form := str(loot[4]) if loot.size() > 4 else ""
+	var loose := form in ["loose_bone","loose_ember"]
+	if loose:
+		_loose_salvage(brush,form,maxi(loot[2],loot[3]))
+	elif form == "bow_part":
+		_crate(brush,Vector3.ZERO)
+		Devices.beam(brush,Vector3(-.42,.33,.13),Vector3(.34,.36,-.19),.085,Color("#737d77"))
+		brush.block(Vector3(.08,.31,.10),.17,.10,.35,-.42,Color("#b3a277"),.025,.0,false)
+	elif "骨" in loot[1]:
+		for j in 5:
+			var root := Vector3(sin(j*4.1)*.22,.065,cos(j*6.1)*.19)
+			var tip := root+Vector3(cos(j*2.2)*.29,.09,sin(j*2.2)*.33)
+			brush.smooth_tube(PackedVector3Array([root,root.lerp(tip,.3),tip]),
+				PackedFloat32Array([.043,.032,.054]),BONE.darkened(.085*j),7,.15,false)
+	else:
+		_crate(brush,Vector3.ZERO)
+		brush.block(Vector3(.26,.20,.09),.29,.073,.63,.36,TIMBER.lightened(.21),.06,.14,false)
+	_mesh(pocket,brush,paint)
+	var mark := Mark.new()
+	mark.attach(pocket,.51 if loose else .78,true)
+	return {"mark":mark,"node":pocket,"name":loot[1],"bone":loot[2],"embers":loot[3],"available":true,"point":where,"loose":loose}
+
+func _place_watch_relics() -> void:
+	const Sand := preload("res://scripts/model/Sandstone.gd")
+	const Keep := preload("res://scripts/model/RootKeep.gd")
+	const Wall := preload("res://scripts/model/Obsidian.gd")
+	if field.manifest.id not in ["sandstone","root_keep","obsidian_wall"]:
+		return
+	var model := preload("res://scripts/model/BattleModel.gd").new()
+	match field.manifest.id:
+		"sandstone":
+			Sand.sun_obelisk(model,Vector2.ZERO,0.,2.35,.24,Vector2(-.18,.14))
+			Sand.desert_banner(model,Vector2(-16,7),0.,1.32,.18)
+			_mount_relic(model,"驿道断日碑",Vector2(432,480),.32)
+			Sand.colossus_crest(model,Vector2.ZERO)
+			_mount_relic(model,"砂岩古冠",Vector2(390,493),-.38)
+		"root_keep":
+			Keep.marsh_cairn(model,Vector2.ZERO,.35)
+			_mount_relic(model,"水门界石",Vector2(1184,617),-.26)
+			model.stone(0,0,12,12,2.4,LIMESTONE)
+			model.stone(7,0,23,8,.16,TIMBER,0.,2.32)
+			Keep.hanging_lantern(model,Vector2(13,0),2.32,.50)
+			_mount_relic(model,"泊道悬灯",Vector2(1180,611),.72)
+		"obsidian_wall":
+			Wall.frost_monolith(model,Vector2.ZERO,2.15,.28)
+			_mount_relic(model,"北墙冰碑",Vector2(922,218),.32)
+			Wall.siege_banner(model,Vector2.ZERO,0.,1.72,.45)
+			Wall.siege_banner(model,Vector2(22,-9),0.,1.38,.30)
+			_mount_relic(model,"撤军霜旗",Vector2(925,228),-.40)
+	model.free()
+
+func _mount_relic(model: Node3D,title: String,point: Vector2,yaw: float) -> void:
+	var anchor := _anchor(title,field.to_field(point),yaw)
+	var surface := _mesh(anchor,model.mesh,paint)
+	surface.position = -model.at(0.,0.)
+	model.mesh = Brush.new()
+
+func _bridge_guardians() -> void:
+	var statues := preload("res://scripts/valley/ruins/vigil_effigy.glb")
+	for point: Vector2 in [Vector2(1123,408),Vector2(1120,434)]:
+		var bank := _anchor("Ancient guardian at the bridge",field.to_field(point),.73)
+		var plinth := Brush.new()
+		plinth.block(Vector3(0,-.18,0),1.8,.42,1.72,.0,LIMESTONE,.18,.09,false)
+		_mesh(bank,plinth,_stone(Color("#727b71")))
+		var guardian := statues.instantiate() as Node3D
+		guardian.position.y = .28
+		guardian.scale = Vector3.ONE*.66
+		bank.add_child(guardian)
+		for item: MeshInstance3D in guardian.find_children("*","MeshInstance3D",true,false):
+			item.set_meta("occlusion_opaque",true)
+		_blocker(bank,Vector3(1.45,2.5,1.39),Vector3.UP*1.25)
+
+func _wood_store(station: Node3D) -> void:
+	var foundation := ROOT+"north_bastion.glb"
+	if ResourceLoader.exists(foundation):
+		var remains := _import_model(station,foundation,Vector3(4.2,1.91,1.34))
+		remains.position.z -= .93
+	var lumber := Brush.new()
+	for x in [-1.70,1.70]:
+		for z in [-1.,1.]:
+			Devices.beam(lumber,Vector3(x,-.10,z),Vector3(x,2.35 if z>0. else 1.86,z),.16,TIMBER)
+		Devices.beam(lumber,Vector3(x,1.46,-1.05),Vector3(x,2.19,1.0),.15,TIMBER)
+	for panel in 13:
+		var x := -1.79+.284*panel
+		if panel in [2,3,4]:
+			continue
+		lumber.block(Vector3(x,1.8,.06),.27,.073,2.67,.011*sin(panel),
+			Color("#686d69").lightened(.18+.05*sin(panel*4.3)),.025,0,false)
+	for stack in 24:
+		var x := -1.57+.14*float(stack%8)
+		var y := .13+.15*floorf(float(stack)/8.)
+		lumber.tube(PackedVector3Array([Vector3(x,y,.02),Vector3(x+.057,y,-.69)]),
+			PackedFloat32Array([.072,.061]),TIMBER.lightened(.05+float(stack%4)*.10),7,.17,false)
+	_crate(lumber,Vector3(1.05,.01,-.26))
+	_mesh(station,lumber,paint)
+	_blocker(station,Vector3(3.7,1.6,.44),Vector3(0,.76,-1.05))
+
+# Pin the repaired rope to a vertex on the actual tilted skull scan.
+func _rig_jaw_line() -> void:
+	var post: Node3D = sites[0].anchor
+	var skull: Node3D = field.stage.find_child("TripoCrownedCranium",true,false)
+	var fairlead := Vector3(0,.73,0)
+	var target := post.to_global(fairlead+Vector3.UP*1.5)
+	var closest := INF
+	var pin := Vector3.ZERO
+	for surface: MeshInstance3D in skull.find_children("*","MeshInstance3D",true,false):
+		for i in surface.mesh.get_surface_count():
+			var points: PackedVector3Array = surface.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+			for j in range(0,points.size(),4):
+				var point := surface.to_global(points[j])
+				if point.y < post.global_position.y+.95:
+					continue
+				var distance := point.distance_squared_to(target)
+				if distance < closest:
+					closest = distance
+					pin = post.to_local(point)
+	if not is_finite(closest):
+		return
+	var gear := Brush.new()
+	for side: float in [-.10,.10]:
+		var offset := Vector3(side,0,side*.44)
+		var mid := fairlead.lerp(pin,.47)+Vector3.DOWN*.20
+		gear.smooth_tube(PackedVector3Array([fairlead+offset,mid+offset,pin+offset]),
+			PackedFloat32Array([.035,.032,.035]),HEMP.lightened(.22),7,.25)
+	var clapper := pin+Vector3.DOWN*.62
+	Devices.beam(gear,pin,clapper,.05,HEMP)
+	gear.smooth_tube(PackedVector3Array([clapper+Vector3.LEFT*.27,clapper,clapper+Vector3.RIGHT*.27]),
+		PackedFloat32Array([.14,.10,.13]),BONE,9,.2)
+	jaw_line = _mesh(post,gear,paint)
+	jaw_line.name = "颌骨鸣索与骨槌"
+	jaw_line.hide()
+
+func _set_dressing() -> void:
+	var bone_camp: bool = field.manifest.id == "fallen_king"
+	var waypoints: Array = [
+		Vector2(-6.6,-8.2),Vector2(6.3,5.1),Vector2(8.4,-4.7),Vector2(-8.8,3.9)
+	]
+	for i in waypoints.size():
+		var target: Vector2 = waypoints[i]*field.UNITS
+		var floor: Vector3 = field.floor_at(target)
+		if ROAD.verge_distance(Vector2(floor.x,floor.z)) < 1.05:
+			continue
+		var spot := _anchor("Abandoned sentry camp",target,i*1.28)
+		var salvage := Brush.new()
+		if i%2 == 0:
+			salvage.block(Vector3(-.34,.02,.12),.81,.07,.14,.69,TIMBER.darkened(.23),.03,.12,false)
+			salvage.block(Vector3(-.18,-.01,-.19),.52,.08,.12,-.28,TIMBER.darkened(.35),.025,.03,false)
+			salvage.block(Vector3(.53,-.05,.08),.33,.45,.68,.76,TIMBER,.06,.18,false)
+			salvage.tube(PackedVector3Array([Vector3(.42,.10,-.34),Vector3(.38,1.77,-.44)]),
+				PackedFloat32Array([.066,.038]),TIMBER,7,.53,false)
+			var sail := Color("#796438") if bone_camp else Color("#734b43")
+			salvage.quad(Vector3(.40,1.75,-.43),Vector3(.82,1.59,-.47),Vector3(.73,1.23,-.50),
+				Vector3(.41,1.32,-.44),sail)
+			salvage.quad(Vector3(.41,1.32,-.44),Vector3(.73,1.23,-.50),Vector3(.82,1.59,-.47),Vector3(.40,1.75,-.43),sail.darkened(.2))
+			_mesh(spot,salvage,paint)
+		else:
+			for j in 7:
+				var dx := float(j)*.52-1.48
+				salvage.block(Vector3(dx,-.09,sin(j*.46)*.47),.58,.27+.24*float(j%4),.72,i*.15,LIMESTONE,.10,sin(j)*.13,false)
+			_mesh(spot,salvage,_stone(CAMP_TINT[field.biome]))
+
+func _ship() -> void:
+	var keel := _anchor("Wreck of the watchers supply boat",field.to_field(Vector2(480,901)),.72)
+	var ship_path := ROOT+"supply_wreck.glb"
+	if ResourceLoader.exists(ship_path):
+		var hull := _import_model(keel,ship_path,Vector3(8.4,3.15,3.7))
+		hull.rotation.y = PI*.5
+		hull.rotation.z = .12
+		hull.position.y -= .29
+		for strake in [-1.36,1.36]:
+			_blocker(keel,Vector3(.34,1.02,5.),Vector3(strake,.47,0))
+		return
+	var ribs := Brush.new()
+	for i in 12:
+		var z := (float(i)-5.5)*.72
+		var belly := 1.7*pow(maxf(.1,1.-absf(z)/4.8),.58)
+		for sign_value in [-1.,1.]:
+			var rib := PackedVector3Array([Vector3(0,-.32,z),Vector3(sign_value*belly*.64,.02,z),
+				Vector3(sign_value*belly*.93,.32,z),Vector3(sign_value*belly,1.11,z)])
+			ribs.smooth_tube(rib,PackedFloat32Array([.085,.084,.074,.052]),TIMBER.lightened(.19),6,.53,false)
+			if (i >= 3 and i <= 6 and sign_value == 1.) or i == 0:
+				continue
+			for board in 4:
+				var next := minf(1.6,belly+.15)
+				var lift := .04+.254*board
+				ribs.block(Vector3(sign_value*(next-.35*(1.-lift)),lift,z),.22,.255,.77,
+					-sign_value*.088*z,TIMBER.lightened(.02+.05*sin(i*7.9+board)),.038,.09,false)
+	ribs.tube(PackedVector3Array([Vector3(0,.05,-1.),Vector3(-.7,1.35,.24),Vector3(-2.5,1.82,2.6)]),
+		PackedFloat32Array([.16,.139,.072]),TIMBER,9,.1,false)
+	_mesh(keel,ribs,paint)
+
+func _plant_landmarks() -> void:
+	var borders: Dictionary = {
+		"fallen_king": [Vector2(366,837),Vector2(437,801),Vector2(353,773),Vector2(344,760)],
+		"sandstone": [Vector2(432,496),Vector2(450,484),Vector2(390,501)],
+		"root_keep": [Vector2(1162,636),Vector2(1150,641),Vector2(1185,651)],
+		"obsidian_wall": [Vector2(886,233),Vector2(947,223),Vector2(936,185),Vector2(949,245)],
+		"wreck": [Vector2(475,927),Vector2(450,923),Vector2(443,891)],
+		"wood_outpost": [Vector2(397,124),Vector2(408,142),Vector2(416,155)],
+		"ossuary_hunt": [Vector2(344,780),Vector2(350,827),Vector2(305,798)],
+		"high_bridge": [Vector2(1124,448),Vector2(1146,414),Vector2(1135,399)],
+		"snow_stele": [Vector2(1103,103),Vector2(1116,130),Vector2(1137,123)]
+	}
+	var snow: bool = field.biome==3
+	var file := ROOT+("snow_spruce.glb" if snow else "road_oak.glb")
+	if not ResourceLoader.exists(file):
+		return
+	var marks: Array = borders[field.manifest.id]
+	for index in marks.size():
+		var at: Vector2 = field.to_field(marks[index])
+		var surface: Vector3 = field.floor_at(at)
+		if ROAD.verge_distance(Vector2(surface.x,surface.z)) < 1.35 or River.depth_at(surface)>.10:
+			continue
+		var tree := _anchor("Roadside tree %d" % (index+1),at,float(index)*1.79-.64)
+		var factor := .74+.10*index
+		var crown: Vector3 = Vector3(3.1,6.8,3.5) if snow else Vector3(6.4,7.25,6.5)
+		_import_model(tree,file,crown*factor,true)
+		var stump := CylinderShape3D.new()
+		stump.radius = .35*factor
+		stump.height = 2.2*factor
+		var trunk := StaticBody3D.new()
+		tree.add_child(trunk)
+		var fixture := CollisionShape3D.new()
+		fixture.position.y = stump.height*.5
+		fixture.shape = stump
+		trunk.add_child(fixture)
+
+func set_activity(is_open: bool,can_interact: bool) -> void:
+	opened = is_open
+	usable = can_interact
+	if camp_flame:
+		camp_flame.visible = opened and field.fire_hp > 0.
+	for pickup in caches:
+		var available: bool = usable and not field.night and pickup.available
+		pickup.node.visible = available
+		var distance: float = field.player.distance_squared_to(pickup.point)
+		var sign_near: bool = not pickup.loose or distance < (field.UNITS * 6.) ** 2
+		pickup.mark.show_at(available and distance < (field.UNITS * 18.) ** 2,distance < 86. ** 2,sign_near)
+	var teach_fence: bool = field.manifest.id == "fallen_king" and field.run.cycle == 1 and not field.night and field.combat.towers[0].level == 0
+	for i in sites.size():
+		var slot = field.combat.towers[i]
+		var serviceable: bool = (field.night and i == 0 and jaw_line != null and slot.level > 0 or not field.night and (slot.level < 3 or slot.health <= 0.)
+			or field.night and (field.combat.slot_hint(i,true).begins_with("E") or
+			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
+		var distance: float = field.player.distance_squared_to(slot.position)
+		sites[i].mark.show_at(usable and serviceable and distance < (field.UNITS * 13.) ** 2,
+			distance < 86. ** 2,distance < (field.UNITS * 7.) ** 2 and (not teach_fence or i == 0 or distance < 86. ** 2))
+	if winch_mark:
+		var distance: float = field.player.distance_squared_to(field.to_field(field.manifest.lever))
+		winch_mark.show_at(usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
+
+func sync(shadowed_lamps := true) -> void:
+	for i in sites.size():
+		var placement: Dictionary = sites[i]
+		var slot = field.combat.towers[i]
+		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
+		var rank: int = slot.level if working else 0
+		if i == 0 and jaw_line:
+			jaw_line.visible = working
+		if placement.model != rank:
+			placement.model = rank
+			var mesh := Brush.new()
+			if rank > 0:
+				if slot.site_trait in ["capstan","kiln","alarm","sluice"]:
+					Devices.build_machine(mesh,slot.site_trait,rank,field.biome)
+				else:
+					match slot.kind:
+						"ballista": fittings.bow(mesh,rank)
+						"brazier": fittings.brazier(mesh,rank)
+						"barricade": _rail(mesh,rank)
+						"oil": fittings.oil_bed(mesh,rank)
+			placement.equipment.mesh = _solid_mesh(mesh)
+		if placement.collider:
+			var occupied: bool = field.player.distance_squared_to(slot.position) < 29. ** 2
+			placement.collider.collision_layer = 1 if working and not occupied else 0
+		var lit: bool = working and ((slot.kind=="brazier" and slot.lit and slot.site_trait!="alarm") or slot.burn>0. or slot.signal_glow>0.)
+		placement.lamp.visible = lit
+		placement.flame.visible = lit
+		if lit:
+			placement.lamp.omni_range = 6.3 if slot.level > 1 else 4.3
+			placement.lamp.light_energy = 2.6+.19*sin(field.clock*9.+i)
+			placement.lamp.shadow_enabled = shadowed_lamps and field.night and field.player.distance_squared_to(slot.position) < 438. ** 2
+		if working and slot.kind=="ballista":
+			var angle: float = atan2(slot.look.x,slot.look.y)-placement.anchor.rotation.y
+			placement.equipment.rotation.y = lerp_angle(placement.equipment.rotation.y,angle,.21)
+			placement.equipment.position.y = float(field.manifest.sites[i][7])+.04-minf(.08,slot.flash*.39)
+	for index in crystal_meshes.size():
+		crystal_meshes[index].visible = field.crystals[index].hp > 0.
+	if lever:
+		lever.get_child(1).rotation.x = -.8 if field.detour_open else .25
+		crossing_door.get_parent().visible = field.detour_open
+		crossing_door.collision_layer = int(field.detour_open)
+
+func _rail(brush: RefCounted,rank: int) -> void:
+	var main := BONE if field.biome==0 else TIMBER.lightened(.16)
+	for j in 7:
+		var x := (float(j)-3.)*.23
+		var top := .61+float(rank)*.12+.12*sin(j*4.4)
+		brush.smooth_tube(PackedVector3Array([Vector3(x,.03,0),Vector3(x,.36,.013*sin(j)),Vector3(x+.06*sin(j),top,-.10)]),
+			PackedFloat32Array([.065,.061,.023]),main.darkened(.04*(j%4)),7,.44,false)
+	for level in range(2):
+		brush.block(Vector3(0,.32+.26*level,.056),1.76,.077,.11,.0,HEMP,.023,0,false)
+	if rank>1:
+		for edge in [-.72,.72]:
+			brush.tube(PackedVector3Array([Vector3(edge,.05,.47),Vector3(edge,.66,.048)]),
+				PackedFloat32Array([.057,.044]),TIMBER,6,.12,false)
+
+func _round_tower(mesh: RefCounted,height: float,id: String) -> void:
+	var layers := ceili(height/.35)
+	var leave := [5,6] if id!="wall_bow" else [2,3]
+	for layer in layers+2:
+		var radius := lerpf(1.49,1.40,float(layer)/float(layers+1))
+		var crown := layer >= layers
+		for i in 14:
+			if crown and (i%4==1 or i in leave):
+				continue
+			if i in leave and layer<5:
+				continue
+			var a := (i+float(layer%2)*.48)*TAU/14.
+			if layer in [6,7] and i in [1,8,11]:
+				continue
+			var h := height/float(layers)
+			var pos := Vector3(cos(a)*radius,layer*h,sin(a)*radius)
+			mesh.block(pos,TAU*radius/14.-.026,h*(.82 if crown else 1.05),
+				.44 if layer>0 else .57,PI*.5-a,LIMESTONE.lightened(sin(i*21.+layer)*.09),.087,.06*sin(i+layer),false)
+	mesh.block(Vector3(0,height-.16,0),2.66,.18,2.13,.0,LIMESTONE,.17,.013,false)
+	for i in 3:
+		mesh.block(Vector3(-1.38+.17*i,i*.17,1.44+.28*(2-i)),.81,.18,.39,.0,LIMESTONE,.065,.02,false)
+
+func _tower_skin(id: String) -> String:
+	match id:
+		"round_tower": return ROOT+"watch_tower.glb"
+		"cut_bow": return ROOT+"sandstone_gate.glb"
+	return ""
+
+func _import_model(parent: Node3D,file: String,extent: Vector3,is_tree := false) -> Node3D:
+	var prop := (load(file) as PackedScene).instantiate() as Node3D
+	parent.add_child(prop)
+	var bounds := AABB()
+	for source: MeshInstance3D in prop.find_children("*","MeshInstance3D",true,false):
+		bounds = bounds.merge(prop.global_transform.affine_inverse()*source.global_transform*source.get_aabb())
+		source.set_meta("occlusion_opaque",true)
+		if is_tree and source.mesh.get_surface_count() == 1:
+			if not woodland_meshes.has(file):
+				woodland_meshes[file] = _separate_crown(source.mesh)
+			var slices: Array = woodland_meshes[file]
+			var canopy := MeshInstance3D.new()
+			canopy.name = "Overhanging crown"
+			canopy.mesh = slices[1]
+			canopy.transform = source.transform
+			canopy.set_meta("foliage_crown",true)
+			source.mesh = slices[0]
+			source.get_parent().add_child(canopy)
+	if bounds.has_volume():
+		prop.scale = extent/bounds.size
+		prop.position = Vector3(-bounds.get_center().x,-bounds.position.y,-bounds.get_center().z)*prop.scale
+	return prop
+
+func _separate_crown(original: Mesh) -> Array[ArrayMesh]:
+	var arrays := original.surface_get_arrays(0)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var lower := PackedInt32Array()
+	var crown := PackedInt32Array()
+	var cut := original.get_aabb().position.y + original.get_aabb().size.y*.26
+	for i in range(0,indices.size(),3):
+		var a := indices[i]
+		var b := indices[i+1]
+		var c := indices[i+2]
+		if minf(points[a].y,minf(points[b].y,points[c].y)) > cut:
+			crown.append_array(PackedInt32Array([a,b,c]))
+		else:
+			lower.append_array(PackedInt32Array([a,b,c]))
+	var paint_layer := original.surface_get_material(0)
+	var pieces: Array[ArrayMesh] = []
+	for slice: PackedInt32Array in [lower,crown]:
+		var piece := ArrayMesh.new()
+		arrays[Mesh.ARRAY_INDEX] = slice
+		piece.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		piece.surface_set_material(0,paint_layer)
+		pieces.append(piece)
+	return pieces
+
+func _anchor(id: String,at: Vector2,yaw: float) -> Node3D:
+	var node := Node3D.new()
+	node.name = id
+	node.position = field.floor_at(at)-Vector3.UP*.06
+	node.rotation.y = yaw
+	add_child(node)
+	return node
+
+func _loose_salvage(brush: RefCounted, form: String, count: int) -> void:
+	for i in count:
+		var offset := Vector3(.02,.0,.0) if count == 1 else Vector3(-.11+.14*i,.0,.15*(i%2))
+		if form == "loose_bone":
+			var axis := Vector3(cos(.55+i*1.3),.0,sin(.55+i*1.3))
+			var mid := offset+Vector3.UP*(.15+.036*i)
+			var points := PackedVector3Array([mid-axis*.29,mid-axis*.23,mid-axis*.12,mid+axis*.12,mid+axis*.24,mid+axis*.29])
+			points[2].y += .029
+			points[3].y += .019
+			brush.smooth_tube(points,PackedFloat32Array([.055,.099,.055,.052,.092,.053]),BONE.lightened(.12),8,.08,false)
+		else:
+			var yaw := .6+i*1.4
+			brush.block(offset+Vector3(0,.09,0),.26,.15,.19,yaw,Color("#594841"),.04,.07,false)
+			brush.block(offset+Vector3(0,.215,0),.19,.034,.075,yaw,Color("#f1a24b"),.02,.04,false)
+
+func _crate(brush: RefCounted,at: Vector3) -> void:
+	for i in 3:
+		brush.block(at+Vector3(-.19+.19*i,.06,0),.173,.262,.45,0,TIMBER.darkened(.061*i),.035,.033,false)
+	for x in [-.24,.22]:
+		brush.block(at+Vector3(x,.286,0),.046,.075,.51,.08,HEMP,.016,.034,false)
+
+func _solid_mesh(brush: RefCounted) -> ArrayMesh:
+	var source: ArrayMesh = brush.build()
+	if source.get_surface_count() == 0:
+		return source
+	var arrays := source.surface_get_arrays(0)
+	var indices := PackedInt32Array()
+	indices.resize(brush.vertices.size())
+	for i in range(0,indices.size(),3):
+		indices[i] = i
+		indices[i+1] = i+2
+		indices[i+2] = i+1
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return result
+
+func _mesh(parent: Node3D,brush: RefCounted,material: Material) -> MeshInstance3D:
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = _solid_mesh(brush)
+	mesh.material_override = material
+	mesh.set_meta("occlusion_opaque",true)
+	parent.add_child(mesh)
+	return mesh
+
+func _stone(tint: Color) -> ShaderMaterial:
+	var pigment := ShaderMaterial.new()
+	pigment.shader = CutStone
+	pigment.set_shader_parameter("dry_stone",tint)
+	pigment.set_shader_parameter("wet_stone",tint.darkened(.35))
+	pigment.set_shader_parameter("moss",tint.lerp(Color("#62784b"),.53))
+	pigment.set_shader_parameter("mineral_map",preload("res://scripts/valley/crossings/rock_face_03_diff.jpg"))
+	pigment.set_shader_parameter("mineral_normal",preload("res://scripts/valley/crossings/rock_face_03_nor_gl.jpg"))
+	return pigment
+
+func _blocker(parent: Node3D,dimensions: Vector3,at: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	parent.add_child(body)
+	var collision_shape := CollisionShape3D.new()
+	var form := BoxShape3D.new()
+	form.size = dimensions
+	collision_shape.shape = form
+	collision_shape.position = at
+	body.add_child(collision_shape)
+	return body
+
+func _flame(parent: Node3D,width: float,height: float) -> MeshInstance3D:
+	var paint_layer := ShaderMaterial.new()
+	paint_layer.shader = Flame
+	var card := QuadMesh.new()
+	card.size = Vector2(width,height)
+	card.center_offset.y = height*.5
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = card
+	mesh.material_override = paint_layer
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh.set_meta("occlusion_opaque",true)
+	parent.add_child(mesh)
+	return mesh

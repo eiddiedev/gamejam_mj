@@ -43,8 +43,10 @@ var canal_paint: ShaderMaterial
 var air: Environment
 var bridges: Array[Node3D] = []
 var crystal_nodes: Array[Node3D] = []
+var in_shared_world := false
 
-func build_region(region: int) -> void:
+func build_region(region: int, shared_world := false) -> void:
+	in_shared_world = shared_world
 	random.seed = 57429 + region * 374
 	layout = MapData.MAPS[region].duplicate()
 	var anchor_points: Array = []
@@ -82,24 +84,25 @@ func build_region(region: int) -> void:
 	contour = null
 
 func make_camera() -> void:
-	var environment := WorldEnvironment.new()
 	air = Environment.new()
 	air.background_mode = Environment.BG_COLOR
 	air.background_color = palette[1].darkened(0.49)
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	air.ambient_light_color = Color("#b7c9cb")
 	air.ambient_light_energy = 0.72
-	environment.environment = air
-	add_child(environment)
-	moon = DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-53, -32, 0)
-	moon.light_color = Color("#e5ebd5")
-	moon.light_energy = 0.44
-	moon.shadow_enabled = true
-	moon.shadow_blur = 1.8
-	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	moon.directional_shadow_max_distance = 50.0
-	add_child(moon)
+	if not in_shared_world:
+		var environment := WorldEnvironment.new()
+		environment.environment = air
+		add_child(environment)
+		moon = DirectionalLight3D.new()
+		moon.rotation_degrees = Vector3(-53, -32, 0)
+		moon.light_color = Color("#e5ebd5")
+		moon.light_energy = 0.44
+		moon.shadow_enabled = true
+		moon.shadow_blur = 1.8
+		moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		moon.directional_shadow_max_distance = 50.0
+		add_child(moon)
 	hearth_light = OmniLight3D.new()
 	var pair: Array = layout["fire"]
 	hearth_light.position = at(pair[0],pair[1],0.93)
@@ -125,23 +128,26 @@ func make_camera() -> void:
 	camera.size = MapData.SIZE.y / PIXELS
 	camera.near = 0.1
 	camera.far = 85.0
+	if in_shared_world:
+		camera.environment = air
 	add_child(camera)
 	camera.position = Vector3(0.0, sin(PITCH) * 29.0, cos(PITCH) * 29.0)
-	camera.look_at(Vector3.ZERO)
+	camera.look_at(to_global(Vector3.ZERO))
 	camera.make_current()
 	material = ShaderMaterial.new()
 	material.shader = PAINT
-	var screen := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2, 2)
-	screen.mesh = quad
-	screen.extra_cull_margin = 100.0
 	stroke = ShaderMaterial.new()
 	stroke.shader = EDGES
 	stroke.render_priority = 85
 	stroke.set_shader_parameter("air_pigment", palette[1].lightened(0.10))
-	screen.material_override = stroke
-	camera.add_child(screen)
+	if not in_shared_world:
+		var screen := MeshInstance3D.new()
+		var quad := QuadMesh.new()
+		quad.size = Vector2(2, 2)
+		screen.mesh = quad
+		screen.extra_cull_margin = 100.0
+		screen.material_override = stroke
+		camera.add_child(screen)
 
 func animate(clock: float, bridge_closed: int, crystals: Array[Dictionary]) -> void:
 	material.set_shader_parameter("seconds", clock)
@@ -173,8 +179,9 @@ func paint_textured_prop(prop: Node3D, tint := Color.WHITE) -> void:
 			surface.set_surface_override_material(index, brush)
 
 func relight(night: bool, fuel: float, clock: float) -> void:
-	moon.light_color = Color("#91aed1") if night else Color("#dde9e2")
-	moon.light_energy = 0.32 if night else 0.49
+	if moon != null:
+		moon.light_color = Color("#91aed1") if night else Color("#dde9e2")
+		moon.light_energy = 0.32 if night else 0.49
 	air.ambient_light_color = Color("#b0c7d4") if night else Color("#c5d3cc")
 	air.ambient_light_energy = 0.61 if night else 0.77
 	var flicker := 0.97 + sin(clock * 9.5) * 0.066 + sin(clock * 21.6) * 0.028
@@ -194,7 +201,7 @@ func lantern(point: Vector2, direction: Vector2, active: bool, night: bool, radi
 	carry_lamp.visible = active
 	if active:
 		var ahead := point + (direction if direction.length_squared() > 0.005 else Vector2.RIGHT) * 136.0
-		var target := screen_floor(ahead, 0.01)
+		var target := to_global(screen_floor(ahead, 0.01))
 		var center := mount.to_global(Vector3(0.0, -0.15, 0.0))
 		carry_lamp.global_position = center + center.direction_to(target) * 0.15
 		carry_lamp.look_at(target)

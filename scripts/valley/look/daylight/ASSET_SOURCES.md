@@ -1,0 +1,1 @@
+河谷天空取自 Jenelle van Heerden 拍摄、Greg Zaal 处理的 Kloofendal 28d Misty (Pure Sky)，使用 Poly Haven 的 1K HDR 全景。世界西北侧的太阳方位与实测光盘对齐，天空略作冷色校正，光盘亮度单独限制，直射和阴影由场景日光生成。[原始 HDRI](https://polyhaven.com/a/kloofendal_28d_misty_puresky) · [CC0 授权](https://polyhaven.com/license)

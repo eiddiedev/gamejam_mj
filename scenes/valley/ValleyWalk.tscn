@@ -1,0 +1,32 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/valley/ValleyWalk.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/RiverTerrain.scn" id="2"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/RiverCrossings.scn" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/FallenKing.scn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/WatchRuins.scn" id="5"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/RootKeepAndGroves.scn" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/ValleyUnderstory.scn" id="7"]
+
+[ext_resource type="PackedScene" path="res://scenes/valley/groundwork/ValleyDaylight.scn" id="8"]
+
+[node name="RiverValley" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Daylight" parent="." instance=ExtResource("8")]
+
+[node name="RiverValleyTerrain" parent="." instance=ExtResource("2")]
+
+[node name="RiverAndCrossings" parent="." instance=ExtResource("3")]
+
+[node name="ValleyLandmarks" type="Node3D" parent="."]
+
+[node name="BuriedGiant" parent="ValleyLandmarks" instance=ExtResource("4")]
+
+[node name="Fortifications" parent="ValleyLandmarks" instance=ExtResource("5")]
+
+[node name="RootKeep" parent="ValleyLandmarks" instance=ExtResource("6")]
+
+[node name="ValleyEcology" parent="ValleyLandmarks" instance=ExtResource("7")]
+
+[node name="PlacedScenery" type="Node3D" parent="ValleyLandmarks"]

@@ -51,7 +51,7 @@ func handle_unhandled_input(event: InputEvent) -> void:
 			KEY_F:
 				battle.lantern_on = not battle.lantern_on and battle.oil > 0.0
 			KEY_ENTER:
-				battle.start_night()
+				battle.request_night()
 			KEY_SHIFT:
 				battle.combat.dash()
 			KEY_SPACE, KEY_J:
