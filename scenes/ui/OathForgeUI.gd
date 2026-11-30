@@ -2,8 +2,10 @@ extends Control
 
 signal chosen(id: String)
 
+const Atlas = preload("res://scripts/campaign/AtlasUI.gd")
 const FONT = preload("res://typeface.tres")
 const HEADING = preload("res://heading.tres")
+const DISPLAY = preload("res://display.tres")
 const SILVER := Color("#c9d0c8")
 const AMBER := Color("#e1ac68")
 const SUN := Color("#ffcc76")
@@ -39,7 +41,7 @@ func _ready() -> void:
 	frame.draw.connect(paint_background)
 	add_child(frame)
 	resized.connect(frame.queue_redraw)
-	put_text(frame, "改字铸誓", Rect2(310, 88, 660, 79), 59, PAPER, true, true)
+	put_text(frame, "改字铸誓", Rect2(310, 82, 660, 88), 64, PAPER, true, true, true)
 	instructions = put_text(frame, "选择石碑，重刻发光的字母 · Tab 切换 · Enter 确认",
 		Rect2(293, 177, 694, 25), 17, SOFT, true)
 	offer_layer = Control.new()
@@ -167,7 +169,7 @@ func update_tools() -> void:
 		choices.append(commit)
 		preferred = commit
 	if reroll_available:
-		var reroll := make_button(tool_layer, "刷新候选 · 30 余烬", Rect2(1024, 703, 206, 48), reroll_oaths)
+		var reroll := make_button(tool_layer, "刷新候选 · 30 余烬", Rect2(1024, 703, 206, 48), reroll_oaths, SOFT)
 		reroll.disabled = run.embers < REROLL_COST or run.oaths.size() >= OathDatabase.OATHS.size() - 3
 		reroll.tooltip_text = "余烬 %d" % run.embers
 		if not reroll.disabled:
@@ -213,8 +215,8 @@ func apply_letter(letter: String) -> void:
 	for stone_button in stone_buttons:
 		stone_button.focus_mode = Control.FOCUS_NONE
 	clear_layer(tool_layer)
-	put_text(tool_layer, "誓言已成  /  %s" % result, Rect2(265, 623, 750, 57), 30,
-		rarity_color(oath["rarity"]), true, true)
+	put_text(tool_layer, "誓言已成  /  %s" % result, Rect2(265, 623, 750, 57), 34,
+		rarity_color(oath["rarity"]), true, true, true)
 	for i in slabs.size():
 		if i != selected:
 			create_tween().tween_property(slabs[i], "modulate", Color(0.51, 0.57, 0.56), 0.25)
@@ -227,9 +229,10 @@ func apply_letter(letter: String) -> void:
 	stamp.tween_property(rune, "scale", Vector2(1.22, 1.22), 0.12)
 	stamp.tween_property(rune, "scale", Vector2.ONE, 0.33).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	cast_sparks(rune.global_position + rune.size * 0.50, rarity_color(oath["rarity"]))
-	forge_sound.stream = cast_chime()
-	forge_sound.volume_db = -10.0
-	forge_sound.play()
+	if RunState.sfx_volume > 0.001:
+		forge_sound.stream = cast_chime()
+		forge_sound.volume_db = -10.0 + RunState.sfx_gain_db()
+		forge_sound.play()
 	await get_tree().create_timer(0.90).timeout
 	chosen.emit(id)
 
@@ -473,7 +476,7 @@ func rarity_name(rarity: String) -> String:
 			return "普通 · 白银铭文"
 
 func put_text(parent: Control, words: String, rect: Rect2, pixels: int, ink: Color,
-		centered := false, heading := false) -> Label:
+		centered := false, heading := false, display := false) -> Label:
 	var line := Label.new()
 	line.position = rect.position
 	line.size = rect.size
@@ -481,9 +484,12 @@ func put_text(parent: Control, words: String, rect: Rect2, pixels: int, ink: Col
 	line.text = words
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if centered else HORIZONTAL_ALIGNMENT_LEFT
 	line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	line.add_theme_font_override("font", HEADING if heading else FONT)
+	line.add_theme_font_override("font", DISPLAY if display else (HEADING if heading else FONT))
 	line.add_theme_font_size_override("font_size", pixels)
 	line.add_theme_color_override("font_color", ink)
+	if heading or display:
+		line.add_theme_color_override("font_shadow_color", Color("#060b0cc8"))
+		line.add_theme_constant_override("shadow_offset_y", 2)
 	parent.add_child(line)
 	return line
 
@@ -494,18 +500,21 @@ func make_button(parent: Control, words: String, rect: Rect2, action: Callable, 
 	control.size = rect.size
 	control.text = words
 	control.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	control.add_theme_font_override("font", HEADING if rune else FONT)
+	control.add_theme_font_override("font", HEADING)
 	control.add_theme_font_size_override("font_size", 35 if rune else 19)
-	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var plate := StyleBoxFlat.new()
-		plate.bg_color = Color.TRANSPARENT if rune else Color("#473d2f") if state in ["hover", "pressed"] else Color("#322e25")
-		plate.border_color = tint if state in ["hover", "focus", "pressed"] else tint.darkened(0.37)
-		plate.set_border_width_all(0 if rune and state != "focus" else 1)
-		plate.set_corner_radius_all(2 if rune else 4)
-		control.add_theme_stylebox_override(state, plate)
-	for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		control.add_theme_color_override(role, tint)
-	control.add_theme_color_override("font_disabled_color", tint.darkened(0.32))
+	if rune:
+		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var plate := StyleBoxFlat.new()
+			plate.bg_color = Color.TRANSPARENT
+			plate.border_color = tint if state in ["hover", "focus", "pressed"] else tint.darkened(0.37)
+			plate.set_border_width_all(0 if state != "focus" else 1)
+			plate.set_corner_radius_all(2)
+			control.add_theme_stylebox_override(state, plate)
+		for role in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+			control.add_theme_color_override(role, tint)
+		control.add_theme_color_override("font_disabled_color", tint.darkened(0.32))
+	else:
+		Atlas.dress(control, tint != SOFT, 19)
 	control.pressed.connect(action)
 	parent.add_child(control)
 	return control

@@ -1,12 +1,17 @@
 extends RefCounted
 
 const HEADER = preload("res://heading.tres")
+const DISPLAY = preload("res://display.tres")
 const BODY = preload("res://typeface.tres")
+const InkPlate = preload("res://scripts/campaign/InkPlate.gd")
 const GOLD := Color("#e4be82")
 const CREAM := Color("#f0e6cd")
 const MUTED := Color("#bdc4b5")
 const EDGE := Color("#5d6453")
 const PANEL := Color("#111c1b")
+const INK := Color("#1c150c")
+
+static var grabber_cache: Dictionary = {}
 
 static func fill(parent: Control, rect: Rect2, color: Color) -> ColorRect:
 	var result := ColorRect.new()
@@ -27,16 +32,16 @@ static func panel(parent: Control, rect: Rect2, color: Color, border: Color = ED
 	return result
 
 static func label(parent: Control, text: String, rect: Rect2, points: int,
-		color: Color = CREAM, heading := false) -> Label:
+		color: Color = CREAM, heading := false, display := false) -> Label:
 	var result := Label.new()
 	result.text = text
 	result.position = rect.position
 	result.size = rect.size
 	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	result.add_theme_font_override("font", HEADER if heading else BODY)
+	result.add_theme_font_override("font", DISPLAY if display else (HEADER if heading else BODY))
 	result.add_theme_font_size_override("font_size", points)
 	result.add_theme_color_override("font_color", color)
-	if heading:
+	if heading or display:
 		result.add_theme_color_override("font_shadow_color", Color("#060c0cd0"))
 		result.add_theme_constant_override("shadow_offset_y", 2)
 	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -50,21 +55,92 @@ static func button(parent: Control, text: String, rect: Rect2, callback: Callabl
 	result.position = rect.position
 	result.size = rect.size
 	result.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	result.add_theme_font_override("font", HEADER if primary else BODY)
-	result.add_theme_font_size_override("font_size", points)
-	result.add_theme_color_override("font_color", Color("#1b150d") if primary else CREAM)
-	result.add_theme_color_override("font_hover_color", Color("#161009") if primary else Color.WHITE)
-	result.add_theme_color_override("font_pressed_color", Color("#161009") if primary else CREAM)
-	result.add_theme_color_override("font_focus_color", Color("#1b150d") if primary else CREAM)
-	result.add_theme_color_override("font_disabled_color", Color("#6a746c"))
-	result.add_theme_stylebox_override("normal", box(Color("#dfb36a") if primary else Color("#1c2b29"), Color("#f2d08f") if primary else EDGE))
-	result.add_theme_stylebox_override("hover", box(Color("#ecc782") if primary else Color("#283c38"), GOLD))
-	result.add_theme_stylebox_override("pressed", box(Color("#c49650") if primary else Color("#182423"), GOLD))
-	result.add_theme_stylebox_override("disabled", box(Color("#1d2624"), Color("#3c4842")))
-	result.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, Color("#fff0ca")))
+	dress(result, primary, points)
 	result.pressed.connect(callback)
 	parent.add_child(result)
 	return result
+
+## Applies the shared ink-plate look. Call after text and size are set.
+static func dress(node: Button, primary: bool, points: int) -> void:
+	node.add_theme_font_override("font", HEADER)
+	node.add_theme_font_size_override("font_size", points)
+	var ink := INK if primary else CREAM
+	node.add_theme_color_override("font_color", ink)
+	node.add_theme_color_override("font_hover_color", Color("#120d07") if primary else Color.WHITE)
+	node.add_theme_color_override("font_pressed_color", ink)
+	node.add_theme_color_override("font_hover_pressed_color", ink)
+	node.add_theme_color_override("font_focus_color", ink)
+	node.add_theme_color_override("font_disabled_color", Color("#68716a"))
+	var marks := node.size.x >= 180.0 and node.text.length() * points <= node.size.x - 70.0
+	var cut := 9.0 if node.size.y >= 34.0 else 5.0
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		node.add_theme_stylebox_override(state, plate(primary, state, cut, marks))
+
+static func plate(primary: bool, state: String, cut := 9.0, marks := false) -> StyleBox:
+	var style := InkPlate.new()
+	style.chamfer = cut
+	style.diamonds = marks
+	style.content_margin_left = 12.0
+	style.content_margin_right = 12.0
+	style.content_margin_top = 2.0
+	style.content_margin_bottom = 2.0
+	if primary:
+		style.fill = Color("#cf9e58")
+		style.accent = Color("#f7e2ae", 0.75)
+	match state:
+		"hover":
+			style.fill = Color("#deb06a") if primary else Color("#233634")
+			style.accent = Color("#fff1c9") if primary else Color("#d9b574")
+		"pressed":
+			style.fill = Color("#b8894a") if primary else Color("#142120")
+			style.accent = Color("#f2d79c", 0.8) if primary else Color("#d9b574")
+			style.sink = 2.0
+		"disabled":
+			style.fill = Color("#1f2928")
+			style.accent = Color("#3a4642")
+			style.diamonds = false
+		"focus":
+			style.ring_only = true
+			style.accent = Color("#f0d18d", 0.85)
+	return style
+
+static func style_slider(slider: HSlider) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color("#0b1312")
+	track.border_color = Color("#4a5248")
+	track.set_border_width_all(1)
+	track.content_margin_top = 2.0
+	track.content_margin_bottom = 2.0
+	var filled := StyleBoxFlat.new()
+	filled.bg_color = Color("#b98d50")
+	filled.content_margin_top = 2.0
+	filled.content_margin_bottom = 2.0
+	var lit := filled.duplicate() as StyleBoxFlat
+	lit.bg_color = Color("#d9ad66")
+	slider.add_theme_stylebox_override("slider", track)
+	slider.add_theme_stylebox_override("grabber_area", filled)
+	slider.add_theme_stylebox_override("grabber_area_highlight", lit)
+	slider.add_theme_icon_override("grabber", grabber(Color("#e4be82")))
+	slider.add_theme_icon_override("grabber_highlight", grabber(Color("#fff0ca")))
+
+static func grabber(tint: Color) -> Texture2D:
+	var key := tint.to_html()
+	if grabber_cache.has(key):
+		return grabber_cache[key]
+	var image := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	for y in 18:
+		for x in 18:
+			var d := absf(x - 8.5) + absf(y - 8.5)
+			var outer := clampf(7.6 - d, 0.0, 1.0)
+			if outer <= 0.0:
+				continue
+			var core := clampf(5.6 - d, 0.0, 1.0)
+			var color := Color("#070c0c").lerp(tint, core)
+			color.a = outer
+			image.set_pixel(x, y, color)
+	var texture := ImageTexture.create_from_image(image)
+	grabber_cache[key] = texture
+	return texture
 
 static func box(color: Color, edge: Color) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()

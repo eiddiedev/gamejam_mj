@@ -25,6 +25,7 @@ func show_map() -> void:
 	map.node_requested.connect(open_node)
 	map.new_run_requested.connect(confirm_restart)
 	map.records_requested.connect(show_records)
+	map.settings_requested.connect(show_settings)
 	map.configure(RunState)
 
 func set_screen(scene: Node) -> void:
@@ -279,7 +280,42 @@ func add_record(parent: Control, text: String, color: Color = Atlas.CREAM) -> vo
 	var entry := Atlas.label(parent, text, Rect2(0, 0, 467, 20), 16, color)
 	entry.custom_minimum_size.x = 467
 
-func make_modal(tag: String, title: String, description: String, cancel := Callable()) -> Panel:
+func show_settings() -> void:
+	var panel := make_modal("守夜手册", "操控与设置", "", close_modal, Rect2(320, 126, 640, 548))
+	Atlas.label(panel, "音量调节", Rect2(30, 110, 580, 24), 16, Atlas.GOLD, true)
+	add_volume_slider(panel, "总音量", "master", RunState.master_volume, 140)
+	add_volume_slider(panel, "环境氛围", "ambience", RunState.ambience_volume, 178)
+	add_volume_slider(panel, "战斗音效", "sfx", RunState.sfx_volume, 216)
+	Atlas.fill(panel, Rect2(30, 260, 580, 1), Atlas.EDGE)
+	Atlas.label(panel, "按键与核心机制", Rect2(30, 272, 580, 24), 16, Atlas.GOLD, true)
+	var left_keys := "WASD  移动守夜人\n左键  轻击 / 长按蓄力重击\nShift  冲刺闪避\nE  建造 / 修缮 / 添火 / 采集"
+	var right_keys := "Q  营火整备\nF  开关提灯（显露影潜者）\nR  操控吊桥   ·   Tab  路线\nEnter  提前迎夜   ·   Esc  暂停"
+	Atlas.label(panel, left_keys, Rect2(30, 304, 282, 112), 15, Atlas.CREAM)
+	Atlas.label(panel, right_keys, Rect2(326, 304, 284, 112), 15, Atlas.CREAM)
+	var loop_note := Atlas.label(panel, "核心循环：黄昏收集余烬与骨材、修缮工事并添柴；深夜守住篝火击退暗影；\n破晓后通过「改字铸誓」强化流派，向极北黑曜长墙进发。",
+		Rect2(30, 416, 580, 56), 14, Atlas.MUTED)
+	loop_note.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	Atlas.button(panel, "返回行图", Rect2(117, 482, 406, 46), close_modal, true, 18)
+
+func add_volume_slider(panel: Control, caption: String, channel: String, initial: float, y: float) -> void:
+	Atlas.label(panel, caption, Rect2(30, y + 2, 92, 26), 15, Atlas.CREAM, true)
+	var slider := HSlider.new()
+	slider.position = Vector2(128, y + 6)
+	slider.size = Vector2(400, 20)
+	slider.min_value = 0.0
+	slider.max_value = 100.0
+	slider.step = 5.0
+	slider.value = roundf(initial * 100.0)
+	Atlas.style_slider(slider)
+	panel.add_child(slider)
+	var readout := Atlas.label(panel, "%d%%" % roundi(slider.value), Rect2(540, y + 2, 70, 26), 15, Atlas.GOLD)
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	slider.value_changed.connect(func(v: float):
+		RunState.set_volume(channel, v / 100.0)
+		readout.text = "%d%%" % roundi(v))
+
+func make_modal(tag: String, title: String, description: String, cancel := Callable(),
+		bounds := Rect2(365, 192, 550, 416)) -> Panel:
 	var prior := modal_return_focus if is_instance_valid(modal) else get_viewport().gui_get_focus_owner()
 	close_modal(false)
 	if screen is MapScreen:
@@ -298,13 +334,14 @@ func make_modal(tag: String, title: String, description: String, cancel := Calla
 	curtain.color = Color("#080f10ae")
 	curtain.mouse_filter = Control.MOUSE_FILTER_STOP
 	modal.add_child(curtain)
-	var panel := Atlas.panel(curtain, Rect2(365, 192, 550, 416), Color("#15201e"), Color("#ad966e"))
-	Atlas.fill(panel, Rect2(27, 96, 496, 1), Atlas.EDGE)
-	Atlas.label(panel, tag, Rect2(27, 21, 496, 23), 15, Atlas.GOLD)
-	Atlas.label(panel, title, Rect2(27, 48, 496, 43), 33, Atlas.CREAM, true)
+	var panel := Atlas.panel(curtain, bounds, Color("#15201e"), Color("#ad966e"))
+	var inner_w := bounds.size.x - 54.0
+	Atlas.fill(panel, Rect2(27, 96, inner_w, 1), Atlas.EDGE)
+	Atlas.label(panel, tag, Rect2(27, 21, inner_w, 23), 15, Atlas.GOLD, true)
+	Atlas.label(panel, title, Rect2(27, 44, inner_w, 48), 36, Atlas.CREAM, true, true)
 	if not description.is_empty():
-		var body := Atlas.label(panel, description, Rect2(27, 124, 496, 94), 18, Atlas.MUTED)
-		body.size = Vector2(496, 94)
+		var body := Atlas.label(panel, description, Rect2(27, 124, inner_w, 94), 18, Atlas.MUTED)
+		body.size = Vector2(inner_w, 94)
 	focus_modal.call_deferred(modal)
 	return panel
 

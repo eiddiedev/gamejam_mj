@@ -3,6 +3,7 @@ extends Control
 signal node_requested(id: int)
 signal new_run_requested
 signal records_requested
+signal settings_requested
 
 const Route = preload("res://scripts/campaign/Route.gd")
 const Atlas = preload("res://scripts/campaign/AtlasUI.gd")
@@ -202,8 +203,20 @@ func make_sidebar() -> void:
 	add_child(side)
 	var folio := Folio.new()
 	side.add_child(folio)
-	Atlas.label(side, "长夜守望者", Rect2(26, 33, 224, 61), 39, Atlas.CREAM, true)
-	Atlas.label(side, "永夜轮回  %d" % run.cycle, Rect2(31, 94, 218, 26), 16, Atlas.GOLD)
+	var title_font := FontVariation.new()
+	title_font.base_font = Atlas.DISPLAY
+	title_font.spacing_glyph = 7
+	var title := Atlas.label(side, "长夜守望者", Rect2(14, 28, 250, 48), 34, Atlas.CREAM, true)
+	title.add_theme_font_override("font", title_font)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var rule := Control.new()
+	rule.position = Vector2(14, 78)
+	rule.size = Vector2(247, 14)
+	rule.mouse_filter = MOUSE_FILTER_IGNORE
+	rule.draw.connect(draw_title_rule.bind(rule))
+	side.add_child(rule)
+	var cycle_label := Atlas.label(side, "永夜轮回  %d" % run.cycle, Rect2(14, 95, 247, 24), 14, Atlas.GOLD)
+	cycle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	Atlas.label(side, "余烬 %d" % run.embers, Rect2(62, 149, 78, 26), 14, Atlas.CREAM)
 	Atlas.label(side, "骨材 %d" % run.bone, Rect2(165, 149, 91, 26), 14, Atlas.CREAM)
 	Atlas.label(side, "下战火势  %d / 100" % roundi(run.fire_start), Rect2(32, 199, 218, 23), 15, Atlas.MUTED)
@@ -218,14 +231,28 @@ func make_sidebar() -> void:
 	locate_site = Atlas.button(side, "回到所选", Rect2(153, 245, 92, 25), center_selected_site, false, 13)
 	locate_site.hide()
 	selection = Atlas.label(side, "", Rect2(30, 271, 214, 91), 28, Atlas.CREAM, true)
-	description = Atlas.label(side, "", Rect2(31, 367, 213, 113), 16, Atlas.MUTED)
-	confirm = Atlas.button(side, "前往", Rect2(30, 478, 215, 54), enter_selected, true, 18)
-	Atlas.button(side, "誓言与行囊", Rect2(30, 550, 215, 39), func(): records_requested.emit(), false, 15)
-	Atlas.button(side, "开始新巡夜", Rect2(30, 646, 215, 39), func(): new_run_requested.emit(), false, 15)
+	description = Atlas.label(side, "", Rect2(31, 367, 213, 108), 16, Atlas.MUTED)
+	confirm = Atlas.button(side, "前往", Rect2(26, 474, 223, 56), enter_selected, true, 19)
+	Atlas.button(side, "誓言与行囊", Rect2(26, 542, 223, 44), func(): records_requested.emit(), false, 16)
+	Atlas.button(side, "操控与设置", Rect2(26, 594, 223, 44), func(): settings_requested.emit(), false, 16)
+	Atlas.button(side, "开始新巡夜", Rect2(26, 650, 223, 44), func(): new_run_requested.emit(), false, 16)
 
 func pick(id: int) -> void:
 	selected = id
 	update_selection()
+
+func draw_title_rule(rule: Control) -> void:
+	var mid := Vector2(rule.size.x * 0.5, 7.0)
+	var line := Color("#8a7350")
+	rule.draw_line(Vector2(28, mid.y), mid - Vector2(15, 0), line, 1.0, true)
+	rule.draw_line(mid + Vector2(15, 0), Vector2(rule.size.x - 28, mid.y), line, 1.0, true)
+	for x: float in [28.0, rule.size.x - 28.0]:
+		rule.draw_circle(Vector2(x, mid.y), 1.6, line, true, -1.0, true)
+	var outer := PackedVector2Array([mid + Vector2(0, -6), mid + Vector2(8, 0), mid + Vector2(0, 6),
+		mid + Vector2(-8, 0), mid + Vector2(0, -6)])
+	rule.draw_polyline(outer, Color("#c9a465"), 1.2, true)
+	rule.draw_colored_polygon(PackedVector2Array([mid + Vector2(0, -2.6), mid + Vector2(3.4, 0),
+		mid + Vector2(0, 2.6), mid + Vector2(-3.4, 0)]), Color("#ecc883"))
 
 func update_selection() -> void:
 	for id in markers:

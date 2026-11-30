@@ -18,8 +18,10 @@ const FIRE_WARN := Color("#ff9874")
 const LOW_FIRE := 0.25
 const FIRE_FLASH_TIME := 0.72
 const INK := Color("#17201f")
+const Atlas = preload("res://scripts/campaign/AtlasUI.gd")
 const FONT = preload("res://typeface.tres")
 const HEADING = preload("res://heading.tres")
+const DISPLAY = preload("res://display.tres")
 const ViewState = preload("res://scripts/data/BattleViewState.gd")
 const TOWERS := ["烽火盆", "骨弩台", "誓言路障", "火油槽"]
 const DESCRIPTIONS := ["驱散黑暗并显露影潜者", "远程攻击，优先消灭飞蛾", "挡住地面敌人，保护后方工事", "拖慢敌人，可用提灯引燃"]
@@ -349,13 +351,38 @@ func close_build() -> void:
 	menu = null
 
 func show_pause() -> void:
-	pause_menu = mount(root, Rect2(450, 222, 380, 334), true)
+	pause_menu = mount(root, Rect2(410, 144, 460, 512), true)
 	pause_menu.draw.connect(draw_plate.bind(pause_menu, true))
-	var medallion := mount(pause_menu, Rect2(163, 22, 54, 54))
+	var medallion := mount(pause_menu, Rect2(203, 18, 54, 54))
 	medallion.draw.connect(draw_tower_emblem.bind(medallion, 0))
-	centered(pause_menu, "守夜暂停", 35, Rect2(25, 78, 330, 61), PAPER, HEADING)
-	button(pause_menu, "继续守夜", Rect2(57, 161, 266, 49), resume_requested.emit, 19, true)
-	button(pause_menu, "返回行图", Rect2(57, 229, 266, 47), return_requested.emit, 17)
+	centered(pause_menu, "守夜暂停", 40, Rect2(25, 72, 410, 56), PAPER, DISPLAY)
+	_add_pause_slider(pause_menu, "总音量", "master", RunState.master_volume, 140)
+	_add_pause_slider(pause_menu, "环境氛围", "ambience", RunState.ambience_volume, 174)
+	_add_pause_slider(pause_menu, "战斗音效", "sfx", RunState.sfx_volume, 208)
+	var keys := label(pause_menu,
+		"WASD 移动 · 左键 挥剑/蓄力 · Shift 冲刺 · E 建造/添火\nQ 营火整备 · F 提灯 · R 吊桥 · Tab 路线 · Enter 迎夜",
+		13, Rect2(34, 250, 392, 54), MIST)
+	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button(pause_menu, "继续守夜", Rect2(78, 326, 304, 52), resume_requested.emit, 19, true)
+	button(pause_menu, "返回行图", Rect2(78, 394, 304, 48), return_requested.emit, 17)
+
+func _add_pause_slider(parent: Control, caption: String, channel: String, initial: float, y: float) -> void:
+	label(parent, caption, 14, Rect2(38, y, 74, 26), PAPER, HEADING)
+	var slider := HSlider.new()
+	slider.position = Vector2(118, y + 4)
+	slider.size = Vector2(244, 20)
+	slider.min_value = 0.0
+	slider.max_value = 100.0
+	slider.step = 5.0
+	slider.value = roundf(initial * 100.0)
+	Atlas.style_slider(slider)
+	parent.add_child(slider)
+	var readout := label(parent, "%d%%" % roundi(slider.value), 14, Rect2(368, y, 54, 26), GOLD)
+	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	slider.value_changed.connect(func(v: float):
+		RunState.set_volume(channel, v / 100.0)
+		readout.text = "%d%%" % roundi(v))
 
 func hide_pause() -> void:
 	if is_instance_valid(pause_menu):
@@ -373,8 +400,8 @@ func show_result(won: bool, reason := "") -> void:
 	result_menu.draw.connect(draw_plate.bind(result_menu, true))
 	var medallion := mount(result_menu, Rect2(206, 25, 54, 54))
 	medallion.draw.connect(draw_tower_emblem.bind(medallion, 0 if won else 2))
-	centered(result_menu, "烽火仍明" if won else "守夜未成", 37,
-		Rect2(24, 89, 418, 69), PAPER, HEADING)
+	centered(result_menu, "烽火仍明" if won else "守夜未成", 42,
+		Rect2(24, 86, 418, 69), PAPER, DISPLAY)
 	var text := reason if not reason.is_empty() else "长夜已过，收起火种再向北。" if won else "黑暗吞没了这条防线。"
 	centered(result_menu, text, 17,
 		Rect2(28, 158, 410, 36), MIST)
@@ -583,16 +610,7 @@ func button(parent: Control, words: String, rect: Rect2, action: Callable, pixel
 	node.size = rect.size
 	node.text = words
 	node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	node.add_theme_font_override("font", HEADING if important else FONT)
-	node.add_theme_font_size_override("font_size", pixels)
-	node.add_theme_color_override("font_color", Color("#30231b") if important else PAPER)
-	node.add_theme_color_override("font_hover_color", Color("#261e18") if important else Color.WHITE)
-	node.add_theme_color_override("font_pressed_color", Color("#261e18") if important else PAPER)
-	node.add_theme_stylebox_override("normal", box(Color("#dab879") if important else Color("#21302e"), BRASS))
-	node.add_theme_stylebox_override("hover", box(Color("#f1cb87") if important else Color("#40534a"), GOLD))
-	node.add_theme_stylebox_override("pressed", box(Color("#b48d53") if important else Color("#455047"), GOLD))
-	node.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, GOLD))
-	node.add_theme_stylebox_override("disabled", box(Color("#1b2627"), Color("#4b5b50")))
+	Atlas.dress(node, important, pixels)
 	node.pressed.connect(action)
 	parent.add_child(node)
 	return node

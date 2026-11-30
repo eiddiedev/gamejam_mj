@@ -42,14 +42,14 @@ func setup() -> void:
 	wind.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	wind.loop_end = wind.data.size() / 2
 	ambience.stream = wind
-	ambience.volume_db = target_wind_db
+	ambience.volume_db = target_wind_db + RunState.ambience_gain_db()
 	ambience.pitch_scale = target_wind_pitch
 	add_child(ambience)
 	ambience.play()
 
 	drone = AudioStreamPlayer.new()
 	drone.stream = build_vigil_drone()
-	drone.volume_db = target_drone_db
+	drone.volume_db = target_drone_db + RunState.ambience_gain_db()
 	drone.pitch_scale = target_drone_pitch
 	add_child(drone)
 	drone.play()
@@ -64,7 +64,7 @@ func setup() -> void:
 
 
 func play_cue(cue_name: String) -> void:
-	if cue_pool.is_empty():
+	if cue_pool.is_empty() or RunState.sfx_volume <= 0.001:
 		return
 	var now_ms := Time.get_ticks_msec()
 	if cue_name in PITCHED_CUES and now_ms - int(last_played_ms.get(cue_name, -999)) < CUE_COOLDOWN_MS:
@@ -75,7 +75,7 @@ func play_cue(cue_name: String) -> void:
 		return
 	var voice := acquire_voice()
 	voice.stream = stream
-	voice.volume_db = float(CUE_GAIN_DB.get(cue_name, -16.0))
+	voice.volume_db = float(CUE_GAIN_DB.get(cue_name, -16.0)) + RunState.sfx_gain_db()
 	if cue_name in PITCHED_CUES:
 		voice.pitch_scale = float(PITCH_CYCLE[pitch_cursor % PITCH_CYCLE.size()])
 		pitch_cursor += 1
@@ -98,9 +98,9 @@ func update_atmosphere(is_night: bool, harsh_weather: bool, is_boss: bool, fire_
 	if ducked:
 		wind_db -= 8.0
 		drone_db -= 8.0
-	target_wind_db = wind_db
+	target_wind_db = wind_db + RunState.ambience_gain_db()
 	target_wind_pitch = wind_pitch
-	target_drone_db = drone_db
+	target_drone_db = drone_db + RunState.ambience_gain_db()
 	target_drone_pitch = drone_pitch
 	if is_instance_valid(ambience):
 		ambience.volume_db = lerpf(ambience.volume_db, target_wind_db, 0.14)

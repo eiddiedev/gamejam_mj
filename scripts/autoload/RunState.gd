@@ -31,10 +31,37 @@ var current_node := -1
 var active_node := -1
 var victories := 0
 var battle_reserve: Dictionary = {}
+var master_volume := 1.0
+var ambience_volume := 1.0
+var sfx_volume := 1.0
 
 func _init() -> void:
 	for id: String in RELICS:
 		relic_defs[id] = RelicDef.create(id, RELICS[id])
+
+func set_volume(channel: String, value: float) -> void:
+	var clamped := clampf(value, 0.0, 1.0)
+	match channel:
+		"master":
+			master_volume = clamped
+			apply_master_volume()
+		"ambience":
+			ambience_volume = clamped
+		"sfx":
+			sfx_volume = clamped
+
+func apply_master_volume() -> void:
+	if AudioServer.get_bus_count() <= 0:
+		return
+	var muted := master_volume <= 0.001
+	AudioServer.set_bus_mute(0, muted)
+	AudioServer.set_bus_volume_db(0, -80.0 if muted else linear_to_db(master_volume))
+
+func ambience_gain_db() -> float:
+	return -80.0 if ambience_volume <= 0.001 else linear_to_db(ambience_volume)
+
+func sfx_gain_db() -> float:
+	return -80.0 if sfx_volume <= 0.001 else linear_to_db(sfx_volume)
 
 func get_relic_data(id: String) -> RelicDef:
 	return relic_defs[id] if relic_defs.has(id) else null
