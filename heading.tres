@@ -6,3 +6,4 @@
 [resource]
 base_font = ExtResource("1")
 fallbacks = Array[Font]([ExtResource("2")])
+variation_embolden = 0.55

@@ -4,3 +4,4 @@
 
 [resource]
 base_font = ExtResource("1")
+variation_embolden = 0.14

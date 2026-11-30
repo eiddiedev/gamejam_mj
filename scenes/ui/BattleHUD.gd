@@ -93,7 +93,7 @@ func _ready() -> void:
 	advance.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, GOLD))
 
 	label(root, "守夜人", 17, Rect2(77, 686, 106, 25), PAPER, HEADING)
-	health_label = label(root, "", 15, Rect2(189, 687, 84, 25), PAPER)
+	health_label = label(root, "", 16, Rect2(189, 687, 84, 25), PAPER, HEADING)
 	health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	health_label.tooltip_text = "守夜人生命"
 	health_label.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -101,19 +101,19 @@ func _ready() -> void:
 	slain_label = label(root, "", 13, Rect2(181, 724, 92, 21), MIST)
 	slain_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-	phase = label(root, "", 15, Rect2(540, 18, 106, 26), GOLD)
+	phase = label(root, "", 15, Rect2(540, 18, 106, 26), GOLD, HEADING)
 	timer = centered(root, "", 22, Rect2(638, 16, 101, 29), PAPER, HEADING)
 	advance_hint = centered(root, "迎夜  ↵", 14, Rect2(528, 43, 224, 21), PAPER)
-	fire_label = label(root, "100", 17, Rect2(57, 16, 42, 34), PAPER)
+	fire_label = label(root, "100", 18, Rect2(57, 16, 42, 34), PAPER, HEADING)
 	fire_label.tooltip_text = "篝火火势"
 	fire_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	fire_warning = label(root, "", 14, Rect2(23, 57, 163, 22), FIRE_WARN, HEADING)
 	fire_warning.add_theme_color_override("font_outline_color", Color("#12171a"))
 	fire_warning.add_theme_constant_override("outline_size", 3)
 	fire_warning.hide()
-	resource = label(root, "", 16, Rect2(139, 16, 44, 34), PAPER)
-	bone_label = label(root, "", 16, Rect2(216, 16, 44, 34), PAPER)
-	oil_label = label(root, "", 16, Rect2(1179, 16, 62, 34), PAPER)
+	resource = label(root, "", 17, Rect2(139, 16, 44, 34), PAPER, HEADING)
+	bone_label = label(root, "", 17, Rect2(216, 16, 44, 34), PAPER, HEADING)
+	oil_label = label(root, "", 17, Rect2(1179, 16, 62, 34), PAPER, HEADING)
 	resource.tooltip_text = "余烬"
 	bone_label.tooltip_text = "骨材"
 	oil_label.tooltip_text = "提灯油量"
@@ -146,10 +146,10 @@ func _ready() -> void:
 	notice.add_theme_constant_override("outline_size", 2)
 	notice_plate.hide()
 
-	var controls := mount(root, Rect2(20, 761, 540, 28))
+	var controls := mount(root, Rect2(18, 761, 560, 26))
 	controls.draw.connect(draw_control_rail.bind(controls))
-	label(controls, "WASD 移动    左键 挥剑 / 蓄力    Shift 冲刺    E 交互    F 提灯", 12,
-		Rect2(10, 0, 469, 26), MIST)
+	label(controls, "WASD 移动   ·   左键 挥剑/蓄力   ·   Shift 冲刺   ·   E 交互   ·   Q 整备   ·   F 提灯   ·   Tab 路线", 12,
+		Rect2(12, 0, 540, 26), MIST)
 
 	action = mount(root, Rect2(422, 715, 436, 37))
 	action.draw.connect(draw_quiet_plate.bind(action))
@@ -522,11 +522,7 @@ func draw_quiet_plate(ui: Control) -> void:
 	draw_bezel(ui, bounds, Color("#121c21eb"), Color("#7a6d53"))
 
 func draw_control_rail(ui: Control) -> void:
-	var ribbon := PackedVector2Array([Vector2(0, 2), Vector2(116, 1), Vector2(414, 4),
-		Vector2(419, 2), Vector2(483, 9), Vector2(515, 19), Vector2(474, 29),
-		Vector2(298, 30), Vector2(79, 29), Vector2(0, 30)])
-	silhouette(ui, ribbon, Color("#0a1516c4"), Color("#70847455"), 1.0)
-	ui.draw_line(Vector2(7, 3), Vector2(39, 3), Color("#ad917066"), 1.0, true)
+	draw_bezel(ui, Rect2(Vector2.ZERO, ui.size), Color("#0e181ce0"), Color("#655b48"))
 
 func draw_plate(ui: Control, engraved: bool) -> void:
 	var w := ui.size.x

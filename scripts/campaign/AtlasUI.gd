@@ -36,6 +36,9 @@ static func label(parent: Control, text: String, rect: Rect2, points: int,
 	result.add_theme_font_override("font", HEADER if heading else BODY)
 	result.add_theme_font_size_override("font_size", points)
 	result.add_theme_color_override("font_color", color)
+	if heading:
+		result.add_theme_color_override("font_shadow_color", Color("#060c0cd0"))
+		result.add_theme_constant_override("shadow_offset_y", 2)
 	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(result)
 	return result
@@ -47,17 +50,17 @@ static func button(parent: Control, text: String, rect: Rect2, callback: Callabl
 	result.position = rect.position
 	result.size = rect.size
 	result.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	result.add_theme_font_override("font", BODY)
+	result.add_theme_font_override("font", HEADER if primary else BODY)
 	result.add_theme_font_size_override("font_size", points)
-	result.add_theme_color_override("font_color", Color("#221a10") if primary else CREAM)
-	result.add_theme_color_override("font_hover_color", Color("#21170b") if primary else Color.WHITE)
-	result.add_theme_color_override("font_pressed_color", Color("#1a130b") if primary else CREAM)
-	result.add_theme_color_override("font_focus_color", Color("#221a10") if primary else CREAM)
-	result.add_theme_color_override("font_disabled_color", Color("#74796c"))
-	result.add_theme_stylebox_override("normal", box(GOLD if primary else Color("#20302c"), Color("#ac8855") if primary else EDGE))
-	result.add_theme_stylebox_override("hover", box(Color("#f0d198") if primary else Color("#33473b"), GOLD))
-	result.add_theme_stylebox_override("pressed", box(Color("#c99a59") if primary else Color("#263631"), GOLD))
-	result.add_theme_stylebox_override("disabled", box(Color("#26302a"), Color("#435045")))
+	result.add_theme_color_override("font_color", Color("#1b150d") if primary else CREAM)
+	result.add_theme_color_override("font_hover_color", Color("#161009") if primary else Color.WHITE)
+	result.add_theme_color_override("font_pressed_color", Color("#161009") if primary else CREAM)
+	result.add_theme_color_override("font_focus_color", Color("#1b150d") if primary else CREAM)
+	result.add_theme_color_override("font_disabled_color", Color("#6a746c"))
+	result.add_theme_stylebox_override("normal", box(Color("#dfb36a") if primary else Color("#1c2b29"), Color("#f2d08f") if primary else EDGE))
+	result.add_theme_stylebox_override("hover", box(Color("#ecc782") if primary else Color("#283c38"), GOLD))
+	result.add_theme_stylebox_override("pressed", box(Color("#c49650") if primary else Color("#182423"), GOLD))
+	result.add_theme_stylebox_override("disabled", box(Color("#1d2624"), Color("#3c4842")))
 	result.add_theme_stylebox_override("focus", box(Color.TRANSPARENT, Color("#fff0ca")))
 	result.pressed.connect(callback)
 	parent.add_child(result)

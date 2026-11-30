@@ -1,8 +1,8 @@
 extends Node2D
 
-const INK := Color("#101512")
-const GOLD := Color("#9c8154")
-const DUST := Color("#3f3e2f")
+const INK := Color("#0d1515")
+const GOLD := Color("#b8955a")
+const DUST := Color("#3a4a44")
 
 func _draw() -> void:
 	var outline := PackedVector2Array([
@@ -14,9 +14,9 @@ func _draw() -> void:
 		Vector2(18,13),Vector2(253,10),Vector2(263,20),Vector2(264,717),Vector2(254,737),
 		Vector2(22,739),Vector2(11,723),Vector2(11,54),Vector2(11,22)
 	])
-	draw_colored_polygon(vellum, Color("#211f17"))
-	draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#74644b"), 1.5,true)
-	draw_polyline(vellum + PackedVector2Array([vellum[0]]), Color("#4e452d"), 1.0,true)
+	draw_colored_polygon(vellum, Color("#152120"))
+	draw_polyline(outline + PackedVector2Array([outline[0]]), Color("#7c6c4e"), 1.6,true)
+	draw_polyline(vellum + PackedVector2Array([vellum[0]]), Color("#49554b"), 1.0,true)
 	for index in range(217):
 		var p := Vector2(15+fposmod(index*53.61,246.0), 16+fposmod(index*87.31,713.0))
 		var grain := (0.045 if index % 3 == 0 else 0.022) + sin(index*18.2)*0.013
