@@ -28,6 +28,7 @@ func _init() -> void:
 		EnemyDef.create(Enemy.COLOSSUS, "掘骨巨尸", 168.0, 31.0, 11.0, 0.29, Vector2i(12, 8), 14, "掘骨巨尸擅长撞毁路障"),
 		EnemyDef.create(Enemy.HEXER, "灰烬咒术师", 51.0, 48.0, 8.0, 0.0, Vector2i(8, 4), 12, "灰烬咒术师可遮蔽塔的视野"),
 		EnemyDef.create(Enemy.HERALD, "永夜先驱", 360.0, 34.0, 14.0, 0.13, Vector2i(28, 16), 28, "永夜先驱会熄灭火盆并召来爬尸"),
+		EnemyDef.create(Enemy.BELL,"负钟者",230.,37.,10.,.16,Vector2i(16,10),19,"负钟者举钟时可以挥剑打断"),
 	]
 
 
@@ -234,7 +235,8 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 		for slot in tower_sys.towers:
 			if slot.kind == "oil" and (not slot.spent or slot.burn > 0.0) and slot.position.distance_squared_to(foe.position) <= tower_sys.oil_radius(slot.level) ** 2:
 				slow = maxf(slow, 0.35)
-	var speed := foe.speed * (1.0 - slow)
+	foe.rallied = maxf(0.,foe.rallied-delta)
+	var speed := (1.5 if foe.rallied>0. else 1.)*foe.speed * (1.0 - slow)
 	if foe.affliction == 1 and foe.health < foe.max_health * 0.50:
 		speed *= 1.44
 	if foe.kind != Enemy.MOTH:
@@ -256,6 +258,7 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 		return
 	if foe.kind == Enemy.HEXER and cast_haze(foe, delta):
 		return
+	if foe.kind == Enemy.BELL and toll(foe,delta): return
 	if foe.kind == Enemy.HERALD:
 		herald_cycle(foe, delta)
 	step_walker(foe, speed, motion_delta)
@@ -277,7 +280,7 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 	var reach := Towers.BARRICADE_LURE
 	for index in range(tower_sys.towers.size()):
 		var slot := tower_sys.towers[index]
-		if slot.kind != "barricade":
+		if slot.kind != "barricade" or slot.site_trait=="clutch":
 			continue
 		var here := foe.position.distance_to(slot.position)
 		if here < reach and direction.dot(foe.position.direction_to(slot.position)) > -0.35:
@@ -534,6 +537,23 @@ func cast_haze(foe: Enemy, delta: float) -> bool:
 	return true
 
 
+func toll(foe: Enemy,delta: float) -> bool:
+	foe.special -= delta
+	if foe.special>0.: return false
+	if foe.charge<=0.:
+		combat.add_ring(foe.position,130.,Color("#ddb975"),1.3)
+		battle.play_cue("iron")
+	foe.charge += delta
+	if foe.charge<1.35: return true
+	foe.special = 9.
+	foe.charge = 0.
+	battle.play_cue("rite")
+	for ally in enemies:
+		if not ally.removed and ally.kind==Enemy.CRAWLER and ally.position.distance_squared_to(foe.position)<240.**2:
+			ally.rallied = 5.
+			combat.add_shot(foe.position,ally.position,Color("#edbd78"),.35)
+	return true
+
 func herald_cycle(foe: Enemy, delta: float) -> void:
 	foe.special -= delta
 	if foe.special > 0.0:
@@ -541,9 +561,11 @@ func herald_cycle(foe: Enemy, delta: float) -> void:
 	foe.special = HERALD_INTERVAL
 	var affected: PackedVector2Array = tower_sys.extinguish_near(foe.position, 225.0)
 	combat.add_ring(foe.position, 225.0, Color("#ab6197"), 0.92)
+	foe.summons += 1
 	for i in range(2):
 		var minion := spawn(Enemy.CRAWLER, foe.lane)
 		if minion != null:
+			minion.receipt = "%s/s%d/%d"%[foe.receipt,foe.summons,i]
 			minion.position = foe.position + Vector2(16.0 * (i * 2 - 1), 12.0)
 			minion.waypoint = mini(foe.waypoint, minion.path.size() - 1)
 	combat.herald_cast.emit(foe.position, affected)
@@ -571,6 +593,7 @@ func enemy_defeated(foe: Enemy) -> void:
 	kills += 1
 	var reward_xp: int = get_def(foe.kind).xp
 	xp += reward_xp
+	if battle.has_method("record_defeat"): battle.record_defeat(foe,reward_xp)
 	combat.enemy_slain.emit(foe.kind, reward_xp, foe.position)
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
 		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0)

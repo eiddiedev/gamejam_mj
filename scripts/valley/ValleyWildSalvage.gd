@@ -3,6 +3,8 @@ extends RefCounted
 # Signed yield (bones positive, embers negative), followed by surveyed dry spots
 # around a landmark. Pick a spot once per expedition, shared across all camps.
 const LANDMARKS := [
+	[2, Vector2(289,680), Vector2(301,670)],
+	[-2, Vector2(785,589), Vector2(797,592)],
 	[3, Vector2(360,850), Vector2(362,833), Vector2(374,847)],
 	[3, Vector2(344,756), Vector2(347,771), Vector2(350,752)],
 	[-2, Vector2(294,815), Vector2(285,820), Vector2(266,806)],
@@ -28,13 +30,28 @@ const LANDMARKS := [
 	[-2, Vector2(1140,116), Vector2(1134,125), Vector2(1138,132)],
 ]
 
-static func roll() -> Array:
+static func roll(rng := RandomNumberGenerator.new()) -> Array:
 	var result := []
 	for group: Array in LANDMARKS:
-		var point: Vector2 = group[randi_range(1,group.size()-1)]
+		var point: Vector2 = group[rng.randi_range(1,group.size()-1)]
 		var amount: int = group[0]
 		if amount > 0:
 			result.append([point,"骨材 ×%d" % amount,amount,0,"loose_bone"])
 		else:
 			result.append([point,"余烬 ×%d" % -amount,0,-amount,"loose_ember"])
 	return result
+
+# Loose finds use surveyed ground around each camp. Reserve points for the entire
+# expedition so two neighbouring camps cannot generate overlapping piles.
+static func camp_find(hearth: Vector2, occupied: Dictionary, rng: RandomNumberGenerator) -> Array:
+	var candidates: Array[Vector2] = []
+	for group: Array in LANDMARKS:
+		for point: Vector2 in group.slice(1):
+			if not occupied.has(point): candidates.append(point)
+	if candidates.is_empty(): return []
+	candidates.sort_custom(func(a: Vector2,b: Vector2):return hearth.distance_squared_to(a)<hearth.distance_squared_to(b))
+	var at := candidates[rng.randi_range(0,mini(3,candidates.size()-1))]
+	occupied[at] = true
+	var amount := rng.randi_range(1,3)
+	if rng.randi_range(0,1)==0: return [at,"散落的骨材",amount,0,"loose_bone"]
+	return [at,"散落的余烬",0,amount,"loose_ember"]

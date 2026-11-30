@@ -12,8 +12,11 @@ var impact: Impact
 var camera: Camera3D
 var figures: Node3D
 var torch: SpotLight3D
+var lamp_camp: OmniLight3D
+var side_lamps: Array[SpotLight3D] = []
 var hearth: OmniLight3D
 var effects := ImmediateMesh.new()
+var writing_strokes := false
 var stars := 0.0
 var effect_mesh: MeshInstance3D
 var traces := StandardMaterial3D.new()
@@ -47,6 +50,16 @@ func setup(world: Node3D) -> void:
 	torch.shadow_bias = .13
 	add_child(torch)
 	torch.hide()
+	lamp_camp = OmniLight3D.new()
+	lamp_camp.light_color = torch.light_color
+	lamp_camp.light_energy = 2.8
+	lamp_camp.hide()
+	add_child(lamp_camp)
+	for i in 3:
+		var side := torch.duplicate() as SpotLight3D
+		add_child(side)
+		side.shadow_enabled = false
+		side_lamps.append(side)
 	hearth = OmniLight3D.new()
 	hearth.light_color = Color("#ff994c")
 	hearth.omni_range = 8.5
@@ -157,17 +170,35 @@ func step(delta: float) -> void:
 		squall.initial_velocity_min = 3.2 if weather==1 else .85
 		squall.initial_velocity_max = 6.3 if weather==1 else 2.0
 		flake.albedo_color = Color("#c4a47778") if weather==1 else Color("#d0e8fba3")
-	torch.visible = is_night and field.lantern_on
+	var lantern_lit: bool = is_night and field.lantern_on and field.oil>0.
+	var lantern_rule := OathDatabase.lantern_modifiers(field.run.oaths,field.still)
+	lamp_camp.visible = lantern_lit and lantern_rule.radius>=2.
+	if lamp_camp.visible:
+		lamp_camp.global_position = feet+Vector3.UP*1.2
+		lamp_camp.omni_range = field.lamp_reach(lantern_rule.radius)/field.UNITS
+		lamp_camp.shadow_enabled = not valley.power_saver
+	torch.visible = lantern_lit and not lamp_camp.visible
 	if torch.visible:
 		var direction: Vector2 = field.aim
 		torch.shadow_enabled = not valley.power_saver
-		torch.spot_range = 5.5*field.light_radius_scale()*(1.+.16*field.perks.lamp)
+		torch.spot_range = field.lamp_reach(lantern_rule.radius)/field.UNITS
 		torch.global_position = feet+Vector3(direction.x*.39,1.26,direction.y*.39)
 		if not direction.is_zero_approx():
 			torch.look_at(feet+Vector3(direction.x*4.0,.30,direction.y*4.0),Vector3.UP)
+	var fans: Array = field.lamp_fans()
+	for i in side_lamps.size():
+		var light := side_lamps[i]
+		light.visible = torch.visible and fans.size()>i+1
+		if light.visible:
+			var direction: Vector2 = field.aim.rotated(fans[i+1])
+			light.global_position = feet+Vector3.UP*1.2
+			light.spot_range = torch.spot_range
+			light.light_energy = 2.8
+			light.look_at(feet+Vector3(direction.x*3.8,.2,direction.y*3.8),Vector3.UP)
 	figures.visible = is_night
 	valley.walker.figure.global_position = feet
 	valley.walker.figure.set_battle_pose(is_night,field.combat,delta)
+	if is_night: valley.walker.figure.sword.scale.y = 1.46 if field.skill("blade")>0 else 1.
 	valley.occlusion_view.actor = valley.walker.figure
 	if is_night:
 		impact.show()
@@ -194,9 +225,25 @@ func draw_effects() -> void:
 	if effects.get_surface_count() > 0:
 		effects.clear_surfaces()
 	var active: Array = field.combat.effects_layer.effects
-	if not field.night or (field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
+	if not field.night or (field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
 		return
-	effects.surface_begin(Mesh.PRIMITIVE_TRIANGLES,traces)
+	writing_strokes = false
+	for i in field.ring_count():
+		var tip: Vector2 = field.ring_tip(i,field.night_age)
+		var center := screen_floor(tip,.68)
+		for k in 16:
+			var a := Vector2.from_angle(k*TAU/16.)*.33
+			var b := Vector2.from_angle((k+1)*TAU/16.)*.33
+			stroke(center+Vector3(a.x,a.y*.6,a.y),center+Vector3(b.x,b.y*.6,b.y),.045,Color("#ffcc77"))
+		stroke(screen_floor(field.ring_tip(i,field.night_age-.17),.66),center,.06,Color("#d6924b95"))
+	if field.skill("blade")>0 and field.combat.blade_is_released():
+		var heavy: bool = field.combat.strike_heavy
+		var arc := acos((-.12 if heavy else .24)-(.48 if field.skill("blade")>=2 else 0.))
+		var dir: Vector2 = field.combat.strike_facing*(132. if heavy else 102.)*1.46
+		for i in 18:
+			var p: Vector2 = field.player+dir.rotated(lerpf(-arc,arc,i/18.))
+			var q: Vector2 = field.player+dir.rotated(lerpf(-arc,arc,(i+1)/18.))
+			stroke(screen_floor(p,.75),screen_floor(q,.75),.026,Color("#f6d39796"))
 	if field.echo_age >= 0.:
 		var fraction: float = field.echo_age/field.ECHO_DURATION
 		var radius: float = maxf(.08,fraction*field.ECHO_REACH)
@@ -228,12 +275,15 @@ func draw_effects() -> void:
 		stroke(screen_floor(link.from,.70),screen_floor(link.to,.70),.047,Color("#ffc879c9"))
 	for spirit: Dictionary in field.combat.effects_layer.spirits:
 		stroke(screen_floor(spirit.tail,.52),screen_floor(spirit.at,.64),.063,Color("#ff974fdd"))
-	effects.surface_end()
+	if writing_strokes: effects.surface_end()
 
 func stroke(a: Vector3,b: Vector3,width: float,color: Color) -> void:
 	var line := b-a
 	if line.length_squared()<.00001:
 		return
+	if not writing_strokes:
+		effects.surface_begin(Mesh.PRIMITIVE_TRIANGLES,traces)
+		writing_strokes = true
 	var cross := line.cross(Vector3.UP).normalized()*width
 	effects.surface_set_color(color)
 	for point in [a+cross,a-cross,b+cross,a-cross,b-cross,b+cross]:

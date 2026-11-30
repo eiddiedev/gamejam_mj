@@ -15,6 +15,7 @@ const TIMBER := Color("#63513d")
 const BONE := Color("#c2af8f")
 const HEMP := Color("#806752")
 const CAMP_TINT := [Color("#707867"),Color("#ae7e51"),Color("#788878"),Color("#929da5")]
+var industry := preload("res://scripts/valley/look/VigilIndustry.gd").new()
 var field: Node2D
 var fittings := Fittings.new()
 var sites: Array[Dictionary] = []
@@ -155,7 +156,7 @@ func populate() -> void:
 		crossing_door = _blocker(bridgehead,Vector3(2.50,1.65,.32),Vector3.UP*.825)
 		crossing_door.collision_layer = 0
 		bridgehead.hide()
-	if field.optional or field.manifest.id in ["ossuary_hunt","high_bridge"]:
+	if field.optional or field.manifest.has("industry") or field.manifest.id in ["ossuary_hunt","high_bridge"]:
 		fire = _anchor("Night camp",Vector2.ZERO,0.)
 		var hearth := Brush.new()
 		for i in 9:
@@ -168,6 +169,8 @@ func populate() -> void:
 			side_mark.attach(fire,1.05)
 		if field.manifest.id == "wreck":
 			_ship()
+	industry.build_signs(self)
+	if field.manifest.has("industry"): industry.place(self)
 	if field.manifest.has("echo_origin"):
 		_rig_jaw_line()
 	_set_dressing()
@@ -195,6 +198,14 @@ func make_pickup(loot: Array) -> Dictionary:
 		_crate(brush,Vector3.ZERO)
 		Devices.beam(brush,Vector3(-.42,.33,.13),Vector3(.34,.36,-.19),.085,Color("#737d77"))
 		brush.block(Vector3(.08,.31,.10),.17,.10,.35,-.42,Color("#b3a277"),.025,.0,false)
+	elif loot[1] == "木齿":
+		for i in 9:
+			var radial := Vector3(cos(i*TAU/9.),0,sin(i*TAU/9.))
+			brush.block(radial*.23+Vector3.UP*.09,.15,.16,.14,-i*TAU/9.,TIMBER,.025,.02,false)
+		brush.tube(PackedVector3Array([Vector3.ZERO,Vector3.UP*.14]),PackedFloat32Array([.22,.22]),TIMBER.lightened(.12),12,.07,false)
+	elif loot[1] == "风箱皮":
+		_crate(brush,Vector3.ZERO)
+		brush.tube(PackedVector3Array([Vector3(-.27,.38,0),Vector3(.22,.38,0)]),PackedFloat32Array([.15,.16]),Color("#a7704e"),9,.1,false)
 	elif "骨" in loot[1]:
 		for j in 5:
 			var root := Vector3(sin(j*4.1)*.22,.065,cos(j*6.1)*.19)
@@ -380,6 +391,8 @@ func _ship() -> void:
 
 func _plant_landmarks() -> void:
 	var borders: Dictionary = {
+		"watermill":[Vector2(795,568),Vector2(800,612)],
+		"charcoal_kilns":[Vector2(282,633),Vector2(330,669)],
 		"fallen_king": [Vector2(366,837),Vector2(437,801),Vector2(353,773),Vector2(344,760)],
 		"sandstone": [Vector2(432,496),Vector2(450,484),Vector2(390,501)],
 		"root_keep": [Vector2(1162,636),Vector2(1150,641),Vector2(1185,651)],
@@ -417,10 +430,11 @@ func _plant_landmarks() -> void:
 func set_activity(is_open: bool,can_interact: bool) -> void:
 	opened = is_open
 	usable = can_interact
+	industry.show_sign(self,usable and not field.night)
 	if camp_flame:
 		camp_flame.visible = opened and field.fire_hp > 0.
 	for pickup in caches:
-		var available: bool = usable and not field.night and pickup.available
+		var available: bool = usable and not field.night and pickup.available and pickup.get("watch",field.stage.campaign.night_number)==field.stage.campaign.night_number
 		pickup.node.visible = available
 		var distance: float = field.player.distance_squared_to(pickup.point)
 		var sign_near: bool = not pickup.loose or distance < (field.UNITS * 6.) ** 2
@@ -428,7 +442,7 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 	var teach_fence: bool = field.manifest.id == "fallen_king" and field.run.cycle == 1 and not field.night and field.combat.towers[0].level == 0
 	for i in sites.size():
 		var slot = field.combat.towers[i]
-		var serviceable: bool = (field.night and i == 0 and jaw_line != null and slot.level > 0 or not field.night and (slot.level < 3 or slot.health <= 0.)
+		var serviceable: bool = (field.night and i == 0 and (jaw_line != null or field.manifest.has("industry")) and slot.level > 0 or not field.night and (slot.level < 3 or slot.health <= 0.)
 			or field.night and (field.combat.slot_hint(i,true).begins_with("E") or
 			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
 		var distance: float = field.player.distance_squared_to(slot.position)
@@ -439,6 +453,7 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 		winch_mark.show_at(usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
 
 func sync(shadowed_lamps := true) -> void:
+	industry.update(field)
 	for i in sites.size():
 		var placement: Dictionary = sites[i]
 		var slot = field.combat.towers[i]
@@ -450,7 +465,9 @@ func sync(shadowed_lamps := true) -> void:
 			placement.model = rank
 			var mesh := Brush.new()
 			if rank > 0:
-				if slot.site_trait in ["capstan","kiln","alarm","sluice"]:
+				if slot.site_trait in ["clutch","bellows"]:
+					mesh.block(Vector3.ZERO,.74,.12,.53,0.,TIMBER,.03,.01,false)
+				elif slot.site_trait in ["capstan","kiln","alarm","sluice"]:
 					Devices.build_machine(mesh,slot.site_trait,rank,field.biome)
 				else:
 					match slot.kind:

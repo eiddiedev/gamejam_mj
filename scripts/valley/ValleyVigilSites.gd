@@ -1,6 +1,6 @@
 extends RefCounted
 
-const MAIN_COUNT := 6
+const MAIN_COUNT := 8
 # Atlas pixels share the terrain survey, the illustrated map and the walking graph.
 const CAMPS := [
 	{"id":"fallen_king","title":"锈剑营火","biome":0,"nights":1,"fire":Vector2(413,819),
@@ -33,6 +33,14 @@ const CAMPS := [
 		["rib_bowl",Vector2(261,739),"brazier","骨缝避风火","beacon",.0,"",0.]],
 	 "cache":[[Vector2(285,779),"旧军绳",8,4],[Vector2(292,852),"旧陷阱遗骨",12,4],[Vector2(279,875),"猎人退路余烬",3,13]],
 	 "mud":[[Vector2(262,836),Vector2(7,4.)]]},
+	{"id":"charcoal_kilns","title":"灰炭窑场","biome":0,"nights":1,"fire":Vector2(304,653),
+	 "entries":[Vector2(278,688),Vector2(326,623),Vector2(337,661)],
+	 "approaches":{0:[Vector2(278,688),Vector2(293,669),Vector2(304,653)],1:[Vector2(326,623),Vector2(312,641),Vector2(304,653)],2:[Vector2(337,661),Vector2(320,654),Vector2(304,653)]},
+	 "industry":"bellows","building":Vector2(286,649),
+	 "story":"窑壁还留着上次守夜时烧出的裂口。找回风箱皮，修好风箱，亲手把热浪送进窑道。",
+	 "sites":[["kiln_bellows",Vector2(297,655),"brazier","旧窑风箱","bellows",0.,"风箱皮",0.],["kiln_gate",Vector2(312,641),"barricade","运炭车挡","gate",.7,"",0.]],
+	 "uses":{"kiln_bellows":"夜里按 R 鼓风，朝面向的窑道送出热浪","kiln_gate":"拖住从背坡逼近的地面敌人"},
+	 "cache":[[Vector2(294,669),"风箱皮",2,3],[Vector2(319,629),"炭工的遗炭",0,9]]},
 	{"id":"sandstone","title":"风口驿营","biome":1,"nights":2,"fire":Vector2(412,456),
 	 "entries":[Vector2(406,507),Vector2(354,485),Vector2(450,507)],
 	 "story":"守夜人把空水槽改成油渠。高台箭口还在，外头尽是风沙。",
@@ -46,6 +54,14 @@ const CAMPS := [
 		["west_bow",Vector2(394,471),"ballista","西崖旧射台","battery",.32,"",1.2]],
 	 "cache":[[Vector2(349,493),"挡风石",8,3],[Vector2(406,478),"箭塔转轴",4,4],
 		[Vector2(449,511),"破炭篓",0,14],[Vector2(364,530),"战后骨材",11,1]]},
+	{"id":"watermill","title":"断桨水磨","biome":2,"nights":1,"fire":Vector2(766,585),
+	 "entries":[Vector2(735,587),Vector2(809,590),Vector2(784,615)],
+	 "approaches":{0:[Vector2(735,587),Vector2(753,584),Vector2(766,585)],1:[Vector2(809,590),Vector2(785,587),Vector2(766,585)],2:[Vector2(784,615),Vector2(776,600),Vector2(766,585)]},
+	 "industry":"clutch","building":Vector2(754,573),
+	 "story":"磨坊的铁闸停在半空。接回木齿，听着水轮起转，再开闸冲散河岸的敌群。",
+	 "sites":[["mill_clutch",Vector2(760,582),"barricade","水轮离合绞盘","clutch",.4,"木齿",0.],["mill_lamp",Vector2(775,599),"brazier","磨工引航灯","beacon",0.,"",0.]],
+	 "uses":{"mill_clutch":"夜里按 R 开闸，水流拖慢河岸地面敌人","mill_lamp":"点亮南岸，引出暗影"},
+	 "cache":[[Vector2(781,586),"木齿",4,1],[Vector2(794,600),"搁浅的磨工货箱",6,4]]},
 	{"id":"root_keep","title":"水门营火","biome":2,"nights":2,"fire":Vector2(1191,598),
 	 "entries":[Vector2(1151,621),Vector2(1121,538),Vector2(1174,566)],
 	 "story":"巨树挤坏了水门，前一批守夜人把铁链藏在拱门边。东桥升起时，从外环长道仍能回营。",
@@ -123,3 +139,9 @@ const CAMPS := [
 
 # Supply tuple: atlas point, readable name, bone, embers, optional deck.
 # Fixture tuple: stable id, atlas point, rule, readable name, trait, yaw, local part, elevation.
+
+static func index_of(id: String) -> int:
+	for index in CAMPS.size():
+		if CAMPS[index].id == id:
+			return index
+	return -1

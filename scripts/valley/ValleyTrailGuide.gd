@@ -62,7 +62,7 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	for i in camp_ids.size():
 		var button := Button.new()
 		button.text = destinations[i] if destinations.size()<9 else "%s  %s" % [
-			str(i+1) if i<6 else ["A","B","C"][i-6],destinations[i]]
+			str(i+1) if i<destinations.size()-3 else ["A","B","C"][i-(destinations.size()-3)],destinations[i]]
 		button.flat = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.add_theme_font_override("font", font)
@@ -216,7 +216,7 @@ func update_position(here: Vector3, overview: bool) -> void:
 			if destinations.size()>=9 and i==1:
 				offset.x = -button.size.x-11.
 			button.position = map_pin(i) + offset
-			var camp_tint := Color("#a8d0c4") if destinations.size()>=9 and i>=6 else CAMP
+			var camp_tint := Color("#a8d0c4") if destinations.size()>=9 and i>=destinations.size()-3 else CAMP
 			button.add_theme_color_override("font_color", GOLD if i == destination else camp_tint)
 	elif not approach_blocked:
 		pointer_angle = (camera.unproject_position(next_turn)-camera.unproject_position(here)).angle()

@@ -142,6 +142,8 @@ func slash(heavy := false) -> bool:
 	var origin: Vector2 = battle.player
 	var mods: Dictionary = oath_book.player_modifiers(combat.owned_oaths(), origin.distance_to(battle.fire_point), battle.fire_hp)
 	strike_timing = STRIKE_TIMINGS[3 if heavy else combo - 1] / float(mods.attack_speed)
+	if battle.has_method("skill") and battle.skill("blade")==3:
+		strike_timing /= 1.36
 	strike_total = strike_timing.x + strike_timing.y + strike_timing.z
 	strike_clock = 0.0
 	slash_left = strike_total + 0.026
@@ -205,6 +207,10 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var damage: float = (96.0 if strike_heavy else hits[combo - 1]) * mods.melee * (1.0 + 0.22 * perk)
 	var reach := 132.0 if strike_heavy else 102.0
 	var cone := -0.12 if strike_heavy else 0.24
+	if battle.has_method("skill"):
+		var blade: int = battle.skill("blade")
+		if blade >= 1: reach *= 1.46
+		if blade >= 2: cone -= .48
 	var connected := false
 	for foe: Enemy in enemies.duplicate():
 		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):
@@ -231,7 +237,7 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		foe.attack_target = Enemy.TARGET_NONE
 		foe.velocity_hit = push
 		combat.melee_contact.emit(foe.position - push * 8.0, push, 1.0 if armored else 0.67, armored, strike_heavy)
-		if foe.kind == Enemy.HEXER:
+		if foe.kind in [Enemy.HEXER,Enemy.BELL]:
 			foe.charge = 0.0
 			foe.special = 2.4
 		connected = true
@@ -299,6 +305,9 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 		queued_strike = -1
 		cancel_charge()
 	if player_hp == 0.0:
+		if battle.has_method("watcher_fell"):
+			battle.watcher_fell()
+			return true
 		player_hp = 62.0
 		battle.run.embers = maxi(0, battle.run.embers - 7)
 		var hearth: Vector2 = battle.fire_point

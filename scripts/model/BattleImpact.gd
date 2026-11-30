@@ -158,7 +158,8 @@ func kick(direction: Vector2, force: float) -> void:
 	camera_velocity += direction * force * 15.0
 
 func shear(_where: Vector2, _direction: Vector2, heavy: bool) -> void:
-	play_voice(air,"shear" if heavy else "swish")
+	var wide: bool = combat.battle.has_method("skill") and combat.battle.skill("blade")>=2
+	play_voice(air,"shear" if heavy or wide else "swish")
 
 func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: bool, heavy: bool) -> void:
 	var origin: Vector3 = landscape.screen_floor(where, 0.55 if armored else 0.42)

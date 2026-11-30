@@ -11,7 +11,7 @@ const TEAL := Color("#547d79")
 const BRASS := Color("#bd8b50")
 const EMBER := Color("#ed915f")
 const STEEL := Color("#9ebabc")
-const ENEMY_SCALES := [1.0, 0.97, 0.89, 1.60, 1.14, 1.76]
+const ENEMY_SCALES := [1.0, 0.97, 0.89, 1.60, 1.14, 1.76, 1.38]
 const LANTERN_PATH := "res://assets/props/watch_lantern.glb"
 const THIGH_LENGTH := 0.247
 const SHIN_LENGTH := 0.256
@@ -233,6 +233,10 @@ func make_biped(kind: int) -> Dictionary:
 	if kind < 0:
 		rig["sword"] = add_weapon(palms[1], paint, "sword")
 		rig["lantern"] = add_lantern(palms[0], paint)
+	elif kind == Enemy.BELL:
+		var bell := Builder.new()
+		bell.tube(PackedVector3Array([Vector3.ZERO,Vector3.DOWN*.14,Vector3.DOWN*.36,Vector3.DOWN*.41]),PackedFloat32Array([.07,.13,.22,.26]),BRASS,14,.12,false)
+		part(palms[1],"Cracked march bell",bell,paint)
 	elif kind == Enemy.HEXER:
 		rig["sword"] = add_weapon(palms[0], paint, "staff")
 	elif kind == Enemy.HERALD:
@@ -668,7 +672,7 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
 		var hand := side * sin(stride) * 0.48 * gait * weight
-		var windup := -1.72 if i == 1 and enemy.kind in [Enemy.COLOSSUS,Enemy.HERALD] else 0.78
+		var windup := -1.72 if i == 1 and enemy.kind in [Enemy.COLOSSUS,Enemy.HERALD,Enemy.BELL] else 0.78
 		arms[i].rotation = Vector3(-0.28 + hand + windup*withdrawal - 1.42*thrust + recoil*0.33,
 			side*(0.16+0.37*withdrawal-0.24*thrust), side*(0.25+withdrawal*0.31+recoil*0.12))
 		elbows[i].rotation.x = -0.46 - 0.70*withdrawal + 0.39*thrust - recoil*0.14

@@ -53,12 +53,21 @@ func _ready() -> void:
 	forge_sound = AudioStreamPlayer.new()
 	add_child(forge_sound)
 
-func configure(state, force_id: String = "", can_reroll: bool = false) -> void:
+var campaign: Node
+var draft_key := ""
+
+func configure(state, force_id: String = "", can_reroll: bool = false, expedition: Node = null, tag := "") -> void:
 	run = state
+	campaign = expedition
+	draft_key = tag
 	forced = force_id if OathDatabase.OATHS.has(force_id) and force_id not in run.oaths else ""
 	reroll_available = can_reroll
 	forging = false
-	offers = OathDatabase.draw_oaths(run.oaths, forced)
+	if campaign and campaign.forge_refresh.has(tag):
+		offers.assign(campaign.forge_refresh[tag])
+		reroll_available = false
+	else:
+		offers = campaign.legacy.offers(run.oaths,forced,tag) if campaign else OathDatabase.draw_oaths(run.oaths, forced)
 	show_offers()
 
 func show_offers() -> void:
@@ -169,8 +178,8 @@ func update_tools() -> void:
 		choices.append(commit)
 		preferred = commit
 	if reroll_available:
-		var reroll := make_button(tool_layer, "刷新候选 · 30 余烬", Rect2(1024, 703, 206, 48), reroll_oaths, SOFT)
-		reroll.disabled = run.embers < REROLL_COST or run.oaths.size() >= OathDatabase.OATHS.size() - 3
+		var reroll := make_button(tool_layer, ("刷新候选 · 传承赠礼" if campaign and campaign.legacy.credits>0 else "刷新候选 · 30 余烬"), Rect2(1024, 703, 206, 48), reroll_oaths, SOFT)
+		reroll.disabled = (run.embers < REROLL_COST and not (campaign and campaign.legacy.credits>0)) or run.oaths.size() >= OathDatabase.OATHS.size() - 3
 		reroll.tooltip_text = "余烬 %d" % run.embers
 		if not reroll.disabled:
 			choices.append(reroll)
@@ -183,10 +192,15 @@ func update_tools() -> void:
 func reroll_oaths() -> void:
 	if forging or not reroll_available or run.oaths.size() >= OathDatabase.OATHS.size() - 3:
 		return
-	if not run.spend_embers(REROLL_COST):
+	if campaign and campaign.legacy.credits>0:
+		campaign.legacy.credits-=1
+	elif not run.spend_embers(REROLL_COST):
 		return
 	var previous := offers.duplicate()
-	offers = OathDatabase.draw_oaths(run.oaths, forced, previous)
+	offers = campaign.legacy.offers(run.oaths,forced,draft_key,previous) if campaign else OathDatabase.draw_oaths(run.oaths, forced, previous)
+	if campaign:
+		campaign.forge_refresh[draft_key] = offers.duplicate()
+		campaign.Checkpoint.write(campaign,"forge" if self==campaign.forge else "discovery/"+draft_key.get_slice("/",2))
 	reroll_available = false
 	show_offers()
 

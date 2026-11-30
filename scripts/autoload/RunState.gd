@@ -38,6 +38,7 @@ var sfx_volume := 1.0
 func _init() -> void:
 	for id: String in RELICS:
 		relic_defs[id] = RelicDef.create(id, RELICS[id])
+	relic_defs["北墙誓物"] = RelicDef.create("北墙誓物","黎明前斩杀永夜先驱获得，之后每夜提灯耗油降低 15%。")
 
 func set_volume(channel: String, value: float) -> void:
 	var clamped := clampf(value, 0.0, 1.0)

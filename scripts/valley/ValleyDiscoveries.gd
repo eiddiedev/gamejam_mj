@@ -16,7 +16,7 @@ const PLACES := [
 	["极北商旅残车", Vector2(925,228), "倒在墙外的货橇还压着整箱军械。撬开箱盖的动静会引来追兵。"]
 ]
 # Discovery supplies and inhabitants become available when their camp is opened.
-const HOME := [0,6,7,5,2,3,8,5]
+const HOME := ["fallen_king","wreck","wood_outpost","obsidian_wall","sandstone","root_keep","snow_stele","obsidian_wall"]
 
 var campaign: Node3D
 var spent: Dictionary = {}
@@ -58,7 +58,7 @@ func nearest() -> int:
 	var nearest_range := 3.1
 	for i in PLACES.size():
 		var distance := here.distance_to(Layout.pixels_to_world(PLACES[i][1]))
-		var visible_here: bool = HOME[i] in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
+		var visible_here: bool = campaign.Sites.index_of(HOME[i]) in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
 		signs[i].visible = visible_here
 		if visible_here and distance < nearest_range:
 			nearest_range = distance
@@ -167,7 +167,7 @@ func accept(i: int, reward: String) -> void:
 		_: return
 	finish(i,words)
 
-func forge_here(i: int) -> void:
+func forge_here(i: int, already_paid := false) -> void:
 	if spent.has(i):
 		return
 	var forced := ""
@@ -175,10 +175,11 @@ func forge_here(i: int) -> void:
 		var available := OathDatabase.epic_unowned(campaign.run.oaths)
 		if available.is_empty():
 			return
-		forced = available.pick_random()
-	if i == 6:
+		forced = available[campaign.legacy.stream("discovery/%d/%d"%[campaign.run.cycle,i]).randi_range(0,available.size()-1)]
+	if i == 6 and not already_paid:
 		if campaign.current.oil < 40.: return
 		campaign.current.oil -= 40.
+	campaign.Checkpoint.write(campaign,"discovery/%d"%i)
 	close(false)
 	campaign.current.play_cue("burn")
 	var forge := Forge.instantiate()
@@ -186,7 +187,7 @@ func forge_here(i: int) -> void:
 	campaign.world.hud.add_child(forge)
 	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	forge.chosen.connect(receive_oath.bind(i),CONNECT_ONE_SHOT)
-	forge.configure(campaign.run,forced,i==2)
+	forge.configure(campaign.run,forced,i==2 or campaign.legacy.credits>0,campaign,"discovery/%d/%d"%[campaign.run.cycle,i])
 
 func receive_oath(id: String,i: int) -> void:
 	campaign.run.add_oath(id)
@@ -199,4 +200,5 @@ func finish(i: int, words: String) -> void:
 	signs[i].hide()
 	close(false)
 	campaign.current.play_cue("fuel")
+	campaign.Checkpoint.write(campaign,"day")
 	campaign.announce(words)

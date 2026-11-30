@@ -20,8 +20,8 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	campaign = world.campaign
 	await physics_frame
-	check(campaign.encounters.size() == 9 and world.trail_guide.camp_buttons.size() == 9,
-		"Nine playable sites are present in the same world and atlas")
+	check(campaign.encounters.size() == 11 and world.trail_guide.camp_buttons.size() == 11,
+		"Eleven playable sites are present in the same world and atlas")
 	verify_approaches()
 	await verify_preparation()
 	await verify_journey()
@@ -113,16 +113,6 @@ func verify_preparation() -> void:
 	check(is_equal_approx(field.light_radius_scale(),.7),"Fog reduces visibility at its peak")
 	field.hazards.weather_left = 1.25
 	check(is_equal_approx(field.mist_strength(),.5),"Fog lifts gradually")
-	var night_embers: int = campaign.run.embers
-	var night_health: float = field.fire_hp
-	field.hurt_fire(1000.0)
-	check(campaign.failed,"Extinguishing the hearth did not fail the night")
-	campaign.run.embers += 57
-	campaign.retry()
-	check(field.manifest.cache == layout and not campaign.works[0].caches[1].available,"Retry must keep the same gathered and uncollected items")
-	check(field.night and is_equal_approx(field.fire_hp,night_health) and campaign.run.embers == night_embers,
-		"Retry failed to restore the pre-night inventory and fire")
-	check(field.combat.towers[0].level == 1 and field.combat.towers[1].level == 1,"Retry lost an installed prop")
 	var foe = field.combat.spawn(0,0)
 	foe.position = field.player+Vector2(27,0)
 	field.aim = Vector2.RIGHT
@@ -131,13 +121,14 @@ func verify_preparation() -> void:
 	for i in 22:
 		field.step_guard(1./60.)
 	check(foe.health < starting_hp,"A melee contact at the actual campsite did not damage an enemy")
-	field.restore_guard()
+	field.combat.clear_enemies()
+	field.night = false
 	await physics_frame
 
 
 func verify_journey() -> void:
 	var nights := 0
-	for chapter in 6:
+	for chapter in campaign.Sites.MAIN_COUNT:
 		var field = campaign.current
 		check(campaign.chapter == chapter and not field.optional,"Main stage order diverges from the atlas")
 		place(field.manifest.fire+Vector2(2,0))
@@ -178,13 +169,13 @@ func verify_journey() -> void:
 			break
 		campaign._receive_oath("SWORE" if chapter==0 else "")
 		await process_frame
-	check(nights == 10 and campaign.finished and "SWORE" in campaign.run.oaths,
-		"Ten main nights must reach the continuous run's finale")
+	check(nights == 12 and campaign.finished and "SWORE" in campaign.run.oaths,
+		"Twelve main nights must reach the continuous run's finale")
 	campaign.continue_cycle()
 	await physics_frame
 	check(campaign.chapter == 0 and campaign.run.cycle == 2 and "SWORE" in campaign.run.oaths,
 		"The second cycle failed to keep the oath")
-	for id in [6,7,8]:
+	for id in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
 		if campaign.next_camp:
 			place(campaign.current.manifest.fire)
 		var side = campaign.encounters[id]
@@ -212,10 +203,10 @@ func verify_exploration_and_gifts() -> void:
 	g.physical_keycode = KEY_G
 	g.pressed = true
 	for i in 4:
-		if not events.HOME[i] in campaign.visited_camps:
+		if not campaign.Sites.index_of(events.HOME[i]) in campaign.visited_camps:
 			place(events.PLACES[i][1])
 			check(events.nearest() != i,"Future discovery must stay dormant")
-			campaign.select_site(events.HOME[i])
+			campaign.select_site(campaign.Sites.index_of(events.HOME[i]))
 		place(events.PLACES[i][1])
 		world._unhandled_input(g)
 		check(is_instance_valid(events.overlay),"G opens the discovery at site %d" % i)
@@ -231,7 +222,7 @@ func verify_exploration_and_gifts() -> void:
 			check(id in campaign.run.oaths,"The discovery oath is active")
 		check(events.spent.has(i) and not campaign.modal_open(),"Discovery resolves once and returns to travel")
 	for i in range(4,events.PLACES.size()):
-		campaign.select_site(events.HOME[i])
+		campaign.select_site(campaign.Sites.index_of(events.HOME[i]))
 		place(events.PLACES[i][1])
 		world._unhandled_input(g)
 		check(is_instance_valid(events.overlay),"New discovery %d can be investigated" % i)
@@ -248,23 +239,19 @@ func verify_exploration_and_gifts() -> void:
 	check(campaign.begin_night(),"Can start night after road events")
 	check(field.combat.ally != null and field.fire_hp == 82. and field.oil == 66. and is_equal_approx(campaign.run.speed_bonus,.15),
 		"Rations, patrol, curse and wick apply to the next night")
-	var before: float = field.combat.player_hp_max
-	field.combat.enemy_sys.xp = field.rank_target - 1
-	var foe = field.combat.spawn(0,0)
+	campaign.legacy.xp = campaign.legacy.threshold()-1
+	field.scheduled_spawn(0,0)
+	var foe = field.combat.enemies.back()
 	field.combat.damage_enemy(foe,10000.)
-	await process_frame
-	await process_frame
-	check(field.perk_open and campaign.modal_open(),"Killing an enemy opens the threshold reward")
-	if field.perk_open:
-		field.gift_panel.choose(0)
-	check(not campaign.modal_open() and field.night_rank == 2 and field.perks.edge == 1,"Choosing a gift modifies this battle")
+	campaign.step(.01)
+	check(is_instance_valid(campaign.training),"Killing an enemy opens permanent training")
+	if campaign.training: campaign.training.choose("blade")
+	check(campaign.legacy.levels.blade==1 and not campaign.modal_open(),"Training changes blade reach")
 	field.hurt_fire(1000.)
+	check(campaign.failed,"Fire extinguished ends the expedition")
 	campaign.retry()
-	check(field.night_rank == 1 and field.perks.edge == 0 and field.combat.player_hp_max == before and field.combat.ally != null and field.fire_hp == 82. and field.oil == 66.,
-		"Retry restores the build and applies the one-night rewards exactly once")
-	field.finish_guard(true)
-	campaign.step(campaign.DAWN_SECONDS)
-	check(not campaign.run.ally and campaign.run.speed_bonus == 0. and field.combat.ally == null,"One-night effects expire on victory")
+	check(campaign.chapter==0 and campaign.legacy.levels.blade==1 and campaign.run.oaths.is_empty(),"Death keeps training and clears oaths")
+	check(not campaign.run.ally and campaign.run.speed_bonus==0.,"A new expedition clears temporary allies")
 
 
 func verify_relics() -> void:
@@ -283,14 +270,14 @@ func verify_relics() -> void:
 	var oil: float = field.oil
 	field.step_guard(.5)
 	check(is_equal_approx(field.oil,oil-.58*.5*.7),"Flask reduces lamp use by thirty percent")
-	field.hurt_fire(1000.)
-	campaign.retry()
-	check(field.combat.player_hp_max == hp + 20. and field.combat.xp == 6,"Retry cannot stack iron heart or flute")
 	field.finish_guard(true)
 	campaign.step(campaign.DAWN_SECONDS)
 	check(campaign.begin_night() and field.combat.player_hp_max == hp + 20. and field.combat.xp == 12,"Second night reapplies flute without stacking max health")
 
 func verify_jaw_echo() -> void:
+	# Spend any permanent lesson earned from the previous camp's flute.
+	campaign.step(.01)
+	if campaign.training: campaign.training.choose("ring")
 	campaign.continue_cycle()
 	campaign.select_site(1)
 	var f = campaign.current
@@ -305,6 +292,8 @@ func verify_jaw_echo() -> void:
 	check(not f.ring_jaw(),"The bone cannot be rung in daylight")
 	place(f.manifest.fire)
 	campaign.begin_night()
+	campaign.step(.016)
+	if campaign.training: campaign.training.choose("ring")
 	check(not f.ring_jaw(),"Ringing the skull requires reaching the winch")
 	place(f.manifest.sites[0][1])
 	var key := InputEventKey.new()
@@ -323,7 +312,7 @@ func verify_jaw_echo() -> void:
 	check(walker.stagger>1. and walker.tell==0. and moth.stagger==0.,"A ground target is interrupted when the wave arrives")
 	f.hurt_fire(1000.)
 	campaign.retry()
-	check(f.echo_age<0. and f.echo_cooldown==0.,"Retry resets the bone impulse")
+	check(campaign.current.echo_age<0. and campaign.current.echo_cooldown==0.,"New expedition clears the bone impulse")
 
 func place(at: Vector2) -> void:
 	world.walker.place_at(at)

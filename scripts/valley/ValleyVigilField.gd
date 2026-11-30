@@ -7,13 +7,24 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
 const NativeLight := preload("res://scripts/valley/ValleyVigilLight.gd")
 const UNITS := 40.0
-const WATCH_LENGTH := {"fallen_king":100., "ossuary_hunt":120., "sandstone":135., "root_keep":150.,
+const WATCH_LENGTH := {"fallen_king":100., "ossuary_hunt":120., "charcoal_kilns":125., "watermill":145., "sandstone":135., "root_keep":150.,
 	"high_bridge":165., "obsidian_wall":180., "wreck":115., "wood_outpost":130., "snow_stele":150.}
 const BOW_READY := 49.
 const FIRST_WATCH := [[1,0,0],[10,0,0],[17,0,0],
 	[29,1,1],[36,1,1],[43,0,0],
 	[50,0,2],[55,1,1],[61,0,2],[65,0,0],
 	[72,1,1],[76,0,2],[82,0,0],[87,1,1],[91,0,2]]
+var rescued := false
+var herald_slain := false
+var main_lane := 0
+var threat := 0
+var four_way := true
+var ring_origin := Vector2.INF
+var machine_phase := 0.
+var machine_wait := 0.
+var machine_active := 0.
+var channel := 0
+var work_pulse := 0.
 var watch_length := 100.
 
 const ECHO_REACH := 16.
@@ -29,7 +40,6 @@ var xz_origin := Vector2.ZERO
 var previous_player := Vector2.ZERO
 var detour_open := false
 var optional := false
-var capture := {}
 var decks := PackedVector3Array()
 
 
@@ -71,7 +81,6 @@ func _ready() -> void:
 	combat = Combat.new()
 	add_child(combat)
 	combat.setup(self)
-	combat.enemy_slain.connect(on_enemy_slain)
 
 func field_point(world_point: Vector3) -> Vector2:
 	return (Vector2(world_point.x,world_point.z)-xz_origin)*UNITS
@@ -145,7 +154,7 @@ func install_lanes() -> void:
 		detours.assign([paths[0],paths[0],paths[0]])
 
 func enemy_path(lane: int) -> PackedVector2Array:
-	var index := posmod(lane+run.cycle-1,paths.size())
+	var index := posmod(lane,paths.size())
 	return detours[index] if detour_open and index > 0 else paths[index]
 
 func route_for_actor(lane: int, _radius := 15.) -> PackedVector2Array:
@@ -211,15 +220,12 @@ func cancel_pointer_attack() -> void:
 	stage.campaign.cancel_pointer_charge()
 
 func begin_guard(number: int) -> void:
-	capture = {"embers":run.embers,"bone":run.bone,"fire":fire_hp,"oil":oil,"hp":combat.player_hp,
-		"kills":combat.enemy_sys.kills,"xp":combat.enemy_sys.xp,"crossing":detour_open,"crystals":crystals.duplicate(true)}
-	capture.perks = perks.duplicate()
-	capture.rank = Vector3i(night_rank,rank_previous,rank_target)
-	capture.hp_max = combat.player_hp_max
-	var installations: Array[Dictionary] = []
-	for slot in combat.towers:
-		installations.append({"kind":slot.kind,"level":slot.level,"health":slot.health,"max_health":slot.max_health,"lit":slot.lit})
-	capture.towers = installations
+	rescued = false
+	herald_slain = false
+	ring_origin = Vector2.INF
+	machine_wait = 0.
+	machine_active = 0.
+	prepare_sign(number)
 	_clear_echo()
 	hazards.reset_weather()
 	combat.reset_night()
@@ -237,11 +243,27 @@ func begin_guard(number: int) -> void:
 		if manifest.id == "ossuary_hunt" and number == 2:
 			spawner.schedule.append([48.,3,2])
 			spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
+		var chapter: int = stage.campaign.chapter
+		var rng: RandomNumberGenerator = stage.campaign.legacy.stream("packs/"+stage.campaign.night_key())
+		for row in spawner.schedule:
+			row[2] = (int(row[2])+main_lane)%3
+		for pack in range(1+chapter):
+			var time := rng.randf_range(5.,42.)
+			var lane := main_lane if pack%2==0 else (main_lane+1)%3
+			spawner.schedule.append([time,[3,2,1][threat],lane])
+			for j in 1+floori(chapter*.5):
+				spawner.schedule.append([time+.55*(j+1),0,lane])
+		if manifest.id=="high_bridge":
+			for i in 5:
+				spawner.schedule.append([31.+.65*i,0,main_lane])
+				spawner.schedule.append([38.+.65*i,1 if i==0 else 0,(main_lane+1)%3])
+		if manifest.id=="sandstone" and number==2: spawner.schedule.append([25.,6,main_lane])
+		spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
 		var last_spawn: float = spawner.schedule.back()[0]
 		for arrival in spawner.schedule:
 			arrival[0] = float(arrival[0])*(watch_length-10.)/last_spawn
-			if number == 1 and not elite and arrival[2] == 2 and arrival[0] < watch_length*.48:
-				arrival[2] = 0
+			if number == 1 and not elite and arrival[0]<watch_length*.18:
+				arrival[2] = main_lane
 	play_cue("wave")
 
 func teaching_watch() -> bool:
@@ -255,41 +277,6 @@ func mist_strength() -> float:
 func light_radius_scale() -> float:
 	return 1.-.30*mist_strength() if biome == 0 else super.light_radius_scale()
 
-func restore_guard() -> void:
-	if capture.is_empty():
-		return
-	combat.clear_enemies()
-	combat.effects_layer.effects.clear()
-	combat.effects_layer.spirits.clear()
-	combat.enemy_sys.kills = capture.kills
-	combat.enemy_sys.xp = capture.xp
-	combat.player_sys.reset_cooldowns()
-	combat.player_hp_max = capture.hp_max
-	combat.player_hp = capture.hp
-	perks = capture.perks.duplicate()
-	night_rank = capture.rank.x
-	rank_previous = capture.rank.y
-	rank_target = capture.rank.z
-	run.embers = capture.embers
-	run.bone = capture.bone
-	fire_hp = capture.fire
-	oil = capture.oil
-	detour_open = capture.crossing
-	hazards.bridge_cooldown = 0.
-	crystals.assign(capture.crystals.duplicate(true))
-	for i in capture.towers.size():
-		var slot = combat.towers[i]
-		var saved: Dictionary = capture.towers[i]
-		if saved.level <= 0:
-			slot.clear()
-		else:
-			slot.install(saved.kind,saved.level,saved.max_health)
-			slot.health = saved.health
-			slot.lit = saved.lit
-	night = false
-	ended = false
-	refresh_lights()
-
 func _physics_process(delta: float) -> void:
 	step_guard(delta)
 
@@ -297,6 +284,8 @@ func step_guard(delta: float) -> void:
 	if paused or ended:
 		return
 	clock += delta
+	if manifest.has("industry") and combat.towers[0].level>0:
+		machine_phase = fmod(machine_phase+delta*(2.1 if machine_active>0. else .32),TAU)
 	player = field_point(stage.walker.global_position)
 	still = still+delta if player.distance_squared_to(previous_player)<.16 else 0.
 	previous_player = player
@@ -311,7 +300,9 @@ func step_guard(delta: float) -> void:
 		if night_age >= watch_length:
 			finish_guard(true)
 			return
-		spawner.release(night_age,func(kind: int,lane: int): combat.spawn(kind,lane))
+		spawner.release(night_age,scheduled_spawn)
+		_advance_skills(delta)
+		_step_machine(delta)
 		if teaching_watch():
 			if prior_age < 29. and night_age >= 29.:
 				announce("苔桥有暗影 · 引到灯盆前显形" if combat.towers[2].lit else "苔桥有暗影 · 用手里的提灯照它")
@@ -320,7 +311,7 @@ func step_guard(delta: float) -> void:
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
-			oil = maxf(0.,oil-.58*delta*(.70 if "灯油石瓶" in run.relics else 1.))
+			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")==3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.))
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
@@ -397,13 +388,170 @@ func refresh_lights() -> void:
 		sources.append({"position":fire_point,"radius":lerpf(62.,219.,fire_hp/100.)*radius_scale,"energy":1.33,"height":1.15})
 	if lantern_on and oil > 0.:
 		var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-		var lamp := {"position":player,"radius":152.*radius_scale*rule.radius*(1.+.16*perks.lamp),"energy":.70,"height":1.15}
+		var lamp := {"position":player,"radius":lamp_reach(rule.radius),"energy":.70,"height":1.15}
 		if rule.radius < 2.:
-			lamp.aim = aim
-		sources.append(lamp)
+			for angle: float in lamp_fans():
+				var beam := lamp.duplicate()
+				beam.aim = aim.rotated(angle)
+				sources.append(beam)
+		else: sources.append(lamp)
 	for source in combat.light_sources():
 		var copy: Dictionary = source.duplicate()
 		copy.radius *= radius_scale
 		sources.append(copy)
 	combat.refresh_links()
 	light_manager.set_sources(sources,combat.light_links())
+
+func skill(id: String) -> int:
+	return stage.campaign.legacy.strength(id)
+
+func record_defeat(foe, amount: int) -> void:
+	if ended or not night: return
+	if foe.kind == combat.Enemy.HERALD: herald_slain = true
+	if foe.receipt != "":
+		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,amount)
+
+func watcher_fell() -> void:
+	if rescued or fire_hp <= 25.:
+		finish_guard(false)
+		return
+	rescued = true
+	fire_hp -= 25.
+	combat.player_hp = .5*combat.player_hp_max
+	stage.walker.place_at(manifest.fire)
+	player = field_point(stage.walker.global_position)
+	combat.player_sys.safety_grace = 2.
+	combat.add_ring(player,69.,Color("#ffc17c"),.6)
+	play_cue("rite")
+	announce("营火挽回了你 · 火势 −25，本夜救援已用尽")
+
+func prepare_sign(number: int) -> void:
+	var rng: RandomNumberGenerator = stage.campaign.legacy.stream("threat/%d/%s/%d"%[run.cycle,manifest.id,number])
+	main_lane = rng.randi_range(0,2)
+	threat = rng.randi_range(0,2)
+	if manifest.id=="watermill":
+		# The grain chain crosses the western plankway, the decoy lamp the southern bank.
+		if threat==0: main_lane=0
+		elif threat==1: main_lane=2
+
+func sign_text() -> String:
+	var offset: Vector2 = paths[main_lane][0]
+	var bearing := ("东" if offset.x>0. else "西") if absf(offset.x)>absf(offset.y) else ("南" if offset.y>0. else "北")
+	return bearing+"侧"+["泥地留下沉重拖痕","废灯罩上沾满蛾粉","碎石上有两列细长足印"][threat]
+
+func scheduled_spawn(kind: int,lane: int) -> void:
+	var foe = combat.spawn(kind,lane)
+	if foe: foe.receipt = str(spawner.cursor)
+
+func lamp_fans() -> Array:
+	if skill("lamp")==3: return [0.,PI*.5,PI,-PI*.5] if four_way else [0.]
+	if skill("lamp")>=2: return [0.,PI*.46,-PI*.46]
+	return [0.]
+
+func lamp_range() -> float:
+	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")==3 and four_way else 1.)
+
+func lamp_reach(oath_radius: float) -> float:
+	return 152.*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)
+
+func ring_count() -> int:
+	return 2 if skill("ring")==3 else int(skill("ring")>0)
+
+func ring_tip(which: int,time: float) -> Vector2:
+	var radius := 115. if skill("ring")>=2 else 80.
+	return player + Vector2.from_angle(time*2.75 + PI*which)*radius
+
+func _advance_skills(delta: float) -> void:
+	if delta<=0.: return
+	var count := ring_count()
+	for i in count:
+		var tip := ring_tip(i,night_age)
+		var before := ring_tip(i,night_age-delta) + (ring_origin-player if ring_origin!=Vector2.INF else Vector2.ZERO)
+		for foe in combat.enemies:
+			if foe.removed or (foe.kind==combat.Enemy.SHADE and not foe.lit): continue
+			var closest := Geometry2D.get_closest_point_to_segment(foe.position,before,tip)
+			if closest.distance_squared_to(foe.position)>(17.+foe.radius)**2: continue
+			if night_age < foe.ring_ready[i] or light_manager.is_blocked(player,foe.position): continue
+			foe.ring_ready[i] = night_age+.65
+			combat.damage_enemy(foe,30.+6.*skill("ring"),true)
+			combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
+			play_cue("shear")
+	ring_origin = player
+	var lamp_rank := skill("lamp")
+	if lamp_rank==0 or not lantern_on or oil<=0.: return
+	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
+	var reach_squared := lamp_reach(rule.radius)**2
+	var directions: Array = lamp_fans().map(func(angle: float): return aim.rotated(angle))
+	for foe in combat.enemies:
+		if foe.removed: continue
+		var offset: Vector2 = foe.position-player
+		if offset.length_squared()>reach_squared: continue
+		var covered: bool = rule.radius>=2. or offset.length_squared()<=225.
+		if not covered:
+			var bearing := offset.normalized()
+			for direction: Vector2 in directions:
+				if direction.dot(bearing)>=.72:
+					covered=true
+					break
+		if covered and not light_manager.is_blocked(player,foe.position,1.15):
+			combat.damage_enemy(foe,(4.+3.*lamp_rank)*delta,true)
+
+func near_machine() -> bool:
+	if not night or not manifest.has("industry"): return false
+	var slot = combat.towers[0]
+	return slot.level>0 and slot.health>0 and player.distance_to(slot.position)<stage.campaign.HAND_REACH
+
+func machine_lane() -> int:
+	if manifest.get("industry","")=="clutch": return 0
+	var dir0 := player.direction_to(paths[0][0])
+	var dir1 := player.direction_to(paths[1][0])
+	return int(aim.dot(dir1)>aim.dot(dir0))
+
+func machine_hint() -> String:
+	if machine_wait>0.: return "机关回息  %d 秒"%ceili(machine_wait)
+	return "R  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "R  接合水轮 · 回拖粮链"
+
+func operate_industry() -> bool:
+	if not near_machine(): return false
+	if machine_wait>0.: return true
+	var hot: bool = manifest.industry=="bellows"
+	if hot and not run.spend_embers(3):
+		announce("窑口缺燃料 · 需要 3 余烬")
+		return true
+	machine_active = 2.8
+	machine_wait = 11.
+	channel = machine_lane()
+	work_pulse = 0.
+	play_cue("burn" if hot else "wall")
+	announce("热浪沿窑道涌出" if hot else "水轮咬合，粮链开始回拖")
+	return true
+
+func _step_machine(delta: float) -> void:
+	machine_wait = maxf(0.,machine_wait-delta)
+	if machine_active<=0.: return
+	machine_active -= delta
+	work_pulse -= delta
+	if work_pulse>0.: return
+	work_pulse = .2
+	var route: PackedVector2Array = paths[channel]
+	var hot: bool = manifest.industry=="bellows"
+	var tint := Color("#f29a47" if hot else "#89bcbb")
+	for i in range(0,route.size()-1,8):
+		combat.add_shot(route[mini(i+8,route.size()-1)],route[i],tint,.23)
+	for foe in combat.enemies:
+		if foe.removed or (not hot and foe.kind==combat.Enemy.MOTH): continue
+		var nearest_distance := INF
+		var upstream := Vector2.ZERO
+		for i in range(route.size()-1):
+			var nearest := Geometry2D.get_closest_point_to_segment(foe.position,route[i],route[i+1])
+			var distance := nearest.distance_squared_to(foe.position)
+			if distance<nearest_distance:
+				nearest_distance=distance
+				upstream=route[i+1].direction_to(route[i])
+		if nearest_distance>72.**2: continue
+		if hot:
+			foe.burned=maxf(foe.burned,2.)
+			combat.damage_enemy(foe,9.,true)
+		else:
+			foe.position = combat.move_in_world(foe.position,upstream*17.,foe.radius)
+			foe.rooted = .36

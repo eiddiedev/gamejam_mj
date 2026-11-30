@@ -21,3 +21,5 @@
 墙脚的根材取自 [Root Cluster 01](https://polyhaven.com/a/root_cluster_01)，树皮细节使用 [Jolcham Oak Bark 01](https://polyhaven.com/a/jolcham_oak_bark_01)，石墙使用 [Mossy Stone Wall](https://polyhaven.com/a/mossy_stone_wall)。河岸树丛与漂木分别使用 [Tree Small 02](https://polyhaven.com/a/tree_small_02) 和 [Dead Tree Trunk 02](https://polyhaven.com/a/dead_tree_trunk_02)。
 
 成熟树冠从 [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) 原模型的枝叶空间分布重采样，保留扫描枝条、树干和叶片纹理。大型出露岩体采用 Rock Moss Set 01 保留较高精度的几何、[Rock Face 03](https://polyhaven.com/a/rock_face_03) 与上述地表扫描。苔地还混合了 [Rocky Terrain 03](https://polyhaven.com/a/rocky_terrain_03) 的大尺度裸岩分布。
+
+灰炭窑场的双窑和断桨水磨的磨房使用本项目 Tripo 账号生成并在本地减面。双窑从 1,884,900 个三角面减至 9,998 个，磨房从 1,895,192 个减至 12,488 个，各使用一张 1024 像素底色贴图。活动风箱、水轮、离合、排烟沟和运炭车由 Godot 单独绘制，使机关能随修复与操作改变。建筑碰撞采用独立简化形状。[双窑源模型](https://studio.tripo3d.com/workspace/generate/game-prop-a-linked-pair-of-abandoned-charcoal-kilns-for-a-dark-mediev-5c918bda-7b4a-49fe-8cfb-0c09fdf9714d) · [磨房源模型](https://studio.tripo3d.com/workspace/generate/game-prop-abandoned-medieval-millhouse-for-a-dark-river-valley-heavy-ecbd0c56-655e-4ad2-9660-045684b41600)

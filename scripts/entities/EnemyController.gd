@@ -1,12 +1,17 @@
 extends Node2D
 
-const NAMES := ["夜行爬尸", "影潜者", "噬火蛾", "掘骨巨尸", "灰烬咒术师", "永夜先驱"]
+const NAMES := ["夜行爬尸", "影潜者", "噬火蛾", "掘骨巨尸", "灰烬咒术师", "永夜先驱","负钟者"]
 const CRAWLER := 0
 const SHADE := 1
 const MOTH := 2
 const COLOSSUS := 3
 const HEXER := 4
 const HERALD := 5
+const BELL := 6
+var receipt := ""
+var summons := 0
+var rallied := 0.
+var ring_ready := Vector2.ZERO
 const TARGET_NONE := 0
 const TARGET_PLAYER := 1
 const TARGET_FIRE := 2

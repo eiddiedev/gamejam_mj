@@ -13,7 +13,14 @@ const DAY_BUDGET := 120.0
 const Escort := preload("res://scripts/valley/ValleyEscort.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := 145.
-const BUILT_IN_HEARTHS := [0,-1,1,2,-1,3,-1,-1,-1]
+const BUILT_IN_HEARTHS := {"fallen_king":0,"sandstone":1,"root_keep":2,"obsidian_wall":3}
+const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
+const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
+var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
+var training: Control
+var restoring := true
+var rewarded := {}
+var forge_refresh := {}
 var discoveries := preload("res://scripts/valley/ValleyDiscoveries.gd").new()
 var world: Node3D
 var run: Node
@@ -52,14 +59,15 @@ var survey := false
 var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
-var wood_at_watch := Vector2i(3,0)
 
 func setup(valley: Node3D) -> void:
 	world = valley
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
 	if not survey:
+		legacy.setup()
 		run.start_new()
+		run.cycle = legacy.checkpoint.get("state",{}).get("cycle",1)
 		run.bone = 7
 		run.embers = 9
 	add_child(lighting)
@@ -76,6 +84,13 @@ func setup(valley: Node3D) -> void:
 	select_site(0)
 	if not survey:
 		discoveries.setup(self)
+		restoring = false
+		if legacy.checkpoint.is_empty():
+			Checkpoint.write(self,"day")
+			if DisplayServer.get_name()!="headless":
+				open_training(false)
+		else:
+			Checkpoint.restore(self)
 	if survey:
 		world.update_hints()
 
@@ -106,10 +121,23 @@ func _install_land() -> void:
 		_apply_camp_state(encounters.size()-1)
 
 	if not survey:
-		for loot: Array in preload("res://scripts/valley/ValleyWildSalvage.gd").roll():
+		var occupied := {}
+		for loot: Array in Salvage.roll(legacy.stream("salvage/%d"%run.cycle)):
 			var pickup := works[0].make_pickup(loot)
 			pickup.node.hide()
 			wild_supplies.append(pickup)
+			occupied[loot[0]]=true
+		for scenery in works:
+			var site: Dictionary = scenery.field.manifest
+			if site.id=="fallen_king": continue
+			for watch in range(1,site.nights+1):
+				var tagged := "camp-find/%d/%s/%d"%[run.cycle,site.id,watch]
+				var loot := Salvage.camp_find(site.fire,occupied,legacy.stream(tagged))
+				if loot.is_empty(): continue
+				var pickup := scenery.make_pickup(loot)
+				pickup.watch=watch
+				pickup.node.hide()
+				scenery.caches.append(pickup)
 
 func _apply_camp_state(index: int) -> void:
 	var opened := survey or index in visited_camps
@@ -122,7 +150,7 @@ func _apply_camp_state(index: int) -> void:
 			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and distance < 30. ** 2
 			pickup.node.visible = visible_here
 			pickup.mark.show_at(visible_here and distance < 13. ** 2,distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2)
-	var hearth: int = BUILT_IN_HEARTHS[index]
+	var hearth: int = BUILT_IN_HEARTHS.get(field.manifest.id,-1)
 	if hearth >= 0:
 		world.scenery.get_node("CampHearths").set_fuel(hearth,field.fire_hp / 100. if opened else 0.)
 
@@ -142,6 +170,7 @@ func select_site(index: int, march := false) -> void:
 	if march:
 		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active)
 		_apply_camp_state(active)
+		Checkpoint.write(self,"march")
 		announce("自动行军 · 前往" + current.manifest.title)
 	else:
 		_arrive()
@@ -164,6 +193,8 @@ func _arrive() -> void:
 		world.minimap.set_open_camps(visited_camps)
 	if not survey and (was_marching or current.optional):
 		current.play_cue("burn" if first_visit else "wood")
+	current.prepare_sign(night_number)
+	Checkpoint.write(self,"day")
 	announce(("抵达，营火已燃。 " if was_marching and first_visit else "") + current.manifest.story)
 
 func cancel_pointer_charge() -> void:
@@ -175,6 +206,8 @@ func cancel_pointer_charge() -> void:
 func step(delta: float) -> void:
 	if survey:
 		return
+	if legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
+		open_training(true)
 	var reading: bool = world.in_overview or modal_open()
 	world.walker.reading_atlas = reading or failed or finished
 	if dawn_left > 0.:
@@ -235,7 +268,7 @@ func collect(index: int) -> bool:
 	var pickup := _supply_at(index)
 	if absf(world.walker.global_position.y - pickup.node.global_position.y) > 1.8:
 		return false
-	if not pickup.available or not works[active].usable or current.night or next_camp or _pickup_distance_sq(pickup)>(HAND_REACH/Field.UNITS) ** 2:
+	if not pickup.available or pickup.get("watch",night_number)!=night_number or not works[active].usable or current.night or next_camp or _pickup_distance_sq(pickup)>(HAND_REACH/Field.UNITS) ** 2:
 		return false
 	var first_fence: bool = current.manifest.id == "fallen_king" and run.cycle == 1 and current.combat.towers[0].level == 0
 	var fence_price: int = current.combat.tower_sys.cost("barricade",1,0).y if first_fence else 0
@@ -305,7 +338,7 @@ func _near_supply() -> int:
 	for i in works[active].caches.size()+wild_supplies.size():
 		var supply := _supply_at(i)
 		var range_sq := _pickup_distance_sq(supply)
-		if supply.available and range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
+		if supply.available and supply.get("watch",night_number)==night_number and range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
 			best = range_sq
 			index = i
 	return index
@@ -320,7 +353,7 @@ func _near_side() -> int:
 	return -1
 
 func modal_open() -> bool:
-	return is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
+	return is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
 
 func _open_settings() -> void:
 	cancel_pointer_charge()
@@ -337,8 +370,8 @@ func _open_settings() -> void:
 	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,162.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  查看地图     营火旁按 Enter 可提前入夜",Rect2(30,211,580,60),16)
-	Atlas.label(panel,"生命耗尽会受伤退回营火，最多损失 7 余烬。营火熄灭则本夜失守。\n灯油供提灯照敌。余烬养火，骨材修工事。后期部分三级工程两者都用。",Rect2(30,280,580,76),16,Atlas.MUTED)
+	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  地图    B  营火配装    V  切换灯束    Enter  提前入夜",Rect2(30,211,580,60),16)
+	Atlas.label(panel,"每夜可耗 25 火势救人一次。再次倒地或火灭，本次远征结束。\n灯油供提灯照敌。余烬养火，骨材修工事。后期部分三级工程两者都用。",Rect2(30,280,580,76),16,Atlas.MUTED)
 	Atlas.button(panel,"继续行程",Rect2(142,382,356,46),_close_settings,true).grab_focus()
 	current.play_cue("fuel")
 
@@ -384,6 +417,15 @@ func handle(event: InputEvent) -> bool:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return false
 	match event.physical_keycode:
+		KEY_B:
+			if not current.night and current.player.length()<HEARTH_REACH: open_training(false)
+			return true
+		KEY_V:
+			if current.skill("lamp")==3:
+				current.four_way = not current.four_way
+				current.play_cue("fuel")
+				announce("提灯四照" if current.four_way else "提灯聚光")
+			return true
 		KEY_G:
 			discoveries.open(discoveries.nearest())
 			return true
@@ -418,7 +460,7 @@ func handle(event: InputEvent) -> bool:
 					announce("添火 · 补充提灯油")
 			return true
 		KEY_R:
-			if current.ring_jaw():
+			if current.operate_industry() or current.ring_jaw():
 				return true
 			if current.biome==2 and current.manifest.has("lever"):
 				var lever := current.to_field(current.manifest.lever)
@@ -521,6 +563,7 @@ func begin_night(automatic := false) -> bool:
 		return false
 	if not automatic and current.player.length()>HEARTH_REACH:
 		return false
+	Checkpoint.write(self,"dusk")
 	world.set_atlas_open(false)
 	if discoveries.pending_wood:
 		current.heal_fire(40.)
@@ -529,7 +572,8 @@ func begin_night(automatic := false) -> bool:
 		current.oil = minf(100.,current.oil+16.)
 	current.combat.set_watch_ally(run.ally)
 	current.combat.apply_watch_relics()
-	wood_at_watch = Vector2i(wood_left,wood_carried)
+	if "长夜断笛" in run.relics:
+		legacy.award(night_key()+"/flute",6)
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
 	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
@@ -540,13 +584,22 @@ func _finish_night(success: bool,field: Field) -> void:
 		return
 	if not success:
 		failed = true
-		announce("火种熄灭 · Enter 重试本夜")
+		legacy.checkpoint.clear()
+		legacy.new_seed()
+		legacy.save()
+		announce("远征结束 · 已学本领保留，Enter 重新出发")
 		return
 	cancel_pointer_charge()
 	dawn_left = DAWN_SECONDS
 	announce("天边泛白，守住了")
 
 func _reward_night(field: Field) -> void:
+	var receipt := night_key()
+	if rewarded.has(receipt): return
+	rewarded[receipt] = true
+	if field.herald_slain and field.manifest.id=="obsidian_wall" and "北墙誓物" not in run.relics:
+		run.relics.append("北墙誓物")
+		announce("斩杀永夜先驱 · 获得北墙誓物，后续守夜耗油降低 15%")
 	if field.elite and night_number == field.manifest.nights and field.manifest.id != "snow_stele":
 		run.grant_next_relic()
 	run.ally = false
@@ -560,6 +613,7 @@ func _reward_night(field: Field) -> void:
 		if field.manifest.id=="wreck":
 			run.blueprints["barricade"] = maxi(2,run.blueprints.get("barricade",1))
 		elif field.manifest.id=="snow_stele":
+			Checkpoint.write(self,"forge")
 			_open_forge.call_deferred("")
 			return
 		elif not "巡夜油芯" in run.relics:
@@ -573,16 +627,19 @@ func _reward_night(field: Field) -> void:
 		field.heal_fire(58.)
 		field.oil = minf(100.,field.oil+50.)
 		preparation = DAY_BUDGET
+		field.prepare_sign(night_number)
+		Checkpoint.write(self,"day")
 		announce("黎明 · 工事保留，下一夜会有敌人从侧路来")
 		return
-	_open_forge.call_deferred("SWORE" if chapter==0 and run.cycle==1 else "")
+	Checkpoint.write(self,"forge")
+	_open_forge.call_deferred(forced_oath())
 
 func _open_forge(forced: String) -> void:
 	forge = Forge.instantiate()
 	world.hud.add_child(forge)
 	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	forge.chosen.connect(_receive_oath,CONNECT_ONE_SHOT)
-	forge.configure(run,forced,false)
+	forge.configure(run,forced,legacy.credits>0,self,night_key())
 
 func _receive_oath(id: String) -> void:
 	if id!="":
@@ -595,29 +652,44 @@ func _receive_oath(id: String) -> void:
 		return
 	if chapter==Sites.MAIN_COUNT-1:
 		finished = true
+		Checkpoint.write(self,"finished")
 		announce("北墙守住了 · Enter 开启永夜轮回")
 		return
 	chapter += 1
 	night_number = 1
 	select_site(chapter,true)
 
+func night_key() -> String:
+	return "%d/%s/%d"%[run.cycle,current.manifest.id,night_number]
+
+func forced_oath() -> String:
+	return "SWORE" if current.manifest.id=="fallen_king" and run.cycle==1 else ""
+
+func open_training(study: bool) -> void:
+	if is_instance_valid(training): return
+	cancel_pointer_charge()
+	training = preload("res://scripts/valley/VigilTraining.gd").new()
+	world.hud.add_child(training)
+	training.open(self,study)
+
 func retry() -> void:
-	current.restore_guard()
-	wood_left = wood_at_watch.x
-	wood_carried = wood_at_watch.y
-	var camp: Vector2 = current.manifest.fire
-	world.walker.place_at(camp+Vector2(-3.,7.))
-	current.player = current.field_point(world.walker.global_position)
-	failed = false
-	current.begin_guard(night_number)
-	_apply_camp_state(active)
-	announce("从前一次入夜前重新开始")
+	if not failed: return
+	run.start_new()
+	run.bone = 7
+	run.embers = 9
+	reset_land()
+	if DisplayServer.get_name()!="headless": open_training(legacy.pending>0)
 
 func continue_cycle() -> void:
 	dawn_left = 0.
 	if next_camp:
 		escort.stop(world.walker)
 	run.start_next_cycle()
+	reset_land()
+
+func reset_land() -> void:
+	rewarded.clear()
+	forge_refresh.clear()
 	for item in encounters:
 		item.queue_free()
 	for item in works:
@@ -657,7 +729,7 @@ func _refresh_hud() -> void:
 	var discovery := discoveries.nearest()
 	if failed:
 		phase = "失守"
-		action.append("Enter  重试本夜")
+		action.append("Enter  重新远征 · 永久本领保留")
 	elif dawn_left > 0.:
 		phase = "破晓"
 	elif finished:
@@ -700,9 +772,12 @@ func _refresh_hud() -> void:
 		if work_site < 0:
 			if current.player.length() < HEARTH_REACH:
 				if not current.night:
-					action.append("Enter  提前入夜")
+					action.append("B  营火配装    Enter  提前入夜")
+					if not current.teaching_watch(): detail = current.sign_text()
 				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
 					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
+			if current.near_machine():
+				action.append(current.machine_hint())
 			if current.can_ring_jaw():
 				action.append("R  拉响颌骨" if current.echo_cooldown <= 0. else "骨鸣回息  %d 秒" % ceili(current.echo_cooldown))
 			if current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:

@@ -102,7 +102,7 @@ func run() -> void:
 	for i in 151: campaign.step(1./60.)
 	send_key(KEY_E,false)
 	check(field.combat.towers[2].level == 1 and campaign.run.embers == 42,"Lamp installation should consume only embers")
-	var late = campaign.encounters[4].combat.tower_sys
+	var late = campaign.encounters[campaign.Sites.index_of("high_bridge")].combat.tower_sys
 	check(late.cost("barricade",2,0).x == 0 and late.cost("barricade",3,0).x > 0 and late.cost("barricade",3,0).y > 0,"Only the final chain gate upgrade needs both materials")
 	stand(Vector2(460,792))
 	check(not campaign.chronicle.note.visible,"A hint plate remained away from interactions")

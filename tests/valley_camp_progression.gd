@@ -26,7 +26,7 @@ func run() -> void:
 		return
 	await physics_frame
 	await physics_frame
-	for i in range(1,9):
+	for i in range(1,campaign.encounters.size()):
 		assert_dark(i)
 	var supplies = campaign.works[0].caches[0]
 	world.walker.place_at(campaign.current.manifest.cache[0][0])
@@ -49,17 +49,17 @@ func run() -> void:
 	check(campaign.current.night,"Two full minutes away from the hearth did not start the night")
 	check(not supplies.node.is_visible_in_tree(),"Night salvage remained visible")
 	world.walker.place_at(campaign.current.manifest.cache[0][0])
-	for i in range(1,6):
+	for i in range(1,campaign.Sites.MAIN_COUNT):
 		if not await travel(i):
 			break
 	if errors == 0:
-		for i in range(6,9):
+		for i in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
 			var side = campaign.encounters[i]
 			world.walker.place_at(side.manifest.fire)
 			campaign.step(.01)
 			campaign.interact()
 			check(campaign.active == i and campaign.works[i].camp_flame.visible, "Optional hearth must ignite on acceptance")
-			if not await travel(5):
+			if not await travel(campaign.Sites.MAIN_COUNT-1):
 				break
 	print("Camp progression finished with %d errors" % errors)
 	world.queue_free()
@@ -72,7 +72,7 @@ func assert_dark(i: int) -> void:
 	if props.camp_flame:
 		check(not props.camp_flame.is_visible_in_tree(),"Unopened camp exposed flame %d" % i)
 	else:
-		var index: int = campaign.BUILT_IN_HEARTHS[i]
+		var index: int = campaign.BUILT_IN_HEARTHS[campaign.encounters[i].manifest.id]
 		var hearth = world.scenery.get_node("CampHearths").fires[index].get_parent()
 		for ember in ["Flame","Firelight","GlowingCoals"]:
 			check(not hearth.get_node(ember).is_visible_in_tree(),"%s at unopened camp %d" % [ember,i])
