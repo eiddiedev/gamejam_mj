@@ -36,7 +36,7 @@ static func generate(cycle: int = 1) -> Array[Dictionary]:
 		for track in range(row.at.size()):
 			var node := {
 				"id": depth * 10 + track, "depth": depth, "zone": row.zone, "kind": types[track],
-				"position": row.at[track], "event": (floori(depth / 2.0) + cycle - 1) % 2, "next": [],
+				"position": row.at[track], "event": (floori(depth / 2.0) + (cycle - 1) * 2) % 6, "next": [],
 			}
 			next.append(node)
 			result.append(node)

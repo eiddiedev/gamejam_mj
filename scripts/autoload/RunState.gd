@@ -8,6 +8,10 @@ const RELICS := {
 	"巡夜油芯": "每场守夜开始前补充十六点提灯油。",
 	"骨匠契印": "每场胜利额外收获十份骨材。",
 	"极北余辉": "每场胜利额外收获十点余烬。",
+	"寒铁护心": "每场守夜开始时，守夜人生命上限 +20 并回满生命。",
+	"灯油石瓶": "深夜提灯耗油速度降低 30%，续航更持久。",
+	"残薪灰钵": "每场守夜补给堆额外产出 4 点余烬与 3 份骨材。",
+	"长夜断笛": "每场守夜开局自带 6 点夜战经验，更快解锁首个印记。",
 }
 
 var relic_defs: Dictionary[String, RelicDef] = {}
@@ -117,12 +121,24 @@ func settle_battle(health: float, elite: bool) -> String:
 	victories += 1
 	if not elite:
 		return ""
+	return grant_next_relic()
+
+func has_unowned_relic() -> bool:
+	return not RELICS.keys().filter(func(id): return not relics.has(id)).is_empty()
+
+func grant_next_relic() -> String:
 	var remaining := RELICS.keys().filter(func(id): return not relics.has(id))
 	if remaining.is_empty():
 		return ""
 	var gained: String = remaining[0]
 	relics.append(gained)
 	return gained
+
+func has_upgradeable_blueprint() -> bool:
+	for kind in TOWERS:
+		if int(blueprints.get(kind, 1)) < 3:
+			return true
+	return false
 
 func spend_embers(amount: int) -> bool:
 	if amount < 0 or embers < amount:

@@ -121,33 +121,58 @@ func rest_at_camp() -> void:
 	RunState.rest_fire()
 	finish_node()
 
-func show_blueprints() -> void:
-	var panel := make_modal("重铸蓝图", "挑选一项工事", "初次建造将直接从蓝图等级开始。蓝图最高可升到三级，并可带入下轮。", show_camp)
+func show_blueprints(back_action: Callable = show_camp, cost_embers := 0) -> void:
+	var subtitle := "初次建造将直接从蓝图等级开始。蓝图最高可升到三级，并可带入下轮。"
+	if cost_embers > 0:
+		subtitle = "消耗 %d 余烬重燃锻炉，任选一张未满级蓝图升级（可带入下轮）。" % cost_embers
+	var panel := make_modal("重铸蓝图", "挑选一项工事", subtitle, back_action)
 	var index := 0
 	for kind in RunState.TOWERS:
 		var prior: int = RunState.blueprints.get(kind, 1)
 		var caption := "%s  ·  Lv.%d → Lv.%d" % [RunState.TOWERS[kind], prior, prior + 1]
 		if prior >= 3:
 			caption = "%s  ·  已达三级" % RunState.TOWERS[kind]
-		var button := Atlas.button(panel, caption, Rect2(26 + (index % 2) * 252, 225 + floori(index / 2.0) * 58, 244, 42), upgrade_at_camp.bind(kind), false, 15)
-		button.disabled = prior >= 3
+		var button := Atlas.button(panel, caption, Rect2(26 + (index % 2) * 252, 225 + floori(index / 2.0) * 58, 244, 42), upgrade_at_camp.bind(kind, cost_embers), false, 15)
+		button.disabled = prior >= 3 or RunState.embers < cost_embers
 		index += 1
-	Atlas.button(panel, "返回营火", Rect2(72, 347, 405, 39), show_camp)
+	Atlas.button(panel, "返回", Rect2(72, 347, 405, 39), back_action)
 
-func upgrade_at_camp(kind: String) -> void:
+func upgrade_at_camp(kind: String, cost_embers := 0) -> void:
+	if cost_embers > 0 and not RunState.spend_embers(cost_embers):
+		return
 	if RunState.upgrade_blueprint(kind):
 		finish_node()
 
 func show_encounter(kind: int) -> void:
-	if kind == 0:
-		var panel := make_modal("夜话奇遇", "冻僵的逃兵", "石槛背后坐着一个冻僵的逃兵。他想借提灯火油撑到黎明，也愿替你守一晚的烽火。")
-		Atlas.button(panel, "分出 30% 提灯油 · 下战获得助战", Rect2(42, 243, 465, 49), shelter_deserter, true)
-		Atlas.button(panel, "夺走他的干粮 · 余烬 +60", Rect2(42, 307, 465, 49), take_supplies)
-		return
-	var panel := make_modal("夜话奇遇", "巨骨低语", "一道裂纹从巨剑锋刃钻进骸骨。触碰它将唤来一枚史诗铭文，也会令下战敌人移速增加 15%。")
-	var accept := Atlas.button(panel, "触碰剑痕 · 领受史诗铭文", Rect2(42, 243, 465, 49), listen_to_bones, true)
-	accept.disabled = OathDatabase.epic_unowned(RunState.oaths).is_empty()
-	Atlas.button(panel, "离开骸骨", Rect2(42, 307, 465, 49), finish_node)
+	match kind % 6:
+		0:
+			var panel := make_modal("夜话奇遇", "冻僵的逃兵", "石槛背后坐着一个冻僵的逃兵。他想借提灯火油撑到黎明，也愿替你守一晚的烽火。")
+			Atlas.button(panel, "分出 30% 提灯油 · 下战获得助战", Rect2(42, 243, 465, 49), shelter_deserter, true)
+			Atlas.button(panel, "夺走他的干粮 · 余烬 +60", Rect2(42, 307, 465, 49), take_supplies)
+		1:
+			var panel := make_modal("夜话奇遇", "巨骨低语", "一道裂纹从巨剑锋刃钻进骸骨。触碰它将唤来一枚史诗铭文，也会令下战敌人移速增加 15%。")
+			var accept := Atlas.button(panel, "触碰剑痕 · 领受史诗铭文", Rect2(42, 243, 465, 49), listen_to_bones, true)
+			accept.disabled = OathDatabase.epic_unowned(RunState.oaths).is_empty()
+			Atlas.button(panel, "离开骸骨", Rect2(42, 307, 465, 49), finish_node)
+		2:
+			var panel := make_modal("夜话奇遇", "断路铁匠铺", "坍塌的铁匠棚里炉火早冷，铁砧旁却还留着半箱淬火骨钉与一把未开刃的短斧。")
+			var reforge := Atlas.button(panel, "耗 30 余烬重燃锻炉 · 升级一张蓝图", Rect2(42, 243, 465, 49),
+				func(): show_blueprints(show_encounter.bind(2), 30), true)
+			reforge.disabled = RunState.embers < 30 or not RunState.has_upgradeable_blueprint()
+			Atlas.button(panel, "拆走铁架与残骨 · 骨材 +32", Rect2(42, 307, 465, 49), salvage_smithy)
+		3:
+			var panel := make_modal("夜话奇遇", "盲眼守灯人", "石阶尽头坐着一名失明的老守灯人，怀中护着一枚微温的旧遗物，只求借一簇火种暖手。")
+			var trade := Atlas.button(panel, "分出 20 点基准火势 · 换取一枚守夜遗物", Rect2(42, 243, 465, 49), trade_with_keeper, true)
+			trade.disabled = RunState.fire_start <= 40.0 or not RunState.has_unowned_relic()
+			Atlas.button(panel, "与他共守片刻 · 火势 +20、余烬 +25", Rect2(42, 307, 465, 49), rest_with_keeper)
+		4:
+			var panel := make_modal("夜话奇遇", "无名篝火冢", "风雪掩埋了前代守夜人的骨灰堆，焦黑木牌下压着残缺的铭文与一壶封蜡灯油。")
+			Atlas.button(panel, "倾出 40% 提灯油引燃旧冢 · 立刻铸誓", Rect2(42, 243, 465, 49), kindle_cairn, true)
+			Atlas.button(panel, "收起封蜡灯油与余烬 · 油量回满、余烬 +35", Rect2(42, 307, 465, 49), collect_cairn_oil)
+		_:
+			var panel := make_modal("夜话奇遇", "极北商旅残车", "翻覆的雪橇卡在岩缝间，暗处传来低嚎。抢搬整箱军械可满载而归，但动静会引来更快的追兵。")
+			Atlas.button(panel, "搬空军械箱 · 余烬 +55、骨材 +40（下战敌速 +15%）", Rect2(42, 243, 465, 49), raid_caravan, true)
+			Atlas.button(panel, "只取轻便火油柴薪 · 火势 +25、骨材 +15", Rect2(42, 307, 465, 49), skim_caravan)
 
 func shelter_deserter() -> void:
 	RunState.ally = true
@@ -164,6 +189,44 @@ func listen_to_bones() -> void:
 		var id: String = choices[0]
 		RunState.speed_bonus = 0.15
 		open_forge(id, false, finish_node)
+
+func salvage_smithy() -> void:
+	RunState.bone += 32
+	finish_node()
+
+func trade_with_keeper() -> void:
+	var gained := RunState.grant_next_relic()
+	if gained.is_empty():
+		finish_node()
+		return
+	RunState.fire_start = maxf(30.0, RunState.fire_start - 20.0)
+	var panel := make_modal("守夜遗物", gained, RunState.RELICS[gained])
+	Atlas.button(panel, "收下遗物", Rect2(72, 279, 405, 48), finish_node, true)
+
+func rest_with_keeper() -> void:
+	RunState.fire_start = minf(100.0, RunState.fire_start + 20.0)
+	RunState.embers += 25
+	finish_node()
+
+func kindle_cairn() -> void:
+	RunState.oil_start = maxf(40.0, RunState.oil_start - 40.0)
+	open_forge("", false, finish_node)
+
+func collect_cairn_oil() -> void:
+	RunState.oil_start = 100.0
+	RunState.embers += 35
+	finish_node()
+
+func raid_caravan() -> void:
+	RunState.embers += 55
+	RunState.bone += 40
+	RunState.speed_bonus = maxf(RunState.speed_bonus, 0.15)
+	finish_node()
+
+func skim_caravan() -> void:
+	RunState.fire_start = minf(100.0, RunState.fire_start + 25.0)
+	RunState.bone += 15
+	finish_node()
 
 func confirm_restart() -> void:
 	if RunState.visited.is_empty():

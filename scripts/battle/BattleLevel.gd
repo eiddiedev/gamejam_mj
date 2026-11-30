@@ -188,11 +188,13 @@ func install_layout() -> void:
 func place_supplies(second: bool) -> void:
 	supplies.clear()
 	var places: Array = Maps.MAPS[biome]["supply"]
+	var extra_embers := 4 if run.relics.has("残薪灰钵") else 0
+	var extra_bone := 3 if run.relics.has("残薪灰钵") else 0
 	for index in range(places.size()):
 		var at := Maps.point(places[index])
 		var bones := (index + int(second)) % 3 != 0
-		supplies.append({"position": at, "available": true, "embers": 9 if bones else 14,
-			"bone": 7 if bones else 0, "phase": index * 0.43})
+		supplies.append({"position": at, "available": true, "embers": (9 if bones else 14) + extra_embers,
+			"bone": (7 if bones else 0) + extra_bone, "phase": index * 0.43})
 
 
 func _physics_process(delta: float) -> void:
@@ -211,7 +213,8 @@ func _physics_process(delta: float) -> void:
 		if ended:
 			return
 		if lantern_on:
-			oil = maxf(0.0, oil - delta * 0.75)
+			var oil_drain := 0.75 * (0.70 if run.relics.has("灯油石瓶") else 1.0)
+			oil = maxf(0.0, oil - delta * oil_drain)
 			if oil == 0.0:
 				lantern_on = false
 				announce("提灯无油。回篝火旁按 Q 借火。")

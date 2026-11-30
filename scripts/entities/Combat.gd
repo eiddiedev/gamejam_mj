@@ -94,6 +94,11 @@ func setup(level: Node2D) -> void:
 		add_child(ally)
 	player_sys.setup(self, battle, oath_book, watcher, ally)
 	enemy_sys.setup(self, battle, oath_book, tower_sys)
+	if battle.run.relics.has("寒铁护心"):
+		player_sys.player_hp_max += 20.0
+		player_sys.player_hp = player_sys.player_hp_max
+	if battle.run.relics.has("长夜断笛"):
+		enemy_sys.xp += 6
 
 
 func owned_oaths() -> Array:
