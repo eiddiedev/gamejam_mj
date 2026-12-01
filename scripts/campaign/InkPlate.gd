@@ -3,10 +3,10 @@ extends StyleBox
 ## Hand-drawn style tag plate: chamfered cut-paper silhouette, ink outline,
 ## inset accent line, offset drop shadow and optional end diamonds.
 
-var fill := Color("#30251dbd")
-var edge := Color("#120e0a")
+var fill := Color("#1a2826")
+var edge := Color("#070c0c")
 var accent := Color("#8f7a55")
-var shadow := Color("#0e0b082b")
+var shadow := Color("#03070799")
 var chamfer := 9.0
 var sink := 0.0
 var diamonds := false
@@ -14,7 +14,7 @@ var ring_only := false
 
 func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 	var r := Rect2(rect.position + Vector2(0, sink), rect.size)
-	var c := minf(chamfer, r.size.y * 0.18)
+	var c := minf(chamfer, r.size.y * 0.32)
 	if ring_only:
 		var ring := shape(r.grow(2.0), c + 1.0)
 		ring.append(ring[0])

@@ -10,7 +10,6 @@ var learned := 0
 var pending := 0
 var seed_value := 0
 var claims := {}
-var journal := {}
 var checkpoint := {}
 var credits := 0
 var file_path := ""
@@ -24,14 +23,11 @@ func setup() -> void:
 		if file:
 			var data = file.get_var(false)
 			file.close()
-			if data is Dictionary and data.get("version", 0) in [1, 2, 3]:
-				for key in ["journal","levels","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+			if data is Dictionary and data.get("version", 0) in [1, 2]:
+				for key in ["levels","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
 					set(key, data.get(key, get(key)))
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
-				if data.version < 3 and (not checkpoint.is_empty() or learned > 0):
-					journal["oath"] = true
-					if learned > 0: journal["upgrade"] = true
 				if data.version == 1:
 					if learned == 0:
 						last_family = ""
@@ -43,8 +39,8 @@ func setup() -> void:
 func save() -> void:
 	if file_path.is_empty():
 		return
-	var data := {"version":3}
-	for key in ["journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+	var data := {"version":2}
+	for key in ["levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:

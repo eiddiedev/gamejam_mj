@@ -10,7 +10,7 @@ var locked := false
 
 func open(owner_campaign) -> void:
 	campaign = owner_campaign
-	color = Color("#16120e70")
+	color = Color("#091513c9")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	refresh()
 
@@ -21,10 +21,7 @@ func refresh() -> void:
 	panel = Atlas.panel(self, Rect2(0, 0, 832, 382), Atlas.PANEL, Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel, "夜战升阶", Rect2(26, 18, 242, 48), 28, Atlas.GOLD, true, true)
-	var hint := "选一项本领，继续守夜"
-	if not campaign.legacy.journal.has("upgrade"):
-		hint = "击敌积累经验。三选一，习得的本领在失守后也会保留。"
-	Atlas.label(panel, hint, Rect2(241, 25, 563, 45), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	Atlas.label(panel, "选一项本领，继续守夜", Rect2(392, 28, 412, 31), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	order = campaign.legacy.lesson_offers()
 	for i in order.size():
 		add_offer(order[i], i)
@@ -62,7 +59,6 @@ func choose(id: String) -> void:
 	if not book.learn(id):
 		locked = false
 		return
-	campaign.guide.remember("upgrade")
 	campaign.current.play_cue("rite")
 	campaign.announce("已习得 · " + str(Lessons.card(id, book.strength(id))[0]))
 	if book.pending > 0:
