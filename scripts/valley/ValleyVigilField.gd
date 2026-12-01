@@ -16,6 +16,7 @@ const FIRST_WATCH := [[1,0,0],[10,0,0],[17,0,0],
 	[72,1,1],[76,0,2],[82,0,0],[87,1,1],[91,0,2]]
 var rescued := false
 var herald_slain := false
+var stage_boss_spawned := false
 var main_lane := 0
 var threat := 0
 var four_way := true
@@ -224,6 +225,7 @@ func cancel_pointer_attack() -> void:
 func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
+	stage_boss_spawned = false
 	ring_origin = Vector2.INF
 	spark_wait = 0.
 	dash_hits.clear()
@@ -262,6 +264,7 @@ func begin_guard(number: int) -> void:
 				spawner.schedule.append([31.+.65*i,0,main_lane])
 				spawner.schedule.append([38.+.65*i,1 if i==0 else 0,(main_lane+1)%3])
 		if manifest.id=="sandstone" and number==2: spawner.schedule.append([25.,6,main_lane])
+		if manifest.id=="root_keep" and number==2: spawner.schedule.append([42.,1,main_lane])
 		spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
 		var last_spawn: float = spawner.schedule.back()[0]
 		for arrival in spawner.schedule:
@@ -416,6 +419,11 @@ func skill_value(id: String) -> float:
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
 	if foe.kind == combat.Enemy.HERALD: herald_slain = true
+	elif not foe.boss_title.is_empty():
+		run.embers += 16
+		run.bone += 10
+		play_cue("dawn")
+		announce("斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title)
 	if foe.receipt != "":
 		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,amount)
 
@@ -449,7 +457,35 @@ func sign_text() -> String:
 
 func scheduled_spawn(kind: int,lane: int) -> void:
 	var foe = combat.spawn(kind,lane)
-	if foe: foe.receipt = str(spawner.cursor)
+	if not foe: return
+	foe.receipt = str(spawner.cursor)
+	if kind == combat.Enemy.HERALD:
+		foe.boss_title = "终局首领 · 永夜先驱"
+		stage_boss_spawned = true
+		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
+	elif not stage_boss_spawned and stage.campaign.night_number == manifest.nights:
+		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
+			stage_boss_spawned = true
+			foe.boss_title = "第一境首领 · 断剑骸将"
+			foe.max_health *= 1.55
+			foe.health = foe.max_health
+			foe.elite = true
+			announce("第一境首领「断剑骸将」踏出巨骨 · 绕背或拉响颌骨鸣索破甲")
+		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
+			stage_boss_spawned = true
+			foe.boss_title = "第二境首领 · 鸣钟沙主"
+			foe.max_health *= 1.40
+			foe.health = foe.max_health
+			foe.elite = true
+			announce("第二境首领「鸣钟沙主」现身沙暴 · 切入近战打断钟声")
+		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
+			stage_boss_spawned = true
+			foe.boss_title = "第三境首领 · 渡潮影魁"
+			foe.max_health = 240.0
+			foe.health = 240.0
+			foe.armor = 0.12
+			foe.elite = true
+			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
 
 func lamp_fans() -> Array:
 	if skill("lamp")==3: return [0.,PI*.5,PI,-PI*.5] if four_way else [0.]

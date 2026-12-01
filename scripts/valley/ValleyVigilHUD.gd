@@ -15,6 +15,9 @@ var rank: Label
 var note: Panel
 var guide_plate: Panel
 var guide_label: Label
+var boss_plate: Panel
+var boss_label: Label
+var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
 var feedback: Label
@@ -67,6 +70,11 @@ func _ready() -> void:
 	guide_label = Atlas.label(guide_plate,"",Rect2(14,4,540,26),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-200,126,400,44))
+	boss_plate.hide()
+	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,372,22),15,Color("#ffd296"),true)
+	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_bar = gauge(boss_plate,"",Rect2(18,30,364,7),Color("#d9574a"))
 	local_callout = Panel.new()
 	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	local_callout.size = Vector2(280, 34)
@@ -180,6 +188,20 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	feedback.visible = not notice.is_empty()
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty()
+	var active_boss = null
+	if field.night and field.combat != null:
+		for foe in field.combat.enemies:
+			if not foe.removed and not foe.boss_title.is_empty():
+				active_boss = foe
+				break
+	if active_boss != null:
+		boss_plate.show()
+		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]
+		boss_bar.max_value = active_boss.max_health
+		boss_bar.value = active_boss.health
+		guide_plate.hide()
+	else:
+		boss_plate.hide()
 	note.visible = not action.is_empty()
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.

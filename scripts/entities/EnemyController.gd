@@ -9,6 +9,7 @@ const HEXER := 4
 const HERALD := 5
 const BELL := 6
 var receipt := ""
+var boss_title := ""
 var summons := 0
 var rallied := 0.
 var ring_ready := Vector2.ZERO
