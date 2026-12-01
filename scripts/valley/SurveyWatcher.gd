@@ -3,6 +3,7 @@ extends Node3D
 ## +Z faces the direction of travel. The origin is the ground under the boot soles.
 const Watcher := preload("res://scripts/valley/watcher/field_watcher.glb")
 
+var _model: Node3D
 var _player: AnimationPlayer
 var skeleton: Skeleton3D
 var sword: Node3D
@@ -18,6 +19,7 @@ var _speed := 0.0
 func _ready() -> void:
 	var model := Watcher.instantiate() as Node3D
 	model.name = "FieldWatcher"
+	_model = model
 	add_child(model)
 	_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if not _player:
@@ -91,10 +93,16 @@ func set_battle_pose(night: bool,fight: Node2D,delta: float) -> void:
 			rotation.x = 0.
 			rotation.z = 0.
 	wick.visible = not night or fight.battle.lantern_on
+	var watcher = fight.watcher
+	var lunge := clampf(watcher.dash / 0.20, 0.0, 1.0)
+	if _model:
+		_model.position.y = -0.14 * lunge
 	if not night:
+		rotation.x = 0.34 * lunge
+		if lunge > 0.0 and not fight.player_sys.dash_direction.is_zero_approx():
+			rotation.y = atan2(fight.player_sys.dash_direction.x, fight.player_sys.dash_direction.y)
 		return
 	_player.advance(delta)
-	var watcher = fight.watcher
 	var striking: bool = fight.strike_clock >= 0.
 	var facing: Vector2 = fight.strike_facing if striking else fight.battle.aim
 	if not facing.is_zero_approx():
@@ -112,7 +120,7 @@ func set_battle_pose(night: bool,fight: Node2D,delta: float) -> void:
 	var angle := lerpf(-.55,side*lerpf(-1.72,1.52,sweep),wind*(1.-recovery))
 	var radial := Vector3(sin(angle),0.,cos(angle))
 	var lift := wind*(1.-sweep)*(1.-recovery)
-	rotation.x = .16*clampf(watcher.dash/.18,0.,1.) - .12*clampf((watcher.injury-1.65)/.2,0.,1.)
+	rotation.x = .34 * lunge - .12*clampf((watcher.injury-1.65)/.2,0.,1.)
 	_aim_joint(arm,(radial*.55 + Vector3(-.27,-.72+lift*.80,.05)).normalized())
 	_aim_joint(forearm,(radial*.82 + Vector3.UP*(.05+lift*.53)).normalized())
 	var blade := (radial + Vector3.UP*(.52+lift*.82-sin(PI*sweep)*.30)).normalized()

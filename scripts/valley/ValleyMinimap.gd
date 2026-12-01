@@ -20,6 +20,7 @@ var guide: TrailGuide
 var steps := PackedVector2Array()
 var campfires := PackedVector2Array()
 var open_camps: Array[int] = []
+var tracked_materials: Array[Dictionary] = []
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
@@ -68,6 +69,10 @@ func set_open_camps(indices: Array[int]) -> void:
 	show_progress = true
 	queue_redraw()
 
+func set_tracked_materials(points: Array[Dictionary]) -> void:
+	tracked_materials = points
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
@@ -100,6 +105,7 @@ func _draw() -> void:
 			draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
 			if lit:
 				draw_circle(at,1.8,colour,true,-1,true)
+	_draw_tracked_materials()
 
 	var mark := PackedVector2Array()
 	for point: Vector2 in PLAYER_MARK:
@@ -158,4 +164,37 @@ func _draw_route() -> void:
 func _stroke_route() -> void:
 	if steps.size() >= 2:
 		draw_polyline(steps,Color("#273025bd"),3.6,true)
+
+func _draw_tracked_materials() -> void:
+	if tracked_materials.is_empty():
+		return
+	var beacon := Color("#6ef2d6")
+	var halo := Color("#6ef2d666")
+	var nearest_outside := Vector2.ZERO
+	var best_sq := INF
+	for item: Dictionary in tracked_materials:
+		var world_pt: Vector2 = item.get("world", Vector2.ZERO)
+		var radial := (world_pt - coordinates) * SCALE
+		var lim := RADIUS - 9.0
+		if radial.length_squared() <= lim * lim:
+			var at := MID + radial
+			draw_circle(at, 8.2, halo, true, -1, true)
+			var diamond := PackedVector2Array([at + Vector2(0, -5.5), at + Vector2(5.5, 0), at + Vector2(0, 5.5), at + Vector2(-5.5, 0)])
+			draw_colored_polygon(diamond, beacon)
+			diamond.append(diamond[0])
+			draw_polyline(diamond, INK, 1.3, true)
+		else:
+			var d_sq := radial.length_squared()
+			if d_sq < best_sq:
+				best_sq = d_sq
+				nearest_outside = radial.normalized()
+	if best_sq < INF:
+		var rim := MID + nearest_outside * (RADIUS - 6.0)
+		var ang := nearest_outside.angle()
+		var arrow := PackedVector2Array()
+		for p: Vector2 in [Vector2(6.5, 0), Vector2(-4.5, -4.5), Vector2(-2.2, 0), Vector2(-4.5, 4.5)]:
+			arrow.append(rim + p.rotated(ang))
+		draw_colored_polygon(arrow, beacon)
+		arrow.append(arrow[0])
+		draw_polyline(arrow, INK, 1.2, true)
 		draw_polyline(steps,Color("#f4ca84df"),1.45,true)

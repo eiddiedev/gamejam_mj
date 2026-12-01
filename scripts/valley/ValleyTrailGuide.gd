@@ -30,6 +30,7 @@ var last_size := Vector2.ZERO
 var atlas_font: Font
 var close_button := Button.new()
 var destinations: Array = []
+var tracked_materials: Array[Dictionary] = []
 var atlas_backdrop := ColorRect.new()
 var atlas_face := ColorRect.new()
 var atlas_style := ShaderMaterial.new()
@@ -85,6 +86,10 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 func set_map_texture(terrain: Texture2D) -> void:
 	atlas_style.set_shader_parameter("atlas",terrain)
 	atlas_style.set_shader_parameter("map_ready",true)
+
+func set_tracked_materials(points: Array[Dictionary]) -> void:
+	tracked_materials = points
+	queue_redraw()
 
 func build_network(starts: Array) -> void:
 	var routes := Layout.routes().duplicate()
@@ -283,6 +288,17 @@ func _draw() -> void:
 			draw_arc(at,6.,0.,TAU,24,GOLD if i == destination else CAMP,1.6,true)
 			if i == destination:
 				draw_circle(at,2.6,GOLD,true,-1,true)
+		for item: Dictionary in tracked_materials:
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			var mp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			draw_circle(mp, 11.0, Color("#6ef2d64d"), true, -1, true)
+			var dia := PackedVector2Array([mp + Vector2(0, -6.5), mp + Vector2(6.5, 0), mp + Vector2(0, 6.5), mp + Vector2(-6.5, 0)])
+			draw_colored_polygon(dia, Color("#6ef2d6"))
+			dia.append(dia[0])
+			draw_polyline(dia, INK, 1.4, true)
+			var tag := str(item.get("label", ""))
+			if not tag.is_empty():
+				draw_string(atlas_font, mp + Vector2(10, 5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#b8fff0"))
 		return
 	var center := Vector2(35,75)
 	draw_circle(center,10.5,Color("#23312cd9"),true,-1,true)

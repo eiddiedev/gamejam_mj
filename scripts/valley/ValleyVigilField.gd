@@ -319,7 +319,7 @@ func step_guard(delta: float) -> void:
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
-	if player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
+	if combat.player_sys.dash_travel > 0. or player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
 		var point := floor_at(player)
 		stage.walker.place_at(Layout.world_to_pixels(Vector2(point.x,point.z)))
 

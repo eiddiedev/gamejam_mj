@@ -235,10 +235,16 @@ func step(delta: float) -> void:
 			var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
 			world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
 				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
-			world.walker.allow_sprint = not current.night
+			world.walker.allow_sprint = false
 			current.step_guard(delta)
 	_step_work(delta,reading)
 	notification_time = maxf(0.,notification_time-delta)
+	callout_time = maxf(0.,callout_time-delta)
+	if tracked_time > 0.:
+		tracked_time = maxf(0.,tracked_time-delta)
+		if tracked_time <= 0.:
+			_clear_tracked_material()
+	_update_local_callout()
 	next_hud_tick -= delta
 	if next_hud_tick <= 0.:
 		next_hud_tick = .10
@@ -290,6 +296,8 @@ func collect(index: int) -> bool:
 	if first_fence and bone_before < fence_price and run.bone >= fence_price:
 		receipt.append("够修断剑骨围栏了，靠近金色骨桩长按 E")
 	announce("拾取  " + "  ·  ".join(receipt))
+	if not tracked_kind.is_empty():
+		_refresh_tracked_markers()
 	return true
 
 func repair_installation(index: int) -> bool:
@@ -469,7 +477,11 @@ func handle(event: InputEvent) -> bool:
 				current.combat.slash()
 			return true
 		KEY_SHIFT:
-			if current.night:
+			if not next_camp and not failed and not finished:
+				if not world.walker.travel.is_zero_approx():
+					current.aim = world.walker.travel.normalized()
+				elif current.aim.is_zero_approx():
+					current.aim = Vector2(sin(world.walker.heading), cos(world.walker.heading))
 				current.combat.dash()
 				return true
 	return false
@@ -522,12 +534,21 @@ func _start_work(index: int) -> void:
 		return
 	if slot.level == 0 and site[6] != "" and not has_part(site[6]):
 		current.play_cue("refused")
-		announce("缺少" + str(site[6]))
+		var part_name := str(site[6])
+		_show_missing_callout(index, "缺少 %s · 已在地图标记" % part_name)
+		_track_missing_material("part", part_name, Vector2i.ZERO)
 		return
 	var price := _work_cost(index)
 	if not current.combat.tower_sys.affordable(price):
 		current.play_cue("refused")
-		announce("材料不足 · 需要 " + current.combat.tower_sys.price_text(price))
+		var need_parts := PackedStringArray()
+		if price.x > run.embers:
+			need_parts.append("余烬 ×%d" % (price.x - run.embers))
+		if price.y > run.bone:
+			need_parts.append("骨材 ×%d" % (price.y - run.bone))
+		_show_missing_callout(index, "缺 %s · 地图已标记" % " / ".join(need_parts))
+		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
+		_track_missing_material(kind, "", price)
 		return
 	work_site = index
 	working_at_night = current.night
@@ -783,6 +804,108 @@ func _refresh_hud() -> void:
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
 
 var tips_shown: Dictionary = {}
+var callout_world := Vector3.INF
+var callout_text := ""
+var callout_time := 0.0
+var tracked_kind := ""
+var tracked_name := ""
+var tracked_price := Vector2i.ZERO
+var tracked_time := 0.0
+
+func _show_missing_callout(fixture_index: int, text: String) -> void:
+	if active < works.size() and fixture_index >= 0 and fixture_index < works[active].sites.size():
+		callout_world = works[active].sites[fixture_index].anchor.global_position + Vector3(0.0, 1.35, 0.0)
+	else:
+		callout_world = world.walker.global_position + Vector3(0.0, 1.5, 0.0)
+	callout_text = text
+	callout_time = 3.8
+	_update_local_callout()
+
+func _update_local_callout() -> void:
+	if not is_instance_valid(chronicle) or not is_instance_valid(world) or not is_instance_valid(world.camera):
+		return
+	if survey or world.in_overview or modal_open() or next_camp or failed or finished:
+		chronicle.update_local_callout(Vector2.ZERO, "", false)
+		return
+	var show_pos := callout_world
+	var show_text := callout_text if callout_time > 0.0 else ""
+	if show_text.is_empty() and not current.night and work_site < 0:
+		var fixture := _near_fixture()
+		if fixture >= 0 and active < works.size() and fixture < works[active].sites.size():
+			var slot = current.combat.towers[fixture]
+			var site: Array = current.manifest.sites[fixture]
+			if slot.level < 3 or slot.health <= 0.:
+				if slot.level == 0 and site[6] != "" and not has_part(site[6]):
+					show_text = "缺少 %s" % str(site[6])
+					show_pos = works[active].sites[fixture].anchor.global_position + Vector3(0.0, 1.35, 0.0)
+				else:
+					var price := _work_cost(fixture)
+					if not current.combat.tower_sys.affordable(price):
+						var missing := PackedStringArray()
+						if price.x > run.embers: missing.append("余烬×%d" % (price.x - run.embers))
+						if price.y > run.bone: missing.append("骨材×%d" % (price.y - run.bone))
+						show_text = "缺少 " + " ".join(missing)
+						show_pos = works[active].sites[fixture].anchor.global_position + Vector3(0.0, 1.35, 0.0)
+	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos):
+		chronicle.update_local_callout(Vector2.ZERO, "", false)
+		return
+	chronicle.update_local_callout(world.camera.unproject_position(show_pos), show_text, true)
+
+func _track_missing_material(kind: String, part_name: String, price: Vector2i) -> void:
+	tracked_kind = kind
+	tracked_name = part_name
+	tracked_price = price
+	tracked_time = 18.0
+	_refresh_tracked_markers()
+
+func _clear_tracked_material() -> void:
+	tracked_kind = ""
+	tracked_name = ""
+	tracked_price = Vector2i.ZERO
+	tracked_time = 0.0
+	if is_instance_valid(world) and is_instance_valid(world.minimap):
+		world.minimap.set_tracked_materials([])
+		if is_instance_valid(world.minimap.guide):
+			world.minimap.guide.set_tracked_materials([])
+
+func _refresh_tracked_markers() -> void:
+	if tracked_kind.is_empty():
+		return
+	if tracked_kind == "part" and has_part(tracked_name):
+		_clear_tracked_material()
+		return
+	if tracked_kind != "part" and current.combat.tower_sys.affordable(tracked_price):
+		_clear_tracked_material()
+		return
+	var markers: Array[Dictionary] = []
+	var pools: Array = []
+	if active < works.size():
+		pools.append_array(works[active].caches)
+	pools.append_array(wild_supplies)
+	for pickup in pools:
+		if not pickup.available or pickup.get("watch", night_number) != night_number:
+			continue
+		var matched := false
+		var tag := ""
+		if tracked_kind == "part":
+			matched = not pickup.loose and str(pickup.name) == tracked_name
+			tag = tracked_name
+		elif tracked_kind == "bone":
+			matched = pickup.bone > 0
+			tag = "骨材"
+		elif tracked_kind == "embers":
+			matched = pickup.embers > 0
+			tag = "余烬"
+		elif tracked_kind == "both":
+			matched = pickup.bone > 0 or pickup.embers > 0
+			tag = "骨材/余烬"
+		if matched and is_instance_valid(pickup.node):
+			var p: Vector3 = pickup.node.global_position
+			markers.append({"world": Vector2(p.x, p.z), "label": tag})
+	if is_instance_valid(world) and is_instance_valid(world.minimap):
+		world.minimap.set_tracked_materials(markers)
+		if is_instance_valid(world.minimap.guide):
+			world.minimap.guide.set_tracked_materials(markers)
 
 func _onboarding_step() -> String:
 	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:

@@ -15,6 +15,8 @@ var rank: Label
 var note: Panel
 var guide_plate: Panel
 var guide_label: Label
+var local_callout: Panel
+var local_callout_label: Label
 var feedback: Label
 var work_bar: ProgressBar
 var brief: Label
@@ -65,6 +67,19 @@ func _ready() -> void:
 	guide_label = Atlas.label(guide_plate,"",Rect2(14,4,540,26),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	local_callout = Panel.new()
+	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	local_callout.size = Vector2(280, 34)
+	var callout_style := Atlas.InkPlate.new()
+	callout_style.fill = Color("#241514f0")
+	callout_style.accent = Color("#f09a78")
+	callout_style.chamfer = 6.0
+	local_callout.add_theme_stylebox_override("panel", callout_style)
+	add_child(local_callout)
+	local_callout_label = Atlas.label(local_callout, "", Rect2(10, 4, 260, 26), 14, Color("#ffd8c4"), true)
+	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	local_callout.hide()
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-284,-94,568,62))
 	note.hide()
 	prompt = Atlas.label(note,"",Rect2(16,4,536,30),16,GOLD,true)
@@ -174,3 +189,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	brief.visible = not status.is_empty()
 	brief.text = status
 	prompt.text = action.replace("\n","    ")
+
+func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) -> void:
+	if not visible_now or text.is_empty():
+		local_callout.hide()
+		return
+	local_callout_label.text = text
+	var w := clampf(float(text.length()) * 14.5 + 32.0, 148.0, 340.0)
+	local_callout.size = Vector2(w, 34.0)
+	local_callout_label.size = Vector2(w - 20.0, 26.0)
+	var vp := get_viewport_rect().size
+	var clamped := Vector2(
+		clampf(screen_pos.x + 26.0, 14.0, maxf(14.0, vp.x - w - 14.0)),
+		clampf(screen_pos.y - 42.0, 96.0, maxf(96.0, vp.y - 156.0)))
+	local_callout.position = clamped
+	local_callout.show()
