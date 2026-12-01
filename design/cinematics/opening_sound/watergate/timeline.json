@@ -1,0 +1,49 @@
+{
+  "fps": 24,
+  "frames": 2192,
+  "shot_frames": {
+    "coin": 80,
+    "coinout": 28,
+    "wall1": 242,
+    "wall2": 248,
+    "bone": 120,
+    "sword": 64,
+    "snow": 64,
+    "c1": 90,
+    "inherit": 154,
+    "fire1": 80,
+    "fire2": 80,
+    "fire3": 80,
+    "c2": 212,
+    "fall": 296,
+    "c3": 254,
+    "title": 100
+  },
+  "start_frame": {
+    "coin": 0,
+    "coinout": 80,
+    "wall1": 108,
+    "wall2": 350,
+    "bone": 598,
+    "sword": 718,
+    "snow": 782,
+    "c1": 846,
+    "inherit": 936,
+    "fire1": 1090,
+    "fire2": 1170,
+    "fire3": 1250,
+    "c2": 1330,
+    "fall": 1542,
+    "c3": 1838,
+    "title": 2092
+  },
+  "voice_start_frame": {
+    "w1": 100,
+    "w2": 357,
+    "c1": 854,
+    "inherit": 953,
+    "c2": 1339,
+    "fall": 1552,
+    "c3": 1849
+  }
+}
