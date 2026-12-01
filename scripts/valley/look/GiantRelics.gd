@@ -10,60 +10,60 @@ const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const TRIPO_DIR := "res://assets/maps/valley/giants/"
 
-# 16 Giant Relic POIs distributed along main road shoulders & 2nd-tier trails so adjacent POIs stay <=10s walk.
+# 16 Western dark-fantasy Giant Relic POIs distributed along main road shoulders & 2nd-tier trails.
 const GIANT_POIS := [
-	# --- BIOME 0: 陨王遗谷（南河谷水乡） ---
-	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"断剑北侧巨油瓮","pixel":Vector2(394,782),"yaw":0.35,"embers":8,"bone":3,
+	# --- BIOME 0: 陨王遗谷（南河谷林地） ---
+	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"断剑北侧焦油巨瓮","pixel":Vector2(394,782),"yaw":0.35,"embers":8,"bone":3,
 	 "action":"E  开启瓮顶高台遗匣（+8 余烬 / +3 骨材）",
-	 "lore":"巨王坠谷时甩落的三口青铜油瓮，先祖斩断运油索使焦油倾泻，如今反被守夜人借高眺望北岸。"},
-	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"南谷巨人行军铜锅","pixel":Vector2(342,796),"yaw":0.55,"embers":4,"bone":0,
-	 "action":"E  复燃锅底余炭煮松脂汤（回满血油 · 下夜生命上限 +20）",
-	 "lore":"锅底仍粘着焦黑麦壳与河鱼骨——百年前巨王部族带着老幼南下，打进河谷时早已断粮。"},
-	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"猎场东野倾覆巨盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
-	 "action":"E  撬取巨盾青铜铆钉（+6 骨材 · 下座围栏耐久 +25%）",
-	 "lore":"盾背刻着极北饥荒历：北方冰原彻底封冻，他们不是嗜血狂魔，而是被严寒逼入绝境的流亡者。"},
-	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"窑坡巨型封泥酒坛","pixel":Vector2(276,635),"yaw":0.82,"embers":10,"bone":0,
-	 "action":"E  砸开红泥封口淬剑（+10 余烬 · 下夜前 35 秒剑锋附带灼烧与 +25% 伤）",
-	 "lore":"坛身刻着巨人古文「望归」。水乡匠人破译后才惊觉，当年攻城的入侵者也在望一个回不去的故乡。"},
-	# --- BIOME 1: 蚀沙古台（风口高台） ---
+	 "lore":"巨王坠谷时甩落的三口铁箍焦油瓮，守城先辈斩断运油索使火油倾泻，如今反成巡夜眺望台。"},
+	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"南谷巨人行军铁釜","pixel":Vector2(342,796),"yaw":0.55,"embers":4,"bone":0,
+	 "action":"E  复燃釜底余炭熬松脂汤（回满血油 · 下夜生命上限 +20）",
+	 "lore":"铁釜底部仍粘着焦黑麦壳与河鱼骨——百年前北方巨族带着老幼南下，攻入河谷时早已断粮。"},
+	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"猎场东野倾覆鸢盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
+	 "action":"E  撬取巨盾铁铆钉（+6 骨材 · 下座围栏耐久 +25%）",
+	 "lore":"盾背刻着极北饥荒刻痕：北方冰原彻底封冻，他们并非嗜血恶魔，而是被严寒逼入绝境的流亡者。"},
+	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"窑坡巨型蜡封酒桶","pixel":Vector2(276,635),"yaw":0.82,"embers":10,"bone":0,
+	 "action":"E  敲开红蜡封口淬剑（+10 余烬 · 下夜前 35 秒剑锋灼烧与 +25% 伤）",
+	 "lore":"橡木桶身刻着古巨文「HOME」。河谷学者破译后才惊觉，当年攻城的流亡者也在望一个回不去的故乡。"},
+	# --- BIOME 1: 蚀沙古台（风口石堡） ---
 	{"id":"sand_millstone","kind":"millstone","cat":"life","title":"沙道巨人石磨盘","pixel":Vector2(376,568),"yaw":0.22,"embers":0,"bone":0,
 	 "action":"E  登盘磨刃取火石粉（本轮剑伤永久 +12% · 灯油回满）",
-	 "lore":"磨盘边留着水乡孩童画的粉笔跳房子——战后和平数十年间，巨人的器物曾是孩子们捉迷藏的乐园。"},
-	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"风口西坡巨王断号角","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
+	 "lore":"磨盘边留着河城孩童画的粉笔跳格子——战后和平数十年间，巨人的器物曾是孩子们捉迷藏的乐园。"},
+	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"风口西坡巨王曲号角","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
 	 "action":"E  举灯炙腔鸣号（地图标出周围隐藏补给 · 下夜初段敌速 -25%）",
-	 "lore":"长号低鸣如百年前渡口起雾那晚——巨王倒下前也曾吹响它，呼唤雾中走散的族人撤回北山。"},
-	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"风口东丘沉没战盔","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
+	 "lore":"长号低鸣如百年前河谷起雾那晚——巨王倒下前也曾吹响它，呼唤雾中走散的族人撤回北山。"},
+	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"风口东丘沉没铁盔","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
 	 "action":"E  探入盔檐搜寻遗物（+12 传承经验 · 预告下夜主攻方向）",
-	 "lore":"盔内粗麻布衬里缝着一枚水乡铜钱——开战之前，巨王先锋里曾有人与水乡渡工以盐换麦。"},
-	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"河谷中滩巨油瓮阵","pixel":Vector2(586,522),"yaw":0.44,"embers":10,"bone":4,
+	 "lore":"铁盔内衬缝着一枚河城银币——开战之前，巨王先锋里曾有人与运河渡工以盐换麦。"},
+	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"河谷中滩焦油巨瓮阵","pixel":Vector2(586,522),"yaw":0.44,"embers":10,"bone":4,
 	 "action":"E  开启瓮顶高台遗匣（+10 余烬 / +4 骨材）",
-	 "lore":"穿行中段河滩的最高跳台，站上青铜瓮顶可一眼望穿两侧水乡石灯与暗路捷径。"},
-	# --- BIOME 2: 枯木环堡（水乡内城） ---
-	{"id":"mill_oar","kind":"oar","cat":"life","title":"水磨岸边巨型断桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
-	 "action":"E  劈取防水柏木（获 1 捆干柴 · 营火按 Q 免费回 38 火势与 33 油）",
-	 "lore":"水乡先祖曾借这截巨桨修补被浪冲垮的水门闸板——「守」从来是把敌人的遗物变成护城的脊梁。"},
-	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"东滩巨人行军铜锅","pixel":Vector2(952,578),"yaw":-0.25,"embers":4,"bone":0,
-	 "action":"E  复燃锅底余炭煮松脂汤（回满血油 · 下夜生命上限 +20）",
-	 "lore":"铜锅一侧被水乡铁链勒出深痕，先民守城胜利后没有砸毁它，而是拿它替灾民熬过三个冬天的粥。"},
-	{"id":"keep_shield","kind":"shield","cat":"war","title":"水门外环倾覆巨盾","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":6,
-	 "action":"E  撬取巨盾青铜铆钉（+6 骨材 · 下座围栏耐久 +25%）",
-	 "lore":"盾面还留着水乡长弩射穿的箭孔，半沉护城河泥岸，成了阻挡水雾偷袭的天然护堤。"},
-	{"id":"keep_oar","kind":"oar","cat":"life","title":"水门北湾巨型断桨","pixel":Vector2(1158,492),"yaw":0.52,"embers":0,"bone":0,
-	 "action":"E  劈取防水柏木（获 1 捆干柴 · 营火按 Q 免费回 38 火势与 33 油）",
-	 "lore":"巨桨斜搭泥湾成了暗路栈桥，水乡巡夜人世世代代踩着它绕过深水赶往双像高桥。"},
+	 "lore":"穿行中段河滩的最高跳台，站上焦油瓮顶可一眼望穿两侧铸铁灯柱与二级暗路捷径。"},
+	# --- BIOME 2: 枯木环堡（运河内城） ---
+	{"id":"mill_oar","kind":"oar","cat":"life","title":"水磨岸边长船断桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
+	 "action":"E  劈取防水橡木（获 1 捆干柴 · 营火按 Q 免费回 38 火势与 33 油）",
+	 "lore":"运河石匠曾借这截长船巨桨修补被浪冲垮的水门闸板——把敌人的遗物变成护城的脊梁。"},
+	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"东滩巨人行军铁釜","pixel":Vector2(952,578),"yaw":-0.25,"embers":4,"bone":0,
+	 "action":"E  复燃釜底余炭熬松脂汤（回满血油 · 下夜生命上限 +20）",
+	 "lore":"铁釜一侧被城防铁链勒出深痕，石堡居民守城胜利后没有熔毁它，而是拿它替灾民熬过三个冬天的热汤。"},
+	{"id":"keep_shield","kind":"shield","cat":"war","title":"水门外环倾覆鸢盾","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":6,
+	 "action":"E  撬取巨盾铁铆钉（+6 骨材 · 下座围栏耐久 +25%）",
+	 "lore":"盾面还留着堡垒长弩射穿的箭孔，半沉护城河泥岸，成了阻挡水雾偷袭的天然护堤。"},
+	{"id":"keep_oar","kind":"oar","cat":"life","title":"水门北湾长船断桨","pixel":Vector2(1158,492),"yaw":0.52,"embers":0,"bone":0,
+	 "action":"E  劈取防水橡木（获 1 捆干柴 · 营火按 Q 免费回 38 火势与 33 油）",
+	 "lore":"巨桨斜搭泥湾成了暗路栈桥，河城守夜人世世代代踩着它绕过深水赶往双像高桥。"},
 	# --- BIOME 3: 黑曜长墙（极北终局） ---
-	{"id":"north_horn","kind":"war_horn","cat":"war","title":"北坡冰原巨王断号角","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
+	{"id":"north_horn","kind":"war_horn","cat":"war","title":"北坡冰原巨王曲号角","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
 	 "action":"E  举灯炙腔鸣号（地图标出周围隐藏补给 · 下夜初段敌速 -25%）",
-	 "lore":"越往北走号角越冰冷——极北黑雾并非巨人本身，而是巨王死后无处安放的寒潮执念。"},
+	 "lore":"越往北走号角越冰冷——极北黑雾并非活着的巨人，而是巨王死后无处安放的寒潮执念。"},
 	{"id":"north_millstone","kind":"millstone","cat":"life","title":"冰坂巨人石磨盘","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
 	 "action":"E  登盘磨刃取火石粉（本轮剑伤永久 +12% · 灯油回满）",
-	 "lore":"雪原下的石磨依然锋利，上一任守夜人曾在此磨快长剑，在石边刻下「替身后万家守到天亮」。"},
-	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"北墙南麓封泥酒坛","pixel":Vector2(878,256),"yaw":0.18,"embers":12,"bone":0,
-	 "action":"E  砸开红泥封口淬剑（+12 余烬 · 下夜前 35 秒剑锋附带灼烧与 +25% 伤）",
-	 "lore":"最后一口未开封的望归酒——浇在剑锋上是杀敌的烈焰，洒在雪地上是送亡者归乡的薄酒。"},
-	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"雪岭统领沉没战盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
+	 "lore":"雪原下的石磨依然锋利，上一任守夜骑士曾在此磨快长剑，在石边刻下「HOLD UNTIL DAWN」。"},
+	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"北墙南麓蜡封酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":12,"bone":0,
+	 "action":"E  敲开红蜡封口淬剑（+12 余烬 · 下夜前 35 秒剑锋灼烧与 +25% 伤）",
+	 "lore":"最后一口未开封的刻铭「HOME」橡木酒桶——浇在剑锋上是退敌烈焰，洒在雪上是送亡者归乡的薄酒。"},
+	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"雪岭统领沉没铁盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
 	 "action":"E  探入盔檐搜寻遗物（+12 传承经验 · 预告下夜主攻方向）",
-	 "lore":"黑曜长墙脚下最大的王冠战盔，守住今夜，便替水乡与亡者一起望见真正的黎明。"}
+	 "lore":"黑曜长墙脚下最大的统领铁盔，守住今夜，便替河谷城邦与流亡亡者一起望见真正的黎明。"}
 ]
 
 # Tactical cracked bronze oil jars near each main camp (night-explosive!)
@@ -177,18 +177,19 @@ func _load_tripo_scene(asset_name: String) -> PackedScene:
 	_tripo_cache[asset_name] = packed
 	return packed
 
-func _instantiate_tripo_or_null(asset_name: String, target_height: float) -> Node3D:
+func _instantiate_tripo_or_null(asset_name: String, target_height: float, fit_height := false) -> Node3D:
 	var packed := _load_tripo_scene(asset_name)
 	if packed == null:
 		return null
 	var inst := packed.instantiate() as Node3D
 	if inst == null:
 		return null
-	var bounds := _measure_aabb(inst)
-	var h := maxf(0.1, bounds.size.y)
-	var scale_factor := target_height / h
-	inst.scale = Vector3.ONE * scale_factor
-	inst.position.y = -bounds.position.y * scale_factor
+	if fit_height:
+		var bounds := _measure_aabb(inst)
+		var h := maxf(0.1, bounds.size.y)
+		var scale_factor := target_height / h
+		inst.scale = Vector3(scale_factor * 1.22, scale_factor, scale_factor * 1.22)
+		inst.position.y = -bounds.position.y * scale_factor
 	return inst
 
 func _measure_aabb(node: Node3D) -> AABB:
@@ -336,7 +337,7 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 	col.position.y = height * 0.5
 	root.add_child(col)
 
-	var tripo := _instantiate_tripo_or_null("giant_oil_jar.glb", height)
+	var tripo := _instantiate_tripo_or_null("giant_oil_jar.glb", height, true)
 	if tripo != null:
 		root.add_child(tripo)
 	else:
@@ -347,11 +348,12 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 			_add_box(root, Vector3(radius * 0.26, height * 0.28, radius * 0.24), Vector3(side * radius * 0.92, height * 0.64, 0.0), Vector3.ZERO, _mat_bronze_dark)
 
 	if cracked:
+		var crack_r := minf(radius * 0.78, height * 0.52)
 		for k in 3:
 			var ang := float(k) * 2.1 + 0.4
-			_add_box(root, Vector3(radius * 0.12, height * 0.56, radius * 0.12),
-				Vector3(cos(ang) * radius * 0.86, height * 0.48, sin(ang) * radius * 0.86),
-				Vector3(0.0, -ang, 0.24), _mat_oil_glow)
+			_add_box(root, Vector3(radius * 0.08, height * 0.46, radius * 0.08),
+				Vector3(cos(ang) * crack_r, height * 0.46, sin(ang) * crack_r),
+				Vector3(0.0, -ang, 0.16), _mat_oil_glow)
 		var glow := OmniLight3D.new()
 		glow.light_color = Color("#ff9332")
 		glow.light_energy = 1.45

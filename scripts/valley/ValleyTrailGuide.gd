@@ -319,7 +319,7 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
-		draw_string(atlas_font,Vector2(142,33),"金线：一级主路（石灯）   虚线：二级暗路回环   ▲ 战争巨物   ● 生活巨物",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
+		draw_string(atlas_font,Vector2(142,33),"金线：一级主路（铁灯）   虚线：二级暗路回环   ▲ 战争巨物   ● 生活巨物",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
 		for loop_poly: PackedVector3Array in loop_trails:
