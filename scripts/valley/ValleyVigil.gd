@@ -60,6 +60,7 @@ var survey := false
 var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
+var prologue_left := 0.0
 
 func setup(valley: Node3D) -> void:
 	world = valley
@@ -90,6 +91,7 @@ func setup(valley: Node3D) -> void:
 			world.walker.place_at(CAMPAIGN_SPAWN_PX)
 			world.focus = world.walker.position
 			world.update_camera(1.0)
+			prologue_left = 9.5
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
@@ -244,6 +246,11 @@ func step(delta: float) -> void:
 			current.step_guard(delta)
 	if not reading and not failed and not finished:
 		run_elapsed += delta
+		if prologue_left > 0.0:
+			prologue_left = maxf(0.0, prologue_left - delta)
+			var spawn_w := Layout.pixels_to_world(CAMPAIGN_SPAWN_PX)
+			if Vector2(world.walker.global_position.x, world.walker.global_position.z).distance_to(spawn_w) > 16.0:
+				prologue_left = minf(prologue_left, 1.2)
 	_step_work(delta,reading)
 	notification_time = maxf(0.,notification_time-delta)
 	callout_time = maxf(0.,callout_time-delta)
@@ -388,38 +395,128 @@ func _open_settings() -> void:
 	settings = curtain
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,640,564),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(curtain,Rect2(0,0,640,608),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"守夜手册",Rect2(30,17,550,48),30,Atlas.GOLD,true,true)
-	Atlas.volume_slider(panel,"总音量","master",run.master_volume,80.)
-	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,118.)
-	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,156.)
+	Atlas.label(panel,"守夜手册",Rect2(30,16,550,46),30,Atlas.GOLD,true,true)
+	Atlas.volume_slider(panel,"总音量","master",run.master_volume,76.)
+	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,114.)
+	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,152.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳跃攀爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  冲刺     M  地图",Rect2(30,202,580,54),14)
-	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,262,580,44),14,Atlas.MUTED)
+	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  白昼奔跑 / 夜间冲刺     M  地图",Rect2(30,196,580,54),14)
+	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,256,580,42),14,Atlas.MUTED)
 	var can_save := can_manual_save()
-	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,318,282,42),func():
+	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,310,282,40),func():
 		if save_at_campfire():
 			_close_settings(),false,15)
 	save_btn.disabled = not can_save
 	save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
-	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(328,318,282,42),func():
+	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(328,310,282,40),func():
 		if load_manual_save():
 			_close_settings(),false,15)
 	load_btn.disabled = not legacy.has_manual_save()
 	if legacy.has_manual_save():
 		load_btn.tooltip_text = "%s · %s" % [str(legacy.manual_save.get("camp_title","营火")), str(legacy.manual_save.get("saved_at",""))]
-	Atlas.button(panel,"巡夜志（远征历史）",Rect2(30,370,282,42),_open_history,false,15)
-	Atlas.button(panel,"怪物志（来历与弱点）",Rect2(328,370,282,42),_open_bestiary,false,15)
+	var bag_total: int = int(run.oaths.size()) + int(run.relics.size()) + _active_buff_lines().size()
+	Atlas.button(panel,"随身行囊 · 誓言 / 遗物 / 增益（%d）" % bag_total,Rect2(30,360,580,42),_open_loadout,true,15)
+	Atlas.button(panel,"巡夜志（远征历史）",Rect2(30,412,282,40),_open_history,false,15)
+	Atlas.button(panel,"怪物志（来历与弱点）",Rect2(328,412,282,40),_open_bestiary,false,15)
 	var save_hint := "暂无手动营火存档（抵达与黎明仍会自动存档）"
 	if legacy.has_manual_save():
 		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
-	Atlas.label(panel,save_hint,Rect2(30,422,580,26),13,Atlas.GOLD)
-	var restart_btn := Atlas.button(panel,"退出本局重新开始",Rect2(30,492,282,46),restart_run,false,16)
+	Atlas.label(panel,save_hint,Rect2(30,464,580,26),13,Atlas.GOLD)
+	var restart_btn := Atlas.button(panel,"退出本局重新开始",Rect2(30,534,282,46),restart_run,false,16)
 	restart_btn.tooltip_text = "放弃本局进度并从锈剑营火重新开始（永久本领保留）"
-	Atlas.button(panel,"继续行程",Rect2(328,492,282,46),_close_settings,true,16).grab_focus()
+	Atlas.button(panel,"继续行程",Rect2(328,534,282,46),_close_settings,true,16).grab_focus()
 	current.play_cue("fuel")
+
+func _active_buff_lines() -> Array[String]:
+	var out: Array[String] = []
+	if pending_shield_rivet:
+		out.append("◆ 巨盾青铜铆钉：下一座新建骨围栏耐久上限提高 25%。")
+	if pending_horn_dread or (current != null and current.horn_dread_left > 0.0):
+		out.append("◆ 巨裔战号余威：下一夜（或本夜初段）来敌移速降低 25%。")
+	if pending_wine_flame or (current != null and current.wine_flame_left > 0.0):
+		out.append("◆ 「HOME」烈酒淬锋：下一夜前 35 秒挥剑附带火焰灼烧且伤害 +25%。")
+	if pending_cauldron_regen or (current != null and current.cauldron_regen_active):
+		out.append("◆ 行军铁釜热汤回春：下一夜（或本夜全程）每秒恢复 1.5 点生命。")
+	if run_millstone_stacks > 0:
+		out.append("◆ 巨裔石磨砺刃（%d 层）：本轮远征挥剑伤害永久 +%d%%。" % [run_millstone_stacks, run_millstone_stacks * 12])
+	if wood_carried > 0:
+		out.append("◆ 随身防水柏木柴 ×%d：在营火旁按 Q 可免费恢复 38 火势与 33 灯油。" % wood_carried)
+	if run.ally:
+		out.append("◆ 石堡助战民兵：下一夜将出营协助巡守迎敌。")
+	if discoveries.pending_wood:
+		out.append("◆ 补给船防潮干柴：下一次入夜时自动恢复 40 点火势。")
+	for kind_key in run.blueprints.keys():
+		var lv := int(run.blueprints[kind_key])
+		if lv > 1 and run.TOWERS.has(kind_key):
+			out.append("◆ %s蓝图（%d 阶）：建造即享高阶城防图纸。" % [str(run.TOWERS[kind_key]), lv])
+	return out
+
+func _open_loadout() -> void:
+	if is_instance_valid(settings):
+		settings.hide()
+		settings.queue_free()
+	var curtain := ColorRect.new()
+	curtain.color = Color("#08120fc9")
+	settings = curtain
+	world.hud.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(curtain,Rect2(0,0,680,548),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"随身行囊 · 誓言、遗物与增益",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
+	Atlas.label(panel,"第 %d 轮巡守  ·  驻地：%s  ·  已铸誓言 %d  ·  随身遗物 %d  ·  永久本领 %d 项" % [
+		int(run.cycle), str(current.manifest.title), run.oaths.size(), run.relics.size(), int(legacy.learned)
+	],Rect2(30,64,620,24),14,Atlas.MUTED)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(30,98)
+	scroll.size = Vector2(620,370)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation",10)
+	scroll.add_child(list)
+	var sec1 := Atlas.label(list,"【一、巨裔器物与战前增益】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
+	sec1.custom_minimum_size = Vector2(592, 0)
+	var buffs := _active_buff_lines()
+	if buffs.is_empty():
+		var none_b := Atlas.label(list,"暂无生效中的临时增益（沿路探索巨裔遗物或调查遗迹即可获取）。",Rect2(0,0,592,0),14,Atlas.MUTED)
+		none_b.custom_minimum_size = Vector2(592, 0)
+	else:
+		for line in buffs:
+			var bl := Atlas.label(list,line,Rect2(0,0,592,0),14,Color("#dff0c8"))
+			bl.custom_minimum_size = Vector2(592, 0)
+	var sec2 := Atlas.label(list,"【二、已铸誓言铭文（改字铸誓）】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
+	sec2.custom_minimum_size = Vector2(592, 0)
+	if run.oaths.is_empty():
+		var none_o := Atlas.label(list,"尚未铸立誓言（守住营地破晓结算或调查誓石即可改字铸誓）。",Rect2(0,0,592,0),14,Atlas.MUTED)
+		none_o.custom_minimum_size = Vector2(592, 0)
+	else:
+		for oath_id in run.oaths:
+			var od: Dictionary = OathDatabase.get_oath(oath_id)
+			var head := "%s → %s  ·  %s" % [str(od.get("base", oath_id)), str(oath_id), str(od.get("title", "守夜誓约"))]
+			var oh := Atlas.label(list,head,Rect2(0,0,592,0),15,Color("#a8dfd0"),true)
+			oh.custom_minimum_size = Vector2(592, 0)
+			var ob := Atlas.label(list,str(od.get("effect","")),Rect2(0,0,592,0),14,Atlas.CREAM)
+			ob.custom_minimum_size = Vector2(592, 0)
+	var sec3 := Atlas.label(list,"【三、随身守夜遗物】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
+	sec3.custom_minimum_size = Vector2(592, 0)
+	if run.relics.is_empty():
+		var none_r := Atlas.label(list,"尚未持有守夜遗物（完成精英营地、支线营地或拜访水门守灯人可获赠）。",Rect2(0,0,592,0),14,Atlas.MUTED)
+		none_r.custom_minimum_size = Vector2(592, 0)
+	else:
+		for relic_id in run.relics:
+			var r_def = run.get_relic_data(relic_id)
+			var r_desc: String = r_def.description if r_def != null else str(run.RELICS.get(relic_id, ""))
+			var is_curse: bool = relic_id in run.DOUBLE_EDGED_RELICS
+			var rh := Atlas.label(list,("❖ 双刃遗物 · " if is_curse else "◆ 守夜遗物 · ") + str(relic_id),Rect2(0,0,592,0),15,Color("#f09a78") if is_curse else Color("#edc27d"),true)
+			rh.custom_minimum_size = Vector2(592, 0)
+			var rb := Atlas.label(list,r_desc,Rect2(0,0,592,0),14,Atlas.CREAM)
+			rb.custom_minimum_size = Vector2(592, 0)
+	Atlas.button(panel,"返回守夜手册",Rect2(162,482,356,44),func():
+		_close_settings()
+		_open_settings(),true).grab_focus()
 
 const BESTIARY_ROWS := [
 	["夜行爬尸 · 流亡残兵", "百年前随北方巨王南下却冻饿而死的流亡兵卒残骸，死后仍本能扑向温暖营火。\n【破法】先修西路骨围栏聚怪，再以长剑横扫或巡火环清理。"],
@@ -445,7 +542,7 @@ func _open_bestiary() -> void:
 	var panel := Atlas.panel(curtain,Rect2(0,0,680,540),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel,"怪物志 · 永夜残怨录",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
-	Atlas.label(panel,"百年前河谷石堡凡人联军弑巨守城，如今南扑的并非活着的巨人，而是未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
+	Atlas.label(panel,"百年前原初陨王陨落南谷，追随其南迁的十五米巨裔部族化作未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(30,98)
 	scroll.size = Vector2(620,362)
@@ -724,6 +821,7 @@ func begin_night(automatic := false) -> bool:
 	if not automatic and current.player.length()>HEARTH_REACH:
 		return false
 	Checkpoint.write(self,"dusk")
+	prologue_left = 0.0
 	world.set_atlas_open(false)
 	if discoveries.pending_wood:
 		current.heal_fire(40.)
@@ -741,10 +839,9 @@ func begin_night(automatic := false) -> bool:
 	if pending_wine_flame:
 		current.wine_flame_left = 35.0
 		pending_wine_flame = false
-	if pending_cauldron_hp:
-		current.combat.player_hp_max += 20.0
-		current.combat.player_hp = current.combat.player_hp_max
-		pending_cauldron_hp = false
+	if pending_cauldron_regen:
+		current.cauldron_regen_active = true
+		pending_cauldron_regen = false
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
 	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
@@ -759,7 +856,7 @@ func _finish_night(success: bool,field: Field) -> void:
 		legacy.checkpoint.clear()
 		legacy.new_seed()
 		legacy.save()
-		announce("远征结束 · 已学本领保留，Enter 重新出发")
+		announce("营火暂熄 · 后继守夜人已拾起提灯与本领，按 Enter 再度启程")
 		return
 	cancel_pointer_charge()
 	dawn_left = DAWN_SECONDS
@@ -826,7 +923,7 @@ func _receive_oath(id: String) -> void:
 		finished = true
 		_record_history("凯旋")
 		Checkpoint.write(self,"finished")
-		announce("北墙守住了 · Enter 开启永夜轮回")
+		announce("长墙破晓，万家灯火重燃 · 按 Enter 开启下一轮永夜巡守")
 		return
 	chapter += 1
 	night_number = 1
@@ -888,8 +985,9 @@ func reset_land() -> void:
 	pending_shield_rivet = false
 	pending_horn_dread = false
 	pending_wine_flame = false
-	pending_cauldron_hp = false
+	pending_cauldron_regen = false
 	run_millstone_stacks = 0
+	prologue_left = 9.5 if run.cycle == 1 else 0.0
 	if world.giant_relics:
 		world.giant_relics.reset_all_pois()
 		var markers: Array[Dictionary] = world.giant_relics.poi_markers()
@@ -940,12 +1038,12 @@ func _refresh_hud() -> void:
 	var discovery := discoveries.nearest()
 	if failed:
 		phase = "失守"
-		action.append("Enter  重新远征 · 永久本领保留")
+		action.append("Enter  后继者接灯重发 · 永久本领保留")
 	elif dawn_left > 0.:
 		phase = "破晓"
 	elif finished:
 		phase = "黎明"
-		action.append("Enter  进入下一轮")
+		action.append("Enter  开启下一轮永夜巡守")
 	elif next_camp:
 		phase = "白天 · 行军"
 		if world.giant_relics != null:
@@ -1026,14 +1124,15 @@ func _refresh_hud() -> void:
 							detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
 	_check_first_tips(discovery)
-	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
+	var p_alpha := clampf(prologue_left / 1.5, 0.0, 1.0)
+	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step(),p_alpha)
 
 var tips_shown: Dictionary = {}
 var run_elapsed := 0.0
 var pending_shield_rivet := false
 var pending_horn_dread := false
 var pending_wine_flame := false
-var pending_cauldron_hp := false
+var pending_cauldron_regen := false
 var run_millstone_stacks := 0
 
 func _try_collect_giant_stash() -> bool:
@@ -1071,9 +1170,9 @@ func _try_collect_giant_stash() -> bool:
 			var spent: bool = run.spend_embers(4)
 			current.combat.player_hp = current.combat.player_hp_max
 			current.oil = 100.0
-			pending_cauldron_hp = true
+			pending_cauldron_regen = true
 			current.play_cue("fuel")
-			announce("复燃%s%s · 生命与灯油全满，下夜生命上限 +20" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
+			announce("复燃%s%s · 生命与灯油全满，下夜获「热汤回春」（每秒恢复 1.5 生命）" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
 		"wine_jar":
 			run.embers += int(gp.embers)
 			pending_wine_flame = true

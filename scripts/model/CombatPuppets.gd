@@ -86,6 +86,8 @@ func sync(delta: float) -> void:
 			continue
 		enemy.draw_body = false
 		var rig := use_actor(enemy, enemy.kind)
+		if not enemy.boss_title.is_empty() and not rig.has("boss_crowned"):
+			_crown_boss_rig(enemy, rig)
 		pose_enemy(enemy, rig, delta)
 
 func clear_night_actors() -> void:
@@ -123,6 +125,49 @@ func use_actor(source: Node2D, kind: int) -> Dictionary:
 	var rig := make_moth() if kind == Enemy.MOTH else make_biped(kind)
 	actors[source] = rig
 	return rig
+
+func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
+	rig["boss_crowned"] = true
+	var root: Node3D = rig.root
+	var boost := 1.56 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else 1.42)
+	root.scale *= boost
+	var aura := Node3D.new()
+	aura.name = "BossAura"
+	root.add_child(aura)
+	var ring_builder := Builder.new()
+	var inner_r := 0.38
+	var outer_r := 0.45
+	var col_main := Color("#ff8a42")
+	var col_bright := Color("#ffd584")
+	var segs := 16
+	for i in segs:
+		var a0 := TAU * float(i) / float(segs)
+		var a1 := TAU * float(i + 1) / float(segs)
+		var p0 := Vector3(cos(a0) * inner_r, 0.028, sin(a0) * inner_r)
+		var p1 := Vector3(cos(a0) * outer_r, 0.028, sin(a0) * outer_r)
+		var p2 := Vector3(cos(a1) * outer_r, 0.028, sin(a1) * outer_r)
+		var p3 := Vector3(cos(a1) * inner_r, 0.028, sin(a1) * inner_r)
+		ring_builder.quad(p0, p1, p2, p3, col_main if i % 2 == 0 else col_bright)
+		if i % 4 == 0:
+			var mid := (a0 + a1) * 0.5
+			var tip := Vector3(cos(mid) * 0.58, 0.035, sin(mid) * 0.58)
+			ring_builder.triangle(p1, tip, p2, col_bright, Vector3.UP)
+	var aura_mat := StandardMaterial3D.new()
+	aura_mat.vertex_color_use_as_albedo = true
+	aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	aura_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	aura_mat.emission_enabled = true
+	aura_mat.emission = Color("#ff5e2b")
+	aura_mat.emission_energy_multiplier = 1.6
+	part(aura, "BossGroundCrest", ring_builder, aura_mat)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color("#ff7b42")
+	glow.light_energy = 1.35
+	glow.omni_range = 2.8
+	glow.shadow_enabled = false
+	glow.position = Vector3(0.0, 0.68, 0.0)
+	aura.add_child(glow)
+	rig["boss_aura"] = aura
 
 func puppet_root(label: String, factor: float) -> Dictionary:
 	var root := Node3D.new()
@@ -629,6 +674,8 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 			rig.reset_feet = true
 	if not root.visible:
 		return
+	if rig.has("boss_aura"):
+		(rig.boss_aura as Node3D).rotation.y = fposmod((rig.boss_aura as Node3D).rotation.y + delta * 0.95, TAU)
 	if enemy.kind == Enemy.MOTH:
 		pose_moth(enemy, rig, delta)
 		return
@@ -917,5 +964,7 @@ func segment_basis(downward: Vector3) -> Basis:
 
 func flash(rig: Dictionary, fraction: float) -> void:
 	var paint: StandardMaterial3D = rig.material
-	paint.emission = Color("#273643").lerp(Color("#ec9c63"),clampf(fraction*0.83,0.0,1.0))
-	paint.emission_energy_multiplier = 0.11 + 0.28*clampf(fraction,0.0,1.0)
+	var base_em := Color("#4f231b") if rig.has("boss_crowned") else Color("#273643")
+	var base_e := 0.22 if rig.has("boss_crowned") else 0.11
+	paint.emission = base_em.lerp(Color("#ec9c63"),clampf(fraction*0.83,0.0,1.0))
+	paint.emission_energy_multiplier = base_e + 0.28*clampf(fraction,0.0,1.0)

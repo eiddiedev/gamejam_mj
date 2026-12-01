@@ -18,10 +18,10 @@ func refresh() -> void:
 	if panel:
 		remove_child(panel)
 		panel.queue_free()
-	panel = Atlas.panel(self, Rect2(0, 0, 832, 382), Atlas.PANEL, Atlas.EDGE)
+	panel = Atlas.panel(self, Rect2(0, 0, 832, 418), Atlas.PANEL, Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel, "夜战升阶", Rect2(26, 18, 242, 48), 28, Atlas.GOLD, true, true)
-	Atlas.label(panel, "选一项本领，继续守夜", Rect2(392, 28, 412, 31), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	Atlas.label(panel, "选一项守夜团传承本领，继续守夜", Rect2(352, 28, 452, 31), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	order = campaign.legacy.lesson_offers()
 	for i in order.size():
 		add_offer(order[i], i)
@@ -31,17 +31,18 @@ func add_offer(id: String, index: int) -> void:
 	var family := Lessons.family(id)
 	var rank: int = campaign.legacy.strength(id) + 1
 	var lesson := Lessons.card(id, rank)
-	var b := Atlas.button(panel, "", Rect2(24 + 264 * index, 83, 254, 271), choose.bind(id))
+	var b := Atlas.button(panel, "", Rect2(24 + 264 * index, 83, 254, 308), choose.bind(id))
 	b.accessibility_name = "%s，%s。%s" % [Lessons.NAMES[family], lesson[0], lesson[1]]
 	var glyph := Glyph.new()
 	glyph.equipment = family
 	glyph.technique = id
-	glyph.position = Vector2(127, 51)
+	glyph.position = Vector2(127, 48)
 	b.add_child(glyph)
 	Atlas.label(b, str(index+1), Rect2(15, 10, 25, 24), 16, Atlas.GOLD, true)
-	centered(b, Lessons.NAMES[family] + "  ·  " + ("第 %d 阶" % rank if id == family else "第 %d 级" % rank), 91, 23, 15, Atlas.MUTED)
-	centered(b, lesson[0], 121, 43, 25, Atlas.CREAM, true)
-	centered(b, lesson[1], 165, 97, 16, Atlas.CREAM)
+	centered(b, Lessons.NAMES[family] + "  ·  " + ("第 %d 阶" % rank if id == family else "第 %d 级" % rank), 86, 22, 15, Atlas.MUTED)
+	centered(b, str(Lessons.LORE.get(family, "")), 109, 20, 12, Color("#b5a587"))
+	centered(b, lesson[0], 132, 40, 24, Atlas.CREAM, true)
+	centered(b, lesson[1], 175, 116, 15, Atlas.CREAM)
 	if index == 0:
 		b.grab_focus()
 

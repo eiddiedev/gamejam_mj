@@ -31,6 +31,9 @@ var work_pulse := 0.
 var watch_length := 100.
 var horn_dread_left := 0.0
 var wine_flame_left := 0.0
+var cauldron_regen_active := false
+var crisis_warned := false
+var dawn_warned := false
 var millstone_stacks := 0
 
 const ECHO_REACH := 16.
@@ -229,6 +232,8 @@ func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
 	stage_boss_spawned = false
+	crisis_warned = false
+	dawn_warned = false
 	ring_origin = Vector2.INF
 	spark_wait = 0.
 	dash_hits.clear()
@@ -318,6 +323,12 @@ func step_guard(delta: float) -> void:
 					chill(foe, 0.25, 0.35)
 		if wine_flame_left > 0.0:
 			wine_flame_left = maxf(0.0, wine_flame_left - delta)
+		if cauldron_regen_active and combat.player_hp > 0.0 and combat.player_hp < combat.player_hp_max:
+			combat.player_hp = minf(combat.player_hp_max, combat.player_hp + 1.5 * delta)
+		var dawn_mark := watch_length - 15.0
+		if not dawn_warned and dawn_mark > 10.0 and prior_age < dawn_mark and night_age >= dawn_mark:
+			dawn_warned = true
+			announce("东方河谷泛起微白 · 再守十五秒即是破晓！")
 		_advance_skills(delta)
 		_step_machine(delta)
 		if teaching_watch():
@@ -384,12 +395,17 @@ func hurt_fire(amount: float,_enemy_hit := false) -> void:
 	fire_hp = maxf(0.,fire_hp-amount)
 	if fire_hp <= 0.:
 		finish_guard(false)
+	elif not crisis_warned and fire_hp < 30.0:
+		crisis_warned = true
+		play_cue("wave")
+		announce("危急警钟 · 营火将熄！寒雾逼近火塘，速回营心按 Q 添火死守")
 
 func finish_guard(won: bool) -> void:
 	if ended:
 		return
 	ended = true
 	night = false
+	cauldron_regen_active = false
 	_clear_echo()
 	if won:
 		combat.clear_enemies()
@@ -428,12 +444,21 @@ func skill_value(id: String) -> float:
 
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
-	if foe.kind == combat.Enemy.HERALD: herald_slain = true
+	if foe.kind == combat.Enemy.HERALD:
+		herald_slain = true
+		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
 	elif not foe.boss_title.is_empty():
 		run.embers += 16
 		run.bone += 10
 		play_cue("dawn")
-		announce("斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title)
+		var echo := "斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title
+		if "断剑骸将" in foe.boss_title:
+			echo = "断剑骸将轰然跪倒（+16 余烬 / +10 骨材）：「重链已断……族人快退回北谷……」"
+		elif "鸣钟沙主" in foe.boss_title:
+			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
+		elif "渡潮影魁" in foe.boss_title:
+			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
+		announce(echo)
 	if foe.receipt != "":
 		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,amount)
 

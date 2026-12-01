@@ -6,7 +6,7 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 # Each point reuses an existing landmark or cache on the walking map.
 const PLACES := [
-	["巨骨低语", Vector2(406,806), "断剑旁的旧弩机刻着远古守夜骑士的誓文。触碰剑痕可得一枚史诗铭文，但血气会令下一夜敌人移速提高 15%。"],
+	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可得一枚史诗铭文，但血气会令下一夜来敌移速提高 15%。"],
 	["余烬营地", Vector2(461,910), "搁浅的河城补给驳船里封着防潮干柴与石匠图谱。取走干柴续火，或在船板上重绘一张城防工事蓝图。"],
 	["铸誓祭坛", Vector2(391,136), "旧石塔下的守夜铭碑仍有余温。改写一字立下新誓（如 SWORD → SWORE），也可花 30 余烬重唤候选铭文。"],
 	["冻僵的逃兵", Vector2(909,229), "北墙粮车后蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；车里另留着一份干粮。"],

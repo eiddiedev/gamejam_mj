@@ -20,6 +20,15 @@ var boss_label: Label
 var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
+var prologue_plate: Panel
+var prologue_title: Label
+var prologue_body: Label
+var epilogue_plate: Panel
+var epilogue_title: Label
+var epilogue_body: Label
+var epilogue_meta: Label
+var epilogue_btn: Button
+var epilogue_mode := ""
 var feedback: Label
 var work_bar: ProgressBar
 var brief: Label
@@ -62,18 +71,18 @@ func _ready() -> void:
 	outline(rank)
 	feedback = Atlas.label(self,"",Rect2(),15,PAPER,true)
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	feedback.offset_left = -380
-	feedback.offset_right = 380
-	feedback.offset_top = 96
-	feedback.offset_bottom = 124
+	feedback.offset_left = -460
+	feedback.offset_right = 460
+	feedback.offset_top = 95
+	feedback.offset_bottom = 134
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
-	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,126,680,36))
+	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,138,680,36))
 	guide_plate.hide()
 	guide_label = Atlas.label(guide_plate,"",Rect2(16,4,648,28),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-220,126,440,46))
+	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-220,138,440,46))
 	boss_plate.hide()
 	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -91,6 +100,23 @@ func _ready() -> void:
 	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	local_callout.hide()
+	prologue_plate = plate(Control.PRESET_CENTER_TOP, Rect2(-330, 184, 660, 122))
+	prologue_plate.hide()
+	prologue_title = Atlas.label(prologue_plate, "序章 · 南谷接灯", Rect2(22, 10, 616, 26), 17, GOLD, true)
+	prologue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prologue_body = Atlas.label(prologue_plate,
+		"百年前，百米原初陨王率北境巨裔逃离冰封死地，倒在南岸重链与断剑之下。\n百年后，黑曜长墙崩裂，未能归乡的寒潮残怨再度循河谷南扑。\n今夜，你拾起失踪队长的黄铜提灯自南谷北上——护住每一座石堡烽火，直到黎明。",
+		Rect2(22, 40, 616, 74), 14, PAPER)
+	prologue_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
+	epilogue_plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	epilogue_plate.hide()
+	epilogue_title = Atlas.label(epilogue_plate, "", Rect2(28, 18, 584, 40), 26, GOLD, true, true)
+	epilogue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	epilogue_body = Atlas.label(epilogue_plate, "", Rect2(30, 66, 580, 118), 15, PAPER)
+	epilogue_meta = Atlas.label(epilogue_plate, "", Rect2(30, 188, 580, 26), 13, Atlas.MUTED)
+	epilogue_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	epilogue_btn = Atlas.button(epilogue_plate, "继续（Enter）", Rect2(140, 224, 360, 44), _on_epilogue_pressed, true, 16)
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-310,-94,620,62))
 	note.hide()
 	prompt = Atlas.label(note,"",Rect2(18,4,584,30),16,GOLD,true)
@@ -169,7 +195,18 @@ func draw_emblem() -> void:
 			var ray := Vector2.from_angle(TAU*i/12.)
 			emblem.draw_line(ray*11.,ray*(17. if i%3==0 else 15.),ink,1.6,true)
 
-func refresh(field: Node2D,mode: String,status: String,action: String,night_number: int,marching: bool,opened: bool,notice: String,progress: float,guide_text := "") -> void:
+func _on_epilogue_pressed() -> void:
+	if not is_inside_tree():
+		return
+	var parent_hud := get_parent()
+	if parent_hud and parent_hud.get_parent() and parent_hud.get_parent().get("campaign") != null:
+		var camp = parent_hud.get_parent().campaign
+		if camp.finished:
+			camp.continue_cycle()
+		elif camp.failed:
+			camp.retry()
+
+func refresh(field: Node2D,mode: String,status: String,action: String,night_number: int,marching: bool,opened: bool,notice: String,progress: float,guide_text := "",prologue_alpha := 0.0) -> void:
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
@@ -193,7 +230,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	guide_plate.visible = not guide_text.is_empty()
 	if guide_plate.visible:
 		var tall_guide := guide_text.length() > 42
-		guide_plate.offset_bottom = 178 if tall_guide else 162
+		guide_plate.offset_bottom = 190 if tall_guide else 174
 		guide_label.size = Vector2(648, 44 if tall_guide else 28)
 	var active_boss = null
 	if field.night and field.combat != null:
@@ -209,7 +246,32 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 		guide_plate.hide()
 	else:
 		boss_plate.hide()
-	note.visible = not action.is_empty()
+	var camp = field.stage.campaign
+	prologue_plate.visible = prologue_alpha > 0.01 and not field.night and not camp.failed and not camp.finished and not marching
+	if prologue_plate.visible:
+		prologue_plate.modulate.a = clampf(prologue_alpha, 0.0, 1.0)
+		prologue_plate.offset_top = (guide_plate.offset_bottom + 10.0) if guide_plate.visible else 142.0
+		prologue_plate.offset_bottom = prologue_plate.offset_top + 122.0
+		feedback.hide()
+	if camp.finished or camp.failed:
+		var target_mode: String = "victory" if camp.finished else "defeat"
+		if epilogue_mode != target_mode:
+			epilogue_mode = target_mode
+			if camp.finished:
+				epilogue_title.text = "破晓终局 · 万家灯火重燃"
+				epilogue_body.text = "极北黑曜长墙的第一缕晨光刺穿寒雾，原初陨王与流亡巨裔百年的执念终随风雪消散。\n身后的双像高桥、水门环堡与南岸运河城邦次第亮起炊烟与晨钟——前任队长未竟的北上巡路，终于在你手中走完。提灯不熄，守望不止。"
+				epilogue_btn.text = "开启下一轮永夜巡守（Enter）"
+			else:
+				epilogue_title.text = "营火暂熄 · 后继者接灯"
+				epilogue_body.text = "风雪掩埋了哨所最后的余温，但你刻在石堡与提灯上的剑路并未失传。\n后继守夜人已在南谷十字路口拾起你留下的黄铜提灯与全部传承本领，准备再度向北启程。"
+				epilogue_btn.text = "后继者接灯重发（Enter）"
+		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  已习得永久本领 %d 项" % [
+			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
+		epilogue_plate.show()
+	else:
+		epilogue_mode = ""
+		epilogue_plate.hide()
+	note.visible = not action.is_empty() and not camp.finished and not camp.failed
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.
 	var details := not status.is_empty() or work_bar.visible
