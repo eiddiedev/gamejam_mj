@@ -16,13 +16,13 @@ const GIANT_POIS := [
 	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"断剑北侧焦油巨瓮","pixel":Vector2(394,782),"yaw":0.35,"embers":8,"bone":3,
 	 "action":"E  开启瓮顶高台遗匣（+8 余烬 / +3 骨材）",
 	 "lore":"巨王坠谷时甩落的三口铁箍焦油瓮，守城先辈斩断运油索使火油倾泻，如今反成巡夜眺望台。"},
-	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"南谷巨人行军铁釜","pixel":Vector2(342,796),"yaw":0.55,"embers":4,"bone":0,
+	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"南谷巨人行军铁釜","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,
 	 "action":"E  复燃釜底余炭熬松脂汤（回满血油 · 下夜生命上限 +20）",
 	 "lore":"铁釜底部仍粘着焦黑麦壳与河鱼骨——百年前北方巨族带着老幼南下，攻入河谷时早已断粮。"},
 	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"猎场东野倾覆鸢盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
 	 "action":"E  撬取巨盾铁铆钉（+6 骨材 · 下座围栏耐久 +25%）",
 	 "lore":"盾背刻着极北饥荒刻痕：北方冰原彻底封冻，他们并非嗜血恶魔，而是被严寒逼入绝境的流亡者。"},
-	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"窑坡巨型蜡封酒桶","pixel":Vector2(276,635),"yaw":0.82,"embers":10,"bone":0,
+	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"窑坡巨型蜡封酒桶","pixel":Vector2(296,632),"yaw":0.82,"embers":10,"bone":0,
 	 "action":"E  敲开红蜡封口淬剑（+10 余烬 · 下夜前 35 秒剑锋灼烧与 +25% 伤）",
 	 "lore":"橡木桶身刻着古巨文「HOME」。河谷学者破译后才惊觉，当年攻城的流亡者也在望一个回不去的故乡。"},
 	# --- BIOME 1: 蚀沙古台（风口石堡） ---
@@ -68,9 +68,9 @@ const GIANT_POIS := [
 
 # Tactical cracked bronze oil jars near each main camp (night-explosive!)
 const CRACKED_JARS := [
-	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(379,806)},
+	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(388,808)},
 	{"id":"jar_ossuary","camp":"ossuary_hunt","pixel":Vector2(276,761)},
-	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(319,664)},
+	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(318,672)},
 	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(426,486)},
 	{"id":"jar_mill","camp":"watermill","pixel":Vector2(782,598)},
 	{"id":"jar_keep","camp":"root_keep","pixel":Vector2(1169,605)},

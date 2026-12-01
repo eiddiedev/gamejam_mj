@@ -13,6 +13,7 @@ const DAY_BUDGET := 120.0
 const Escort := preload("res://scripts/valley/ValleyEscort.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := 145.
+const CAMPAIGN_SPAWN_PX := Vector2(338, 806)
 const BUILT_IN_HEARTHS := {"fallen_king":0,"sandstone":1,"root_keep":2,"obsidian_wall":3}
 const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
 const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
@@ -86,6 +87,9 @@ func setup(valley: Node3D) -> void:
 		discoveries.setup(self)
 		restoring = false
 		if legacy.checkpoint.is_empty():
+			world.walker.place_at(CAMPAIGN_SPAWN_PX)
+			world.focus = world.walker.position
+			world.update_camera(1.0)
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
@@ -913,7 +917,9 @@ func reset_land() -> void:
 	wood_carried = 0
 	gear.clear()
 	visited_camps.clear()
-	world.walker.place_at(world.START_PIXELS[0])
+	world.walker.place_at(CAMPAIGN_SPAWN_PX)
+	world.focus = world.walker.position
+	world.update_camera(1.0)
 	_install_land()
 	select_site(0)
 
