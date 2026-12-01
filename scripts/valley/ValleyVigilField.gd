@@ -29,6 +29,9 @@ var machine_active := 0.
 var channel := 0
 var work_pulse := 0.
 var watch_length := 100.
+var horn_dread_left := 0.0
+var wine_flame_left := 0.0
+var millstone_stacks := 0
 
 const ECHO_REACH := 16.
 const ECHO_DURATION := 1.6
@@ -308,6 +311,13 @@ func step_guard(delta: float) -> void:
 			finish_guard(true)
 			return
 		spawner.release(night_age,scheduled_spawn)
+		if horn_dread_left > 0.0:
+			horn_dread_left = maxf(0.0, horn_dread_left - delta)
+			for foe in combat.enemies:
+				if not foe.removed:
+					chill(foe, 0.25, 0.35)
+		if wine_flame_left > 0.0:
+			wine_flame_left = maxf(0.0, wine_flame_left - delta)
 		_advance_skills(delta)
 		_step_machine(delta)
 		if teaching_watch():

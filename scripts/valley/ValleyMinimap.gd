@@ -21,6 +21,7 @@ var steps := PackedVector2Array()
 var campfires := PackedVector2Array()
 var open_camps: Array[int] = []
 var tracked_materials: Array[Dictionary] = []
+var giant_pois: Array[Dictionary] = []
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
@@ -73,6 +74,10 @@ func set_tracked_materials(points: Array[Dictionary]) -> void:
 	tracked_materials = points
 	queue_redraw()
 
+func set_giant_pois(items: Array[Dictionary]) -> void:
+	giant_pois = items
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
@@ -105,6 +110,7 @@ func _draw() -> void:
 			draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
 			if lit:
 				draw_circle(at,1.8,colour,true,-1,true)
+	_draw_giant_pois()
 	_draw_tracked_materials()
 
 	var mark := PackedVector2Array()
@@ -164,6 +170,26 @@ func _draw_route() -> void:
 func _stroke_route() -> void:
 	if steps.size() >= 2:
 		draw_polyline(steps,Color("#273025bd"),3.6,true)
+		draw_polyline(steps,Color("#f4ca84df"),1.45,true)
+
+func _draw_giant_pois() -> void:
+	for item: Dictionary in giant_pois:
+		var wp: Vector2 = item.get("world", Vector2.ZERO)
+		var radial := (wp - coordinates) * SCALE
+		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
+			continue
+		var at := MID + radial
+		var visited: bool = bool(item.get("visited", false))
+		var is_war: bool = str(item.get("cat", "war")) == "war"
+		var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+		if is_war:
+			var tri := PackedVector2Array([at + Vector2(0, -4.4), at + Vector2(4.2, 3.2), at + Vector2(-4.2, 3.2)])
+			draw_colored_polygon(tri, col)
+			tri.append(tri[0])
+			draw_polyline(tri, INK, 1.1, true)
+		else:
+			draw_circle(at, 3.6, col, true, -1, true)
+			draw_arc(at, 3.8, 0.0, TAU, 16, INK, 1.1, true)
 
 func _draw_tracked_materials() -> void:
 	if tracked_materials.is_empty():
@@ -197,4 +223,3 @@ func _draw_tracked_materials() -> void:
 		draw_colored_polygon(arrow, beacon)
 		arrow.append(arrow[0])
 		draw_polyline(arrow, INK, 1.2, true)
-		draw_polyline(steps,Color("#f4ca84df"),1.45,true)

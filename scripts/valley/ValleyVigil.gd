@@ -323,6 +323,11 @@ func repair_installation(index: int) -> bool:
 		return false
 	var made: bool = current.combat.build(index,spec[2])
 	if made:
+		if pending_shield_rivet and spec[2] == "barricade":
+			slot.max_health *= 1.25
+			slot.health = slot.max_health
+			pending_shield_rivet = false
+			announce("巨盾铆钉加固完成 · %s 耐久 +25%%" % str(spec[3]))
 		works[active].sync()
 	return made
 
@@ -378,7 +383,7 @@ func _open_settings() -> void:
 	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,156.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nShift  冲刺     M  地图     V  切换灯束     Enter  提前入夜",Rect2(30,202,580,54),15)
+	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳跃攀爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  冲刺     M  地图",Rect2(30,202,580,54),14)
 	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,262,580,44),14,Atlas.MUTED)
 	var can_save := can_manual_save()
 	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,320,184,44),func():
@@ -532,9 +537,20 @@ func handle(event: InputEvent) -> bool:
 						current.play_cue("wall")
 						announce("东桥升起 · 怪潮绕走外环" if current.detour_open else "东桥重新放下")
 			return true
-		KEY_SPACE, KEY_J:
+		KEY_SPACE:
 			if current.night:
 				current.combat.slash()
+				_try_detonate_jar_by_slash()
+			else:
+				world.walker.request_jump()
+			return true
+		KEY_J:
+			if current.night:
+				current.combat.slash()
+				_try_detonate_jar_by_slash()
+			return true
+		KEY_C:
+			world.walker.request_jump()
 			return true
 		KEY_SHIFT:
 			if not next_camp and not failed and not finished:
@@ -559,6 +575,12 @@ func interact() -> void:
 		select_site(side)
 		return
 	if next_camp:
+		if _try_collect_giant_stash():
+			return
+		return
+	if _try_collect_giant_stash():
+		return
+	if current.night and _try_detonate_giant_jar():
 		return
 	var supply := _near_supply()
 	if not current.night and supply >= 0:
@@ -650,6 +672,17 @@ func begin_night(automatic := false) -> bool:
 	current.combat.apply_watch_relics()
 	if "长夜断笛" in run.relics:
 		legacy.award(night_key()+"/flute",6)
+	current.millstone_stacks = run_millstone_stacks
+	if pending_horn_dread:
+		current.horn_dread_left = 20.0
+		pending_horn_dread = false
+	if pending_wine_flame:
+		current.wine_flame_left = 35.0
+		pending_wine_flame = false
+	if pending_cauldron_hp:
+		current.combat.player_hp_max += 20.0
+		current.combat.player_hp = current.combat.player_hp_max
+		pending_cauldron_hp = false
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
 	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
@@ -766,6 +799,13 @@ func continue_cycle() -> void:
 
 func reset_land() -> void:
 	rewarded.clear()
+	pending_shield_rivet = false
+	pending_horn_dread = false
+	pending_wine_flame = false
+	pending_cauldron_hp = false
+	run_millstone_stacks = 0
+	if world.giant_relics:
+		world.giant_relics.reset_cracked_jars()
 	forge_refresh.clear()
 	for item in encounters:
 		item.queue_free()
@@ -815,6 +855,12 @@ func _refresh_hud() -> void:
 		action.append("Enter  进入下一轮")
 	elif next_camp:
 		phase = "白天 · 行军"
+		if world.giant_relics != null:
+			var poi_idx2: int = world.giant_relics.nearest_poi(world.walker.global_position)
+			if poi_idx2 >= 0:
+				var gp2: Dictionary = world.giant_relics.pois[poi_idx2]
+				action.append(str(gp2.action))
+				detail = str(gp2.lore)
 	else:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
@@ -863,12 +909,138 @@ func _refresh_hud() -> void:
 				action.append("R  吊桥绞盘")
 			if discovery >= 0:
 				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
+			if world.giant_relics != null:
+				var poi_idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+				if poi_idx >= 0:
+					var gp: Dictionary = world.giant_relics.pois[poi_idx]
+					action.append(str(gp.action))
+					if detail.is_empty():
+						detail = str(gp.lore)
+				elif current.night:
+					var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
+					if jar_idx >= 0:
+						action.append("E / 挥剑  引爆裂纹青铜油瓮（范围灼烧）")
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
 	_check_first_tips(discovery)
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
 
 var tips_shown: Dictionary = {}
 var run_elapsed := 0.0
+var pending_shield_rivet := false
+var pending_horn_dread := false
+var pending_wine_flame := false
+var pending_cauldron_hp := false
+var run_millstone_stacks := 0
+
+func _try_collect_giant_stash() -> bool:
+	if world.giant_relics == null:
+		return false
+	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	if idx < 0:
+		return false
+	var gp: Dictionary = world.giant_relics.consume_poi(idx)
+	if gp.is_empty():
+		return false
+	var kind := str(gp.kind)
+	var title := str(gp.title)
+	match kind:
+		"oil_jar":
+			run.embers += int(gp.embers)
+			run.bone += int(gp.bone)
+			current.play_cue("fuel")
+			announce("登上%s · 余烬 +%d、骨材 +%d" % [title, int(gp.embers), int(gp.bone)])
+		"shield":
+			run.bone += int(gp.bone)
+			pending_shield_rivet = true
+			current.play_cue("wall")
+			announce("撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
+		"war_horn":
+			pending_horn_dread = true
+			_reveal_nearby_supplies_from_horn(gp.world_xz)
+			current.play_cue("wave")
+			announce("鸣响%s · 附近隐秘补给已标图，下夜初段敌速 -25%%" % title)
+		"war_helm":
+			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), 12)
+			current.play_cue("fuel")
+			announce("探查%s · 传承经验 +12 · %s" % [title, current.sign_text()])
+		"cauldron":
+			var spent: bool = run.spend_embers(4)
+			current.combat.player_hp = current.combat.player_hp_max
+			current.oil = 100.0
+			pending_cauldron_hp = true
+			current.play_cue("fuel")
+			announce("复燃%s%s · 生命与灯油全满，下夜生命上限 +20" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
+		"wine_jar":
+			run.embers += int(gp.embers)
+			pending_wine_flame = true
+			current.play_cue("burn")
+			announce("启封%s「望归」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
+		"oar":
+			wood_carried += 1
+			current.play_cue("wood")
+			announce("劈取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
+		"millstone":
+			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
+			current.millstone_stacks = run_millstone_stacks
+			current.oil = 100.0
+			current.play_cue("hammer")
+			announce("借%s磨快长剑 · 本轮剑伤 +%d%%，灯油回满" % [title, run_millstone_stacks * 12])
+	var markers: Array[Dictionary] = world.giant_relics.poi_markers()
+	world.minimap.set_giant_pois(markers)
+	world.trail_guide.set_giant_pois(markers)
+	return true
+
+func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
+	var marks: Array[Dictionary] = []
+	for item in wild_supplies:
+		if not is_instance_valid(item.node) or not item.node.visible:
+			continue
+		var p3: Vector3 = item.node.global_position
+		var p2 := Vector2(p3.x, p3.z)
+		if p2.distance_to(origin_xz) <= 75.0:
+			marks.append({"world": p2, "label": str(item.name)})
+		if marks.size() >= 6:
+			break
+	if not marks.is_empty():
+		tracked_time = 24.0
+		world.minimap.set_tracked_materials(marks)
+		world.trail_guide.set_tracked_materials(marks)
+
+func _try_detonate_jar_by_slash() -> void:
+	if world.giant_relics == null or not current.night:
+		return
+	var idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position, 3.6)
+	if idx >= 0:
+		_detonate_jar_index(idx)
+
+func _try_detonate_giant_jar() -> bool:
+	if world.giant_relics == null or not current.night:
+		return false
+	var idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position, 4.4)
+	if idx < 0:
+		return false
+	_detonate_jar_index(idx)
+	return true
+
+func _detonate_jar_index(idx: int) -> void:
+	var jar: Dictionary = world.giant_relics.detonate_jar(idx)
+	if jar.is_empty():
+		return
+	var blast_2d: Vector2 = current.field_point(jar.position)
+	var radius_units: float = 6.5 * current.UNITS
+	current.combat.add_ring(blast_2d, radius_units, Color("#ff8a2b"), 0.55)
+	current.combat.add_ring(blast_2d, radius_units * 0.58, Color("#ffd17a"), 0.35)
+	var hits := 0
+	for foe in current.combat.enemies:
+		if foe.removed:
+			continue
+		if foe.position.distance_to(blast_2d) <= radius_units + foe.radius:
+			foe.burned = maxf(foe.burned, 4.5)
+			current.combat.damage_enemy(foe, 48.0, true)
+			hits += 1
+	current.oil = minf(100.0, current.oil + 14.0)
+	current.play_cue("burn")
+	announce("巨型青铜油瓮炸裂 · 焦油火海灼烧 %d 名来敌，灯油 +14" % hits if hits > 0 else "巨型青铜油瓮炸裂 · 焦油火海封路，灯油 +14")
 
 func can_manual_save() -> bool:
 	return not survey and not failed and not finished and not next_camp and current != null and not current.night and current.player.length() < HEARTH_REACH

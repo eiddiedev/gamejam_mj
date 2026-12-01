@@ -219,6 +219,12 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		damage *= 1.40
 	if battle.run.relics.has("重铸铁砧"):
 		damage *= 0.75
+	var mill_stacks: int = int(battle.get("millstone_stacks")) if battle.get("millstone_stacks") != null else 0
+	if mill_stacks > 0:
+		damage *= 1.0 + 0.12 * float(mill_stacks)
+	var wine_active: bool = battle.get("wine_flame_left") != null and float(battle.get("wine_flame_left")) > 0.0
+	if wine_active:
+		damage *= 1.25
 	var connected := false
 	for foe: Enemy in enemies.duplicate():
 		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):
@@ -235,6 +241,8 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		var armored := foe.kind in [Enemy.COLOSSUS, Enemy.HERALD] or foe.armor > 0.18
 		var flank: bool = foe.kind == Enemy.COLOSSUS and foe.facing.dot(foe.position.direction_to(origin)) < -0.25
 		combat.damage_enemy(foe, damage * (1.35 if flank else 1.0), false, flank, true)
+		if wine_active:
+			foe.burned = maxf(foe.burned, 3.0)
 		var pause := 0.067 if strike_heavy else 0.050 if armored or combo == 3 else 0.038
 		hit_pause = maxf(hit_pause, pause)
 		foe.hit_hold = maxf(foe.hit_hold, pause)

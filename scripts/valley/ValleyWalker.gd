@@ -6,6 +6,8 @@ const Water = preload("res://scripts/valley/ValleyWater.gd")
 const Figure = preload("res://scripts/valley/SurveyWatcher.gd")
 const MAX_STEP_HEIGHT := .38
 const STEP_CLEARANCE := .014
+const JUMP_VELOCITY := 7.6
+const MANTLE_MAX_HEIGHT := 2.05
 var figure := Figure.new()
 var camera_yaw := 0.0
 var travel := Vector2.ZERO
@@ -22,6 +24,14 @@ var heading := PI
 var visual_step_offset := 0.0
 var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
+var coyote_left := 0.0
+var jump_buffer := 0.0
+
+func request_jump() -> bool:
+	if reading_atlas:
+		return false
+	jump_buffer = 0.16
+	return true
 
 func _ready() -> void:
 	name = "Watcher"
@@ -61,7 +71,7 @@ func _physics_process(delta: float) -> void:
 		var right := float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 		var down := float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
-	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 3.75
+	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 4.25
 	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth)
 	var at := Vector2(position.x,position.z)
 	var limit := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * .5 - Vector2.ONE
@@ -83,9 +93,29 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity.x = 0.0
 			velocity.z = 0.0
-	if not is_on_floor():
-		velocity.y = maxf(-26.0,velocity.y-18.0*delta)
+	var was_grounded := is_on_floor()
+	if was_grounded:
+		coyote_left = 0.14
 	else:
+		coyote_left = maxf(0.0, coyote_left - delta)
+	if jump_buffer > 0.0:
+		jump_buffer = maxf(0.0, jump_buffer - delta)
+		if coyote_left > 0.0:
+			var face_dir := Vector3(travel.x, 0.0, travel.y) if travel.length_squared() > 0.01 else Vector3(sin(heading), 0.0, cos(heading))
+			if try_mantle_up(global_transform, face_dir.normalized() * 0.56):
+				visual_step_offset = maxf(-1.2, visual_step_offset - 0.55)
+				velocity.y = 1.2
+			else:
+				velocity.y = JUMP_VELOCITY
+				floor_snap_length = 0.0
+			coyote_left = 0.0
+			jump_buffer = 0.0
+	if not is_on_floor():
+		velocity.y = maxf(-26.0,velocity.y-19.2*delta)
+		if velocity.y <= 0.0:
+			floor_snap_length = .43
+	elif velocity.y <= 0.0:
+		floor_snap_length = .43
 		velocity.y = -.35
 	var before := position
 	previous_feet = global_position
@@ -100,6 +130,10 @@ func _physics_process(delta: float) -> void:
 		var progress := (global_position-from.origin).dot(horizontal)
 		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
 			visual_step_offset = maxf(-MAX_STEP_HEIGHT,visual_step_offset-(global_position.y-from.origin.y))
+	elif not grounded and is_on_wall() and velocity.y > -4.5 and horizontal.length_squared() > .000001:
+		if try_mantle_up(global_transform, horizontal.normalized() * 0.48):
+			velocity.y = 0.0
+			floor_snap_length = .43
 	elif grounded and is_on_floor() and from.origin.y-global_position.y > .09:
 		visual_step_offset = minf(MAX_STEP_HEIGHT,visual_step_offset+from.origin.y-global_position.y)
 	wading_depth = Water.depth_at(global_position)
@@ -157,6 +191,28 @@ func try_step_up(from: Transform3D, horizontal: Vector3) -> bool:
 	if test_move(landing,Vector3.DOWN*(lift+STEP_CLEARANCE),step_hit) and step_hit.get_normal().y >= min_floor_normal:
 		landing.origin += step_hit.get_travel()
 	global_transform = landing
+	return true
+
+func try_mantle_up(from: Transform3D, forward_step: Vector3) -> bool:
+	var min_floor_normal := cos(floor_max_angle)
+	var sample_xz := from.origin + forward_step
+	var probe := PhysicsRayQueryParameters3D.create(
+		Vector3(sample_xz.x, from.origin.y + MANTLE_MAX_HEIGHT, sample_xz.z),
+		Vector3(sample_xz.x, from.origin.y + MAX_STEP_HEIGHT * 0.7, sample_xz.z),
+		collision_mask, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(probe)
+	if hit.is_empty() or hit.normal.y < min_floor_normal:
+		return false
+	var height: float = hit.position.y - from.origin.y
+	if height < 0.30 or height > MANTLE_MAX_HEIGHT:
+		return false
+	var lift := height + 0.06
+	if test_move(from, Vector3.UP * lift, step_hit):
+		return false
+	var raised := from.translated(Vector3.UP * lift)
+	if test_move(raised, forward_step):
+		return false
+	global_transform = raised.translated(forward_step)
 	return true
 
 func can_wade_to(point: Vector2) -> bool:

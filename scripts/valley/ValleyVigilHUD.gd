@@ -206,7 +206,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.
 	var details := not status.is_empty() or work_bar.visible
-	note.offset_top = -94 if details else -72
+	var tall_detail := status.length() > 34
+	note.offset_top = (-114 if tall_detail else -94) if details else -72
 	prompt.offset_top = 4
 	brief.visible = not status.is_empty()
 	brief.text = status

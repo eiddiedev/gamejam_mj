@@ -31,6 +31,8 @@ var atlas_font: Font
 var close_button := Button.new()
 var destinations: Array = []
 var tracked_materials: Array[Dictionary] = []
+var giant_pois: Array[Dictionary] = []
+var loop_trails: Array[PackedVector3Array] = []
 var atlas_backdrop := ColorRect.new()
 var atlas_face := ColorRect.new()
 var atlas_style := ShaderMaterial.new()
@@ -91,6 +93,10 @@ func set_tracked_materials(points: Array[Dictionary]) -> void:
 	tracked_materials = points
 	queue_redraw()
 
+func set_giant_pois(items: Array[Dictionary]) -> void:
+	giant_pois = items
+	queue_redraw()
+
 func build_network(starts: Array) -> void:
 	var routes := Layout.routes().duplicate()
 	routes.append(Layout.keep_approach())
@@ -139,9 +145,45 @@ func build_network(starts: Array) -> void:
 		network.connect_points(ids[link[0]][link[1]], ids[link[2]][link[3]])
 	if ids.size()>12:
 		network.connect_points(ids[6][0],ids[12][0])
+	if destinations.size() >= 9:
+		_add_loop_connectors()
 	for p: Vector2 in starts:
 		var xz := Layout.pixels_to_world(p)
 		camp_ids.append(network.get_closest_point(Vector3(xz.x,Relief.height_at(xz),xz.y)))
+
+func _add_loop_connectors() -> void:
+	# 4 overland 2nd-tier loop trails (回环 A/B/C/D) eliminating dead-end spurs in campaign mode.
+	var loops := [
+		[Vector2(260,753), Vector2(276,705), Vector2(292,668), Vector2(304,653)], # 回环 A: 巨骨猎场 -> 灰炭窑场
+		[Vector2(468,906), Vector2(442,866), Vector2(413,819)],                   # 回环 B: 废渡口 -> 锈剑营火
+		[Vector2(391,136), Vector2(412,248), Vector2(418,362), Vector2(412,456)], # 回环 C: 旧烽火台 -> 风口驿营
+		[Vector2(1123,114), Vector2(1042,158), Vector2(968,196), Vector2(909,219)] # 回环 D: 雪盆孤碑 -> 北墙烽台
+	]
+	loop_trails.clear()
+	for pts: Array in loops:
+		var poly := PackedVector3Array()
+		var prev_id := -1
+		var ok := true
+		for i in pts.size():
+			var xz := Layout.pixels_to_world(pts[i])
+			var pt := Vector3(xz.x, Relief.height_at(xz), xz.y)
+			if i > 0 and crosses_deep_water(poly[-1], pt):
+				ok = false
+				break
+			poly.append(pt)
+		if not ok or poly.size() < 2:
+			continue
+		loop_trails.append(poly)
+		var start_anchor := network.get_closest_point(poly[0])
+		var end_anchor := network.get_closest_point(poly[-1])
+		prev_id = start_anchor
+		for i in range(1, poly.size() - 1):
+			var nid := network.get_available_point_id()
+			network.add_point(nid, poly[i], 4.5)
+			network.connect_points(prev_id, nid)
+			prev_id = nid
+		if prev_id != end_anchor:
+			network.connect_points(prev_id, end_anchor)
 
 func fit_deck(ids: PackedInt64Array, first: int, last: int, south_px: Vector2, north_px: Vector2, crown: float, gallery := false) -> void:
 	var south := Layout.pixels_to_world(south_px)
@@ -277,11 +319,32 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
+		draw_string(atlas_font,Vector2(142,33),"金线：一级主路（石灯）   虚线：二级暗路回环   ▲ 战争巨物   ● 生活巨物",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
+		for loop_poly: PackedVector3Array in loop_trails:
+			var prev_p := project_atlas(loop_poly[0])
+			for k in range(1, loop_poly.size()):
+				var next_p := project_atlas(loop_poly[k])
+				draw_dashed_line(prev_p, next_p, Color("#d4b472b8"), 2.0, 7.0, true, true)
+				prev_p = next_p
 		if atlas_line.size() > 1:
 			draw_polyline(atlas_line, INK,4.5,true)
 			draw_polyline(atlas_line, GOLD,2.,true)
+		for item: Dictionary in giant_pois:
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			var gp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			var visited: bool = bool(item.get("visited", false))
+			var is_war: bool = str(item.get("cat", "war")) == "war"
+			var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+			if is_war:
+				var tri := PackedVector2Array([gp + Vector2(0, -5.5), gp + Vector2(5.2, 4.0), gp + Vector2(-5.2, 4.0)])
+				draw_colored_polygon(tri, col)
+				tri.append(tri[0])
+				draw_polyline(tri, INK, 1.2, true)
+			else:
+				draw_circle(gp, 4.4, col, true, -1, true)
+				draw_arc(gp, 4.6, 0.0, TAU, 16, INK, 1.2, true)
 		for i in camp_ids.size():
 			var at := map_pin(i)
 			draw_circle(at,6.5,INK,true,-1,true)
