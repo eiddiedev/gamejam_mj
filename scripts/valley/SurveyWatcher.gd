@@ -3,17 +3,38 @@ extends Node3D
 ## +Z faces the direction of travel. The origin is the ground under the boot soles.
 const Watcher := preload("res://scripts/valley/watcher/field_watcher.glb")
 
+const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
+const STRIDES := preload("res://scripts/valley/watcher/directional_strides.res")
+# In this rig +X is the left hand and +Z is forward.
+const STRIDE_SUFFIX := ["", "ForwardLeft", "Left", "BackLeft", "Back", "BackRight", "Right", "ForwardRight"]
+const CUTS := [&"LightAttack1", &"LightAttack2", &"LightAttack3"]
+
 var _model: Node3D
 var _player: AnimationPlayer
 var skeleton: Skeleton3D
 var sword: Node3D
 var wick: OmniLight3D
 var in_combat := false
-var arm: int
-var forearm: int
-var hand: int
+var layer := Layer.new()
+var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
+var reading_map := false
+var pickup_left := 0.0
+var work_time := -1.0
+var _fight: PlayerCombat
+var _map_age := 0.0
+var _fall_age := 0.0
+var _stow_age := 0.0
+var _grip: BoneAttachment3D
+var _chart: MeshInstance3D
+var _hammer: Node3D
 var _clip: StringName = &"Idle"
 var _speed := 0.0
+var _gait: StringName = &"Idle"
+var _sector := 0
+var _previous_distance := 0.0
+var _distance := 0.0
+var _presented_distance := 0.0
+var _cycle_distance := 0.0
 
 
 func _ready() -> void:
@@ -25,10 +46,23 @@ func _ready() -> void:
 	if not _player:
 		push_error("The field watcher requires its imported walk cycles.")
 		return
+	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_player.add_animation_library(&"Actions", Layer.Clips)
+	_player.add_animation_library(&"Strides", STRIDES)
 	for clip in [&"Idle", &"Walk", &"Run"]:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_player.play(_clip)
 	skeleton = model.find_child("*Skeleton*", true, false) as Skeleton3D
+	skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
+	skeleton.add_child(footwork)
+	skeleton.add_child(layer)
+	_grip = BoneAttachment3D.new()
+	skeleton.add_child(_grip)
+	_grip.bone_name = "Hand.R"
+	var tools := preload("res://scenes/entities/WatcherHandTools.tscn").instantiate()
+	_grip.add_child(tools)
+	_chart = tools.get_node("Atlas")
+	_hammer = tools.get_node("Hammer")
 	if skeleton and skeleton.find_bone("Lamp") >= 0:
 		var socket := BoneAttachment3D.new()
 		socket.name = "MovingLampLight"
@@ -43,28 +77,62 @@ func _ready() -> void:
 		socket.add_child(wick)
 
 
-func animate_walk(distance_m: float, delta: float) -> void:
+func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction := Vector2.DOWN, stopping := false) -> void:
 	if not _player or delta <= 0.0:
 		return
+	_previous_distance = _distance
+	_distance += absf(distance_m)
 	_speed = lerpf(_speed, absf(distance_m) / delta, 1.0 - exp(-13.0 * delta))
-	var next := _clip
-	if _speed < .10:
-		next = &"Idle"
-	elif _speed > 4.3:
-		next = &"Run"
-	elif _speed < 3.9 or _clip != &"Run":
-		next = &"Walk"
+	var previous_sector := _sector
+	var was_idle := _gait == &"Idle"
+	if _speed < .10 or (stopping and distance_m < .0001):
+		_gait = &"Idle"
+	elif depth > (.09 if _gait == &"Wade" else .14):
+		_gait = &"Wade"
+	elif _speed > 4.3 or (_gait == &"Run" and _speed >= 3.9):
+		_gait = &"Run"
+	else:
+		_gait = &"Walk"
+
+	var next := _gait
+	if _gait != &"Idle":
+		if not local_direction.is_zero_approx():
+			var angle := atan2(local_direction.x, local_direction.y)
+			# Give sector boundaries a small dead band when sliding along walls.
+			if was_idle or absf(angle_difference(_sector * PI / 4.0, angle)) > deg_to_rad(26.0):
+				_sector = posmod(roundi(angle / (PI / 4.0)), 8)
+		if _sector != 0:
+			next = StringName("Strides/%s%s" % [_gait, STRIDE_SUFFIX[_sector]])
+		elif _gait == &"Wade":
+			next = &"Actions/Wade"
 	if next != _clip:
+		if _cycle_distance > 0.0 and next == &"Idle":
+			footwork.collect(_player.current_animation_position / _player.current_animation_length)
+		elif next != &"Idle":
+			footwork.resume_travel()
+		var reversed := _cycle_distance > 0.0 and absi(previous_sector - _sector) == 4 and _sector != 0
 		var stride_phase := 0.0
 		if _clip != &"Idle" and next != &"Idle":
 			stride_phase = _player.current_animation_position / _player.current_animation_length
-		_player.play(next, .16)
+		if reversed:
+			# The same boot stays down at the same offset in the mirrored cycle.
+			var braking_distance := _previous_distance - _presented_distance
+			stride_phase = fposmod(.5 - stride_phase - 2.0 * braking_distance / _cycle_distance, 1.0)
+		_player.play(next, 0.0 if reversed else .16)
 		if stride_phase > 0.0:
 			_player.seek(stride_phase * _player.get_animation(next).length, true)
 		_clip = next
-	if _clip == &"Idle":
+		var clip := _player.get_animation(next)
+		_cycle_distance = float(clip.get_meta(&"cycle_distance_m", 0.0))
+		footwork.ankle_centers = clip.get_meta(&"ankle_centers", PackedVector3Array())
+	if _cycle_distance > 0.0:
+		if not local_direction.is_zero_approx():
+			footwork.steer(angle_difference(_sector * PI / 4.0, atan2(local_direction.x, local_direction.y)))
+		return
+	footwork.steer(0.0)
+	if _gait == &"Idle":
 		_player.speed_scale = 1.0
-	elif _clip == &"Run":
+	elif _gait == &"Run":
 		_player.speed_scale = clampf(_speed * .31, .98, 1.63)
 	else:
 		_player.speed_scale = clampf(_speed * .51, .67, 1.62)
@@ -72,63 +140,108 @@ func animate_walk(distance_m: float, delta: float) -> void:
 func equip_sword(puppets: Node3D) -> void:
 	if sword:
 		return
-	arm = skeleton.find_bone("Arm.R")
-	forearm = skeleton.find_bone("Fore.R")
-	hand = skeleton.find_bone("Hand.R")
 	var paint := StandardMaterial3D.new()
 	paint.vertex_color_use_as_albedo = true
 	paint.roughness = .74
-	sword = puppets.add_weapon(skeleton,paint,"sword")
+	sword = puppets.add_weapon(_grip, paint, "sword")
+	sword.position = Vector3(0, .045, 0)
+	sword.rotation.x = -PI / 2.0
 	sword.hide()
 
-func set_battle_pose(night: bool,fight: Node2D,delta: float) -> void:
-	if in_combat != night:
-		in_combat = night
-		sword.visible = night
-		_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if night else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-		if not night:
-			for bone in [arm,forearm]:
-				skeleton.reset_bone_pose(bone)
-			_player.advance(0.)
-			rotation.x = 0.
-			rotation.z = 0.
-	wick.visible = not night or fight.battle.lantern_on
-	var watcher = fight.watcher
-	var lunge := clampf(watcher.dash / 0.20, 0.0, 1.0)
-	if _model:
-		_model.position.y = -0.14 * lunge
-	if not night:
-		rotation.x = 0.34 * lunge
-		if lunge > 0.0 and not fight.player_sys.dash_direction.is_zero_approx():
-			rotation.y = atan2(fight.player_sys.dash_direction.x, fight.player_sys.dash_direction.y)
-		return
-	_player.advance(delta)
-	var striking: bool = fight.strike_clock >= 0.
-	var facing: Vector2 = fight.strike_facing if striking else fight.battle.aim
-	if not facing.is_zero_approx():
-		rotation.y = atan2(facing.x,facing.y)
-	var wind := clampf(watcher.charge/.42,0.,1.)
-	var sweep := 0.
-	var recovery := 0.
-	if striking:
-		var timing: Vector3 = fight.strike_timing
-		var age: float = fight.strike_clock
-		wind = smoothstep(0.,timing.x,age)
-		sweep = smoothstep(timing.x,timing.x+timing.y,age)
-		recovery = smoothstep(timing.x+timing.y,fight.strike_total,age)
-	var side := -1. if fight.combo % 2 == 0 else 1.
-	var angle := lerpf(-.55,side*lerpf(-1.72,1.52,sweep),wind*(1.-recovery))
-	var radial := Vector3(sin(angle),0.,cos(angle))
-	var lift := wind*(1.-sweep)*(1.-recovery)
-	rotation.x = .34 * lunge - .12*clampf((watcher.injury-1.65)/.2,0.,1.)
-	_aim_joint(arm,(radial*.55 + Vector3(-.27,-.72+lift*.80,.05)).normalized())
-	_aim_joint(forearm,(radial*.82 + Vector3.UP*(.05+lift*.53)).normalized())
-	var blade := (radial + Vector3.UP*(.52+lift*.82-sin(PI*sweep)*.30)).normalized()
-	var right := Vector3.UP.cross(blade).normalized()
-	sword.transform = Transform3D(Basis(right,blade,right.cross(blade)),skeleton.get_bone_global_pose(hand).origin)
 
-func _aim_joint(index: int,axis: Vector3) -> void:
-	var rest := skeleton.get_bone_global_rest(index).basis.orthonormalized()
-	var aimed := Basis(Quaternion(rest.y,axis))*rest
-	var parent := skeleton.get_bone_global_pose(skeleton.get_bone_parent(index)).basis.orthonormalized()
-	skeleton.set_bone_pose_rotation(index,(parent.inverse()*aimed).get_rotation_quaternion())
+func set_battle_pose(night: bool, fight: Node2D) -> void:
+	if in_combat != night:
+		pickup_left = 0.0
+	in_combat = night
+	_fight = fight.player_sys
+	wick.visible = not night or fight.battle.lantern_on
+	var lunge := clampf(fight.watcher.dash / 0.20, 0.0, 1.0)
+	_model.position.y = -0.14 * lunge
+	rotation.x = 0.34 * lunge
+	if night or lunge > 0.0:
+		var facing: Vector2 = fight.battle.aim
+		if lunge > 0.0 and (_fight.dash_travel > 0.0 or not night):
+			facing = _fight.dash_direction
+		elif _fight.strike_clock >= 0.0:
+			facing = _fight.strike_facing
+		if not facing.is_zero_approx():
+			rotation.y = atan2(facing.x, facing.y)
+
+
+func present_pose(delta: float) -> void:
+	_select_action(delta)
+	var paused_on_contact := in_combat and _fight.hit_pause > 0.0 and not reading_map
+	# Interpolate between the same physics ticks as the rendered body. This
+	# makes contact distance independent of render FPS and speed modifiers.
+	var distance := lerpf(_previous_distance, _distance, Engine.get_physics_interpolation_fraction())
+	if _cycle_distance > 0.0 and delta > 0.0:
+		var meters := maxf(0.0, distance - _presented_distance)
+		_player.speed_scale = meters * _player.current_animation_length / (_cycle_distance * delta)
+	_presented_distance = distance
+	_player.advance(0.0 if paused_on_contact else delta)
+	skeleton.advance(delta)
+	# Resolve the hand socket before this frame's blade trail samples it.
+	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"]
+	if sword:
+		sword.visible = in_combat and layer.action != &"ReadAtlas" and not _hammer.visible
+	_chart.visible = layer.action == &"ReadAtlas" and layer.sample_time > .12
+
+
+func _select_action(delta: float) -> void:
+	_map_age = move_toward(_map_age, .32 if reading_map else 0.0, delta)
+	if _fight and _fight.player_hp <= 0.0:
+		_fall_age += delta
+		layer.sample(&"Fall", _fall_age)
+		return
+	_fall_age = 0.0
+	if reading_map:
+		pickup_left = 0.0
+		layer.sample(&"ReadAtlas", _map_age)
+		return
+	if in_combat and _fight.recovery_left > 0.0:
+		layer.sample(&"Recover", PlayerCombat.RECOVERY_TIME - _fight.recovery_left)
+	elif in_combat and _fight.dash_travel > 0.0:
+		layer.sample(&"Dash", 1.0 - _fight.dash_travel / PlayerCombat.DASH_TIME)
+	elif in_combat and _fight.strike_clock >= 0.0:
+		var cut: StringName = &"HeavyAttack" if _fight.strike_heavy else CUTS[clampi(_fight.combo - 1, 0, 2)]
+		layer.sample(cut, _strike_phase(_fight))
+	elif in_combat and _fight.injury > PlayerCombat.INJURY_TIME - .22:
+		layer.sample(&"Hurt", PlayerCombat.INJURY_TIME - _fight.injury)
+	elif in_combat and _fight.charge_started:
+		layer.sample(&"Charge", _fight.charge_seconds)
+	elif work_time >= 0.0:
+		pickup_left = 0.0
+		_stow_age = 0.0
+		if work_time < .22:
+			layer.sample(&"RepairStart", work_time)
+		else:
+			layer.sample(&"Repair", fmod(work_time, .54))
+	elif pickup_left > 0.0:
+		layer.sample(&"Pickup", .44 - pickup_left)
+	elif layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] and _stow_age < .18:
+		_stow_age += delta
+		layer.sample(&"RepairEnd", _stow_age)
+	elif _map_age > 0.0 and layer.action == &"ReadAtlas":
+		layer.sample(&"ReadAtlas", _map_age)
+	elif in_combat:
+		layer.sample(&"GuardLit" if wick.visible else &"Guard", 0.0)
+	else:
+		layer.sample(&"", 0.0)
+	pickup_left = maxf(0.0, pickup_left - delta)
+
+
+# The four authored intervals meet at wind-up, contact, follow-through
+# and recovery. Sampling the gameplay clock also holds the blade on hit-stop.
+func _strike_phase(combat: PlayerCombat) -> float:
+	var age := combat.strike_clock
+	var timing := combat.strike_timing
+	var contact := combat.strike_contact_time()
+	if age <= timing.x:
+		return .30 * age / timing.x
+	if age <= contact:
+		return lerpf(.30, .50, inverse_lerp(timing.x, contact, age))
+	var release_end := timing.x + timing.y
+	if age <= release_end:
+		return lerpf(.50, .67, inverse_lerp(contact, release_end, age))
+	return lerpf(.67, 1.0, inverse_lerp(release_end, combat.strike_total, age))

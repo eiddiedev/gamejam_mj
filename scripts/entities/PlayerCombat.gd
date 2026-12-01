@@ -12,8 +12,10 @@ const STRIKE_TIMINGS := [
 ]
 const STRIKE_CROSSING := 0.54
 const DASH_TIME := 0.134
+const RECOVERY_TIME := 0.72
+const INJURY_TIME := 1.85
 const ACTION_FIELDS := [
-	&"player_hp_max", &"player_hp", &"injury", &"safety_grace", &"dash_grace", &"dash_left",
+	&"player_hp_max", &"player_hp", &"injury", &"safety_grace", &"dash_grace", &"dash_left", &"recovery_left",
 	&"dash_travel", &"dash_direction", &"dash_extent", &"dash_origin", &"charge_started",
 	&"charge_seconds", &"combo", &"combo_left", &"slash_left", &"strike_heavy", &"strike_facing",
 	&"strike_clock", &"strike_timing", &"strike_total", &"hit_pause", &"queued_strike", &"last_player",
@@ -29,6 +31,7 @@ var dash_left := 0.0
 var player_hp_max := 100.0
 var player_hp := 100.0
 var injury := 0.0
+var recovery_left := 0.0
 var dash_grace := 0.0
 var safety_grace := 0.0
 var charge_started := false
@@ -75,7 +78,10 @@ func capture_action_state() -> Dictionary:
 
 func restore_action_state(state: Dictionary) -> void:
 	for field: StringName in ACTION_FIELDS:
-		set(field, state[field])
+		if state.has(field):
+			set(field, state[field])
+		elif field == &"recovery_left":
+			recovery_left = 0.0
 	watcher.dash = state[&"dash_pose"]
 	watcher.strike_direction = strike_facing
 	watcher.strike_duration = strike_total
@@ -87,6 +93,7 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	slash_left = maxf(0.0, slash_left - weighted)
 	dash_left = maxf(0.0, dash_left - delta)
 	injury = maxf(0.0, injury - delta)
+	recovery_left = maxf(0.0, recovery_left - delta)
 	dash_grace = maxf(0.0, dash_grace - delta)
 	safety_grace = maxf(0.0, safety_grace - delta)
 	combo_left = maxf(0.0, combo_left - delta)
@@ -106,7 +113,7 @@ func reset_cooldowns() -> void:
 
 
 func start_charge() -> void:
-	if not charge_started:
+	if recovery_left <= 0.0 and not charge_started:
 		charge_started = true
 		charge_seconds = 0.0
 
@@ -125,7 +132,7 @@ func release_attack() -> bool:
 
 
 func slash(heavy := false) -> bool:
-	if dash_travel > 0.0:
+	if dash_travel > 0.0 or recovery_left > 0.0:
 		return false
 	if slash_left > 0.0:
 		if slash_left <= 0.14:
@@ -163,7 +170,7 @@ func blade_is_released() -> bool:
 
 
 func player_move_factor() -> float:
-	if hit_pause > 0.0 or dash_travel > 0.0:
+	if hit_pause > 0.0 or dash_travel > 0.0 or recovery_left > 0.0:
 		return 0.0
 	if charge_started:
 		return 0.64
@@ -270,13 +277,13 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 
 
 func dash(enemies: Array[Enemy]) -> bool:
-	if dash_left > 0.0 or hit_pause > 0.0:
+	if dash_left > 0.0 or hit_pause > 0.0 or recovery_left > 0.0:
 		return false
 	var start: Vector2 = battle.player
 	var direction: Vector2 = battle.aim.normalized()
 	var boot_rank: int = battle.skill("step") if battle.has_method("skill") else 0
 	var distance := 144. if boot_rank >= 2 else 112.
-	var destination: Vector2 = battle.move_watcher_in_world(start, direction * distance, 12.0)
+	var destination: Vector2 = battle.preview_watcher_motion(start, direction * distance, 12.0)
 	if destination.distance_squared_to(start) < 8.0 ** 2:
 		return false
 	cancel_charge()
@@ -315,11 +322,22 @@ func advance_dash(delta: float) -> void:
 		battle.dash_sweep(before, battle.player)
 
 
+func begin_recovery() -> void:
+	cancel_charge()
+	strike_clock = -1.0
+	queued_strike = -1
+	dash_travel = 0.0
+	watcher.dash = 0.0
+	combo = 0
+	combo_left = 0.0
+	recovery_left = RECOVERY_TIME
+
+
 func hurt_player(amount: float, attacker: Vector2) -> bool:
 	if not battle.has_local_watcher() or not battle.night or dash_grace > 0.0 or safety_grace > 0.0:
 		return false
 	player_hp = maxf(0.0, player_hp - amount)
-	injury = 1.85
+	injury = INJURY_TIME
 	safety_grace = 0.46
 	var origin: Vector2 = battle.player
 	combat.add_ring(origin, 25.0, Color("#e67261"), 0.28)

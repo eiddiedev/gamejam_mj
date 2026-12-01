@@ -161,6 +161,7 @@ func _apply_camp_state(index: int) -> void:
 
 func select_site(index: int, march := false) -> void:
 	cancel_pointer_charge()
+	world.walker.figure.pickup_left = 0.0
 	var previous := active
 	active = index
 	current = encounters[index]
@@ -279,6 +280,8 @@ func present(delta: float) -> void:
 	chronicle.visible = not survey and not world.in_overview and not modal_open()
 	if not world.in_overview:
 		lighting.step(delta)
+	else:
+		world.walker.figure.present_pose(delta)
 
 func collect(index: int) -> bool:
 	if index < 0 or index >= works[active].caches.size()+wild_supplies.size() or current.ended:
@@ -291,6 +294,8 @@ func collect(index: int) -> bool:
 	var first_fence: bool = current.manifest.id == "fallen_king" and run.cycle == 1 and current.combat.towers[0].level == 0
 	var fence_price: int = current.combat.tower_sys.cost("barricade",1,0).y if first_fence else 0
 	var bone_before: int = run.bone
+	world.walker.face_point(pickup.node.global_position)
+	world.walker.figure.pickup_left = .44
 	pickup.available = false
 	pickup.node.hide()
 	var bonus: bool = not pickup.loose and "残薪灰钵" in run.relics
@@ -624,7 +629,7 @@ func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		_open_settings()
 		return true
-	if dawn_left > 0.:
+	if dawn_left > 0. or (current.night and current.combat.player_sys.recovery_left > 0.):
 		return true
 	if next_camp or failed or finished:
 		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
@@ -789,6 +794,7 @@ func _start_work(index: int) -> void:
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
 		_track_missing_material(kind, "", price)
 		return
+	world.walker.face_point(works[active].sites[index].anchor.global_position)
 	work_site = index
 	callout_time = 0.0
 	callout_text = ""

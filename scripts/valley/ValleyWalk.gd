@@ -250,6 +250,8 @@ func _process(delta: float) -> void:
 	update_camera(delta)
 	if campaign:
 		campaign.present(delta)
+	else:
+		walker.figure.present_pose(delta)
 	var pos2 := Vector2(walker.position.x,walker.position.z)
 	var p := Layout.world_to_pixels(pos2)
 	var which := 0
@@ -328,6 +330,7 @@ func set_atlas_open(open: bool) -> void:
 	if open != in_overview and campaign and not campaign.survey:
 		campaign.current.play_cue("fuel" if open else "wood")
 	in_overview = open
+	walker.figure.reading_map = open
 	if not open and campaign and campaign.next_camp:
 		trail_guide.set_destination(campaign.active)
 	if open and campaign:

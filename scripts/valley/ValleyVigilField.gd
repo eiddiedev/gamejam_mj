@@ -181,6 +181,16 @@ func motion_against_world(start: Vector2, motion: Vector2, _radius: float, airbo
 		return start
 	return finish
 
+func preview_watcher_motion(start: Vector2, motion: Vector2, _radius: float) -> Vector2:
+	var walker = stage.walker
+	var step := Vector3(motion.x, 0.0, motion.y) / UNITS
+	var target: Vector3 = walker.global_position + step
+	if not walker.can_wade_to(Vector2(target.x, target.z)):
+		return start
+	var hit: KinematicCollision3D = walker.move_and_collide(step, true)
+	return field_point(walker.global_position + hit.get_travel()) if hit else start + motion
+
+
 func move_watcher_in_world(start: Vector2,motion: Vector2,_radius: float) -> Vector2:
 	if start.distance_squared_to(field_point(stage.walker.global_position)) > 200.:
 		return start
@@ -467,6 +477,8 @@ func watcher_fell() -> void:
 		finish_guard(false)
 		return
 	rescued = true
+	stage.campaign.cancel_pointer_charge()
+	combat.player_sys.begin_recovery()
 	fire_hp -= 25.
 	combat.player_hp = .5*combat.player_hp_max
 	stage.walker.place_at(manifest.fire)

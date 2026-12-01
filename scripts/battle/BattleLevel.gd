@@ -299,6 +299,10 @@ func motion_against_world(start: Vector2, motion: Vector2, radius: float, airbor
 	return collision.sweep(start, motion, radius, airborne)
 
 
+func preview_watcher_motion(start: Vector2, motion: Vector2, radius: float) -> Vector2:
+	return move_watcher_in_world(start, motion, radius)
+
+
 func move_watcher_in_world(start: Vector2, motion: Vector2, radius: float) -> Vector2:
 	if march_mode and march_motion.is_valid():
 		return march_motion.call(start, motion, radius)

@@ -77,8 +77,11 @@ func _physics_process(delta: float) -> void:
 	var limit := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * .5 - Vector2.ONE
 	var next := (at+wish*delta).clamp(-limit,limit)
 	wish = (next-at)/delta
-	velocity.x = move_toward(velocity.x,wish.x,delta*23.0)
-	velocity.z = move_toward(velocity.z,wish.y,delta*23.0)
+	# Brake along the current travel line. Independent X/Z acceleration on
+	# this rotated camera would briefly turn a left-to-right reversal backward.
+	var planar := Vector2(velocity.x, velocity.z).move_toward(wish, delta * 23.0)
+	velocity.x = planar.x
+	velocity.z = planar.y
 	var drift := Vector2(velocity.x, velocity.z) * delta
 	if drift.length_squared() > .000001 and not can_wade_to(at + drift):
 		# Keep the component that follows the bank when walking diagonally into it.
@@ -230,9 +233,23 @@ func can_wade_to(point: Vector2) -> bool:
 	return not support.is_empty() and support.normal.y >= cos(floor_max_angle)
 
 func animate(step: Vector2, delta: float) -> void:
-	if step.length_squared() > .000001:
-		heading = lerp_angle(heading,atan2(step.x,step.y),1-exp(-15*delta))
-	figure.animate_walk(step.length(),delta)
+	if figure.in_combat:
+		heading = figure.rotation.y
+	elif step.length_squared() > .000001:
+		# Manual movement uses the camera compass. An escorted walker turns
+		# toward the route so a bend in the road still plays a forward gait.
+		var target := camera_yaw + PI if input_enabled else atan2(step.x, step.y)
+		heading = lerp_angle(heading, target, 1.0 - exp(-15.0 * delta))
+	var local_step := step.rotated(heading)
+	if not input_enabled and not figure.in_combat:
+		local_step = Vector2.DOWN * step.length()
+	figure.animate_walk(step.length(), delta, wading_depth, local_step, travel.is_zero_approx())
+
+func face_point(point: Vector3) -> void:
+	var offset := point - global_position
+	if Vector2(offset.x, offset.z).length_squared() > .01:
+		heading = atan2(offset.x, offset.z)
+
 
 func apply_combat_motion(motion: Vector3) -> Vector3:
 	var wanted := global_position + motion
