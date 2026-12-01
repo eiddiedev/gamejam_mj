@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://rn5olpxmrfjs"
-path="res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.ctex"
+path.s3tc="res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.s3tc.ctex"
+path.etc2="res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "13971bf95f5a0d68b53c5385f26690fd"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/maps/valley/vigil/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg"
-dest_files=["res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.ctex"]
+dest_files=["res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.s3tc.ctex", "res://.godot/imported/north_bastion_2547ca63-7870-434b-8e55-bb3091ea818a_basecolor.jpg-f959ed0fea72207b6e5bea6b02bc1699.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

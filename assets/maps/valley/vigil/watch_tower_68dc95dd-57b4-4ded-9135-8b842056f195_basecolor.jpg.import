@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cyspfawor3oe2"
-path="res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.ctex"
+path.s3tc="res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.s3tc.ctex"
+path.etc2="res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "3213e936fe1992cb6f081a10ca26e0e5"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/maps/valley/vigil/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg"
-dest_files=["res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.ctex"]
+dest_files=["res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.s3tc.ctex", "res://.godot/imported/watch_tower_68dc95dd-57b4-4ded-9135-8b842056f195_basecolor.jpg-46c8d28aec3630fc0e73c4519d971391.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

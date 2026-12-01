@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c01i7j26vmayl"
-path="res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.ctex"
+path.s3tc="res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.s3tc.ctex"
+path.etc2="res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "026dd1ee23dd45cc3409405b8707b161"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/maps/valley/vigil/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg"
-dest_files=["res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.ctex"]
+dest_files=["res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.s3tc.ctex", "res://.godot/imported/supply_wreck_9a3309f5-432b-46b7-833a-719c50930e77_basecolor.jpg-b72acb1a4f4105b3b79f6e3021f8f6ea.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
