@@ -43,11 +43,15 @@ var camp_sites := Layout.camps()
 var trail_guide := TrailGuide.new()
 var minimap := Minimap.new()
 @export var campaign_mode := false
+@export var campaign_script: Script
 var campaign: Node3D
 var power_saver := false
 var foreground := true
 var previous_fps := 0
 var manages_frame_limit := false
+var prologue_open := false
+var startup_loading := false
+var startup_ready := false
 
 func _ready() -> void:
 	DisplayServer.window_set_title("长夜守望者 · 陨王河谷")
@@ -79,10 +83,11 @@ func _ready() -> void:
 	# camp shortcuts provide access to the full valley from the first frame.
 	move_to_camp(0 if campaign_mode else 2)
 	if campaign_mode:
-		campaign = load("res://scripts/valley/ValleyVigil.gd").new()
+		var source: Script = campaign_script if campaign_script else load("res://scripts/valley/ValleyVigil.gd")
+		campaign = source.new()
 		campaign.name = "Vigil"
 		add_child(campaign)
-		campaign.setup(self)
+		await campaign.setup(self, startup_loading)
 		if not campaign.survey:
 			controls.modulate.a = 0.
 			help_left = 0.
@@ -90,9 +95,23 @@ func _ready() -> void:
 		set_terrain_only(true)
 	if manages_frame_limit:
 		capture_map(environment)
+	startup_ready = true
+
+func begin_watch() -> void:
+	if startup_loading:
+		startup_loading = false
+		apply_frame_limit()
+		if campaign and not campaign.survey:
+			campaign.guide.setup(campaign)
+
+func set_prologue_open(open: bool) -> void:
+	prologue_open = open
+	apply_frame_limit()
 
 func setup_frame_limits() -> void:
 	if DisplayServer.get_name() == "headless":
+		if startup_loading:
+			apply_frame_limit()
 		return
 	manages_frame_limit = true
 	previous_fps = Engine.max_fps
@@ -104,7 +123,7 @@ func _exit_tree() -> void:
 	if manages_frame_limit:
 		Engine.max_fps = previous_fps
 	var viewport := get_viewport()
-	if viewport and (in_overview or not foreground):
+	if viewport and (in_overview or not foreground or prologue_open or startup_loading):
 		viewport.disable_3d = false
 
 func set_foreground(active: bool) -> void:
@@ -120,7 +139,7 @@ func apply_frame_limit() -> void:
 		if not foreground:
 			limit = BACKGROUND_FPS
 		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
-	get_viewport().disable_3d = in_overview or not foreground
+	get_viewport().disable_3d = in_overview or not foreground or prologue_open or startup_loading
 
 func capture_map(daylight: Environment) -> void:
 	# The north-up capture and the route overlays use the same world extent.

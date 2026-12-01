@@ -1,6 +1,9 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/valley/ValleyWalk.tscn" id="1_world"]
 
+[ext_resource type="Script" path="res://scripts/valley/ValleyVigil.gd" id="2_campaign"]
+
 [node name="LongWatch" instance=ExtResource("1_world")]
 campaign_mode = true
+campaign_script = ExtResource("2_campaign")

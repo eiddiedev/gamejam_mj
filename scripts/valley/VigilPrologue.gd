@@ -1,88 +1,100 @@
 extends ColorRect
 
 signal finished
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
-const VERSES := [
-	"守夜人换岗，要等北墙回一盏灯。",
-	"父亲守西路的那些年，我夜夜都看得见那点火。",
-	"今夜，我等到灯油见底。北边还是黑的。",
-	"西路这盏灯，由我来守。\n天亮以后，我带火往北走。"
-]
-const CUES := ["iron", "weather", "fuel", "burn"]
-var page := 0
-var age := 0.
-var ending := false
-var verse: Label
-var plate := TextureRect.new()
-var battle
 
-func open(field) -> void:
-	battle = field
+enum Phase { OPENING, TITLE, CLOSED }
+
+const OPENING_MOVIE := "res://assets/cinematics/vigil_opening.ogv"
+const TITLE_PLATE := "res://assets/cinematics/vigil_title.webp"
+const COIN_PLATE := "res://assets/cinematics/vigil_coin_handoff.webp"
+# The exported opening stream starts immediately after the loading coin on the master.
+const MASTER_FPS := 24.0
+const LOADING_FRAMES := 80
+const TITLE_MASTER_FRAME := 1674
+const PROMPT_ON_TITLE_FRAME := 92
+const START_PROMPT_SECONDS := (TITLE_MASTER_FRAME + PROMPT_ON_TITLE_FRAME - LOADING_FRAMES) / MASTER_FPS
+
+var phase := Phase.OPENING
+var player := VideoStreamPlayer.new()
+var title_plate := TextureRect.new()
+var handoff := TextureRect.new()
+
+func open(_field) -> void:
 	color = Color.BLACK
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	plate.texture = preload("res://assets/ui/west_watch.webp")
-	plate.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	plate.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(plate)
-	plate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	plate.modulate.a = 0.
-	verse = Atlas.label(self, "", Rect2(), 34, Color("#f3e7cf"), true)
-	verse.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	verse.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	verse.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	verse.offset_left = 40
-	verse.offset_right = -40
-	verse.add_theme_constant_override("line_spacing", 12)
-	var hint := Atlas.label(self, "点击继续     ·     Esc 跳过", Rect2(0,0,320,38), 15, Color("#b2a087"))
-	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE)
-	hint.offset_top -= 22
-	hint.offset_bottom -= 22
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_color_override("font_outline_color",Color("#15100d"))
-	hint.add_theme_constant_override("outline_size",4)
-	show_page()
 
-func show_page() -> void:
-	age = 0.
-	verse.text = VERSES[page]
-	verse.modulate.a = 0.
-	if page == VERSES.size()-1:
-		verse.offset_bottom = -size.y*.42
-	battle.play_cue(CUES[page])
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 1.6
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func next() -> void:
-	if ending: return
-	if page+1 < VERSES.size():
-		page += 1
-		show_page()
+	title_plate.texture = load(TITLE_PLATE)
+	title_plate.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_plate.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	title_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_plate.hide()
+	frame.add_child(title_plate)
+
+	player.expand = true
+	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(player)
+	# Keep the last face of the coin on screen until the movie has decoded its first frames.
+	handoff.texture = load(COIN_PLATE)
+	handoff.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	handoff.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	handoff.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(handoff)
+	player.finished.connect(_movie_finished)
+	player.stream = load(OPENING_MOVIE)
+	if player.stream:
+		player.play()
 	else:
-		ending = true
-		var dissolve := create_tween()
-		dissolve.tween_property(self,"modulate:a",0.,.85)
-		dissolve.tween_callback(finish)
+		_show_title()
+
+func _process(_delta: float) -> void:
+	if phase == Phase.OPENING and player.stream_position >= 1.0 / 24.0:
+		handoff.hide()
+		set_process(false)
+
+func _movie_finished() -> void:
+	if phase == Phase.OPENING:
+		_show_title()
+
+func _show_title() -> void:
+	phase = Phase.TITLE
+	set_process(false)
+	handoff.hide()
+	player.stop()
+	player.hide()
+	title_plate.show()
+
+func _start_at_title() -> void:
+	if phase == Phase.TITLE or (phase == Phase.OPENING and player.stream_position >= START_PROMPT_SECONDS):
+		finish()
 
 func finish() -> void:
-	if not is_queued_for_deletion():
-		finished.emit()
-
-func _process(delta: float) -> void:
-	if ending or not verse: return
-	age += delta
-	var hold := 7.2 if page == VERSES.size()-1 else 5.2
-	verse.modulate.a = smoothstep(0.,.8,age) * (1.-smoothstep(hold-.7,hold,age))
-	if page == VERSES.size()-1:
-		plate.modulate.a = smoothstep(0.,2.,age)
-	if age >= hold: next()
-
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		accept_event()
-		next()
+	if phase == Phase.CLOSED:
+		return
+	phase = Phase.CLOSED
+	player.stop()
+	finished.emit()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
-	if event.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
+	if not is_visible_in_tree() or phase == Phase.CLOSED:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			finish()
+			return
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+			get_viewport().set_input_as_handled()
+			_start_at_title()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		get_viewport().set_input_as_handled()
-		if event.keycode == KEY_ESCAPE: finish()
-		else: next()
+		_start_at_title()
+	elif event is InputEventScreenTouch and event.pressed:
+		get_viewport().set_input_as_handled()
+		_start_at_title()

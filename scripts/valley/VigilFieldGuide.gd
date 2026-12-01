@@ -35,6 +35,7 @@ func open_story(from_manual: bool) -> void:
 	replay = from_manual
 	var story := Prologue.new()
 	mount(story)
+	campaign.world.set_prologue_open(true)
 	story.finished.connect(close_story)
 	story.open(campaign.current)
 
@@ -64,6 +65,7 @@ func close_story() -> void:
 	if not overlay is Prologue: return
 	remember("oath")
 	dismiss()
+	campaign.world.set_prologue_open(false)
 	update_route()
 	if replay:
 		replay = false

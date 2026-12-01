@@ -25,7 +25,7 @@ func press(key: Key) -> void:
 	e.pressed = false
 	root.push_input(e,true)
 
-func click(button: Button) -> void:
+func click(button: Control) -> void:
 	var at := button.get_global_transform_with_canvas() * (button.size*.5)
 	var move := InputEventMouseMotion.new()
 	move.position = at
@@ -68,10 +68,20 @@ func test() -> void:
 		return
 	c.step(10.)
 	check(c.preparation == 120.,"Reading does not spend daylight")
-	for i in 3: press(KEY_SPACE)
-	check(guide.overlay.page == 3 and guide.overlay.plate.texture != null,"Last verse reaches the illustrated camp")
-	press(KEY_ESCAPE)
-	check(not c.modal_open() and guide.route_kind == "bone","Skip returns control and marks the loose bone")
+	var story = guide.overlay
+	check(world.get_viewport().disable_3d, "The full-screen movie suspends the hidden 3D pass")
+	check(story.player.stream != null and story.title_plate.texture != null,"The movie and title plate load")
+	click(story)
+	press(KEY_ENTER)
+	check(story.phase == story.Phase.OPENING,"Input during the opening cannot start the campaign")
+	story.player.finished.emit()
+	await process_frame
+	c.step(15.)
+	check(story.phase == story.Phase.TITLE and story.title_plate.visible and not story.player.is_playing(),"The last plate holds until input")
+	check(c.preparation == 120.,"Waiting on the title does not spend daylight")
+	click(story)
+	check(not c.modal_open() and guide.route_kind == "bone","A click on the title immediately starts the first watch")
+	check(not world.get_viewport().disable_3d, "The live valley is rendered again on release")
 	var trail = world.trail_guide
 	check(trail.lesson_target.distance_to(c.works[0].caches[1].node.global_position)<.01,"Trail targets actual pickup")
 	world.set_atlas_open(true)
@@ -134,8 +144,14 @@ func test() -> void:
 	guide.close_entry()
 	check(c.settings != null,"Review returns to the manual")
 	c._replay_story()
+	var replay = guide.overlay
+	replay.player.finished.emit()
+	press(KEY_ENTER)
+	check(replay.phase == replay.Phase.CLOSED, "Enter dismisses the replay title immediately")
+	check(c.settings != null and guide.overlay == null,"Finishing a replay returns to the manual")
+	c._replay_story()
 	press(KEY_ESCAPE)
-	check(c.settings!=null and guide.overlay==null,"Oath replay returns to the manual")
+	check(c.settings != null and guide.overlay == null,"Esc skips back to the manual")
 	world.free()
 	var file := FileAccess.open(profile,FileAccess.WRITE)
 	file.store_var({"version":2,"seed_value":444,"learned":2,"levels":{"lamp":2},"checkpoint":{"phase":"day"}})

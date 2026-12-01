@@ -62,7 +62,7 @@ var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
 
-func setup(valley: Node3D) -> void:
+func setup(valley: Node3D, staged := false) -> void:
 	world = valley
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
@@ -82,7 +82,7 @@ func setup(valley: Node3D) -> void:
 	if skiff:
 		skiff.hide()
 	_repurpose_beacon()
-	_install_land()
+	await _install_land(staged)
 	select_site(0)
 	if not survey:
 		discoveries.setup(self)
@@ -91,7 +91,8 @@ func setup(valley: Node3D) -> void:
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
-		guide.setup(self)
+		if not staged:
+			guide.setup(self)
 	if survey:
 		world.update_hints()
 
@@ -103,7 +104,7 @@ func _repurpose_beacon() -> void:
 		elif object is MeshInstance3D and object.mesh is QuadMesh and object.position.x < -95.:
 			object.hide()
 
-func _install_land() -> void:
+func _install_land(staged := false) -> void:
 	for site: Dictionary in Sites.CAMPS:
 		var field := Field.new()
 		field.configure(world,site)
@@ -120,6 +121,8 @@ func _install_land() -> void:
 		works.append(scenery)
 		encounters.append(field)
 		_apply_camp_state(encounters.size()-1)
+		if staged:
+			await get_tree().process_frame
 
 	if not survey:
 		var occupied := {}
