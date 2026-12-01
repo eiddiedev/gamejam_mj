@@ -385,8 +385,8 @@ func _open_settings() -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel,"守夜手册",Rect2(30,17,550,48),30,Atlas.GOLD,true,true)
 	Atlas.volume_slider(panel,"总音量","master",run.master_volume,80.)
-	Atlas.volume_slider(panel,"环境氛围","ambience",run.ambience_volume,118.)
-	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,156.)
+	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,118.)
+	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,156.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
 	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳跃攀爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  冲刺     M  地图",Rect2(30,202,580,54),14)
