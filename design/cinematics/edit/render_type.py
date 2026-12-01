@@ -63,12 +63,12 @@ def inks(key):
     drop=drop.resize((round(drop.width*dh/drop.height),dh),Image.Resampling.LANCZOS)
     inset=drop.width+15
     slab.alpha_composite(imprinted(drop,800,(215,211,197),.11),(4,10))
-    words=' '.join(en).split()
-    words[0]=words[0][1:]
+    tokens=' '.join(en).split()
+    tokens[0]=tokens[0][1:]
     line=''
     lines=[]
     width=1160
-    for word in words:
+    for word in tokens:
         trial=(line+' '+word).strip()
         limit=width-(inset if len(lines)<2 else 0)
         if line and words(trial,size,'body',.72,1.15)[0].width>limit:
