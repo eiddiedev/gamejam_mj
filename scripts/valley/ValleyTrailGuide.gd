@@ -394,7 +394,7 @@ func _draw() -> void:
 		draw_colored_polygon(arrow,GOLD)
 
 func _draw_atlas_legend(frame: Rect2) -> void:
-	var box_w := 248.0
+	var box_w := 268.0
 	var box_h := 178.0
 	var box := Rect2(frame.end.x - box_w - 14.0, frame.end.y - box_h - 14.0, box_w, box_h)
 	draw_rect(box, Color("#0d1715dc"), true)

@@ -85,10 +85,10 @@ func open(i: int, blueprints := false) -> void:
 	overlay = shade
 	campaign.world.hud.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(shade,Rect2(0,0,548,415),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(shade,Rect2(0,0,564,436),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,PLACES[i][0],Rect2(28,20,490,50),29,Atlas.GOLD,true)
-	Atlas.label(panel,PLACES[i][2],Rect2(28,81,490,80),18)
+	Atlas.label(panel,PLACES[i][0],Rect2(28,18,508,46),28,Atlas.GOLD,true)
+	Atlas.label(panel,PLACES[i][2],Rect2(28,74,508,92),16)
 	var actions: Array
 	match i:
 		0: actions = [["触碰剑痕",forge_here.bind(i),OathDatabase.epic_unowned(campaign.run.oaths).is_empty()]]
@@ -115,7 +115,7 @@ func open(i: int, blueprints := false) -> void:
 	var focused := false
 	for j in actions.size():
 		var row: Array = actions[j]
-		var button := Atlas.button(panel,row[0],Rect2(28,155+49*j,492,40),row[1],j==0)
+		var button := Atlas.button(panel,row[0],Rect2(28,176+49*j,508,40),row[1],j==0,16)
 		button.disabled = row[2]
 		if not focused and not button.disabled:
 			button.grab_focus()
@@ -130,21 +130,21 @@ func open_relic_choice(i: int, relic_id: String) -> void:
 	overlay = shade
 	campaign.world.hud.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(shade,Rect2(0,0,548,380),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(shade,Rect2(0,0,564,404),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"双刃遗物 · " + relic_id,Rect2(28,22,492,46),28,Atlas.GOLD,true)
+	Atlas.label(panel,"双刃遗物 · " + relic_id,Rect2(28,20,508,44),26,Atlas.GOLD,true)
 	var parts: PackedStringArray = str(campaign.run.RELICS[relic_id]).split("；")
-	Atlas.label(panel,parts[0],Rect2(28,84,492,46),18,Color("#dff0c8"),true)
+	Atlas.label(panel,parts[0],Rect2(28,76,508,54),16,Color("#dff0c8"),true)
 	if parts.size() > 1:
-		Atlas.label(panel,parts[1],Rect2(28,136,492,46),18,Color("#f09a78"),true)
-	var take := Atlas.button(panel,"收下 " + relic_id,Rect2(28,208,492,44),func():
+		Atlas.label(panel,parts[1],Rect2(28,136,508,54),16,Color("#f09a78"),true)
+	var take := Atlas.button(panel,"收下 " + relic_id,Rect2(28,214,508,44),func():
 		if not campaign.run.relics.has(relic_id):
 			campaign.run.relics.append(relic_id)
 		finish(i,"已收下双刃遗物 · " + relic_id),true)
-	Atlas.button(panel,"拒绝 · 换取 15 余烬",Rect2(28,264,492,42),func():
+	Atlas.button(panel,"拒绝 · 换取 15 余烬",Rect2(28,270,508,42),func():
 		campaign.run.embers += 15
 		finish(i,"拒绝双刃遗物 · 余烬 +15"),false)
-	Atlas.button(panel,"返回",Rect2(28,318,492,38),open.bind(i,false),false)
+	Atlas.button(panel,"返回",Rect2(28,326,508,38),open.bind(i,false),false)
 	take.grab_focus()
 
 func upgrade(i: int, kind: String) -> void:

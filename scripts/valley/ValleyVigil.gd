@@ -455,10 +455,10 @@ func _open_bestiary() -> void:
 	for i in BESTIARY_ROWS.size():
 		var row: Array = BESTIARY_ROWS[i]
 		var is_boss := i >= 5
-		var title_lbl := Atlas.label(list,str(row[0]),Rect2(0,0,596,24),16,Atlas.GOLD if is_boss else Color("#a8dfd0"),true)
-		title_lbl.custom_minimum_size = Vector2(596,24)
-		var body_lbl := Atlas.label(list,str(row[1]),Rect2(0,0,596,46),14,Atlas.CREAM)
-		body_lbl.custom_minimum_size = Vector2(596,46)
+		var title_lbl := Atlas.label(list,str(row[0]),Rect2(0,0,592,0),16,Atlas.GOLD if is_boss else Color("#a8dfd0"),true)
+		title_lbl.custom_minimum_size = Vector2(592, 0)
+		var body_lbl := Atlas.label(list,str(row[1]),Rect2(0,0,592,0),14,Atlas.CREAM)
+		body_lbl.custom_minimum_size = Vector2(592, 0)
 	Atlas.button(panel,"返回守夜手册",Rect2(162,476,356,44),func():
 		_close_settings()
 		_open_settings(),true).grab_focus()
@@ -495,8 +495,8 @@ func _open_history() -> void:
 				str(item.get("result","远征")), int(item.get("cycle",1)), str(item.get("camp","锈剑营火")),
 				int(item.get("kills",0)), int(item.get("oaths",0)), int(item.get("relics",0)), mins, secs,
 				str(item.get("time",""))]
-			var entry := Atlas.label(list,line,Rect2(0,0,580,48),15,Atlas.GOLD if str(item.get("result",""))=="凯旋" else Atlas.CREAM)
-			entry.custom_minimum_size = Vector2(580,48)
+			var entry := Atlas.label(list,line,Rect2(0,0,576,0),15,Atlas.GOLD if str(item.get("result",""))=="凯旋" else Atlas.CREAM)
+			entry.custom_minimum_size = Vector2(576, 0)
 	Atlas.button(panel,"返回守夜手册",Rect2(152,448,356,44),func():
 		_close_settings()
 		_open_settings(),true).grab_focus()

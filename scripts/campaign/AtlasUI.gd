@@ -34,9 +34,6 @@ static func panel(parent: Control, rect: Rect2, color: Color, border: Color = ED
 static func label(parent: Control, text: String, rect: Rect2, points: int,
 		color: Color = CREAM, heading := false, display := false) -> Label:
 	var result := Label.new()
-	result.text = text
-	result.position = rect.position
-	result.size = rect.size
 	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	result.add_theme_font_override("font", DISPLAY if display else (HEADER if heading else BODY))
 	result.add_theme_font_size_override("font_size", points)
@@ -44,8 +41,14 @@ static func label(parent: Control, text: String, rect: Rect2, points: int,
 	if heading or display:
 		result.add_theme_color_override("font_shadow_color", Color("#060c0cd0"))
 		result.add_theme_constant_override("shadow_offset_y", 2)
-	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	result.position = rect.position
+	if rect.size.x > 0.0:
+		result.size = rect.size
+	result.text = text
 	parent.add_child(result)
+	if rect.size.x > 0.0:
+		result.size = rect.size
 	return result
 
 static func button(parent: Control, text: String, rect: Rect2, callback: Callable,
@@ -54,6 +57,8 @@ static func button(parent: Control, text: String, rect: Rect2, callback: Callabl
 	result.text = text
 	result.position = rect.position
 	result.size = rect.size
+	result.clip_text = true
+	result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	result.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	dress(result, primary, points)
 	result.pressed.connect(callback)

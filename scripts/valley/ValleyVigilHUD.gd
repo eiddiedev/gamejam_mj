@@ -62,22 +62,22 @@ func _ready() -> void:
 	outline(rank)
 	feedback = Atlas.label(self,"",Rect2(),15,PAPER,true)
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	feedback.offset_left = -300
-	feedback.offset_right = 300
+	feedback.offset_left = -380
+	feedback.offset_right = 380
 	feedback.offset_top = 96
 	feedback.offset_bottom = 124
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
-	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-284,126,568,34))
+	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,126,680,36))
 	guide_plate.hide()
-	guide_label = Atlas.label(guide_plate,"",Rect2(14,4,540,26),14,GOLD,true)
+	guide_label = Atlas.label(guide_plate,"",Rect2(16,4,648,28),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-200,126,400,44))
+	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-220,126,440,46))
 	boss_plate.hide()
-	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,372,22),15,Color("#ffd296"),true)
+	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	boss_bar = gauge(boss_plate,"",Rect2(18,30,364,7),Color("#d9574a"))
+	boss_bar = gauge(boss_plate,"",Rect2(18,32,404,7),Color("#d9574a"))
 	local_callout = Panel.new()
 	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	local_callout.size = Vector2(280, 34)
@@ -91,16 +91,16 @@ func _ready() -> void:
 	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	local_callout.hide()
-	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-284,-94,568,62))
+	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-310,-94,620,62))
 	note.hide()
-	prompt = Atlas.label(note,"",Rect2(16,4,536,30),16,GOLD,true)
+	prompt = Atlas.label(note,"",Rect2(18,4,584,30),16,GOLD,true)
 	prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	brief = Atlas.label(note,"",Rect2(16,28,536,21),14,PAPER)
+	brief = Atlas.label(note,"",Rect2(18,34,584,58),14,PAPER)
 	brief.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	brief.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	brief.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 
-	work_bar = gauge(note,"",Rect2(18,54,532,3),GOLD)
+	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
 func outline(label: Label) -> void:
 	label.add_theme_color_override("font_outline_color",Color("#17201f"))
@@ -191,6 +191,10 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	feedback.visible = not notice.is_empty()
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty()
+	if guide_plate.visible:
+		var tall_guide := guide_text.length() > 42
+		guide_plate.offset_bottom = 178 if tall_guide else 162
+		guide_label.size = Vector2(648, 44 if tall_guide else 28)
 	var active_boss = null
 	if field.night and field.combat != null:
 		for foe in field.combat.enemies:
@@ -209,11 +213,13 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.
 	var details := not status.is_empty() or work_bar.visible
-	var tall_detail := status.length() > 34
-	note.offset_top = (-114 if tall_detail else -94) if details else -72
+	var tall_detail := status.length() > 36
+	note.offset_top = (-120 if tall_detail else -96) if details else -70
+	note.offset_bottom = -28
 	prompt.offset_top = 4
 	brief.visible = not status.is_empty()
 	brief.text = status
+	brief.size = Vector2(584, 58 if tall_detail else 30)
 	prompt.text = action.replace("\n","    ")
 
 func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) -> void:
@@ -221,7 +227,8 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 		local_callout.hide()
 		return
 	local_callout_label.text = text
-	var w := clampf(float(text.length()) * 14.5 + 32.0, 148.0, 340.0)
+	var measured := Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	var w := clampf(measured + 36.0, 148.0, 380.0)
 	local_callout.size = Vector2(w, 34.0)
 	local_callout_label.size = Vector2(w - 20.0, 26.0)
 	var vp := get_viewport_rect().size
