@@ -237,6 +237,8 @@ func step(delta: float) -> void:
 				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
 			world.walker.allow_sprint = false
 			current.step_guard(delta)
+	if not reading and not failed and not finished:
+		run_elapsed += delta
 	_step_work(delta,reading)
 	notification_time = maxf(0.,notification_time-delta)
 	callout_time = maxf(0.,callout_time-delta)
@@ -368,18 +370,73 @@ func _open_settings() -> void:
 	settings = curtain
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,640,458),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(curtain,Rect2(0,0,640,524),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel,"守夜手册",Rect2(30,17,550,48),30,Atlas.GOLD,true,true)
-	Atlas.volume_slider(panel,"总音量","master",run.master_volume,84.)
-	Atlas.volume_slider(panel,"环境氛围","ambience",run.ambience_volume,123.)
-	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,162.)
+	Atlas.volume_slider(panel,"总音量","master",run.master_volume,80.)
+	Atlas.volume_slider(panel,"环境氛围","ambience",run.ambience_volume,118.)
+	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,156.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  地图    V  切换灯束    Enter  提前入夜",Rect2(30,211,580,60),16)
-	Atlas.label(panel,"每夜可耗 25 火势救人一次。再次倒地或火灭，本次远征结束。\n灯油供提灯照敌。余烬养火，骨材修工事。后期部分三级工程两者都用。",Rect2(30,280,580,76),16,Atlas.MUTED)
-	Atlas.button(panel,"继续行程",Rect2(142,382,356,46),_close_settings,true).grab_focus()
+	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nShift  冲刺     M  地图     V  切换灯束     Enter  提前入夜",Rect2(30,202,580,54),15)
+	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,262,580,44),14,Atlas.MUTED)
+	var can_save := can_manual_save()
+	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,320,184,44),func():
+		if save_at_campfire():
+			_close_settings(),false,15)
+	save_btn.disabled = not can_save
+	save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
+	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(228,320,184,44),func():
+		if load_manual_save():
+			_close_settings(),false,15)
+	load_btn.disabled = not legacy.has_manual_save()
+	if legacy.has_manual_save():
+		load_btn.tooltip_text = "%s · %s" % [str(legacy.manual_save.get("camp_title","营火")), str(legacy.manual_save.get("saved_at",""))]
+	Atlas.button(panel,"巡夜志（历史）",Rect2(426,320,184,44),_open_history,false,15)
+	var save_hint := "暂无手动营火存档（抵达与黎明仍会自动存档）"
+	if legacy.has_manual_save():
+		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
+	Atlas.label(panel,save_hint,Rect2(30,374,580,26),13,Atlas.GOLD)
+	Atlas.button(panel,"继续行程",Rect2(142,452,356,46),_close_settings,true).grab_focus()
 	current.play_cue("fuel")
+
+func _open_history() -> void:
+	if is_instance_valid(settings):
+		settings.hide()
+		settings.queue_free()
+	var curtain := ColorRect.new()
+	curtain.color = Color("#08120fc9")
+	settings = curtain
+	world.hud.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(curtain,Rect2(0,0,660,516),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"巡夜志 · 游玩历史记录",Rect2(30,18,600,46),28,Atlas.GOLD,true,true)
+	Atlas.label(panel,"共记录 %d 次远征  ·  当前已习得永久本领 %d 项" % [legacy.history.size(), legacy.learned],Rect2(30,68,600,24),14,Atlas.MUTED)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(30,104)
+	scroll.size = Vector2(600,326)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation",10)
+	scroll.add_child(list)
+	if legacy.history.is_empty():
+		var empty := Atlas.label(list,"尚未留下远征记录。完成一轮通关或阵亡重开后将自动记入巡夜志。",Rect2(0,0,580,44),16,Atlas.MUTED)
+		empty.custom_minimum_size = Vector2(580,44)
+	else:
+		for item in legacy.history:
+			var mins := int(item.get("duration_sec",0)) / 60
+			var secs := int(item.get("duration_sec",0)) % 60
+			var line := "%s  ｜  第%d轮  ·  抵达 %s  ·  击杀 %d  ·  誓言 %d  ·  遗物 %d  ·  %d分%02d秒\n%s" % [
+				str(item.get("result","远征")), int(item.get("cycle",1)), str(item.get("camp","锈剑营火")),
+				int(item.get("kills",0)), int(item.get("oaths",0)), int(item.get("relics",0)), mins, secs,
+				str(item.get("time",""))]
+			var entry := Atlas.label(list,line,Rect2(0,0,580,48),15,Atlas.GOLD if str(item.get("result",""))=="凯旋" else Atlas.CREAM)
+			entry.custom_minimum_size = Vector2(580,48)
+	Atlas.button(panel,"返回守夜手册",Rect2(152,448,356,44),func():
+		_close_settings()
+		_open_settings(),true).grab_focus()
 
 func _close_settings() -> void:
 	settings.hide()
@@ -431,6 +488,9 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_G:
 			discoveries.open(discoveries.nearest())
+			return true
+		KEY_H:
+			save_at_campfire()
 			return true
 		KEY_ENTER:
 			if finished:
@@ -600,6 +660,7 @@ func _finish_night(success: bool,field: Field) -> void:
 		return
 	if not success:
 		failed = true
+		_record_history("失守")
 		legacy.checkpoint.clear()
 		legacy.new_seed()
 		legacy.save()
@@ -668,6 +729,7 @@ func _receive_oath(id: String) -> void:
 		return
 	if chapter==Sites.MAIN_COUNT-1:
 		finished = true
+		_record_history("凯旋")
 		Checkpoint.write(self,"finished")
 		announce("北墙守住了 · Enter 开启永夜轮回")
 		return
@@ -720,6 +782,7 @@ func reset_land() -> void:
 	failed = false
 	finished = false
 	next_camp = false
+	run_elapsed = 0.0
 	side_spent.clear()
 	discoveries.spent.clear()
 	discoveries.pending_wood = false
@@ -788,6 +851,7 @@ func _refresh_hud() -> void:
 			if current.player.length() < HEARTH_REACH:
 				if not current.night:
 					action.append("Enter  提前入夜")
+					action.append("H  营火存档")
 					if not current.teaching_watch(): detail = current.sign_text()
 				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
 					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
@@ -804,6 +868,50 @@ func _refresh_hud() -> void:
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
 
 var tips_shown: Dictionary = {}
+var run_elapsed := 0.0
+
+func can_manual_save() -> bool:
+	return not survey and not failed and not finished and not next_camp and current != null and not current.night and current.player.length() < HEARTH_REACH
+
+func save_at_campfire() -> bool:
+	if not can_manual_save():
+		return false
+	var snap := Checkpoint.write_manual(self)
+	if snap.is_empty():
+		return false
+	current.play_cue("fuel")
+	announce("营火存档已刻录 · %s（Esc 手册可随时读取）" % str(current.manifest.title))
+	return true
+
+func load_manual_save() -> bool:
+	if not legacy.has_manual_save():
+		return false
+	failed = false
+	finished = false
+	next_camp = false
+	if Checkpoint.restore_manual(self):
+		current.play_cue("fuel")
+		announce("已读取手动存档 · %s" % str(legacy.manual_save.get("camp_title","营火")))
+		return true
+	return false
+
+func _record_history(result_label: String) -> void:
+	if survey or current == null:
+		return
+	var total_kills := 0
+	for field in encounters:
+		if is_instance_valid(field) and field.combat != null:
+			total_kills += int(field.combat.kills)
+	legacy.record_run({
+		"time": Time.get_datetime_string_from_system(false, true),
+		"result": result_label,
+		"cycle": int(run.cycle),
+		"camp": str(current.manifest.title),
+		"kills": total_kills,
+		"oaths": run.oaths.size(),
+		"relics": run.relics.size(),
+		"duration_sec": roundi(run_elapsed),
+	})
 var callout_world := Vector3.INF
 var callout_text := ""
 var callout_time := 0.0
