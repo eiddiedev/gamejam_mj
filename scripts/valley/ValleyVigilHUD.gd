@@ -13,6 +13,9 @@ var hearth: ProgressBar
 var inventory: Label
 var rank: Label
 var note: Panel
+var bulletin: Panel
+var headline: Label
+var dispatch: Label
 var feedback: Label
 var work_bar: ProgressBar
 var brief: Label
@@ -58,6 +61,12 @@ func _ready() -> void:
 	feedback.offset_bottom = 124
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
+	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
+	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
+	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dispatch = Atlas.label(bulletin,"",Rect2(25,46,538,43),16,PAPER)
+	dispatch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bulletin.hide()
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-284,-94,568,62))
 	note.hide()
 	prompt = Atlas.label(note,"",Rect2(16,4,536,30),16,GOLD,true)
@@ -68,6 +77,10 @@ func _ready() -> void:
 	brief.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	work_bar = gauge(note,"",Rect2(18,54,532,3),GOLD)
+
+func set_notice(title: String, body: String) -> void:
+	headline.text = title
+	dispatch.text = body
 
 func outline(label: Label) -> void:
 	label.add_theme_color_override("font_outline_color",Color("#17201f"))
@@ -83,10 +96,11 @@ func plate(preset: Control.LayoutPreset, bounds: Rect2) -> Panel:
 	panel.offset_right = bounds.end.x
 	panel.offset_bottom = bounds.end.y
 	var ink := Atlas.InkPlate.new()
-	ink.fill = Color("#16201fed")
+	ink.fill = Color("#201810ab")
 	ink.accent = Color("#a99064")
 	ink.chamfer = 9
 	panel.add_theme_stylebox_override("panel",ink)
+	panel.add_child(Atlas.Folio.new())
 	return panel
 
 func gauge(panel: Control,title: String,bounds: Rect2,color: Color) -> ProgressBar:
@@ -155,7 +169,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
 	feedback.text = notice
-	feedback.visible = not notice.is_empty()
+	feedback.visible = not notice.is_empty() and not bulletin.visible
 	note.visible = not action.is_empty()
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.

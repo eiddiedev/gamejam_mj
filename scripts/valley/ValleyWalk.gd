@@ -315,6 +315,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					set_atlas_open(false)
 
 func set_atlas_open(open: bool) -> void:
+	if open and campaign and campaign.modal_open(): return
 	if open != in_overview and campaign and not campaign.survey:
 		campaign.current.play_cue("fuel" if open else "wood")
 	in_overview = open
