@@ -375,7 +375,7 @@ func _open_settings() -> void:
 	settings = curtain
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,640,524),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(curtain,Rect2(0,0,640,564),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel,"守夜手册",Rect2(30,17,550,48),30,Atlas.GOLD,true,true)
 	Atlas.volume_slider(panel,"总音量","master",run.master_volume,80.)
@@ -386,24 +386,69 @@ func _open_settings() -> void:
 	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳跃攀爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  冲刺     M  地图",Rect2(30,202,580,54),14)
 	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,262,580,44),14,Atlas.MUTED)
 	var can_save := can_manual_save()
-	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,320,184,44),func():
+	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,318,282,42),func():
 		if save_at_campfire():
 			_close_settings(),false,15)
 	save_btn.disabled = not can_save
 	save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
-	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(228,320,184,44),func():
+	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(328,318,282,42),func():
 		if load_manual_save():
 			_close_settings(),false,15)
 	load_btn.disabled = not legacy.has_manual_save()
 	if legacy.has_manual_save():
 		load_btn.tooltip_text = "%s · %s" % [str(legacy.manual_save.get("camp_title","营火")), str(legacy.manual_save.get("saved_at",""))]
-	Atlas.button(panel,"巡夜志（历史）",Rect2(426,320,184,44),_open_history,false,15)
+	Atlas.button(panel,"巡夜志（远征历史）",Rect2(30,370,282,42),_open_history,false,15)
+	Atlas.button(panel,"怪物志（来历与弱点）",Rect2(328,370,282,42),_open_bestiary,false,15)
 	var save_hint := "暂无手动营火存档（抵达与黎明仍会自动存档）"
 	if legacy.has_manual_save():
 		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
-	Atlas.label(panel,save_hint,Rect2(30,374,580,26),13,Atlas.GOLD)
-	Atlas.button(panel,"继续行程",Rect2(142,452,356,46),_close_settings,true).grab_focus()
+	Atlas.label(panel,save_hint,Rect2(30,422,580,26),13,Atlas.GOLD)
+	Atlas.button(panel,"继续行程",Rect2(142,492,356,46),_close_settings,true).grab_focus()
 	current.play_cue("fuel")
+
+const BESTIARY_ROWS := [
+	["夜行爬尸 · 流亡残兵", "百年前随巨王南下冻饿而死的低阶兵卒残骸，死后仍本能扑向温暖灯火。\n【破法】先修西路骨围栏聚怪，再以长剑横扫或巡火环清理。"],
+	["影潜者 · 溺亡斥候", "沉入护城河与水乡浓雾的斥候残影，在暗处免疫弩矢与剑锋。\n【破法】点亮桥口火盆或举提灯照出真身，配「破暗印记」瞬杀。"],
+	["噬火蛾 · 焦油黑蛾", "吸食巨王腐烂火油与窑烟异化的夜蛾，越过围栏直扑火盆与提灯。\n【破法】绕到侧翼举灯引偏其扑击路线，俯冲前挥剑斩落。"],
+	["掘骨巨尸 · 亲卫重盾", "巨王亲卫残甲重盾兵，正面护甲极厚，拆路障极快。\n【破法】当年先祖铁链绊倒后重创其背——绕背出剑可穿甲并增伤 35%。"],
+	["灰烬咒术师 · 冻原萨满", "巨族随军萨满残魂，停步施法以寒咒冻结我方弩床使其停射。\n【破法】见其停步施法立即冲刺切入打断，莫让弩床哑火。"],
+	["第一境首领 · 断剑骸将", "巨骨猎场第 2 夜登场。最先被水乡铁链绊倒的巨王先锋重甲副将。\n【破法】拉响先民改装的颌骨鸣索（R）震晕，或绕背穿甲集火。"],
+	["第二境首领 · 鸣钟沙主", "风口驿营第 2 夜登场。摇响铜钟催动流亡残兵冲锋的巨族号令官残魂。\n【破法】切入近战打断其举钟动作，斩杀额外夺回 16 余烬、10 骨材。"],
+	["第三境首领 · 渡潮影魁", "水门营火第 2 夜登场。凿水门时被先民开闸溺毙的潜袭统领怨灵。\n【破法】点亮水门火盆或提灯破隐，配合庭院泄水口冲退。"],
+	["终局首领 · 永夜先驱", "北墙烽台第 2 夜降临。巨王未能归乡的寒潮执念化身，周期熄灯召怪。\n【破法】护住营火至黎明或斩杀夺「北墙誓物」，送亡者安息、迎水乡破晓。"]
+]
+
+func _open_bestiary() -> void:
+	if is_instance_valid(settings):
+		settings.hide()
+		settings.queue_free()
+	var curtain := ColorRect.new()
+	curtain.color = Color("#08120fc9")
+	settings = curtain
+	world.hud.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(curtain,Rect2(0,0,680,540),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"怪物志 · 永夜残怨录",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
+	Atlas.label(panel,"百年前水乡凡人弑巨守城，如今卷土重来的并非活着的巨人，而是未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(30,98)
+	scroll.size = Vector2(620,362)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation",12)
+	scroll.add_child(list)
+	for i in BESTIARY_ROWS.size():
+		var row: Array = BESTIARY_ROWS[i]
+		var is_boss := i >= 5
+		var title_lbl := Atlas.label(list,str(row[0]),Rect2(0,0,596,24),16,Atlas.GOLD if is_boss else Color("#a8dfd0"),true)
+		title_lbl.custom_minimum_size = Vector2(596,24)
+		var body_lbl := Atlas.label(list,str(row[1]),Rect2(0,0,596,46),14,Atlas.CREAM)
+		body_lbl.custom_minimum_size = Vector2(596,46)
+	Atlas.button(panel,"返回守夜手册",Rect2(162,476,356,44),func():
+		_close_settings()
+		_open_settings(),true).grab_focus()
 
 func _open_history() -> void:
 	if is_instance_valid(settings):
