@@ -1225,10 +1225,11 @@ func _clear_tracked_material() -> void:
 	tracked_name = ""
 	tracked_price = Vector2i.ZERO
 	tracked_time = 0.0
+	var empty: Array[Dictionary] = []
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
-		world.minimap.set_tracked_materials([])
+		world.minimap.set_tracked_materials(empty)
 		if is_instance_valid(world.minimap.guide):
-			world.minimap.guide.set_tracked_materials([])
+			world.minimap.guide.set_tracked_materials(empty)
 
 func _refresh_tracked_markers() -> void:
 	if tracked_kind.is_empty():
