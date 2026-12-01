@@ -307,6 +307,8 @@ func collect(index: int) -> bool:
 		preparation = minf(210., preparation + 30.)
 		receipt.append("备战 +30秒")
 	announce("拾取  " + "  ·  ".join(receipt))
+	callout_time = 0.0
+	callout_text = ""
 	if not tracked_kind.is_empty():
 		_refresh_tracked_markers()
 	return true
@@ -691,6 +693,8 @@ func _start_work(index: int) -> void:
 		_track_missing_material(kind, "", price)
 		return
 	work_site = index
+	callout_time = 0.0
+	callout_text = ""
 	working_at_night = current.night
 	work_elapsed = 0.
 	next_hud_tick = 0.
@@ -1204,28 +1208,14 @@ func _show_missing_callout(fixture_index: int, text: String) -> void:
 func _update_local_callout() -> void:
 	if not is_instance_valid(chronicle) or not is_instance_valid(world) or not is_instance_valid(world.camera):
 		return
-	if survey or world.in_overview or modal_open() or next_camp or failed or finished:
+	if survey or world.in_overview or modal_open() or next_camp or failed or finished or work_site >= 0:
+		chronicle.update_local_callout(Vector2.ZERO, "", false)
+		return
+	if not current.night and _near_supply() >= 0:
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
 	var show_pos := callout_world
 	var show_text := callout_text if callout_time > 0.0 else ""
-	if show_text.is_empty() and not current.night and work_site < 0:
-		var fixture := _near_fixture()
-		if fixture >= 0 and active < works.size() and fixture < works[active].sites.size():
-			var slot = current.combat.towers[fixture]
-			var site: Array = current.manifest.sites[fixture]
-			if slot.level < 3 or slot.health <= 0.:
-				if slot.level == 0 and site[6] != "" and not has_part(site[6]):
-					show_text = "缺少 %s" % str(site[6])
-					show_pos = works[active].sites[fixture].anchor.global_position + Vector3(0.0, 1.35, 0.0)
-				else:
-					var price := _work_cost(fixture)
-					if not current.combat.tower_sys.affordable(price):
-						var missing := PackedStringArray()
-						if price.x > run.embers: missing.append("余烬×%d" % (price.x - run.embers))
-						if price.y > run.bone: missing.append("骨材×%d" % (price.y - run.bone))
-						show_text = "缺少 " + " ".join(missing)
-						show_pos = works[active].sites[fixture].anchor.global_position + Vector3(0.0, 1.35, 0.0)
 	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos):
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
