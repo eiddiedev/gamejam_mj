@@ -15,15 +15,16 @@ func check(ok: bool, reason: String) -> void:
 		errors += 1
 		push_error(reason)
 
-func press(key: Key) -> void:
+func key_event(key: Key, down: bool) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = key
 	e.keycode = key
-	e.pressed = true
+	e.pressed = down
 	root.push_input(e,true)
-	e = e.duplicate()
-	e.pressed = false
-	root.push_input(e,true)
+
+func press(key: Key) -> void:
+	key_event(key, true)
+	key_event(key, false)
 
 func click(button: Control) -> void:
 	var at := button.get_global_transform_with_canvas() * (button.size*.5)
@@ -70,14 +71,33 @@ func test() -> void:
 	check(c.preparation == 120.,"Reading does not spend daylight")
 	var story = guide.overlay
 	check(world.get_viewport().disable_3d, "The full-screen movie suspends the hidden 3D pass")
-	check(story.player.stream != null and story.title_plate.texture != null,"The movie and title plate load")
+	check(story.player.stream != null and story.layers["c1-en"].material.get_shader_parameter("timing") != null and story.layers["gold-face"].texture != null,"The clean picture, ink timing and original gold lettering load")
+	check(not story.skip_hint.visible,"Skip hint is hidden on entry")
 	click(story)
+	check(story.skip_hint.visible and story.skip_hint.modulate.a == 0.,"A click starts the hint transparent")
+	story._process(.1)
+	check(story.skip_hint.modulate.a > 0. and story.skip_hint.modulate.a < 1.,"The grey hint fades in")
+	check(c.audio.resolve_stream("skip_hint") != null,"The skip chime is available")
 	press(KEY_ENTER)
 	check(story.phase == story.Phase.OPENING,"Input during the opening cannot start the campaign")
+	story._process(2.8)
+	var fading: float = story.skip_hint.modulate.a
+	check(fading > 0. and fading < 1.,"The hint fades out")
+	click(story)
+	check(is_equal_approx(story.skip_hint.modulate.a, fading),"Repeated input preserves the fade level")
+	story._process(3.2)
+	check(not story.skip_hint.visible,"The hint fades after a tap")
+	story._draw_frame(story.cuts.title - 2)
+	var before: float = story.paper.modulate.a
+	story._draw_frame(story.cuts.title)
+	var during: float = story.paper.modulate.a
+	story._draw_frame(story.cuts.title + 2)
+	check(story.wash.visible and story.paper.visible and 1. > before and before > during and during > story.paper.modulate.a and story.paper.modulate.a > 0., "Paper and camp crossfade across the cut")
 	story.player.finished.emit()
+	story._process(0.)
 	await process_frame
 	c.step(15.)
-	check(story.phase == story.Phase.TITLE and story.title_plate.visible and not story.player.is_playing(),"The last plate holds until input")
+	check(story.phase == story.Phase.TITLE and story.title_plate.visible and story.has_live_frame and story.prompt.visible,"The last plate holds until input")
 	check(c.preparation == 120.,"Waiting on the title does not spend daylight")
 	click(story)
 	check(not c.modal_open() and guide.route_kind == "bone","A click on the title immediately starts the first watch")
@@ -97,6 +117,8 @@ func test() -> void:
 	c._step_work(2.6,false)
 	check(f.combat.towers[0].level==1 and not trail.lesson_target.is_finite(),"Holding repair ends the guided trail")
 	check(c.begin_night(true) and c.notice_left>0,"First watch teaches fire")
+	c._refresh_hud()
+	check(c.chronicle.bulletin.visible and c.chronicle.headline.text.contains("西路") and c.chronicle.dispatch.text.contains("被拦住"),"The visible dusk bulletin names the approach and the repaired fence")
 	var shade = f.combat.spawn(1,1)
 	shade.position = f.player
 	shade.age = 1.
@@ -146,12 +168,26 @@ func test() -> void:
 	c._replay_story()
 	var replay = guide.overlay
 	replay.player.finished.emit()
+	replay._process(0.)
 	press(KEY_ENTER)
 	check(replay.phase == replay.Phase.CLOSED, "Enter dismisses the replay title immediately")
 	check(c.settings != null and guide.overlay == null,"Finishing a replay returns to the manual")
 	c._replay_story()
+	replay = guide.overlay
 	press(KEY_ESCAPE)
-	check(c.settings != null and guide.overlay == null,"Esc skips back to the manual")
+	check(replay.skip_hint.visible and replay.phase == replay.Phase.OPENING,"A key reveals the skip hint")
+	key_event(KEY_ENTER, true)
+	replay._process(.7)
+	key_event(KEY_ENTER, false)
+	check(replay.hold_time == 0. and not replay.skip_progress.visible,"Letting go cancels the hold")
+	key_event(KEY_KP_ENTER, true)
+	replay._process(.7)
+	check(replay.phase == replay.Phase.OPENING,"A second hold starts at zero")
+	replay._process(.6)
+	key_event(KEY_KP_ENTER, false)
+	check(guide.overlay == replay and replay.phase == replay.Phase.TITLE and replay.prompt.visible,"Holding Enter stops at the title after release")
+	click(replay)
+	check(c.settings != null and guide.overlay == null,"A separate confirmation returns to the manual")
 	world.free()
 	var file := FileAccess.open(profile,FileAccess.WRITE)
 	file.store_var({"version":2,"seed_value":444,"learned":2,"levels":{"lamp":2},"checkpoint":{"phase":"day"}})

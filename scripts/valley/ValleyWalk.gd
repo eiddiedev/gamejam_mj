@@ -1,5 +1,7 @@
 extends Node3D
 
+signal startup_prepared
+
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Walker = preload("res://scripts/valley/ValleyWalker.gd")
 const WalkerOcclusion = preload("res://scripts/valley/ValleyOcclusion.gd")
@@ -50,6 +52,7 @@ var foreground := true
 var previous_fps := 0
 var manages_frame_limit := false
 var prologue_open := false
+var prologue_preview := false
 var startup_loading := false
 var startup_ready := false
 
@@ -96,6 +99,7 @@ func _ready() -> void:
 	if manages_frame_limit:
 		capture_map(environment)
 	startup_ready = true
+	startup_prepared.emit()
 
 func begin_watch() -> void:
 	if startup_loading:
@@ -106,6 +110,11 @@ func begin_watch() -> void:
 
 func set_prologue_open(open: bool) -> void:
 	prologue_open = open
+	prologue_preview = false
+	apply_frame_limit()
+
+func render_prologue_preview() -> void:
+	prologue_preview = true
 	apply_frame_limit()
 
 func setup_frame_limits() -> void:
@@ -139,7 +148,7 @@ func apply_frame_limit() -> void:
 		if not foreground:
 			limit = BACKGROUND_FPS
 		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
-	get_viewport().disable_3d = in_overview or not foreground or prologue_open or startup_loading
+	get_viewport().disable_3d = in_overview or not foreground or (prologue_open and not prologue_preview) or startup_loading
 
 func capture_map(daylight: Environment) -> void:
 	# The north-up capture and the route overlays use the same world extent.

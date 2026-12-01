@@ -1,0 +1,104 @@
+{
+  "cards": {
+    "c1": [
+      [
+        "For three hundred years,",
+        "the watchmen kept the fires",
+        "burning at all eight forts."
+      ],
+      [
+        "此后三百年，守夜人守着八座石堡的营火，",
+        "一直没让火熄灭。"
+      ]
+    ],
+    "c2": [
+      [
+        "Tonight the Black Wall cracked.",
+        "The dead came through",
+        "with the black fog."
+      ],
+      [
+        "今夜，黑曜长墙裂了。",
+        "亡兵随黑雾攻了进来。"
+      ]
+    ],
+    "c3": [
+      [
+        "You were on the west road,",
+        "farther south. The fog hasn’t",
+        "reached you yet.",
+        "You are the last watchman."
+      ],
+      [
+        "你守的西路在更南边。黑雾还没到你那里。",
+        "你是最后一名守夜人。"
+      ]
+    ],
+    "c4": [
+      [
+        "At dawn, carry this fire north.",
+        "Relight the beacons.",
+        "Lay the dead to rest."
+      ],
+      [
+        "天亮后，带上火种北上。重新点亮烽火，让亡者安息。"
+      ]
+    ]
+  },
+  "captions": [
+    {
+      "file": "w1-0.png",
+      "text": "很久很久以前，",
+      "in_frame": 106.96,
+      "out_frame": 169.36
+    },
+    {
+      "file": "w1-1.png",
+      "text": "极北封冻了。",
+      "in_frame": 169.6,
+      "out_frame": 211.83999999999997
+    },
+    {
+      "file": "w1-2.png",
+      "text": "巨王带着挨饿的族人南下，到河谷抢粮。",
+      "in_frame": 212.07999999999998,
+      "out_frame": 313.84000000000003
+    },
+    {
+      "file": "w2-0.png",
+      "text": "磨工在水门前拉紧了重链。",
+      "in_frame": 342.96,
+      "out_frame": 438.0
+    },
+    {
+      "file": "w2-1.png",
+      "text": "巨王被绊倒，",
+      "in_frame": 438.24,
+      "out_frame": 491.52
+    },
+    {
+      "file": "w2-2.png",
+      "text": "河谷人就在那里杀了他。",
+      "in_frame": 491.76,
+      "out_frame": 543.3599999999999
+    },
+    {
+      "file": "world-0.png",
+      "text": "战后，河谷人在山口筑起黑曜长墙。",
+      "in_frame": 621.44,
+      "out_frame": 739.04
+    },
+    {
+      "file": "world-1.png",
+      "text": "等他们老了，儿女就接过他们的岗，继续守墙。",
+      "in_frame": 739.28,
+      "out_frame": 834.56
+    },
+    {
+      "file": "fallen.png",
+      "text": "北边各堡的守夜人战死在自己的岗位上。",
+      "in_frame": 1165.48,
+      "out_frame": 1257.4
+    }
+  ]
+}

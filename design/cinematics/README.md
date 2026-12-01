@@ -32,4 +32,8 @@ mkdir -p /tmp/long-watch-render/valley
 PROOF=1 CINE_OUT=/tmp/long-watch-render/valley KING_LIGHT=3 GATE_LIGHT=2 godot --path . --fixed-fps 24 --script "$PWD/design/cinematics/capture/cameras.gd"
 ```
 
-整个制作目录带有 `.gdignore`。当前游戏启动继续使用已验收的 OGV。重新生成时间线可用 `blender -b --python design/cinematics/edit/build_edit.py`，该命令会覆盖同目录的剪辑工程。
+整个制作目录带有 `.gdignore`。Godot 启动时先播放独立银币循环，河谷准备好后才开始序章时钟。镜头使用 `edit/media` 中的无字幕底片，中文字幕、四张字卡和金色片名由引擎叠加。最终营地来自游戏相机。
+
+在仓库根目录运行 `python3 design/cinematics/edit/build_game_picture.py` 可重编码 1920×1200、24 fps 的银币和无字幕序章，需要带 libtheora 和 libvorbis 的 FFmpeg，可通过 `FFMPEG` 指定路径。三条最终音轨在原帧号混合。字卡和片名对应的视频时段保留空画面，使旁白跨过每个切点。运行 `python3 design/cinematics/edit/build_game_letters.py` 可从独立字层、暗纹纸面和逐镜定稿重新生成 Godot 资源，需要 Pillow、NumPy 和 OpenCV。每个字卡时间贴图的三个通道分别记录原版笔画达到 10%、50% 和 90% 墨色的帧时刻。
+
+重新生成时间线可用 `blender -b --python design/cinematics/edit/build_edit.py`，该命令会覆盖同目录的剪辑工程。

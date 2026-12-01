@@ -3,9 +3,6 @@ extends SceneTree
 # Run with --headless --script res://tests/valley_startup.gd -- --test-guide.
 # Let the movie and its audio driver use real time throughout this integration test.
 const Boot := preload("res://scenes/valley/VigilStartup.tscn")
-const Prologue := preload("res://scripts/valley/VigilPrologue.gd")
-const MASTER_FRAMES := 1803
-const OPENING_SECONDS := (MASTER_FRAMES - Prologue.LOADING_FRAMES) / Prologue.MASTER_FPS
 var failures := 0
 
 class DelayedRead extends "res://scripts/valley/VigilStartup.gd":
@@ -43,17 +40,14 @@ func first_journey() -> void:
 	boot.set_script(DelayedRead)
 	root.add_child(boot)
 	check(boot.coin.is_playing() and boot.loading.visible, "The silver coin is the first view")
-	var start := Time.get_ticks_msec()
-	var cutoff := start + 12000
-	while boot.revolutions == 0 and Time.get_ticks_msec() < cutoff:
-		await process_frame
-	var first_turn_msec := Time.get_ticks_msec() - start
-	check(boot.revolutions == 1 and first_turn_msec >= 3200, "A complete 80-frame turn is visible before the first reveal")
-	check(boot.world == null and boot.loading.visible and boot.coin.is_playing(), "A slow load runs another complete rotation")
+	# Even a stalled loading animation must not block a ready world.
+	boot.coin.paused = true
+	await create_timer(0.15).timeout
+	check(boot.world == null and boot.loading.visible, "The coin covers a pending read")
 	boot.allowed = true
 	boot._load_valley()
 	await wait_for_reveal(boot)
-	check(boot.revolutions >= 2 and boot.world != null and boot.world.startup_ready and not is_instance_valid(boot.loading), "Only a ready valley is revealed at a loop boundary")
+	check(boot.world != null and boot.world.startup_ready and not is_instance_valid(boot.loading), "Readiness releases the loader independently of the coin")
 	if boot.world == null or not boot.world.startup_ready:
 		boot.free()
 		return
@@ -63,12 +57,14 @@ func first_journey() -> void:
 	if story == null:
 		boot.free()
 		return
-	start = Time.get_ticks_msec()
+	var start := Time.get_ticks_msec()
 	var tested_early_input := false
-	var last_movie_position := 0.0
+	var last_frame := 0.0
+	var visited := {}
 	while story.phase == story.Phase.OPENING and Time.get_ticks_msec() - start < 120000:
-		last_movie_position = story.player.stream_position
-		if not tested_early_input and last_movie_position >= Prologue.START_PROMPT_SECONDS - 0.5 and last_movie_position < Prologue.START_PROMPT_SECONDS:
+		last_frame = story.master_frame
+		visited[story.cut] = true
+		if not tested_early_input and last_frame >= story.prompt_frame - 12. and last_frame < story.prompt_frame:
 			tested_early_input = true
 			click_at_title()
 			check(game.guide.overlay == story, "A click before the start prompt appears cannot end the film")
@@ -76,15 +72,21 @@ func first_journey() -> void:
 				boot.free()
 				return
 		await process_frame
+	for shot in story.ORDER:
+		if shot != "title":
+			check(visited.has(shot), "Reached authored cut " + shot)
 	var intro_msec := Time.get_ticks_msec() - start
 	check(tested_early_input and story.phase == story.Phase.TITLE, "The complete introduction reaches the title through native playback")
-	# Theora may drain queued audio after the final picture.
-	check(last_movie_position >= OPENING_SECONDS - 0.30 and last_movie_position < OPENING_SECONDS + 4.0, "Native playback reaches the final frame before the title holds")
+	check(last_frame >= story.prompt_frame - 7., "The cue matches the original narration")
+	check(story.has_live_frame and not root.disable_3d and story.wash.visible and story.prompt.visible, "The title is already on the rendered monochrome camp")
 	await create_timer(.40).timeout
-	check(story.phase == story.Phase.TITLE and not story.player.is_playing() and story.title_plate.visible and story.title_plate.texture != null, "The authored title holds on screen without input")
+	check(story.phase == story.Phase.TITLE and story.title_plate.visible and not game.world.hud.visible, "Title holds over the live world without HUD")
 	click_at_title()
-	check(game.guide.overlay == null and game.guide.route_kind == "bone", "The click immediately hands control to the real first camp")
-	print("Fresh profile: first rotation ", first_turn_msec, " ms, rotations ", boot.revolutions, ", opening ", intro_msec, " ms")
+	check(game.guide.overlay == null and game.guide.route_kind == "bone" and game.world.hud.visible, "Click immediately hands control to the same camp")
+	check(story.phase == story.Phase.CLOSED and story.wash.visible, "Colour returns while the campaign is already playable")
+	await create_timer(1.0).timeout
+	check(not is_instance_valid(story), "The transient colour pass is removed")
+	print("Opening to live title: ", intro_msec, " ms")
 	boot.free()
 	await process_frame
 
@@ -97,12 +99,9 @@ func returning_journey() -> void:
 	while (boot.world == null or not boot.world.startup_ready) and Time.get_ticks_msec() < limit:
 		await process_frame
 	check(boot.world != null and boot.world.startup_ready, "The returning player's actual checkpoint is initialized")
-	check(is_instance_valid(boot.loading) and boot.revolutions == 0, "A fast load cannot release control before the first full turn")
-	check(root.disable_3d, "The staged valley does not render through the loading coin")
-	boot.coin.paused = false
 	await wait_for_reveal(boot)
 	var game = boot.world.campaign if boot.world != null else null
-	check(boot.revolutions == 1 and not is_instance_valid(boot.loading), "The ready camp opens at the end of its first rotation")
+	check(not is_instance_valid(boot.loading), "Returning players continue with the coin paused on its first frame")
 	check(game != null and game.guide.overlay == null and game.guide.seen("oath"), "An existing profile resumes without repeating the introduction")
 	check(not root.disable_3d, "The returning player's 3D view is restored")
 	boot.free()

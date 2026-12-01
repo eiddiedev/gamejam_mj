@@ -34,7 +34,11 @@ func setup(c) -> void:
 func open_story(from_manual: bool) -> void:
 	replay = from_manual
 	var story := Prologue.new()
-	mount(story)
+	var canvas := CanvasLayer.new()
+	canvas.layer = campaign.world.hud.layer + 1
+	campaign.world.add_child(canvas)
+	mount(story, canvas)
+	campaign.world.hud.hide()
 	campaign.world.set_prologue_open(true)
 	story.finished.connect(close_story)
 	story.open(campaign.current)
@@ -50,11 +54,12 @@ func remember(key: String) -> void:
 		campaign.legacy.journal[key] = true
 		campaign.legacy.save()
 
-func mount(page: Control) -> void:
+func mount(page: Control, host: Node = null) -> void:
 	campaign.cancel_pointer_charge()
 	campaign.world.walker.reading_atlas = true
 	overlay = page
-	campaign.world.hud.add_child(page)
+	var parent: Node = host if host else campaign.world.hud
+	parent.add_child(page)
 
 func dismiss() -> void:
 	overlay.hide()
@@ -63,8 +68,11 @@ func dismiss() -> void:
 
 func close_story() -> void:
 	if not overlay is Prologue: return
+	var story: Prologue = overlay
+	overlay = null
+	campaign.world.hud.show()
+	story.release_view(not replay)
 	remember("oath")
-	dismiss()
 	campaign.world.set_prologue_open(false)
 	update_route()
 	if replay:
@@ -102,9 +110,18 @@ func night_started() -> void:
 	backlog.clear()
 	prior_health = campaign.current.combat.player_hp
 	update_route()
+	var west_road: bool = campaign.current.teaching_watch()
 	if enabled and not seen("fire"):
 		remember("fire")
-		campaign.notice("守住营火","火势归零便会失守。撑到天亮即可过夜。靠近营火按 Q，用余烬添火补油。","burn")
+		var title := "守住营火"
+		var instruction := "回到营火旁按 Q，用余烬添火补油。"
+		if west_road:
+			title = "西路来敌"
+			var fence = campaign.current.combat.towers[0]
+			instruction = "守在骨围栏旁，等爬尸被拦住再挥剑。" if fence.level > 0 and fence.health > 0. else "骨围栏还有缺口，到西路用剑迎敌。"
+		campaign.notice(title,instruction+"火灭即失守，撑到天亮就过关。","burn")
+	else:
+		campaign.announce("西路有动静 · 去断剑围栏迎敌" if west_road else "入夜 · 守住营火直到天亮")
 
 func check_field() -> void:
 	if not enabled or campaign.modal_open() or campaign.world.in_overview: return

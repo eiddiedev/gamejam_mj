@@ -597,7 +597,6 @@ func begin_night(automatic := false) -> bool:
 		legacy.award(night_key()+"/flute",6)
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
-	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
 	guide.night_started()
 	return true
 
