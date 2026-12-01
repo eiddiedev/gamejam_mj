@@ -287,13 +287,14 @@ func _build_poi(spec: Dictionary) -> void:
 		stashes.append(record)
 
 func _build_oil_jar_parkour(group: Node3D, center: Vector2, yaw: float) -> Vector3:
-	var shield_xz := center + Vector2(-2.9, 1.8).rotated(yaw)
+	# Stepped staircase layout with clean spacing & gentle walk-up shield ramp so the player can NEVER wedge between props.
+	var shield_xz := center + Vector2(-3.2, 0.35).rotated(yaw)
 	if Roads.verge_distance(shield_xz) >= 1.6 and Relief.height_at(shield_xz) >= Relief.water_height_at(shield_xz) + 0.35:
-		_spawn_giant_shield(group, shield_xz, yaw + 0.25)
+		_spawn_giant_shield(group, shield_xz, yaw + PI * 0.5)
 	var jar_specs := [
-		{"off": Vector2(-1.45, 0.35), "r": 1.18, "h": 1.15, "tilt": Vector3(0.05, 0.0, -0.04)},
-		{"off": Vector2(0.45, -0.55), "r": 1.32, "h": 1.85, "tilt": Vector3(-0.04, 0.0, 0.05)},
-		{"off": Vector2(2.35, 0.25), "r": 1.46, "h": 2.55, "tilt": Vector3(0.03, 0.0, -0.03)}
+		{"off": Vector2(-1.35, 0.30), "r": 1.05, "h": 0.95, "tilt": Vector3.ZERO},
+		{"off": Vector2(0.55, 0.05), "r": 1.18, "h": 1.62, "tilt": Vector3.ZERO},
+		{"off": Vector2(2.45, -0.10), "r": 1.32, "h": 2.28, "tilt": Vector3.ZERO}
 	]
 	var highest_top := Vector3(center.x, Relief.height_at(center) + 1.2, center.y)
 	for idx in jar_specs.size():
@@ -331,7 +332,7 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 
 	var col := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
-	cyl.radius = radius * 0.96
+	cyl.radius = radius * 0.84
 	cyl.height = height
 	col.shape = cyl
 	col.position.y = height * 0.5
@@ -365,8 +366,8 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 func _spawn_giant_shield(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 	var ground_y := Relief.height_at(xz)
 	var body := StaticBody3D.new()
-	body.position = Vector3(xz.x, ground_y + 0.38, xz.y)
-	body.rotation = Vector3(0.32, yaw, 0.0)
+	body.position = Vector3(xz.x, ground_y + 0.20, xz.y)
+	body.rotation = Vector3(0.22, yaw, 0.0)
 	parent.add_child(body)
 
 	var col := CollisionShape3D.new()
@@ -601,6 +602,15 @@ func nearest_poi(world_pos: Vector3) -> int:
 			best_d = dist
 			best = i
 	return best
+
+func near_climb_hint(world_pos: Vector3, max_dist := 6.8) -> Dictionary:
+	for item in pois:
+		if item.collected or item.kind != "oil_jar":
+			continue
+		var horiz := Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz)
+		if horiz <= max_dist and world_pos.y < float(item.position.y) - 0.55:
+			return item
+	return {}
 
 func consume_poi(index: int) -> Dictionary:
 	if index < 0 or index >= pois.size() or pois[index].collected:

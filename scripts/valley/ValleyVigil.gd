@@ -185,7 +185,8 @@ func _arrive() -> void:
 		current.combat.player_hp = current.combat.player_hp_max
 		current.fire_hp = 100.
 		current.oil = 100.
-	preparation = resume_preparation if was_marching and not first_visit else DAY_BUDGET
+	var day_limit := 180. if current.teaching_watch() else DAY_BUDGET
+	preparation = resume_preparation if was_marching and not first_visit else day_limit
 	_apply_camp_state(active)
 	if not survey:
 		world.minimap.set_open_camps(visited_camps)
@@ -943,6 +944,11 @@ func _refresh_hud() -> void:
 				var gp2: Dictionary = world.giant_relics.pois[poi_idx2]
 				action.append(str(gp2.action))
 				detail = str(gp2.lore)
+			else:
+				var climb2: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
+				if not climb2.is_empty():
+					action.append("Space / C  跳跃攀爬巨盾与焦油瓮（登顶按 E 开遗匣）")
+					detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
 	else:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
@@ -1002,6 +1008,12 @@ func _refresh_hud() -> void:
 					var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
 					if jar_idx >= 0:
 						action.append("E / 挥剑  引爆裂纹青铜油瓮（范围灼烧）")
+				else:
+					var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
+					if not climb_hint.is_empty():
+						action.append("Space / C  跳跃攀爬巨盾与焦油瓮（登顶按 E 开遗匣）")
+						if detail.is_empty():
+							detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
 	_check_first_tips(discovery)
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
@@ -1294,6 +1306,30 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 	if is_instance_valid(world.minimap.guide):
 		world.minimap.guide.set_tracked_materials(marks)
 
+func _sync_onboarding_wild_bones() -> Vector2:
+	if not tracked_kind.is_empty() or tracked_time > 0.0:
+		return Vector2(INF, INF)
+	var here := Vector2(world.walker.global_position.x, world.walker.global_position.z)
+	var marks: Array[Dictionary] = []
+	var best_px := Vector2(INF, INF)
+	var best_d := INF
+	for pickup in wild_supplies:
+		if not pickup.available or pickup.bone <= 0 or not is_instance_valid(pickup.node):
+			continue
+		var p3: Vector3 = pickup.node.global_position
+		var p2 := Vector2(p3.x, p3.z)
+		var d := here.distance_to(p2)
+		if d < best_d:
+			best_d = d
+			best_px = Layout.world_to_pixels(p2)
+		if d <= 90.0 and marks.size() < 5:
+			marks.append({"world": p2, "label": "骨材"})
+	if is_instance_valid(world) and is_instance_valid(world.minimap):
+		world.minimap.set_tracked_materials(marks)
+		if is_instance_valid(world.minimap.guide):
+			world.minimap.guide.set_tracked_materials(marks)
+	return best_px
+
 func _onboarding_step() -> String:
 	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:
 		return ""
@@ -1304,21 +1340,26 @@ func _onboarding_step() -> String:
 		if run.bone < 8:
 			var bone_px: Vector2 = current.manifest.cache[1][0]
 			_sync_onboarding_beacon(bone_px, "散骨")
-			return "引导 1/3 · %s按 E 拾取白标散骨（小地图青色菱形已标出）" % _bearing_hint(bone_px)
+			return "新手引导（0/3）· %s按 E 拾取白标散骨（小地图青色菱形已标出）" % _bearing_hint(bone_px)
 		var fence_px: Vector2 = current.manifest.sites[0][1]
 		_sync_onboarding_beacon(fence_px, "骨围栏")
-		return "引导 2/3 · %s在金标断桩长按 E（2.5 秒）修好骨围栏" % _bearing_hint(fence_px)
+		return "新手引导（1/3）· %s在金标断桩长按 E（2.5 秒）修好骨围栏" % _bearing_hint(fence_px)
 	if current.combat.towers[1].level == 0:
 		if not has_part("弩机零件"):
 			var part_px: Vector2 = current.manifest.cache[0][0]
 			_sync_onboarding_beacon(part_px, "弩机零件")
-			return "引导 3/3 · %s拾取「弩机零件」修旧弩床，或回营火按 Enter 入夜" % _bearing_hint(part_px)
+			return "新手引导（2/3）· %s拾取「弩机零件」修旧弩床，或回营火按 Enter 入夜" % _bearing_hint(part_px)
+		var bow_need: int = current.combat.tower_sys.cost("ballista", 1, 1).y
+		if run.bone < bow_need:
+			var near_bone_px := _sync_onboarding_wild_bones()
+			var hint := (_bearing_hint(near_bone_px) + "拾取野外骨材") if is_finite(near_bone_px.x) else "沿青色菱形拾取野外骨材"
+			return "新手引导（2/3）· 已得零件，还差 %d 骨材（%s，或回营火按 Enter 入夜）" % [bow_need - run.bone, hint]
 		var bow_px: Vector2 = current.manifest.sites[1][1]
 		_sync_onboarding_beacon(bow_px, "旧弩床")
-		return "引导 3/3 · 已得零件！%s修好旧弩床（或按 Enter 直接入夜）" % _bearing_hint(bow_px)
+		return "新手引导（2/3）· 零件与骨材齐备！%s长按 E 修好旧弩床" % _bearing_hint(bow_px)
 	var fire_px: Vector2 = current.manifest.fire
 	_sync_onboarding_beacon(fire_px, "锈剑营火")
-	return "备战就绪 · %s回营火按 Enter 开启首夜守卫（按 Shift 奔跑 · M 看总图）" % _bearing_hint(fire_px)
+	return "新手引导（3/3 完成）· %s回营火按 Enter 开启首夜守卫（Shift 奔跑 · Space 跳爬巨瓮）" % _bearing_hint(fire_px)
 
 func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished:

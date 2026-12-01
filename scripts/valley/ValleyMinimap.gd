@@ -8,7 +8,7 @@ const INK := Color("#26342c")
 const BRASS := Color("#9d8b60")
 const PAPER := Color("#f9e7b5")
 const FIRE := Color("#f5b96a")
-const DIAMETER := 228.0
+const DIAMETER := 204.0
 const VIEW_METERS := 106.0
 const FRAME := 9.0
 const MID := Vector2.ONE * (DIAMETER * .5)
@@ -35,11 +35,11 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	font = hud_font
 	for hearth: Node3D in hearths.get_children():
 		campfires.append(Vector2(hearth.global_position.x,hearth.global_position.z))
-	set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	offset_left = 22.
-	offset_right = offset_left + DIAMETER
-	offset_bottom = -48.
-	offset_top = offset_bottom - DIAMETER
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	offset_right = -20.
+	offset_left = offset_right - DIAMETER
+	offset_top = 18.
+	offset_bottom = offset_top + DIAMETER
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tooltip_text = "打开陨王河谷总图"

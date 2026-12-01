@@ -48,15 +48,18 @@ func _ready() -> void:
 	watcher.offset_bottom = -26
 	health = gauge(watcher,"生命",Rect2(0,26,192,9),Color("#cf5851"))
 	oil = gauge(watcher,"灯油",Rect2(0,68,192,7),Color("#87b8c6"))
-	var pack := plate(Control.PRESET_TOP_RIGHT,Rect2(-226,20,204,44))
-	inventory = Atlas.label(pack,"",Rect2(14,9,178,27),16,PAPER,true)
+	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-54,164,34))
+	inventory = Atlas.label(pack,"",Rect2(10,5,144,24),14,PAPER,true)
 	inventory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	rank = Atlas.label(self,"",Rect2(),15,PAPER,true)
-	rank.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	rank.offset_left = -222
-	rank.offset_right = -24
-	rank.offset_top = 69
-	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	inventory.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	rank = Atlas.label(self,"",Rect2(),13,PAPER,true)
+	rank.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	rank.offset_left = 24
+	rank.offset_right = 186
+	rank.offset_top = -80
+	rank.offset_bottom = -58
+	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	outline(rank)
 	feedback = Atlas.label(self,"",Rect2(),15,PAPER,true)
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	feedback.offset_left = -300

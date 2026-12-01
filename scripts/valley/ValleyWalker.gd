@@ -100,11 +100,11 @@ func _physics_process(delta: float) -> void:
 		coyote_left = maxf(0.0, coyote_left - delta)
 	if jump_buffer > 0.0:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
-		if coyote_left > 0.0:
+		if coyote_left > 0.0 or is_on_wall():
 			var face_dir := Vector3(travel.x, 0.0, travel.y) if travel.length_squared() > 0.01 else Vector3(sin(heading), 0.0, cos(heading))
-			if try_mantle_up(global_transform, face_dir.normalized() * 0.56):
+			if try_mantle_up(global_transform, face_dir.normalized() * 0.62):
 				visual_step_offset = maxf(-1.2, visual_step_offset - 0.55)
-				velocity.y = 1.2
+				velocity.y = 1.4
 			else:
 				velocity.y = JUMP_VELOCITY
 				floor_snap_length = 0.0
