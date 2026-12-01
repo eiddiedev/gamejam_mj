@@ -606,6 +606,8 @@ func enemy_defeated(foe: Enemy) -> void:
 	battle.run.bone += foe.reward.y * rule.loot_scale
 	if rule.fire_heal > 0.0:
 		battle.heal_fire(rule.fire_heal)
+	if battle.run.relics.has("嗜血断刃"):
+		combat.player_sys.player_hp = minf(combat.player_sys.player_hp_max, combat.player_sys.player_hp + 2.0)
 	combat.add_ring(foe.position, 19.0, Color("#edc488"), 0.36)
 	var dust: Dictionary = rule.dust
 	if dust.is_empty():

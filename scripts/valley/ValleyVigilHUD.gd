@@ -13,6 +13,8 @@ var hearth: ProgressBar
 var inventory: Label
 var rank: Label
 var note: Panel
+var guide_plate: Panel
+var guide_label: Label
 var feedback: Label
 var work_bar: ProgressBar
 var brief: Label
@@ -58,6 +60,11 @@ func _ready() -> void:
 	feedback.offset_bottom = 124
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
+	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-284,126,568,34))
+	guide_plate.hide()
+	guide_label = Atlas.label(guide_plate,"",Rect2(14,4,540,26),14,GOLD,true)
+	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-284,-94,568,62))
 	note.hide()
 	prompt = Atlas.label(note,"",Rect2(16,4,536,30),16,GOLD,true)
@@ -136,7 +143,7 @@ func draw_emblem() -> void:
 			var ray := Vector2.from_angle(TAU*i/12.)
 			emblem.draw_line(ray*11.,ray*(17. if i%3==0 else 15.),ink,1.6,true)
 
-func refresh(field: Node2D,mode: String,status: String,action: String,night_number: int,marching: bool,opened: bool,notice: String,progress: float) -> void:
+func refresh(field: Node2D,mode: String,status: String,action: String,night_number: int,marching: bool,opened: bool,notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
@@ -156,6 +163,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
 	feedback.text = notice
 	feedback.visible = not notice.is_empty()
+	guide_label.text = guide_text
+	guide_plate.visible = not guide_text.is_empty()
 	note.visible = not action.is_empty()
 	work_bar.visible = progress >= 0.
 	work_bar.value = progress * 100.

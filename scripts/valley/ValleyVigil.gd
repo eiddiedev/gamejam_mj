@@ -600,8 +600,8 @@ func _reward_night(field: Field) -> void:
 	run.ally = false
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
-	run.embers += (28 if field.elite else 16) + (10 if "极北余辉" in run.relics else 0)
-	run.bone += (13 if field.elite else 9) + (10 if "骨匠契印" in run.relics else 0)
+	run.embers += (28 if field.elite else 16) + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0)
+	run.bone += (13 if field.elite else 9) + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0)
 	if "守火铜环" in run.relics:
 		field.heal_fire(12.)
 	if field.optional:
@@ -779,4 +779,34 @@ func _refresh_hud() -> void:
 			if discovery >= 0:
 				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
-	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress)
+	_check_first_tips(discovery)
+	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step())
+
+var tips_shown: Dictionary = {}
+
+func _onboarding_step() -> String:
+	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:
+		return ""
+	if current.night:
+		return "首夜指引 · 按 F 举灯照出暗影 · 左键挥剑 · 击杀 3 只爬尸解锁首个本领" if legacy.learned == 0 else ""
+	if current.combat.towers[0].level == 0:
+		if run.bone < 8:
+			return "引导 1/3 · 去西路拾取白标散骨（短按 E）"
+		return "引导 2/3 · 在西路金标断桩长按 E（2.5 秒）修好骨围栏"
+	return "引导 3/3 · 搜寻零件修旧弩床，或回营火按 Enter 提前入夜"
+
+func _check_first_tips(discovery: int) -> void:
+	if survey or failed or finished:
+		return
+	if discovery >= 0 and not current.night and not tips_shown.has("discovery"):
+		tips_shown["discovery"] = true
+		announce("发现可调查遗迹 · 按 G 与其交互并做出取舍")
+	elif current.night and current.fire_hp < 40. and not tips_shown.has("low_fire"):
+		tips_shown["low_fire"] = true
+		announce("营火火势偏低 · 回到营火旁按 Q 添火补油")
+	elif current.night and not tips_shown.has("shade"):
+		for foe in current.combat.enemies:
+			if not foe.removed and foe.kind == current.combat.Enemy.SHADE and not foe.lit:
+				tips_shown["shade"] = true
+				announce("影潜者藏在暗处 · 按 F 举灯照出它才能攻击")
+				break

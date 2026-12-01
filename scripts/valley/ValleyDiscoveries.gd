@@ -102,7 +102,13 @@ func open(i: int, blueprints := false) -> void:
 				actions = [["带走干柴 · 下一夜火势恢复 40",accept.bind(i,"wood"),false],["选择工事蓝图",open.bind(i,true),false]]
 		2: actions = [["在誓石前铸誓",forge_here.bind(i),false]]
 		3: actions = [["分出灯油 · 下夜助战",accept.bind(i,"ally"),campaign.current.oil<30.],["取走干粮 · 余烬 +60",accept.bind(i,"rations"),false]]
-		5: actions = [["分出 20 火势 · 换取守夜遗物",accept.bind(i,"relic"),campaign.current.fire_hp <= 40. or not campaign.run.has_unowned_relic()],["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false]]
+		5:
+			var tradeoff: String = campaign.run.pick_double_edged_relic(campaign.legacy.seed_value + campaign.run.cycle)
+			actions = [
+				["分出 20 火势 · 换取守夜遗物",accept.bind(i,"relic"),campaign.current.fire_hp <= 40. or not campaign.run.has_unowned_relic()],
+				["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false],
+				["检视双刃遗物 · 可选收下或换 15 余烬",open_relic_choice.bind(i,tradeoff),tradeoff.is_empty()]
+			]
 		6: actions = [["引燃旧冢 · 40 灯油换一次铸誓",forge_here.bind(i),campaign.current.oil < 40.],["收起封蜡灯油 · 灯油全满、余烬 +35",accept.bind(i,"oil"),false]]
 		7: actions = [["搬空军械箱 · 余烬 +55、骨材 +40，下夜敌速 +15%",accept.bind(i,"raid"),false],["取柴薪 · 火势 +25、骨材 +15",accept.bind(i,"skim"),false]]
 	actions.append(["离开",close,false])
@@ -114,6 +120,32 @@ func open(i: int, blueprints := false) -> void:
 		if not focused and not button.disabled:
 			button.grab_focus()
 			focused = true
+
+func open_relic_choice(i: int, relic_id: String) -> void:
+	if spent.has(i) or relic_id.is_empty() or not campaign.run.RELICS.has(relic_id):
+		return
+	close(false)
+	var shade := ColorRect.new()
+	shade.color = Color("#08120fba")
+	overlay = shade
+	campaign.world.hud.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(shade,Rect2(0,0,548,380),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"双刃遗物 · " + relic_id,Rect2(28,22,492,46),28,Atlas.GOLD,true)
+	var parts: PackedStringArray = str(campaign.run.RELICS[relic_id]).split("；")
+	Atlas.label(panel,parts[0],Rect2(28,84,492,46),18,Color("#dff0c8"),true)
+	if parts.size() > 1:
+		Atlas.label(panel,parts[1],Rect2(28,136,492,46),18,Color("#f09a78"),true)
+	var take := Atlas.button(panel,"收下 " + relic_id,Rect2(28,208,492,44),func():
+		if not campaign.run.relics.has(relic_id):
+			campaign.run.relics.append(relic_id)
+		finish(i,"已收下双刃遗物 · " + relic_id),true)
+	Atlas.button(panel,"拒绝 · 换取 15 余烬",Rect2(28,264,492,42),func():
+		campaign.run.embers += 15
+		finish(i,"拒绝双刃遗物 · 余烬 +15"),false)
+	Atlas.button(panel,"返回",Rect2(28,318,492,38),open.bind(i,false),false)
+	take.grab_focus()
 
 func upgrade(i: int, kind: String) -> void:
 	if spent.has(i) or (i == 4 and campaign.run.embers < 30):

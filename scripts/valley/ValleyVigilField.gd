@@ -298,7 +298,7 @@ func step_guard(delta: float) -> void:
 		delta = minf(delta,maxf(0.,watch_length-night_age))
 		night_age = minf(watch_length,night_age+delta)
 		tick_environment(delta)
-		hurt_fire(delta*18./watch_length)
+		hurt_fire(delta*18./watch_length*(1.25 if "嗜血断刃" in run.relics else 1.))
 		if ended:
 			return
 		if night_age >= watch_length:
@@ -315,7 +315,7 @@ func step_guard(delta: float) -> void:
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
-			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")==3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.))
+			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")==3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
@@ -460,7 +460,7 @@ func lamp_range() -> float:
 	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")==3 and four_way else 1.)
 
 func lamp_reach(oath_radius: float) -> float:
-	return 152.*(1.+.05*skill("lamp_temper"))*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)
+	return 152.*(1.+.05*skill("lamp_temper"))*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)*(1.35 if "焦油灯罩" in run.relics else 1.)
 
 func ring_count() -> int:
 	return 2 if skill("ring")==3 else int(skill("ring")>0)
@@ -492,7 +492,8 @@ func _advance_skills(delta: float) -> void:
 		if spark_wait <= 0.:
 			spark_wait = 3.2 if shoot_spark() else .2
 	var frost := skill_value("lamp_frost")
-	var brand := skill_value("lamp_brand")
+	var tar_hood: bool = "焦油灯罩" in run.relics
+	var brand := maxf(skill_value("lamp_brand"), 6. if tar_hood else 0.)
 	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
 	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
 	var reach_squared := lamp_reach(rule.radius)**2
@@ -512,8 +513,8 @@ func _advance_skills(delta: float) -> void:
 			if frost > 0.:
 				chill(foe, frost * .01, .7)
 			if brand > 0.:
-				foe.lamp_brand_left = 1. + skill("lamp_brand")
-				foe.lamp_brand_dps = brand
+				foe.lamp_brand_left = maxf(foe.lamp_brand_left, (1. + skill("lamp_brand")) if skill("lamp_brand") > 0 else 1.5)
+				foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
 
 func chill(foe, fraction: float, duration: float) -> void:
 	if foe.chill_left <= 0. or fraction >= foe.chill_fraction:
@@ -564,7 +565,7 @@ func dash_sweep(start: Vector2, end: Vector2) -> void:
 			oil = minf(100., oil + skill_value("step_oil"))
 		dash_hits[foe] = true
 		combat.add_shot(start, foe.position, Color("#bbd9c9"), .20)
-		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper")))
+		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper"))*(1.40 if "嗜血断刃" in run.relics else 1.))
 
 
 func near_machine() -> bool:

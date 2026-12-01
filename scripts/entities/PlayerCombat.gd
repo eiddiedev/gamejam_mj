@@ -215,6 +215,10 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		if strike_heavy: damage *= 1. + .01 * battle.skill_value("blade_heavy")
 		if blade >= 1: reach *= 1.46
 		if blade >= 2: cone -= .48
+	if battle.run.relics.has("嗜血断刃"):
+		damage *= 1.40
+	if battle.run.relics.has("重铸铁砧"):
+		damage *= 0.75
 	var connected := false
 	for foe: Enemy in enemies.duplicate():
 		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):

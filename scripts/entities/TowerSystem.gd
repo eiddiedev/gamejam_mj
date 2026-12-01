@@ -154,7 +154,8 @@ func build(index: int, kind: String) -> bool:
 	if slot.level > 0 or not spend(cost(kind,1,index)):
 		return false
 	var rank: int = clampi(battle.run.blueprints.get(kind, 1), 1, 3)
-	slot.install(kind, rank, data.health_at(rank))
+	var hp_scale := 1.30 if battle.run.relics.has("重铸铁砧") else 1.0
+	slot.install(kind, rank, data.health_at(rank) * hp_scale)
 	refresh_links()
 	battle.play_cue("wall")
 	battle.announce("%s已修复 · Lv.%d" % [battle.support_name[index], rank])
@@ -169,7 +170,8 @@ func upgrade(index: int) -> bool:
 	var data := get_def(slot.kind)
 	if slot.level == 0 or slot.level >= 3 or data == null or not spend(cost(slot.kind,slot.level+1,index)):
 		return false
-	slot.install(slot.kind, slot.level + 1, data.health_at(slot.level + 1))
+	var hp_scale := 1.30 if battle.run.relics.has("重铸铁砧") else 1.0
+	slot.install(slot.kind, slot.level + 1, data.health_at(slot.level + 1) * hp_scale)
 	refresh_links()
 	battle.play_cue("wall")
 	battle.announce("%s已加固 · Lv.%d" % [battle.support_name[index], slot.level])
@@ -522,7 +524,7 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 			critical = true
 	if critical:
 		damage *= 1.8
-	damage *= modifiers.power
+	damage *= modifiers.power * (1.35 if battle.run.relics.has("重铸铁砧") else 1.0)
 	slot.look = slot.position.direction_to(chosen.position)
 	combat.add_shot(muzzle, chosen.position - Vector2(0.0, 15.0), Color("#ffc582") if critical else Color("#ddc3a0"), 0.20)
 	combat.damage_enemy(chosen, damage)
@@ -575,7 +577,7 @@ func salvo(enemies: Array[Enemy]) -> void:
 
 func hit_barricade(slot: Slot, foe: Enemy) -> void:
 	if slot.level >= 2:
-		combat.damage_enemy(foe, 10.0)
+		combat.damage_enemy(foe, 10.0 * (1.35 if battle.run.relics.has("重铸铁砧") else 1.0))
 	if slot.will_time > 0.0 or foe.removed:
 		return
 	slot.health = maxf(0.0, slot.health - foe.power * (3.0 if foe.kind == Enemy.COLOSSUS else 1.0))
