@@ -68,7 +68,7 @@ func test() -> void:
 		quit(1)
 		return
 	c.step(10.)
-	check(c.preparation == 120.,"Reading does not spend daylight")
+	check(c.preparation == 180.,"Reading does not spend daylight")
 	var story = guide.overlay
 	check(world.get_viewport().disable_3d, "The full-screen movie suspends the hidden 3D pass")
 	check(story.player.stream != null and story.layers["c1-en"].material.get_shader_parameter("timing") != null and story.layers["gold-face"].texture != null,"The clean picture, ink timing and original gold lettering load")
@@ -98,7 +98,7 @@ func test() -> void:
 	await process_frame
 	c.step(15.)
 	check(story.phase == story.Phase.TITLE and story.title_plate.visible and story.has_live_frame and story.prompt.visible,"The last plate holds until input")
-	check(c.preparation == 120.,"Waiting on the title does not spend daylight")
+	check(c.preparation == 180.,"Waiting on the title does not spend daylight")
 	click(story)
 	check(not c.modal_open() and guide.route_kind == "bone","A click on the title immediately starts the first watch")
 	check(not world.get_viewport().disable_3d, "The live valley is rendered again on release")

@@ -1,0 +1,164 @@
+extends SceneTree
+## Exercise the playable rig through the campaign input and combat clocks.
+var world
+var campaign
+var figure
+var errors := 0
+const DT := 1.0 / 60.0
+
+
+func _initialize() -> void:
+	run.call_deferred()
+
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		errors += 1
+		push_error(message)
+
+
+func key(code: Key, down := true) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.keycode = code
+	event.pressed = down
+	campaign.handle(event)
+
+
+func mouse(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	campaign.handle(event)
+
+
+func present() -> void:
+	campaign.present(DT)
+
+
+func tick() -> void:
+	campaign.current.step_guard(DT)
+	present()
+
+
+func run() -> void:
+	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	await physics_frame
+	world.set_foreground(true)
+	campaign = world.campaign
+	figure = world.walker.figure
+	var field = campaign.current
+	var fight = field.combat
+	var actor: PlayerCombat = fight.player_sys
+	world.walker.place_at(field.manifest.cache[1][0])
+	campaign.step(DT)
+	key(KEY_E)
+	present()
+	check(figure.layer.action == &"Pickup", "Successful pickup reaches the character rig")
+	world.walker.place_at(field.manifest.sites[0][1])
+	campaign.step(DT)
+	key(KEY_E)
+	present()
+	check(figure.layer.action == &"RepairStart", "Starting work reaches for the tool")
+	campaign.step(.3)
+	present()
+	check(figure.layer.action == &"Repair" and figure._hammer.visible, "Holding work equips the hammer")
+	key(KEY_E, false)
+	present()
+	check(figure.layer.action == &"RepairEnd", "Ending work lowers the hammer")
+	for i in 12: present()
+	check(not figure._hammer.visible, "Releasing work puts the tool away")
+	world.set_atlas_open(true)
+	for i in 10: present()
+	check(figure.layer.action == &"ReadAtlas" and figure._chart.visible, "Reading raises the field atlas")
+	world.set_atlas_open(false)
+	for i in 30: figure.animate_walk(2.0 * DT, DT, .28)
+	check(figure._clip == &"Actions/Wade", "Travel through shallow water selects the high stepping gait")
+	for i in 60: figure.animate_walk(0, DT)
+	check(figure._clip == &"Idle", "Stopping in water settles the feet")
+	world.walker.place_at(field.manifest.fire)
+	campaign.step(DT)
+	check(campaign.begin_night(), "Night starts at the hearth")
+	field.aim = Vector2.RIGHT
+	present()
+	# With the sword pointing along world +X, world +Z is a right strafe.
+	for i in 30: world.walker.animate(Vector2.DOWN * 3.0 * DT, DT)
+	check(figure._clip == &"Strides/WalkRight", "Night strafing is relative to the blade aim")
+	field.aim = Vector2.UP
+	present()
+	for i in 30: world.walker.animate(Vector2.DOWN * 3.0 * DT, DT)
+	check(figure._clip == &"Strides/WalkBack", "Turning the aim changes the gait for the same world movement")
+	field.aim = Vector2.RIGHT
+	var foe = fight.spawn(0, 0)
+	foe.position = field.player + Vector2.RIGHT * 25
+	key(KEY_J)
+	present()
+	for i in 30: world.walker.animate(Vector2.DOWN * 2.0 * DT, DT)
+	present()
+	check(figure.layer.action == &"LightAttack1" and figure._clip == &"Strides/WalkRight", "Side steps continue under the attack pose")
+	var held_tip := Vector3.ZERO
+	var measured_pause := false
+	var hp: float = foe.health
+	for i in 15:
+		tick()
+		if actor.hit_pause > 0.0:
+			var tip: Vector3 = figure.sword.to_global(Vector3.UP * .71)
+			check(figure.layer.action == &"LightAttack1" and is_equal_approx(figure.layer.sample_time, .50), "Contact holds the authored crossing pose")
+			if measured_pause:
+				check(tip.distance_to(held_tip) < .002, "Blade tip stays still throughout the hit pause")
+			held_tip = tip
+			measured_pause = true
+	check(measured_pause and foe.health < hp, "First cut reaches a live enemy")
+	fight.clear_enemies()
+	for expected in [&"LightAttack2", &"LightAttack3"]:
+		for i in 40:
+			if actor.slash_left <= .12: break
+			tick()
+		key(KEY_J)
+		check(actor.queued_strike == 0, "An early follow-up enters the light attack buffer")
+		for i in 12:
+			tick()
+			if figure.layer.action == expected: break
+		check(figure.layer.action == expected, "Buffered combo enters %s" % expected)
+	var start: Vector3 = world.walker.global_position
+	key(KEY_SHIFT)
+	check(actor.dash_travel > 0.0 and actor.strike_clock < 0.0, "Dash cancels the third strike")
+	check(world.walker.global_position.is_equal_approx(start), "Testing the dash destination leaves the body at its start")
+	tick()
+	var partial: float = start.distance_to(world.walker.global_position)
+	check(figure.layer.action == &"Dash" and partial > .01 and partial < 2.0, "Dash poses travel over multiple physics ticks")
+	for i in 36: tick()
+	mouse(true)
+	for i in 30: tick()
+	check(figure.layer.action == &"Charge", "Holding the pointer charges the blade")
+	mouse(false)
+	tick()
+	check(figure.layer.action == &"HeavyAttack", "Releasing a charge selects the heavy clip")
+	fight.hurt_player(1.0, field.player - Vector2.RIGHT)
+	present()
+	check(actor.strike_clock < 0 and figure.layer.action == &"Hurt", "Early damage interrupts the heavy wind-up")
+	actor.safety_grace = 0.0
+	fight.hurt_player(1000, field.player)
+	present()
+	key(KEY_J)
+	check(field.rescued and figure.layer.action == &"Recover" and actor.strike_clock < 0 and actor.player_move_factor() == 0.0, "Hearth rescue holds control during the rise")
+	for i in 46: tick()
+	check(actor.player_move_factor() == 1.0 and figure.layer.action == &"GuardLit", "Standing restores movement and the raised lamp")
+	key(KEY_F)
+	present()
+	check(figure.layer.action == &"Guard" and not figure.wick.visible, "Extinguishing the lantern lowers it")
+	actor.safety_grace = 0.0
+	fight.hurt_player(1000, field.player)
+	present()
+	check(campaign.failed and figure.layer.action == &"Fall", "Final defeat enters the fall pose")
+	key(KEY_ENTER)
+	present()
+	check(not campaign.failed and figure.layer.action == &"", "Restart clears the fallen pose")
+	print("Watcher action checks completed with %d errors" % errors)
+	world.queue_free()
+	await process_frame
+	quit(1 if errors else 0)

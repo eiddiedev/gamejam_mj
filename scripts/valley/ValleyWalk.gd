@@ -9,6 +9,8 @@ const Water = preload("res://scripts/valley/ValleyWater.gd")
 const TrailGuide = preload("res://scripts/valley/ValleyTrailGuide.gd")
 const Minimap = preload("res://scripts/valley/ValleyMinimap.gd")
 const Landmarks = preload("res://scripts/valley/look/SurveyLandmarks.gd")
+const GiantRelics = preload("res://scripts/valley/look/GiantRelics.gd")
+const ValleyGuidance = preload("res://scripts/valley/look/ValleyGuidance.gd")
 const CAMPS = preload("res://scripts/valley/ValleyCamps.gd")
 const VigilSites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vector2(925,232)]
@@ -44,6 +46,8 @@ var atlas_environment: Environment
 var camp_sites := Layout.camps()
 var trail_guide := TrailGuide.new()
 var minimap := Minimap.new()
+var giant_relics: Node3D
+var guidance: Node3D
 @export var campaign_mode := false
 @export var campaign_script: Script
 var campaign: Node3D
@@ -69,6 +73,10 @@ func _ready() -> void:
 	var fires := CAMPS.new()
 	scenery.add_child(fires)
 	$ValleyLandmarks/PlacedScenery.add_child(Landmarks.new())
+	giant_relics = GiantRelics.new()
+	scenery.add_child(giant_relics)
+	guidance = ValleyGuidance.new()
+	scenery.add_child(guidance)
 	walker.water = Water.new()
 	add_child(walker.water)
 	walker.water.bind_to($RiverAndCrossings)
@@ -82,6 +90,10 @@ func _ready() -> void:
 	camera.make_current()
 	add_illustration_pass()
 	make_hud(fires)
+	if giant_relics:
+		var markers: Array[Dictionary] = giant_relics.poi_markers()
+		minimap.set_giant_pois(markers)
+		trail_guide.set_giant_pois(markers)
 	# The solo field survey opens at the illustrated hearth. The atlas and
 	# camp shortcuts provide access to the full valley from the first frame.
 	move_to_camp(0 if campaign_mode else 2)
@@ -266,6 +278,8 @@ func _process(delta: float) -> void:
 	update_camera(delta)
 	if campaign:
 		campaign.present(delta)
+	else:
+		walker.figure.present_pose(delta)
 	var pos2 := Vector2(walker.position.x,walker.position.z)
 	var p := Layout.world_to_pixels(pos2)
 	var which := 0
@@ -280,10 +294,8 @@ func _process(delta: float) -> void:
 		location_name.text = Layout.CAMP_NAMES[which]
 	help_left = maxf(0.0,help_left-delta)
 	controls.modulate.a = move_toward(controls.modulate.a,1.0 if help_left>0 or in_overview else 0.0,delta*2)
-	player_dot.visible = in_overview
-	if in_overview:
-		player_dot.position = trail_guide.project_atlas(walker.position) - player_dot.size*.5
-	trail_guide.update_position(walker.render_feet(),in_overview)
+	player_dot.visible = false
+	trail_guide.update_position(walker.render_feet(),in_overview,walker.heading)
 
 func _physics_process(delta: float) -> void:
 	if campaign:
@@ -347,6 +359,7 @@ func set_atlas_open(open: bool) -> void:
 	if open != in_overview and campaign and not campaign.survey:
 		campaign.current.play_cue("fuel" if open else "wood")
 	in_overview = open
+	walker.figure.reading_map = open
 	if not open and campaign and campaign.next_camp:
 		trail_guide.set_destination(campaign.active)
 	if open and campaign:

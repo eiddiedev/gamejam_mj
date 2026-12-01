@@ -12,6 +12,8 @@ var seed_value := 0
 var claims := {}
 var journal := {}
 var checkpoint := {}
+var manual_save := {}
+var history: Array = []
 var credits := 0
 var file_path := ""
 
@@ -25,7 +27,7 @@ func setup() -> void:
 			var data = file.get_var(false)
 			file.close()
 			if data is Dictionary and data.get("version", 0) in [1, 2, 3]:
-				for key in ["journal","levels","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+				for key in ["journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 					set(key, data.get(key, get(key)))
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
@@ -44,7 +46,7 @@ func save() -> void:
 	if file_path.is_empty():
 		return
 	var data := {"version":3}
-	for key in ["journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+	for key in ["journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -56,6 +58,15 @@ func save() -> void:
 	file.close()
 	if err != OK or DirAccess.rename_absolute(file_path+".tmp",file_path) != OK:
 		push_error("营火存档替换失败")
+
+func has_manual_save() -> bool:
+	return not manual_save.is_empty()
+
+func record_run(entry: Dictionary) -> void:
+	history.push_front(entry.duplicate(true))
+	if history.size() > 20:
+		history.resize(20)
+	save()
 
 func new_seed() -> void:
 	seed_value = maxi(1,RandomNumberGenerator.new().randi())

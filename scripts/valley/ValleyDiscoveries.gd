@@ -6,14 +6,14 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 # Each point reuses an existing landmark or cache on the walking map.
 const PLACES := [
-	["巨骨低语", Vector2(406,806), "断剑旁的弩机上刻着誓文。触碰剑痕可得一枚史诗铭文，下一夜敌人的移速提高 15%。"],
-	["余烬营地", Vector2(461,910), "搁浅的补给船里还有干柴和工具。取走一捆干柴，或在船板上重绘一张工事蓝图。"],
-	["铸誓祭坛", Vector2(391,136), "旧烽台下的誓石仍有余温。选一道誓言刻入武器，也可花 30 余烬刷新一次候选。"],
-	["冻僵的逃兵", Vector2(909,229), "军车后传来喘息。分给逃兵三十点灯油，他会替你巡守下一夜。行囊里还剩一份干粮。"],
-	["断路铁匠铺", Vector2(420,445), "驿站旧炉里留着淬火骨钉。花 30 余烬重铸一张蓝图，或拆走炉架上的骨材。"],
-	["盲眼守灯人", Vector2(1184,617), "水门的守灯人把旧遗物攥在掌心。他想借一点营火，也欢迎有人陪他歇脚。"],
-	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆里藏着誓文。可以用自己的灯油引燃旧冢，或带走石匣里的补给。"],
-	["极北商旅残车", Vector2(925,228), "倒在墙外的货橇还压着整箱军械。撬开箱盖的动静会引来追兵。"]
+	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可得一枚史诗铭文，但血气会令下一夜来敌移速提高 15%。"],
+	["余烬营地", Vector2(461,910), "搁浅的河城补给驳船里封着防潮干柴与石匠图谱。取走干柴续火，或在船板上重绘一张城防工事蓝图。"],
+	["铸誓祭坛", Vector2(391,136), "旧石塔下的守夜铭碑仍有余温。改写一字立下新誓（如 SWORD → SWORE），也可花 30 余烬重唤候选铭文。"],
+	["冻僵的逃兵", Vector2(909,229), "北墙粮车后蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；车里另留着一份干粮。"],
+	["断路铁匠铺", Vector2(420,445), "堡垒铁匠炉里留着当年锻造绊巨铁链的淬火骨钉。花 30 余烬重燃锻炉升级蓝图，或拆走炉架上的骨材。"],
+	["盲眼守灯人", Vector2(1184,617), "水门老守灯人世世代代替归岸驳船点灯，怀里护着守夜遗物与几件刻满代价的双刃古物。他想借一簇暖火，也愿与你共守片刻。"],
+	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆葬着前代北上的守夜骑士。倾出灯油引燃旧冢即可续写誓言，也可收起他们留给后来者的封蜡灯油。"],
+	["极北商旅残车", Vector2(925,228), "翻覆在长墙外的补给雪橇压着整箱城防军械。撬开箱盖的动静会惊动暗影追兵，也可只轻手取走柴薪骨材。"]
 ]
 # Discovery supplies and inhabitants become available when their camp is opened.
 const HOME := ["fallen_king","wreck","wood_outpost","obsidian_wall","sandstone","root_keep","snow_stele","obsidian_wall"]
@@ -85,10 +85,10 @@ func open(i: int, blueprints := false) -> void:
 	overlay = shade
 	campaign.world.hud.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(shade,Rect2(0,0,548,415),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(shade,Rect2(0,0,564,436),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,PLACES[i][0],Rect2(28,20,490,50),29,Atlas.GOLD,true)
-	Atlas.label(panel,PLACES[i][2],Rect2(28,81,490,80),18)
+	Atlas.label(panel,PLACES[i][0],Rect2(28,18,508,46),28,Atlas.GOLD,true)
+	Atlas.label(panel,PLACES[i][2],Rect2(28,74,508,92),16)
 	var actions: Array
 	match i:
 		0: actions = [["触碰剑痕",forge_here.bind(i),OathDatabase.epic_unowned(campaign.run.oaths).is_empty()]]
@@ -102,18 +102,50 @@ func open(i: int, blueprints := false) -> void:
 				actions = [["带走干柴 · 下一夜火势恢复 40",accept.bind(i,"wood"),false],["选择工事蓝图",open.bind(i,true),false]]
 		2: actions = [["在誓石前铸誓",forge_here.bind(i),false]]
 		3: actions = [["分出灯油 · 下夜助战",accept.bind(i,"ally"),campaign.current.oil<30.],["取走干粮 · 余烬 +60",accept.bind(i,"rations"),false]]
-		5: actions = [["分出 20 火势 · 换取守夜遗物",accept.bind(i,"relic"),campaign.current.fire_hp <= 40. or not campaign.run.has_unowned_relic()],["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false]]
+		5:
+			var tradeoff: String = campaign.run.pick_double_edged_relic(campaign.legacy.seed_value + campaign.run.cycle)
+			actions = [
+				["分出 20 火势 · 换取守夜遗物",accept.bind(i,"relic"),campaign.current.fire_hp <= 40. or not campaign.run.has_unowned_relic()],
+				["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false],
+				["检视双刃遗物 · 可选收下或换 15 余烬",open_relic_choice.bind(i,tradeoff),tradeoff.is_empty()]
+			]
 		6: actions = [["引燃旧冢 · 40 灯油换一次铸誓",forge_here.bind(i),campaign.current.oil < 40.],["收起封蜡灯油 · 灯油全满、余烬 +35",accept.bind(i,"oil"),false]]
 		7: actions = [["搬空军械箱 · 余烬 +55、骨材 +40，下夜敌速 +15%",accept.bind(i,"raid"),false],["取柴薪 · 火势 +25、骨材 +15",accept.bind(i,"skim"),false]]
 	actions.append(["离开",close,false])
 	var focused := false
 	for j in actions.size():
 		var row: Array = actions[j]
-		var button := Atlas.button(panel,row[0],Rect2(28,155+49*j,492,40),row[1],j==0)
+		var button := Atlas.button(panel,row[0],Rect2(28,176+49*j,508,40),row[1],j==0,16)
 		button.disabled = row[2]
 		if not focused and not button.disabled:
 			button.grab_focus()
 			focused = true
+
+func open_relic_choice(i: int, relic_id: String) -> void:
+	if spent.has(i) or relic_id.is_empty() or not campaign.run.RELICS.has(relic_id):
+		return
+	close(false)
+	var shade := ColorRect.new()
+	shade.color = Color("#08120fba")
+	overlay = shade
+	campaign.world.hud.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := Atlas.panel(shade,Rect2(0,0,564,404),Atlas.PANEL,Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel,"双刃遗物 · " + relic_id,Rect2(28,20,508,44),26,Atlas.GOLD,true)
+	var parts: PackedStringArray = str(campaign.run.RELICS[relic_id]).split("；")
+	Atlas.label(panel,parts[0],Rect2(28,76,508,54),16,Color("#dff0c8"),true)
+	if parts.size() > 1:
+		Atlas.label(panel,parts[1],Rect2(28,136,508,54),16,Color("#f09a78"),true)
+	var take := Atlas.button(panel,"收下 " + relic_id,Rect2(28,214,508,44),func():
+		if not campaign.run.relics.has(relic_id):
+			campaign.run.relics.append(relic_id)
+		finish(i,"已收下双刃遗物 · " + relic_id),true)
+	Atlas.button(panel,"拒绝 · 换取 15 余烬",Rect2(28,270,508,42),func():
+		campaign.run.embers += 15
+		finish(i,"拒绝双刃遗物 · 余烬 +15"),false)
+	Atlas.button(panel,"返回",Rect2(28,326,508,38),open.bind(i,false),false)
+	take.grab_focus()
 
 func upgrade(i: int, kind: String) -> void:
 	if spent.has(i) or (i == 4 and campaign.run.embers < 30):

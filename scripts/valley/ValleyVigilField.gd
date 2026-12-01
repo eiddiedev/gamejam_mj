@@ -16,6 +16,7 @@ const FIRST_WATCH := [[1,0,0],[10,0,0],[17,0,0],
 	[72,1,1],[76,0,2],[82,0,0],[87,1,1],[91,0,2]]
 var rescued := false
 var herald_slain := false
+var stage_boss_spawned := false
 var main_lane := 0
 var threat := 0
 var four_way := true
@@ -28,6 +29,12 @@ var machine_active := 0.
 var channel := 0
 var work_pulse := 0.
 var watch_length := 100.
+var horn_dread_left := 0.0
+var wine_flame_left := 0.0
+var cauldron_regen_active := false
+var crisis_warned := false
+var dawn_warned := false
+var millstone_stacks := 0
 
 const ECHO_REACH := 16.
 const ECHO_DURATION := 1.6
@@ -174,6 +181,16 @@ func motion_against_world(start: Vector2, motion: Vector2, _radius: float, airbo
 		return start
 	return finish
 
+func preview_watcher_motion(start: Vector2, motion: Vector2, _radius: float) -> Vector2:
+	var walker = stage.walker
+	var step := Vector3(motion.x, 0.0, motion.y) / UNITS
+	var target: Vector3 = walker.global_position + step
+	if not walker.can_wade_to(Vector2(target.x, target.z)):
+		return start
+	var hit: KinematicCollision3D = walker.move_and_collide(step, true)
+	return field_point(walker.global_position + hit.get_travel()) if hit else start + motion
+
+
 func move_watcher_in_world(start: Vector2,motion: Vector2,_radius: float) -> Vector2:
 	if start.distance_squared_to(field_point(stage.walker.global_position)) > 200.:
 		return start
@@ -224,6 +241,9 @@ func cancel_pointer_attack() -> void:
 func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
+	stage_boss_spawned = false
+	crisis_warned = false
+	dawn_warned = false
 	ring_origin = Vector2.INF
 	spark_wait = 0.
 	dash_hits.clear()
@@ -262,6 +282,7 @@ func begin_guard(number: int) -> void:
 				spawner.schedule.append([31.+.65*i,0,main_lane])
 				spawner.schedule.append([38.+.65*i,1 if i==0 else 0,(main_lane+1)%3])
 		if manifest.id=="sandstone" and number==2: spawner.schedule.append([25.,6,main_lane])
+		if manifest.id=="root_keep" and number==2: spawner.schedule.append([42.,1,main_lane])
 		spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
 		var last_spawn: float = spawner.schedule.back()[0]
 		for arrival in spawner.schedule:
@@ -298,13 +319,26 @@ func step_guard(delta: float) -> void:
 		delta = minf(delta,maxf(0.,watch_length-night_age))
 		night_age = minf(watch_length,night_age+delta)
 		tick_environment(delta)
-		hurt_fire(delta*18./watch_length)
+		hurt_fire(delta*18./watch_length*(1.25 if "嗜血断刃" in run.relics else 1.))
 		if ended:
 			return
 		if night_age >= watch_length:
 			finish_guard(true)
 			return
 		spawner.release(night_age,scheduled_spawn)
+		if horn_dread_left > 0.0:
+			horn_dread_left = maxf(0.0, horn_dread_left - delta)
+			for foe in combat.enemies:
+				if not foe.removed:
+					chill(foe, 0.25, 0.35)
+		if wine_flame_left > 0.0:
+			wine_flame_left = maxf(0.0, wine_flame_left - delta)
+		if cauldron_regen_active and combat.player_hp > 0.0 and combat.player_hp < combat.player_hp_max:
+			combat.player_hp = minf(combat.player_hp_max, combat.player_hp + 1.5 * delta)
+		var dawn_mark := watch_length - 15.0
+		if not dawn_warned and dawn_mark > 10.0 and prior_age < dawn_mark and night_age >= dawn_mark:
+			dawn_warned = true
+			announce("东方河谷泛起微白 · 再守十五秒即是破晓！")
 		_advance_skills(delta)
 		_step_machine(delta)
 		if teaching_watch():
@@ -315,11 +349,11 @@ func step_guard(delta: float) -> void:
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
-			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")==3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.))
+			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")==3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
-	if player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
+	if combat.player_sys.dash_travel > 0. or player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
 		var point := floor_at(player)
 		stage.walker.place_at(Layout.world_to_pixels(Vector2(point.x,point.z)))
 
@@ -371,12 +405,17 @@ func hurt_fire(amount: float,_enemy_hit := false) -> void:
 	fire_hp = maxf(0.,fire_hp-amount)
 	if fire_hp <= 0.:
 		finish_guard(false)
+	elif not crisis_warned and fire_hp < 30.0:
+		crisis_warned = true
+		play_cue("wave")
+		announce("危急警钟 · 营火将熄！寒雾逼近火塘，速回营心按 Q 添火死守")
 
 func finish_guard(won: bool) -> void:
 	if ended:
 		return
 	ended = true
 	night = false
+	cauldron_regen_active = false
 	_clear_echo()
 	if won:
 		combat.clear_enemies()
@@ -415,7 +454,21 @@ func skill_value(id: String) -> float:
 
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
-	if foe.kind == combat.Enemy.HERALD: herald_slain = true
+	if foe.kind == combat.Enemy.HERALD:
+		herald_slain = true
+		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
+	elif not foe.boss_title.is_empty():
+		run.embers += 16
+		run.bone += 10
+		play_cue("dawn")
+		var echo := "斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title
+		if "断剑骸将" in foe.boss_title:
+			echo = "断剑骸将轰然跪倒（+16 余烬 / +10 骨材）：「重链已断……族人快退回北谷……」"
+		elif "鸣钟沙主" in foe.boss_title:
+			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
+		elif "渡潮影魁" in foe.boss_title:
+			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
+		announce(echo)
 	if foe.receipt != "":
 		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,amount)
 
@@ -424,6 +477,8 @@ func watcher_fell() -> void:
 		finish_guard(false)
 		return
 	rescued = true
+	stage.campaign.cancel_pointer_charge()
+	combat.player_sys.begin_recovery()
 	fire_hp -= 25.
 	combat.player_hp = .5*combat.player_hp_max
 	stage.walker.place_at(manifest.fire)
@@ -449,7 +504,35 @@ func sign_text() -> String:
 
 func scheduled_spawn(kind: int,lane: int) -> void:
 	var foe = combat.spawn(kind,lane)
-	if foe: foe.receipt = str(spawner.cursor)
+	if not foe: return
+	foe.receipt = str(spawner.cursor)
+	if kind == combat.Enemy.HERALD:
+		foe.boss_title = "终局首领 · 永夜先驱"
+		stage_boss_spawned = true
+		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
+	elif not stage_boss_spawned and stage.campaign.night_number == manifest.nights:
+		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
+			stage_boss_spawned = true
+			foe.boss_title = "第一境首领 · 断剑骸将"
+			foe.max_health *= 1.55
+			foe.health = foe.max_health
+			foe.elite = true
+			announce("第一境首领「断剑骸将」踏出巨骨 · 绕背或拉响颌骨鸣索破甲")
+		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
+			stage_boss_spawned = true
+			foe.boss_title = "第二境首领 · 鸣钟沙主"
+			foe.max_health *= 1.40
+			foe.health = foe.max_health
+			foe.elite = true
+			announce("第二境首领「鸣钟沙主」现身沙暴 · 切入近战打断钟声")
+		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
+			stage_boss_spawned = true
+			foe.boss_title = "第三境首领 · 渡潮影魁"
+			foe.max_health = 240.0
+			foe.health = 240.0
+			foe.armor = 0.12
+			foe.elite = true
+			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
 
 func lamp_fans() -> Array:
 	if skill("lamp")==3: return [0.,PI*.5,PI,-PI*.5] if four_way else [0.]
@@ -460,7 +543,7 @@ func lamp_range() -> float:
 	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")==3 and four_way else 1.)
 
 func lamp_reach(oath_radius: float) -> float:
-	return 152.*(1.+.05*skill("lamp_temper"))*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)
+	return 152.*(1.+.05*skill("lamp_temper"))*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)*(1.35 if "焦油灯罩" in run.relics else 1.)
 
 func ring_count() -> int:
 	return 2 if skill("ring")==3 else int(skill("ring")>0)
@@ -492,7 +575,8 @@ func _advance_skills(delta: float) -> void:
 		if spark_wait <= 0.:
 			spark_wait = 3.2 if shoot_spark() else .2
 	var frost := skill_value("lamp_frost")
-	var brand := skill_value("lamp_brand")
+	var tar_hood: bool = "焦油灯罩" in run.relics
+	var brand := maxf(skill_value("lamp_brand"), 6. if tar_hood else 0.)
 	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
 	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
 	var reach_squared := lamp_reach(rule.radius)**2
@@ -512,8 +596,8 @@ func _advance_skills(delta: float) -> void:
 			if frost > 0.:
 				chill(foe, frost * .01, .7)
 			if brand > 0.:
-				foe.lamp_brand_left = 1. + skill("lamp_brand")
-				foe.lamp_brand_dps = brand
+				foe.lamp_brand_left = maxf(foe.lamp_brand_left, (1. + skill("lamp_brand")) if skill("lamp_brand") > 0 else 1.5)
+				foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
 
 func chill(foe, fraction: float, duration: float) -> void:
 	if foe.chill_left <= 0. or fraction >= foe.chill_fraction:
@@ -564,7 +648,7 @@ func dash_sweep(start: Vector2, end: Vector2) -> void:
 			oil = minf(100., oil + skill_value("step_oil"))
 		dash_hits[foe] = true
 		combat.add_shot(start, foe.position, Color("#bbd9c9"), .20)
-		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper")))
+		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper"))*(1.40 if "嗜血断刃" in run.relics else 1.))
 
 
 func near_machine() -> bool:

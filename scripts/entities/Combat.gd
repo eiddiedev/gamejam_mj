@@ -72,6 +72,7 @@ var dash_travel: float:
 
 
 var iron_heart_equipped := false
+var hollow_bone_equipped := false
 
 func setup(level: Node2D) -> void:
 	battle = level
@@ -97,6 +98,11 @@ func apply_watch_relics() -> void:
 			player_sys.player_hp_max += 20.0
 			iron_heart_equipped = true
 		player_sys.player_hp = player_sys.player_hp_max
+	if battle.run.relics.has("空壳骨匣"):
+		if not hollow_bone_equipped:
+			player_sys.player_hp_max = maxf(40.0, player_sys.player_hp_max - 20.0)
+			hollow_bone_equipped = true
+		player_sys.player_hp = minf(player_sys.player_hp, player_sys.player_hp_max)
 	if battle.run.relics.has("长夜断笛"):
 		enemy_sys.xp += 6
 

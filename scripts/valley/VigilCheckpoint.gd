@@ -3,9 +3,7 @@ extends RefCounted
 static func ids(c, indices: Array) -> Array:
 	return indices.map(func(index): return c.Sites.CAMPS[index].id)
 
-static func write(c, phase: String) -> void:
-	if c.survey or c.restoring:
-		return
+static func build_snapshot(c, phase: String) -> Dictionary:
 	var sites := {}
 	for i in c.visited_camps:
 		var f = c.encounters[i]
@@ -18,13 +16,36 @@ static func write(c, phase: String) -> void:
 	var state := {}
 	for key in ["cycle","embers","bone","blueprints","relics","oaths","ally","speed_bonus"]:
 		state[key] = c.run.get(key)
-	c.legacy.checkpoint = {"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
+	return {"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
 		"night":c.night_number,"resume":c.resumed_night,"prep":c.preparation,"resume_prep":c.resume_preparation,
 		"feet":c.world.walker.global_position,"spent":ids(c,c.side_spent),"sites":sites,"state":state,
 		"wood":Vector2i(c.wood_left,c.wood_carried),"gear":c.gear,"discoveries":c.discoveries.spent,
 		"pending_wood":c.discoveries.pending_wood,"wild":c.wild_supplies.map(func(item):return item.available),
 		"rewarded":c.rewarded,"forge_refresh":c.forge_refresh}.duplicate(true)
+
+static func write(c, phase: String) -> void:
+	if c.survey or c.restoring:
+		return
+	c.legacy.checkpoint = build_snapshot(c, phase)
 	c.legacy.save()
+
+static func write_manual(c) -> Dictionary:
+	if c.survey or c.restoring or c.current == null:
+		return {}
+	var snap := build_snapshot(c, "day")
+	snap["saved_at"] = Time.get_datetime_string_from_system(false, true)
+	snap["camp_title"] = str(c.current.manifest.title)
+	c.legacy.manual_save = snap
+	c.legacy.checkpoint = snap.duplicate(true)
+	c.legacy.save()
+	return snap
+
+static func restore_manual(c) -> bool:
+	if c.legacy.manual_save.is_empty():
+		return false
+	c.legacy.checkpoint = c.legacy.manual_save.duplicate(true)
+	restore(c)
+	return true
 
 static func restore(c) -> void:
 	var s: Dictionary = c.legacy.checkpoint

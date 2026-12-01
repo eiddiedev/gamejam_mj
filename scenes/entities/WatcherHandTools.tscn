@@ -1,0 +1,52 @@
+[gd_scene format=3]
+
+[ext_resource type="Texture2D" path="res://assets/maps/valley/valley_vigil_atlas.webp" id="1_map"]
+
+[sub_resource type="StandardMaterial3D" id="Parchment"]
+albedo_color = Color(0.94, 0.86, 0.66, 1)
+albedo_texture = ExtResource("1_map")
+cull_mode = 2
+
+[sub_resource type="PlaneMesh" id="MapSheet"]
+material = SubResource("Parchment")
+size = Vector2(0.32, 0.23)
+
+[sub_resource type="StandardMaterial3D" id="Wood"]
+albedo_color = Color(0.29, 0.14, 0.065, 1)
+
+[sub_resource type="CylinderMesh" id="Haft"]
+material = SubResource("Wood")
+top_radius = 0.016
+bottom_radius = 0.021
+height = 0.29
+radial_segments = 8
+rings = 0
+
+[sub_resource type="StandardMaterial3D" id="Iron"]
+albedo_color = Color(0.25, 0.31, 0.32, 1)
+metallic = 0.45
+roughness = 0.67
+
+[sub_resource type="BoxMesh" id="Head"]
+material = SubResource("Iron")
+size = Vector3(0.14, 0.07, 0.072)
+
+[node name="Tools" type="Node3D"]
+
+[node name="Atlas" type="MeshInstance3D" parent="."]
+visible = false
+position = Vector3(0.07, 0.045, -0.07)
+mesh = SubResource("MapSheet")
+
+[node name="Hammer" type="Node3D" parent="."]
+visible = false
+position = Vector3(0, 0.04, 0)
+rotation = Vector3(-1.5707963, 0, 0)
+
+[node name="Handle" type="MeshInstance3D" parent="Hammer"]
+position = Vector3(0, 0.075, 0)
+mesh = SubResource("Haft")
+
+[node name="Head" type="MeshInstance3D" parent="Hammer"]
+position = Vector3(0, 0.20, 0)
+mesh = SubResource("Head")

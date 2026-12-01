@@ -1,6 +1,5 @@
 extends SceneTree
 
-const Stage := preload("res://scenes/valley/ValleyVigil.tscn")
 var world
 var campaign
 var errors := 0
@@ -15,7 +14,7 @@ func check(condition: bool, description: String) -> void:
 		push_error(description)
 
 func run() -> void:
-	world = Stage.instantiate()
+	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
 	world.set_physics_process(false)

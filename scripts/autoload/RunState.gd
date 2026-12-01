@@ -11,8 +11,13 @@ const RELICS := {
 	"寒铁护心": "每场守夜开始时，守夜人生命上限 +20 并回满生命。",
 	"灯油石瓶": "深夜提灯耗油速度降低 30%，续航更持久。",
 	"残薪灰钵": "每场守夜补给堆额外产出 4 点余烬与 3 份骨材。",
-	"长夜断笛": "每场守夜开局自带 6 点夜战经验，更快解锁首个印记。",
+	"长夜断笛": "每场守夜开局自带 6 点传承经验，更快习得首项传承本领。",
+	"重铸铁砧": "▲ 工事伤害与反伤 +35%、耐久 +30%；▼ 自身挥剑伤害 -25%。",
+	"嗜血断刃": "▲ 挥剑与冲刺伤害 +40%、击杀回 2 血；▼ 营火基础衰减加快 25%。",
+	"焦油灯罩": "▲ 提灯光照半径 +35% 并灼伤敌人；▼ 提灯耗油速度 +35%。",
+	"空壳骨匣": "▲ 每次黎明额外获得 +18 余烬、+12 骨材；▼ 守夜人生命上限 -20。",
 }
+const DOUBLE_EDGED_RELICS := ["重铸铁砧", "嗜血断刃", "焦油灯罩", "空壳骨匣"]
 
 var relic_defs: Dictionary[String, RelicDef] = {}
 var cycle := 1
@@ -144,8 +149,8 @@ func settle_battle(health: float, elite: bool) -> String:
 	oil_start = 100.0
 	ally = false
 	speed_bonus = 0.0
-	embers += (30 if elite else 20) + (10 if relics.has("极北余辉") else 0)
-	bone += (20 if elite else 12) + (10 if relics.has("骨匠契印") else 0)
+	embers += (30 if elite else 20) + (10 if relics.has("极北余辉") else 0) + (18 if relics.has("空壳骨匣") else 0)
+	bone += (20 if elite else 12) + (10 if relics.has("骨匠契印") else 0) + (12 if relics.has("空壳骨匣") else 0)
 	victories += 1
 	if not elite:
 		return ""
@@ -153,6 +158,15 @@ func settle_battle(health: float, elite: bool) -> String:
 
 func has_unowned_relic() -> bool:
 	return not RELICS.keys().filter(func(id): return not relics.has(id)).is_empty()
+
+func is_double_edged_relic(id: String) -> bool:
+	return id in DOUBLE_EDGED_RELICS
+
+func pick_double_edged_relic(seed_val := 0) -> String:
+	var pool := DOUBLE_EDGED_RELICS.filter(func(id): return not relics.has(id))
+	if pool.is_empty():
+		return ""
+	return pool[posmod(seed_val, pool.size())]
 
 func grant_next_relic() -> String:
 	var remaining := RELICS.keys().filter(func(id): return not relics.has(id))

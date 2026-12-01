@@ -23,6 +23,7 @@ var arrived := false
 var approach_blocked := false
 var camera: Camera3D
 var feet := Vector3.ZERO
+var player_heading := PI
 var last_survey := Vector3.INF
 var next_turn := Vector3.ZERO
 var pointer_angle := 0.0
@@ -32,6 +33,9 @@ var last_size := Vector2.ZERO
 var atlas_font: Font
 var close_button := Button.new()
 var destinations: Array = []
+var tracked_materials: Array[Dictionary] = []
+var giant_pois: Array[Dictionary] = []
+var loop_trails: Array[PackedVector3Array] = []
 var atlas_backdrop := ColorRect.new()
 var atlas_face := ColorRect.new()
 var atlas_style := ShaderMaterial.new()
@@ -89,6 +93,14 @@ func set_map_texture(terrain: Texture2D) -> void:
 	atlas_style.set_shader_parameter("atlas",terrain)
 	atlas_style.set_shader_parameter("map_ready",true)
 
+func set_tracked_materials(points: Array[Dictionary]) -> void:
+	tracked_materials = points
+	queue_redraw()
+
+func set_giant_pois(items: Array[Dictionary]) -> void:
+	giant_pois = items
+	queue_redraw()
+
 func build_network(starts: Array) -> void:
 	var routes := Layout.routes().duplicate()
 	routes.append(Layout.keep_approach())
@@ -137,9 +149,45 @@ func build_network(starts: Array) -> void:
 		network.connect_points(ids[link[0]][link[1]], ids[link[2]][link[3]])
 	if ids.size()>12:
 		network.connect_points(ids[6][0],ids[12][0])
+	if destinations.size() >= 9:
+		_add_loop_connectors()
 	for p: Vector2 in starts:
 		var xz := Layout.pixels_to_world(p)
 		camp_ids.append(network.get_closest_point(Vector3(xz.x,Relief.height_at(xz),xz.y)))
+
+func _add_loop_connectors() -> void:
+	# 4 overland 2nd-tier loop trails (回环 A/B/C/D) eliminating dead-end spurs in campaign mode.
+	var loops := [
+		[Vector2(260,753), Vector2(276,705), Vector2(292,668), Vector2(304,653)], # 回环 A: 巨骨猎场 -> 灰炭窑场
+		[Vector2(468,906), Vector2(442,866), Vector2(413,819)],                   # 回环 B: 废渡口 -> 锈剑营火
+		[Vector2(391,136), Vector2(412,248), Vector2(418,362), Vector2(412,456)], # 回环 C: 旧烽火台 -> 风口驿营
+		[Vector2(1123,114), Vector2(1042,158), Vector2(968,196), Vector2(909,219)] # 回环 D: 雪盆孤碑 -> 北墙烽台
+	]
+	loop_trails.clear()
+	for pts: Array in loops:
+		var poly := PackedVector3Array()
+		var prev_id := -1
+		var ok := true
+		for i in pts.size():
+			var xz := Layout.pixels_to_world(pts[i])
+			var pt := Vector3(xz.x, Relief.height_at(xz), xz.y)
+			if i > 0 and crosses_deep_water(poly[-1], pt):
+				ok = false
+				break
+			poly.append(pt)
+		if not ok or poly.size() < 2:
+			continue
+		loop_trails.append(poly)
+		var start_anchor := network.get_closest_point(poly[0])
+		var end_anchor := network.get_closest_point(poly[-1])
+		prev_id = start_anchor
+		for i in range(1, poly.size() - 1):
+			var nid := network.get_available_point_id()
+			network.add_point(nid, poly[i], 4.5)
+			network.connect_points(prev_id, nid)
+			prev_id = nid
+		if prev_id != end_anchor:
+			network.connect_points(prev_id, end_anchor)
 
 func fit_deck(ids: PackedInt64Array, first: int, last: int, south_px: Vector2, north_px: Vector2, crown: float, gallery := false) -> void:
 	var south := Layout.pixels_to_world(south_px)
@@ -175,9 +223,11 @@ func set_destination(index: int) -> void:
 	if camera:
 		update_position(feet,map_open)
 
-func update_position(here: Vector3, overview: bool) -> void:
+func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 	var moved := feet.distance_squared_to(here) > .00001
+	var turned := absf(angle_difference(player_heading, facing)) > 0.02
 	feet = here
+	player_heading = facing
 	var view_changed := map_open != overview
 	map_open = overview
 	if view_changed:
@@ -187,7 +237,7 @@ func update_position(here: Vector3, overview: bool) -> void:
 		bearing.visible = not map_open
 		close_button.visible = map_open
 	var refresh := view_changed or last_survey.distance_squared_to(here) > .55
-	if not refresh and last_size == size and (map_open or not moved):
+	if not refresh and last_size == size and (map_open and not turned or not map_open and not moved):
 		return
 	last_size = size
 	if refresh:
@@ -311,11 +361,32 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
+		draw_string(atlas_font,Vector2(142,33),"金线：一级主路（铁灯）   虚线：二级暗路回环   ▲ 战争巨物   ● 生活巨物",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
+		for loop_poly: PackedVector3Array in loop_trails:
+			var prev_p := project_atlas(loop_poly[0])
+			for k in range(1, loop_poly.size()):
+				var next_p := project_atlas(loop_poly[k])
+				draw_dashed_line(prev_p, next_p, Color("#d4b472b8"), 2.0, 7.0, true, true)
+				prev_p = next_p
 		if atlas_line.size() > 1:
 			draw_polyline(atlas_line, INK,4.5,true)
 			draw_polyline(atlas_line, GOLD,2.,true)
+		for item: Dictionary in giant_pois:
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			var gp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			var visited: bool = bool(item.get("visited", false))
+			var is_war: bool = str(item.get("cat", "war")) == "war"
+			var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+			if is_war:
+				var tri := PackedVector2Array([gp + Vector2(0, -5.5), gp + Vector2(5.2, 4.0), gp + Vector2(-5.2, 4.0)])
+				draw_colored_polygon(tri, col)
+				tri.append(tri[0])
+				draw_polyline(tri, INK, 1.2, true)
+			else:
+				draw_circle(gp, 4.4, col, true, -1, true)
+				draw_arc(gp, 4.6, 0.0, TAU, 16, INK, 1.2, true)
 		if lesson_target.is_finite(): draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
 		for i in camp_ids.size():
 			var at := map_pin(i)
@@ -323,6 +394,29 @@ func _draw() -> void:
 			draw_arc(at,6.,0.,TAU,24,GOLD if i == destination else CAMP,1.6,true)
 			if i == destination:
 				draw_circle(at,2.6,GOLD,true,-1,true)
+		for item: Dictionary in tracked_materials:
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			var mp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			draw_circle(mp, 11.0, Color("#6ef2d64d"), true, -1, true)
+			var dia := PackedVector2Array([mp + Vector2(0, -6.5), mp + Vector2(6.5, 0), mp + Vector2(0, 6.5), mp + Vector2(-6.5, 0)])
+			draw_colored_polygon(dia, Color("#6ef2d6"))
+			dia.append(dia[0])
+			draw_polyline(dia, INK, 1.4, true)
+			var tag := str(item.get("label", ""))
+			if not tag.is_empty():
+				draw_string(atlas_font, mp + Vector2(10, 5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("#b8fff0"))
+		# Bold unmistakable Player Arrow + Halo + "你" badge on Full Atlas
+		var me := project_atlas(feet)
+		draw_circle(me, 14.0, Color("#fff3c244"), true, -1, true)
+		draw_arc(me, 12.5, 0.0, TAU, 28, Color("#ffe392"), 1.8, true)
+		var p_arrow := PackedVector2Array()
+		for pt: Vector2 in [Vector2(0, -10.5), Vector2(7.5, 7.0), Vector2(0, 3.2), Vector2(-7.5, 7.0)]:
+			p_arrow.append(me + pt.rotated(PI - player_heading))
+		draw_colored_polygon(p_arrow, Color("#ffffff"))
+		p_arrow.append(p_arrow[0])
+		draw_polyline(p_arrow, INK, 1.8, true)
+		draw_string(atlas_font, me + Vector2(-7, -15), "你", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffffff"))
+		_draw_atlas_legend(frame)
 		return
 	if lesson_target.is_finite():
 		draw_lesson_marks()
@@ -340,3 +434,47 @@ func _draw() -> void:
 		for local: Vector2 in [Vector2(7.2,0),Vector2(-4.7,-4.1),Vector2(-2.4,0),Vector2(-4.7,4.1)]:
 			arrow.append(center + local.rotated(pointer_angle))
 		draw_colored_polygon(arrow,GOLD)
+
+func _draw_atlas_legend(frame: Rect2) -> void:
+	var box_w := 268.0
+	var box_h := 178.0
+	var box := Rect2(frame.end.x - box_w - 14.0, frame.end.y - box_h - 14.0, box_w, box_h)
+	draw_rect(box, Color("#0d1715dc"), true)
+	draw_rect(box, Color("#a99262"), false, 1.5)
+	var x0 := box.position.x + 14.0
+	var y := box.position.y + 21.0
+	draw_string(atlas_font, Vector2(x0, y), "图例说明", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, GOLD)
+	y += 22.0
+	# 1. Player
+	var mp := Vector2(x0 + 8.0, y - 4.0)
+	var pa := PackedVector2Array([mp + Vector2(0, -6.5), mp + Vector2(5.0, 5.0), mp + Vector2(0, 2.2), mp + Vector2(-5.0, 5.0)])
+	draw_colored_polygon(pa, Color("#ffffff"))
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "你的位置（含朝向）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffffff"))
+	y += 22.0
+	# 2. Target & Camps
+	var c1 := Vector2(x0 + 8.0, y - 4.0)
+	draw_circle(c1, 5.0, INK, true, -1, true)
+	draw_arc(c1, 4.8, 0.0, TAU, 16, GOLD, 1.5, true)
+	draw_circle(c1, 2.1, GOLD, true, -1, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "当前目标 / 主线营地(1–8)", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, CAMP)
+	y += 22.0
+	# 3. War Giant POI
+	var w1 := Vector2(x0 + 8.0, y - 4.0)
+	var tri := PackedVector2Array([w1 + Vector2(0, -5.5), w1 + Vector2(5.2, 4.0), w1 + Vector2(-5.2, 4.0)])
+	draw_colored_polygon(tri, Color("#f2b65a"))
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "战争巨物 POI（攀爬/增益）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f4cf8e"))
+	y += 22.0
+	# 4. Life Giant POI
+	var l1 := Vector2(x0 + 8.0, y - 4.0)
+	draw_circle(l1, 4.4, Color("#6ed4bc"), true, -1, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "生活巨物 POI（补给/强化）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9de4d4"))
+	y += 22.0
+	# 5. Tracked Material / Onboarding Target
+	var d1 := Vector2(x0 + 8.0, y - 4.0)
+	var dia := PackedVector2Array([d1 + Vector2(0, -5.5), d1 + Vector2(5.5, 0), d1 + Vector2(0, 5.5), d1 + Vector2(-5.5, 0)])
+	draw_colored_polygon(dia, Color("#6ef2d6"))
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "引导目标 / 缺失零件材料", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#b8fff0"))
+	y += 22.0
+	# 6. Roads
+	draw_line(Vector2(x0, y - 4.0), Vector2(x0 + 18.0, y - 4.0), GOLD, 2.2, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "一级主路   虚线：二级回环", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#cbb98b"))

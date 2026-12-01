@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://lip214n02r0j"
-path="res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.ctex"
+path.s3tc="res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.s3tc.ctex"
+path.etc2="res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6941185b857c91a76cd158445a481793"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/maps/valley/vigil/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg"
-dest_files=["res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.ctex"]
+dest_files=["res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.s3tc.ctex", "res://.godot/imported/road_oak_dfd959ae-13e4-4b7d-9759-3069180c212b_basecolor.jpg-d55ec719572bd4f10e5d538d5c01ff71.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

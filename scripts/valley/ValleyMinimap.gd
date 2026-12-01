@@ -8,7 +8,7 @@ const INK := Color("#26342c")
 const BRASS := Color("#9d8b60")
 const PAPER := Color("#f9e7b5")
 const FIRE := Color("#f5b96a")
-const DIAMETER := 228.0
+const DIAMETER := 204.0
 const VIEW_METERS := 106.0
 const FRAME := 9.0
 const MID := Vector2.ONE * (DIAMETER * .5)
@@ -20,6 +20,8 @@ var guide: TrailGuide
 var steps := PackedVector2Array()
 var campfires := PackedVector2Array()
 var open_camps: Array[int] = []
+var tracked_materials: Array[Dictionary] = []
+var giant_pois: Array[Dictionary] = []
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
@@ -33,11 +35,11 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	font = hud_font
 	for hearth: Node3D in hearths.get_children():
 		campfires.append(Vector2(hearth.global_position.x,hearth.global_position.z))
-	set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	offset_left = 22.
-	offset_right = offset_left + DIAMETER
-	offset_bottom = -48.
-	offset_top = offset_bottom - DIAMETER
+	set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	offset_right = -20.
+	offset_left = offset_right - DIAMETER
+	offset_top = 18.
+	offset_bottom = offset_top + DIAMETER
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tooltip_text = "打开陨王河谷总图"
@@ -66,6 +68,14 @@ func add_camp(at: Vector2) -> void:
 func set_open_camps(indices: Array[int]) -> void:
 	open_camps.assign(indices)
 	show_progress = true
+	queue_redraw()
+
+func set_tracked_materials(points: Array[Dictionary]) -> void:
+	tracked_materials = points
+	queue_redraw()
+
+func set_giant_pois(items: Array[Dictionary]) -> void:
+	giant_pois = items
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
@@ -105,6 +115,8 @@ func _draw() -> void:
 			draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
 			if lit:
 				draw_circle(at,1.8,colour,true,-1,true)
+	_draw_giant_pois()
+	_draw_tracked_materials()
 
 	var mark := PackedVector2Array()
 	for point: Vector2 in PLAYER_MARK:
@@ -164,3 +176,55 @@ func _stroke_route() -> void:
 	if steps.size() >= 2:
 		draw_polyline(steps,Color("#273025bd"),3.6,true)
 		draw_polyline(steps,Color("#f4ca84df"),1.45,true)
+
+func _draw_giant_pois() -> void:
+	for item: Dictionary in giant_pois:
+		var wp: Vector2 = item.get("world", Vector2.ZERO)
+		var radial := (wp - coordinates) * SCALE
+		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
+			continue
+		var at := MID + radial
+		var visited: bool = bool(item.get("visited", false))
+		var is_war: bool = str(item.get("cat", "war")) == "war"
+		var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+		if is_war:
+			var tri := PackedVector2Array([at + Vector2(0, -4.4), at + Vector2(4.2, 3.2), at + Vector2(-4.2, 3.2)])
+			draw_colored_polygon(tri, col)
+			tri.append(tri[0])
+			draw_polyline(tri, INK, 1.1, true)
+		else:
+			draw_circle(at, 3.6, col, true, -1, true)
+			draw_arc(at, 3.8, 0.0, TAU, 16, INK, 1.1, true)
+
+func _draw_tracked_materials() -> void:
+	if tracked_materials.is_empty():
+		return
+	var beacon := Color("#6ef2d6")
+	var halo := Color("#6ef2d666")
+	var nearest_outside := Vector2.ZERO
+	var best_sq := INF
+	for item: Dictionary in tracked_materials:
+		var world_pt: Vector2 = item.get("world", Vector2.ZERO)
+		var radial := (world_pt - coordinates) * SCALE
+		var lim := RADIUS - 9.0
+		if radial.length_squared() <= lim * lim:
+			var at := MID + radial
+			draw_circle(at, 8.2, halo, true, -1, true)
+			var diamond := PackedVector2Array([at + Vector2(0, -5.5), at + Vector2(5.5, 0), at + Vector2(0, 5.5), at + Vector2(-5.5, 0)])
+			draw_colored_polygon(diamond, beacon)
+			diamond.append(diamond[0])
+			draw_polyline(diamond, INK, 1.3, true)
+		else:
+			var d_sq := radial.length_squared()
+			if d_sq < best_sq:
+				best_sq = d_sq
+				nearest_outside = radial.normalized()
+	if best_sq < INF:
+		var rim := MID + nearest_outside * (RADIUS - 6.0)
+		var ang := nearest_outside.angle()
+		var arrow := PackedVector2Array()
+		for p: Vector2 in [Vector2(6.5, 0), Vector2(-4.5, -4.5), Vector2(-2.2, 0), Vector2(-4.5, 4.5)]:
+			arrow.append(rim + p.rotated(ang))
+		draw_colored_polygon(arrow, beacon)
+		arrow.append(arrow[0])
+		draw_polyline(arrow, INK, 1.2, true)

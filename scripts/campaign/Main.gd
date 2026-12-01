@@ -284,7 +284,7 @@ func show_settings() -> void:
 	var panel := make_modal("守夜手册", "操控与设置", "", close_modal, Rect2(320, 126, 640, 548))
 	Atlas.label(panel, "音量调节", Rect2(30, 110, 580, 24), 16, Atlas.GOLD, true)
 	Atlas.volume_slider(panel, "总音量", "master", RunState.master_volume, 140)
-	Atlas.volume_slider(panel, "环境氛围", "ambience", RunState.ambience_volume, 178)
+	Atlas.volume_slider(panel, "环境音效", "ambience", RunState.ambience_volume, 178)
 	Atlas.volume_slider(panel, "战斗音效", "sfx", RunState.sfx_volume, 216)
 	Atlas.fill(panel, Rect2(30, 260, 580, 1), Atlas.EDGE)
 	Atlas.label(panel, "按键与核心机制", Rect2(30, 272, 580, 24), 16, Atlas.GOLD, true)

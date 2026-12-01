@@ -1,6 +1,13 @@
 extends RefCounted
 
 const NAMES := {"blade":"长剑", "ring":"巡火环", "lamp":"提灯", "spark":"飞烬", "step":"守夜靴"}
+const LORE := {
+	"blade":"守夜骑士团制式阔刃长剑",
+	"ring":"刻铭誓言的黄铜护身火环",
+	"lamp":"防风黑铁与鲸油守夜提灯",
+	"spark":"提灯底槽迸射的黑曜燧石",
+	"step":"钉有寒铁防滑齿的巡夜长靴"
+}
 # Each equipment opens with three changes to its behaviour, then offers two independent techniques.
 const FORMS := {
 	"blade":[["延长剑锋","剑的触及距离增加 46%。"],["宽弧横扫","挥剑的两翼展开，一刀能扫过身侧的敌人。"],["迅捷连斩","挥剑速度提高 36%，轻击与蓄力斩均生效。"]],

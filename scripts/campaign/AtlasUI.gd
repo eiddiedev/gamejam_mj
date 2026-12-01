@@ -37,9 +37,6 @@ static func panel(parent: Control, rect: Rect2, color: Color, border: Color = ED
 static func label(parent: Control, text: String, rect: Rect2, points: int,
 		color: Color = CREAM, heading := false, display := false) -> Label:
 	var result := Label.new()
-	result.text = text
-	result.position = rect.position
-	result.size = rect.size
 	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	result.add_theme_font_override("font", DISPLAY if display else (HEADER if heading else BODY))
 	result.add_theme_font_size_override("font_size", points)
@@ -47,9 +44,14 @@ static func label(parent: Control, text: String, rect: Rect2, points: int,
 	if heading or display:
 		result.add_theme_color_override("font_shadow_color", Color("#060c0cd0"))
 		result.add_theme_constant_override("shadow_offset_y", 2)
-	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	result.position = rect.position
+	if rect.size.x > 0.0:
+		result.size = rect.size
+	result.text = text
 	parent.add_child(result)
-	result.size = rect.size
+	if rect.size.x > 0.0:
+		result.size = rect.size
 	return result
 
 static func button(parent: Control, text: String, rect: Rect2, callback: Callable,
@@ -58,6 +60,8 @@ static func button(parent: Control, text: String, rect: Rect2, callback: Callabl
 	result.text = text
 	result.position = rect.position
 	result.size = rect.size
+	result.clip_text = true
+	result.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	result.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	dress(result, primary, points)
 	result.pressed.connect(callback)
@@ -115,10 +119,13 @@ static func style_slider(slider: HSlider) -> void:
 	track.set_border_width_all(1)
 	track.content_margin_top = 2.0
 	track.content_margin_bottom = 2.0
+	track.expand_margin_left = -6.0
+	track.expand_margin_right = -6.0
 	var filled := StyleBoxFlat.new()
 	filled.bg_color = Color("#b98d50")
 	filled.content_margin_top = 2.0
 	filled.content_margin_bottom = 2.0
+	filled.expand_margin_left = -6.0
 	var lit := filled.duplicate() as StyleBoxFlat
 	lit.bg_color = Color("#d9ad66")
 	slider.add_theme_stylebox_override("slider", track)
