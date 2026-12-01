@@ -111,10 +111,13 @@ static func style_slider(slider: HSlider) -> void:
 	track.set_border_width_all(1)
 	track.content_margin_top = 2.0
 	track.content_margin_bottom = 2.0
+	track.expand_margin_left = -6.0
+	track.expand_margin_right = -6.0
 	var filled := StyleBoxFlat.new()
 	filled.bg_color = Color("#b98d50")
 	filled.content_margin_top = 2.0
 	filled.content_margin_bottom = 2.0
+	filled.expand_margin_left = -6.0
 	var lit := filled.duplicate() as StyleBoxFlat
 	lit.bg_color = Color("#d9ad66")
 	slider.add_theme_stylebox_override("slider", track)

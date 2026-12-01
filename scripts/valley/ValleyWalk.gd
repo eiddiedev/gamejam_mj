@@ -264,10 +264,8 @@ func _process(delta: float) -> void:
 		location_name.text = Layout.CAMP_NAMES[which]
 	help_left = maxf(0.0,help_left-delta)
 	controls.modulate.a = move_toward(controls.modulate.a,1.0 if help_left>0 or in_overview else 0.0,delta*2)
-	player_dot.visible = in_overview
-	if in_overview:
-		player_dot.position = trail_guide.project_atlas(walker.position) - player_dot.size*.5
-	trail_guide.update_position(walker.render_feet(),in_overview)
+	player_dot.visible = false
+	trail_guide.update_position(walker.render_feet(),in_overview,walker.heading)
 
 func _physics_process(delta: float) -> void:
 	if campaign:

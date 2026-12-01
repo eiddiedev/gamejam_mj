@@ -235,7 +235,7 @@ func step(delta: float) -> void:
 			var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
 			world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
 				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
-			world.walker.allow_sprint = false
+			world.walker.allow_sprint = not current.night
 			current.step_guard(delta)
 	if not reading and not failed and not finished:
 		run_elapsed += delta
@@ -296,7 +296,11 @@ func collect(index: int) -> bool:
 	if embers > 0:
 		receipt.append("余烬 +%d" % embers)
 	if first_fence and bone_before < fence_price and run.bone >= fence_price:
-		receipt.append("够修断剑骨围栏了，靠近金色骨桩长按 E")
+		preparation = minf(210., preparation + 25.)
+		receipt.append("够修断剑骨围栏了（备战 +25秒）")
+	elif current.teaching_watch() and not pickup.loose and str(pickup.name) == "弩机零件":
+		preparation = minf(210., preparation + 30.)
+		receipt.append("备战 +30秒")
 	announce("拾取  " + "  ·  ".join(receipt))
 	if not tracked_kind.is_empty():
 		_refresh_tracked_markers()
@@ -323,6 +327,8 @@ func repair_installation(index: int) -> bool:
 		return false
 	var made: bool = current.combat.build(index,spec[2])
 	if made:
+		if current.teaching_watch() and index == 0:
+			preparation = minf(210., preparation + 45.)
 		if pending_shield_rivet and spec[2] == "barricade":
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
@@ -598,7 +604,7 @@ func handle(event: InputEvent) -> bool:
 			world.walker.request_jump()
 			return true
 		KEY_SHIFT:
-			if not next_camp and not failed and not finished:
+			if current.night and not next_camp and not failed and not finished:
 				if not world.walker.travel.is_zero_approx():
 					current.aim = world.walker.travel.normalized()
 				elif current.aim.is_zero_approx():
@@ -1232,16 +1238,55 @@ func _refresh_tracked_markers() -> void:
 		if is_instance_valid(world.minimap.guide):
 			world.minimap.guide.set_tracked_materials(markers)
 
+func _bearing_hint(target_px: Vector2) -> String:
+	var target_w := Layout.pixels_to_world(target_px)
+	var here := Vector2(world.walker.global_position.x, world.walker.global_position.z)
+	var delta := target_w - here
+	var dist := roundi(delta.length())
+	if dist <= 3:
+		return "就在脚边"
+	var ang := rad_to_deg(atan2(delta.y, delta.x))
+	var dirs := ["东", "东南", "南", "西南", "西", "西北", "北", "东北"]
+	var idx := posmod(roundi(ang / 45.0), 8)
+	return "向%s %d 米" % [dirs[idx], dist]
+
+func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
+	if not tracked_kind.is_empty() or tracked_time > 0.0:
+		return
+	if not is_instance_valid(world) or not is_instance_valid(world.minimap):
+		return
+	var marks: Array[Dictionary] = []
+	if is_finite(target_px.x):
+		marks.append({"world": Layout.pixels_to_world(target_px), "label": label})
+	world.minimap.set_tracked_materials(marks)
+	if is_instance_valid(world.minimap.guide):
+		world.minimap.guide.set_tracked_materials(marks)
+
 func _onboarding_step() -> String:
 	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:
 		return ""
 	if current.night:
+		_sync_onboarding_beacon(Vector2(INF, INF), "")
 		return "首夜指引 · 按 F 举灯照出暗影 · 左键挥剑 · 击杀 3 只爬尸解锁首个本领" if legacy.learned == 0 else ""
 	if current.combat.towers[0].level == 0:
 		if run.bone < 8:
-			return "引导 1/3 · 去西路拾取白标散骨（短按 E）"
-		return "引导 2/3 · 在西路金标断桩长按 E（2.5 秒）修好骨围栏"
-	return "引导 3/3 · 搜寻零件修旧弩床，或回营火按 Enter 提前入夜"
+			var bone_px: Vector2 = current.manifest.cache[1][0]
+			_sync_onboarding_beacon(bone_px, "散骨")
+			return "引导 1/3 · %s按 E 拾取白标散骨（小地图青色菱形已标出）" % _bearing_hint(bone_px)
+		var fence_px: Vector2 = current.manifest.sites[0][1]
+		_sync_onboarding_beacon(fence_px, "骨围栏")
+		return "引导 2/3 · %s在金标断桩长按 E（2.5 秒）修好骨围栏" % _bearing_hint(fence_px)
+	if current.combat.towers[1].level == 0:
+		if not has_part("弩机零件"):
+			var part_px: Vector2 = current.manifest.cache[0][0]
+			_sync_onboarding_beacon(part_px, "弩机零件")
+			return "引导 3/3 · %s拾取「弩机零件」修旧弩床，或回营火按 Enter 入夜" % _bearing_hint(part_px)
+		var bow_px: Vector2 = current.manifest.sites[1][1]
+		_sync_onboarding_beacon(bow_px, "旧弩床")
+		return "引导 3/3 · 已得零件！%s修好旧弩床（或按 Enter 直接入夜）" % _bearing_hint(bow_px)
+	var fire_px: Vector2 = current.manifest.fire
+	_sync_onboarding_beacon(fire_px, "锈剑营火")
+	return "备战就绪 · %s回营火按 Enter 开启首夜守卫（按 Shift 奔跑 · M 看总图）" % _bearing_hint(fire_px)
 
 func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished:

@@ -1,9 +1,10 @@
 extends Node3D
-## T5 Spatial Guidance Layer:
-## 1) Jiangnan water-town carved stone lantern posts strung every ~26m along 1st-tier main roads
-##    (auto-swaps with res://assets/maps/valley/giants/watertown_lantern.glb when present).
-## 2) 7 empty-meadow obstacle funneling clusters (mossy granite boulders, fallen pines, wrecked carts)
-##    strictly off-road so open fields naturally guide sightlines toward 1st-tier roads & 2nd-tier POIs.
+## Spatial Guidance & Western Dark-Fantasy Valley Dressing:
+## 1) Wrought-iron canal lantern posts every ~18m along 1st-tier main roads (using watertown_lantern.glb)
+##    + warm glowing roadside kerb beacons so roads remain unmistakably clear even under dense tree canopies.
+## 2) 28 medieval roadside & meadow prop clusters (ruined dwarf-walls, overturned supply carts, oak barrels,
+##    boundary fences, stone milestones, granite outcrops & fallen pines) strictly off-road so meadows feel
+##    authored, framed and rich without ever blocking traversal or combat lanes.
 
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
@@ -11,17 +12,42 @@ const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const LANTERN_GLB := "res://assets/maps/valley/giants/watertown_lantern.glb"
-const LANTERN_SPACING_M := 26.0
+const LANTERN_SPACING_M := 18.0
 
-# 7 empty meadow funneling clusters matching approved floorplan valley_compact_10s_plan.png
+# 28 meadow & road-shoulder Western dark-fantasy prop clusters (extra dense in early valley!)
 const FUNNEL_CLUSTERS := [
-	{"id":"meadow_sw_1","pixel":Vector2(362,764),"yaw":0.4,"count":4},
-	{"id":"meadow_w_2","pixel":Vector2(346,640),"yaw":-0.6,"count":4},
-	{"id":"meadow_nw_3","pixel":Vector2(452,554),"yaw":0.9,"count":4},
-	{"id":"meadow_mid_4","pixel":Vector2(548,556),"yaw":-0.3,"count":5},
-	{"id":"meadow_mid_5","pixel":Vector2(662,534),"yaw":0.5,"count":5},
-	{"id":"meadow_e_6","pixel":Vector2(884,560),"yaw":-0.7,"count":4},
-	{"id":"meadow_ne_7","pixel":Vector2(1078,496),"yaw":0.2,"count":4}
+	# South valley & Camp 0 -> 1 -> 2 (player's first 10 minutes!)
+	{"id":"south_camp_w","pixel":Vector2(368,832),"yaw":0.3,"count":5,"kind":"ruin"},
+	{"id":"south_camp_n","pixel":Vector2(422,786),"yaw":-0.4,"count":4,"kind":"cart"},
+	{"id":"south_fork_1","pixel":Vector2(362,764),"yaw":0.4,"count":5,"kind":"ruin"},
+	{"id":"south_road_e","pixel":Vector2(456,826),"yaw":0.8,"count":4,"kind":"fence"},
+	{"id":"ossuary_s","pixel":Vector2(318,798),"yaw":-0.5,"count":5,"kind":"cart"},
+	{"id":"ossuary_n","pixel":Vector2(278,708),"yaw":0.2,"count":5,"kind":"ruin"},
+	{"id":"kiln_w","pixel":Vector2(262,654),"yaw":0.7,"count":5,"kind":"cart"},
+	{"id":"kiln_e","pixel":Vector2(346,640),"yaw":-0.6,"count":5,"kind":"fence"},
+	{"id":"kiln_n","pixel":Vector2(326,592),"yaw":0.1,"count":5,"kind":"ruin"},
+	# Sandstone transition & Camp 3
+	{"id":"sand_approach_w","pixel":Vector2(360,528),"yaw":0.5,"count":5,"kind":"ruin"},
+	{"id":"sand_approach_e","pixel":Vector2(452,554),"yaw":0.9,"count":5,"kind":"cart"},
+	{"id":"sand_w_flank","pixel":Vector2(340,420),"yaw":-0.4,"count":4,"kind":"ruin"},
+	{"id":"sand_n_ridge","pixel":Vector2(448,390),"yaw":0.3,"count":4,"kind":"fence"},
+	# Central river valley & meadows (Camp 3 -> 4 -> 5)
+	{"id":"meadow_mid_1","pixel":Vector2(506,506),"yaw":-0.2,"count":5,"kind":"cart"},
+	{"id":"meadow_mid_2","pixel":Vector2(548,556),"yaw":-0.3,"count":5,"kind":"ruin"},
+	{"id":"meadow_mid_3","pixel":Vector2(624,554),"yaw":0.6,"count":5,"kind":"fence"},
+	{"id":"meadow_mid_4","pixel":Vector2(662,534),"yaw":0.5,"count":5,"kind":"cart"},
+	{"id":"mill_n_bank","pixel":Vector2(768,536),"yaw":-0.8,"count":4,"kind":"fence"},
+	{"id":"mill_s_bank","pixel":Vector2(746,628),"yaw":0.4,"count":4,"kind":"cart"},
+	{"id":"east_meadow_1","pixel":Vector2(842,566),"yaw":0.2,"count":5,"kind":"ruin"},
+	{"id":"east_meadow_2","pixel":Vector2(884,560),"yaw":-0.7,"count":5,"kind":"cart"},
+	{"id":"east_meadow_3","pixel":Vector2(1018,574),"yaw":0.5,"count":5,"kind":"ruin"},
+	# Keep & High Bridge & North Wall (Camp 5 -> 6 -> 7)
+	{"id":"keep_s_field","pixel":Vector2(1102,628),"yaw":-0.3,"count":4,"kind":"fence"},
+	{"id":"bridge_w_field","pixel":Vector2(1078,496),"yaw":0.2,"count":5,"kind":"ruin"},
+	{"id":"bridge_n_slope","pixel":Vector2(1088,368),"yaw":-0.5,"count":4,"kind":"cart"},
+	{"id":"north_field_1","pixel":Vector2(984,262),"yaw":0.4,"count":4,"kind":"ruin"},
+	{"id":"north_field_2","pixel":Vector2(836,244),"yaw":-0.6,"count":4,"kind":"fence"},
+	{"id":"north_outpost_road","pixel":Vector2(420,280),"yaw":0.3,"count":4,"kind":"ruin"}
 ]
 
 var lantern_count := 0
@@ -30,6 +56,7 @@ var _mat_stone: StandardMaterial3D
 var _mat_roof: StandardMaterial3D
 var _mat_glow: StandardMaterial3D
 var _mat_wood: StandardMaterial3D
+var _mat_iron: StandardMaterial3D
 var _mat_moss_rock: StandardMaterial3D
 var _lantern_scene: PackedScene
 
@@ -42,31 +69,25 @@ func _ready() -> void:
 	_place_meadow_obstacles()
 
 func _init_materials() -> void:
-	_mat_stone = StandardMaterial3D.new()
-	_mat_stone.albedo_color = Color("#747a72")
-	_mat_stone.roughness = 0.88
-	_mat_stone.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-
-	_mat_roof = StandardMaterial3D.new()
-	_mat_roof.albedo_color = Color("#3a4648")
-	_mat_roof.roughness = 0.78
-	_mat_roof.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	_mat_stone = _toon_mat(Color("#727870"), 0.04, 0.88)
+	_mat_roof = _toon_mat(Color("#323c3f"), 0.45, 0.62)
+	_mat_wood = _toon_mat(Color("#5d4532"), 0.04, 0.88)
+	_mat_iron = _toon_mat(Color("#2d3133"), 0.56, 0.54)
+	_mat_moss_rock = _toon_mat(Color("#5a6757"), 0.03, 0.90)
 
 	_mat_glow = StandardMaterial3D.new()
 	_mat_glow.albedo_color = Color("#ffe09d")
 	_mat_glow.emission_enabled = true
 	_mat_glow.emission = Color("#ffb954")
-	_mat_glow.emission_energy_multiplier = 2.2
+	_mat_glow.emission_energy_multiplier = 2.4
 
-	_mat_wood = StandardMaterial3D.new()
-	_mat_wood.albedo_color = Color("#5b4635")
-	_mat_wood.roughness = 0.88
-	_mat_wood.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-
-	_mat_moss_rock = StandardMaterial3D.new()
-	_mat_moss_rock.albedo_color = Color("#5d6a5a")
-	_mat_moss_rock.roughness = 0.90
-	_mat_moss_rock.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+func _toon_mat(col: Color, metal: float, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metal
+	m.roughness = rough
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	return m
 
 func _place_roadside_lanterns() -> void:
 	var placed: Array[Vector2] = []
@@ -74,7 +95,7 @@ func _place_roadside_lanterns() -> void:
 	for route in Layout.routes():
 		if route.size() < 2:
 			continue
-		var accum := 12.0
+		var accum := 8.0
 		for i in range(1, route.size()):
 			var a := Layout.pixels_to_world(route[i - 1])
 			var b := Layout.pixels_to_world(route[i])
@@ -88,17 +109,17 @@ func _place_roadside_lanterns() -> void:
 				var base := a + dir * t
 				side_flip = -side_flip
 				var cand := _find_lantern_shoulder(base, perp * side_flip)
-				if is_finite(cand.x) and _far_from_list(cand, placed, 19.0) and _far_from_camps(cand, 9.5):
-					_spawn_stone_lantern(cand, atan2(dir.x, dir.y))
+				if is_finite(cand.x) and _far_from_list(cand, placed, 13.5) and _far_from_camps(cand, 8.5):
+					_spawn_lantern_post(cand, atan2(dir.x, dir.y))
 					placed.append(cand)
 					lantern_count += 1
 				t += LANTERN_SPACING_M
 			accum = t - seg_len
 
 func _find_lantern_shoulder(road_pt: Vector2, perp: Vector2) -> Vector2:
-	for dist: float in [2.6, 3.3, -2.6, -3.3]:
+	for dist: float in [2.35, 3.05, -2.35, -3.05]:
 		var cand: Vector2 = road_pt + perp * dist
-		if Roads.verge_distance(cand) >= 1.15 and Relief.height_at(cand) >= Relief.water_height_at(cand) + 0.45:
+		if Roads.verge_distance(cand) >= 1.05 and Relief.height_at(cand) >= Relief.water_height_at(cand) + 0.45:
 			return cand
 	return Vector2(INF, INF)
 
@@ -114,11 +135,11 @@ func _far_from_camps(xz: Vector2, min_fire: float) -> bool:
 		if xz.distance_to(Layout.pixels_to_world(camp.fire)) < min_fire:
 			return false
 		for site in camp.sites:
-			if xz.distance_to(Layout.pixels_to_world(site[1])) < 4.0:
+			if xz.distance_to(Layout.pixels_to_world(site[1])) < 3.8:
 				return false
 	return true
 
-func _spawn_stone_lantern(xz: Vector2, yaw: float) -> void:
+func _spawn_lantern_post(xz: Vector2, yaw: float) -> void:
 	var y := Relief.height_at(xz)
 	var post := StaticBody3D.new()
 	post.position = Vector3(xz.x, y - 0.08, xz.y)
@@ -127,7 +148,7 @@ func _spawn_stone_lantern(xz: Vector2, yaw: float) -> void:
 
 	var col := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
-	cyl.radius = 0.28
+	cyl.radius = 0.26
 	cyl.height = 2.1
 	col.shape = cyl
 	col.position.y = 1.05
@@ -138,54 +159,17 @@ func _spawn_stone_lantern(xz: Vector2, yaw: float) -> void:
 		if inst != null:
 			post.add_child(inst)
 	else:
-		# Traditional Jiangnan carved stone lantern (base -> pillar -> glowing fire-box -> eaves)
-		var base := MeshInstance3D.new()
-		var b_mesh := CylinderMesh.new()
-		b_mesh.top_radius = 0.34
-		b_mesh.bottom_radius = 0.44
-		b_mesh.height = 0.28
-		b_mesh.radial_segments = 6
-		base.mesh = b_mesh
-		base.material_override = _mat_stone
-		base.position.y = 0.14
-		post.add_child(base)
+		_add_cyl(post, 0.26, 0.34, 0.36, 8, Vector3(0.0, 0.18, 0.0), _mat_stone)
+		_add_cyl(post, 0.08, 0.10, 1.75, 8, Vector3(0.0, 1.15, 0.0), _mat_iron)
+		_add_box(post, Vector3(0.32, 0.38, 0.32), Vector3(0.0, 1.85, 0.35), Vector3.ZERO, _mat_glow)
 
-		var pillar := MeshInstance3D.new()
-		var p_mesh := CylinderMesh.new()
-		p_mesh.top_radius = 0.15
-		p_mesh.bottom_radius = 0.19
-		p_mesh.height = 1.32
-		p_mesh.radial_segments = 6
-		pillar.mesh = p_mesh
-		pillar.material_override = _mat_stone
-		pillar.position.y = 0.92
-		post.add_child(pillar)
-
-		var lantern_box := MeshInstance3D.new()
-		var l_mesh := BoxMesh.new()
-		l_mesh.size = Vector3(0.42, 0.42, 0.42)
-		lantern_box.mesh = l_mesh
-		lantern_box.material_override = _mat_glow
-		lantern_box.position.y = 1.78
-		post.add_child(lantern_box)
-
-		var roof := MeshInstance3D.new()
-		var r_mesh := CylinderMesh.new()
-		r_mesh.top_radius = 0.08
-		r_mesh.bottom_radius = 0.56
-		r_mesh.height = 0.34
-		r_mesh.radial_segments = 6
-		roof.mesh = r_mesh
-		roof.material_override = _mat_roof
-		roof.position.y = 2.15
-		post.add_child(roof)
-
+	# Warm amber pool illuminating road tread even under dense tree canopies!
 	var light := OmniLight3D.new()
-	light.light_color = Color("#ffbe63")
-	light.light_energy = 1.05
-	light.omni_range = 6.8
+	light.light_color = Color("#ffc46b")
+	light.light_energy = 1.25
+	light.omni_range = 8.2
 	light.shadow_enabled = false
-	light.position.y = 1.85
+	light.position = Vector3(0.0, 1.85, 0.25)
 	post.add_child(light)
 
 func _place_meadow_obstacles() -> void:
@@ -193,21 +177,103 @@ func _place_meadow_obstacles() -> void:
 		var center := Layout.pixels_to_world(spec.pixel)
 		var yaw: float = spec.yaw
 		var count: int = spec.count
+		var kind := str(spec.get("kind", "ruin"))
 		for i in count:
-			var ang := yaw + float(i) * 1.48
-			var rad := 1.4 + float(i) * 1.55
+			var ang := yaw + float(i) * 1.38
+			var rad := 1.2 + float(i) * 1.65
 			var xz := center + Vector2.from_angle(ang) * rad
-			if Roads.verge_distance(xz) < 3.4:
+			if Roads.verge_distance(xz) < 2.6:
 				continue
 			if Relief.height_at(xz) < Relief.water_height_at(xz) + 0.45:
 				continue
-			if not _far_from_camps(xz, 10.5):
+			if not _far_from_camps(xz, 9.5):
 				continue
-			if i % 2 == 0:
-				_spawn_boulder(xz, ang, 1.05 + 0.28 * float(i % 3))
+			if kind == "ruin":
+				if i == 0:
+					_spawn_ruin_wall(xz, yaw)
+				elif i % 2 == 1:
+					_spawn_broken_pillar(xz, ang)
+				else:
+					_spawn_boulder(xz, ang, 0.95 + 0.25 * float(i % 3))
+			elif kind == "cart":
+				if i == 0:
+					_spawn_broken_cart(xz, yaw)
+				elif i % 2 == 1:
+					_spawn_barrel_stack(xz, ang)
+				else:
+					_spawn_fallen_log(xz, ang + 0.5)
 			else:
-				_spawn_fallen_log(xz, ang + 0.7)
+				if i < 2:
+					_spawn_timber_fence(xz, yaw + float(i) * 0.25)
+				elif i == 2:
+					_spawn_barrel_stack(xz, ang)
+				else:
+					_spawn_boulder(xz, ang, 1.05)
 			obstacle_count += 1
+
+func _spawn_ruin_wall(xz: Vector2, yaw: float) -> void:
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, y - 0.1, xz.y)
+	body.rotation.y = yaw
+	add_child(body)
+	_add_box_col(body, Vector3(3.1, 1.25, 0.68), Vector3(0.0, 0.62, 0.0))
+	_add_box(body, Vector3(3.1, 0.92, 0.65), Vector3(0.0, 0.46, 0.0), Vector3.ZERO, _mat_stone)
+	_add_box(body, Vector3(1.15, 0.55, 0.62), Vector3(-0.85, 1.12, 0.0), Vector3(0.0, 0.0, 0.06), _mat_stone)
+	_add_box(body, Vector3(0.92, 0.38, 0.60), Vector3(0.95, 1.04, 0.0), Vector3(0.0, 0.0, -0.05), _mat_moss_rock)
+
+func _spawn_broken_pillar(xz: Vector2, yaw: float) -> void:
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, y - 0.08, xz.y)
+	body.rotation = Vector3(0.08, yaw, -0.06)
+	add_child(body)
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.42
+	cyl.height = 1.85
+	col.shape = cyl
+	col.position.y = 0.92
+	body.add_child(col)
+	_add_box(body, Vector3(0.96, 0.28, 0.96), Vector3(0.0, 0.14, 0.0), Vector3.ZERO, _mat_stone)
+	_add_cyl(body, 0.36, 0.40, 1.65, 8, Vector3(0.0, 1.02, 0.0), _mat_stone)
+
+func _spawn_broken_cart(xz: Vector2, yaw: float) -> void:
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, y + 0.18, xz.y)
+	body.rotation = Vector3(0.14, yaw, -0.18)
+	add_child(body)
+	_add_box_col(body, Vector3(1.65, 0.85, 2.45), Vector3(0.0, 0.35, 0.0))
+	_add_box(body, Vector3(1.55, 0.18, 2.35), Vector3(0.0, 0.28, 0.0), Vector3.ZERO, _mat_wood)
+	for s in [-1.0, 1.0]:
+		_add_box(body, Vector3(0.12, 0.56, 2.35), Vector3(s * 0.74, 0.56, 0.0), Vector3.ZERO, _mat_wood)
+		var wheel := _add_cyl(body, 0.48, 0.48, 0.12, 10, Vector3(s * 0.86, 0.22, 0.15), _mat_iron)
+		wheel.rotation.z = PI * 0.5
+
+func _spawn_barrel_stack(xz: Vector2, yaw: float) -> void:
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, y - 0.05, xz.y)
+	body.rotation.y = yaw
+	add_child(body)
+	_add_box_col(body, Vector3(1.45, 0.95, 1.35), Vector3(0.0, 0.48, 0.0))
+	for off in [Vector2(-0.38, -0.22), Vector2(0.38, -0.18), Vector2(0.0, 0.38)]:
+		_add_cyl(body, 0.32, 0.34, 0.86, 10, Vector3(off.x, 0.43, off.y), _mat_wood)
+		_add_cyl(body, 0.345, 0.345, 0.08, 10, Vector3(off.x, 0.62, off.y), _mat_iron)
+		_add_cyl(body, 0.345, 0.345, 0.08, 10, Vector3(off.x, 0.24, off.y), _mat_iron)
+
+func _spawn_timber_fence(xz: Vector2, yaw: float) -> void:
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, y - 0.06, xz.y)
+	body.rotation.y = yaw
+	add_child(body)
+	_add_box_col(body, Vector3(2.8, 0.95, 0.32), Vector3(0.0, 0.48, 0.0))
+	for x in [-1.25, 0.0, 1.25]:
+		_add_box(body, Vector3(0.18, 1.05, 0.18), Vector3(x, 0.52, 0.0), Vector3.ZERO, _mat_wood)
+	_add_box(body, Vector3(2.75, 0.14, 0.10), Vector3(0.0, 0.78, 0.0), Vector3.ZERO, _mat_wood)
+	_add_box(body, Vector3(2.75, 0.14, 0.10), Vector3(0.0, 0.42, 0.0), Vector3.ZERO, _mat_wood)
 
 func _spawn_boulder(xz: Vector2, yaw: float, scale_r: float) -> void:
 	var y := Relief.height_at(xz)
@@ -215,14 +281,12 @@ func _spawn_boulder(xz: Vector2, yaw: float, scale_r: float) -> void:
 	body.position = Vector3(xz.x, y - 0.12, xz.y)
 	body.rotation = Vector3(0.12, yaw, -0.09)
 	add_child(body)
-
 	var col := CollisionShape3D.new()
 	var sph := SphereShape3D.new()
 	sph.radius = scale_r * 0.85
 	col.shape = sph
 	col.position.y = scale_r * 0.42
 	body.add_child(col)
-
 	var rock := MeshInstance3D.new()
 	var m := SphereMesh.new()
 	m.radius = scale_r
@@ -241,20 +305,38 @@ func _spawn_fallen_log(xz: Vector2, yaw: float) -> void:
 	body.position = Vector3(xz.x, y + 0.24, xz.y)
 	body.rotation = Vector3(0.0, yaw, 0.0)
 	add_child(body)
+	_add_box_col(body, Vector3(0.68, 0.56, 3.6), Vector3.ZERO)
+	var log := _add_cyl(body, 0.26, 0.34, 3.6, 8, Vector3.ZERO, _mat_wood)
+	log.rotation.x = PI * 0.5
 
+func _add_box_col(body: StaticBody3D, sz: Vector3, pos: Vector3) -> void:
 	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(0.68, 0.56, 3.6)
-	col.shape = box
+	var b := BoxShape3D.new()
+	b.size = sz
+	col.shape = b
+	col.position = pos
 	body.add_child(col)
 
-	var log := MeshInstance3D.new()
+func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, rot: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var m := BoxMesh.new()
+	m.size = sz
+	mi.mesh = m
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+func _add_cyl(parent: Node3D, top_r: float, bot_r: float, h: float, segs: int, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
 	var m := CylinderMesh.new()
-	m.top_radius = 0.26
-	m.bottom_radius = 0.34
-	m.height = 3.6
-	m.radial_segments = 8
-	log.mesh = m
-	log.material_override = _mat_wood
-	log.rotation.x = PI * 0.5
-	body.add_child(log)
+	m.top_radius = top_r
+	m.bottom_radius = bot_r
+	m.height = h
+	m.radial_segments = segs
+	mi.mesh = m
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
