@@ -90,6 +90,11 @@ func _draw() -> void:
 	if not guide:
 		return
 	_draw_route()
+	if guide.lesson_target.is_finite():
+		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-coordinates)*SCALE
+		if goal.length() < RADIUS-5.:
+			draw_circle(MID+goal,4.5,PAPER,true,-1,true)
+			draw_circle(MID+goal,2.,INK,true,-1,true)
 	for i in campfires.size():
 		var radial := (campfires[i]-coordinates)*SCALE
 		if radial.length_squared() < (RADIUS-8.)**2:

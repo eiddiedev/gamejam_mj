@@ -23,6 +23,7 @@ const CUE_GAIN_DB := {
 	"moth": -15.0,
 	"shadow": -15.0,
 	"wave": -13.0,
+	"weather": -4.0,
 	"dusk": -14.0,
 	"dawn": -12.0,
 	"lost": -12.0,

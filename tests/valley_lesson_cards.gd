@@ -115,7 +115,9 @@ func run() -> void:
 			var face: FontVariation=line.get_theme_font("font")
 			for ch: String in line.text:
 				var cp:=ch.unicode_at(0)
-				if cp>=0x4e00 and cp<=0x9fff: check(face.base_font.has_char(cp),"Missing bundled glyph "+ch)
+				if cp>=0x4e00 and cp<=0x9fff:
+					var covered := face.base_font.has_char(cp) or face.fallbacks.any(func(font: Font): return font.has_char(cp))
+					check(covered,"Missing bundled glyph "+ch)
 	var chosen: String=menu.order[1]
 	world.set_foreground(false)
 	click(buttons[1])
