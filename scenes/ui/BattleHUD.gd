@@ -109,7 +109,7 @@ func _ready() -> void:
 
 	phase = label(root, "", 15, Rect2(540, 18, 106, 26), GOLD, HEADING)
 	timer = centered(root, "", 22, Rect2(638, 16, 101, 29), PAPER, HEADING)
-	advance_hint = centered(root, "迎夜  ↵", 14, Rect2(528, 43, 224, 21), PAPER)
+	advance_hint = centered(root, "迎夜  Enter", 14, Rect2(528, 43, 224, 21), PAPER)
 	fire_label = label(root, "100", 18, Rect2(57, 16, 42, 34), PAPER, HEADING)
 	fire_label.tooltip_text = "篝火火势"
 	fire_label.mouse_filter = Control.MOUSE_FILTER_PASS

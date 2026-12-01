@@ -20,6 +20,8 @@ var main_lane := 0
 var threat := 0
 var four_way := true
 var ring_origin := Vector2.INF
+var spark_wait := 0.0
+var dash_hits := {}
 var machine_phase := 0.
 var machine_wait := 0.
 var machine_active := 0.
@@ -223,6 +225,8 @@ func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
 	ring_origin = Vector2.INF
+	spark_wait = 0.
+	dash_hits.clear()
 	machine_wait = 0.
 	machine_active = 0.
 	prepare_sign(number)
@@ -405,6 +409,10 @@ func refresh_lights() -> void:
 func skill(id: String) -> int:
 	return stage.campaign.legacy.strength(id)
 
+func skill_value(id: String) -> float:
+	var level := skill(id)
+	return float(preload("res://scripts/valley/VigilLessons.gd").NODES[id][2][level-1]) if level > 0 else 0.
+
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
 	if foe.kind == combat.Enemy.HERALD: herald_slain = true
@@ -452,14 +460,14 @@ func lamp_range() -> float:
 	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")==3 and four_way else 1.)
 
 func lamp_reach(oath_radius: float) -> float:
-	return 152.*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)
+	return 152.*(1.+.05*skill("lamp_temper"))*lamp_range()*light_radius_scale()*oath_radius*(1.+.16*perks.lamp)
 
 func ring_count() -> int:
 	return 2 if skill("ring")==3 else int(skill("ring")>0)
 
 func ring_tip(which: int,time: float) -> Vector2:
 	var radius := 115. if skill("ring")>=2 else 80.
-	return player + Vector2.from_angle(time*2.75 + PI*which)*radius
+	return player + Vector2.from_angle(time*2.75*(1.+.01*skill_value("ring_spin")) + PI*which)*radius
 
 func _advance_skills(delta: float) -> void:
 	if delta<=0.: return
@@ -473,12 +481,19 @@ func _advance_skills(delta: float) -> void:
 			if closest.distance_squared_to(foe.position)>(17.+foe.radius)**2: continue
 			if night_age < foe.ring_ready[i] or light_manager.is_blocked(player,foe.position): continue
 			foe.ring_ready[i] = night_age+.65
-			combat.damage_enemy(foe,30.+6.*skill("ring"),true)
+			if skill("ring_catch") > 0:
+				chill(foe, .01*skill_value("ring_catch"), 1.4)
+			combat.damage_enemy(foe,(30.+6.*skill("ring"))*(1.+.05*skill("ring_temper")),true)
 			combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
 			play_cue("shear")
 	ring_origin = player
-	var lamp_rank := skill("lamp")
-	if lamp_rank==0 or not lantern_on or oil<=0.: return
+	if skill("spark") > 0:
+		spark_wait -= delta
+		if spark_wait <= 0.:
+			spark_wait = 3.2 if shoot_spark() else .2
+	var frost := skill_value("lamp_frost")
+	var brand := skill_value("lamp_brand")
+	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
 	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
 	var reach_squared := lamp_reach(rule.radius)**2
 	var directions: Array = lamp_fans().map(func(angle: float): return aim.rotated(angle))
@@ -494,7 +509,63 @@ func _advance_skills(delta: float) -> void:
 					covered=true
 					break
 		if covered and not light_manager.is_blocked(player,foe.position,1.15):
-			combat.damage_enemy(foe,(4.+3.*lamp_rank)*delta,true)
+			if frost > 0.:
+				chill(foe, frost * .01, .7)
+			if brand > 0.:
+				foe.lamp_brand_left = 1. + skill("lamp_brand")
+				foe.lamp_brand_dps = brand
+
+func chill(foe, fraction: float, duration: float) -> void:
+	if foe.chill_left <= 0. or fraction >= foe.chill_fraction:
+		foe.chill_fraction = fraction
+		foe.chill_left = duration
+
+func reachable_target(foe, origin: Vector2) -> bool:
+	return not foe.removed and (foe.kind != combat.Enemy.SHADE or foe.lit) and not light_manager.is_blocked(origin, foe.position)
+
+func shoot_spark() -> bool:
+	var origin := player
+	var reach := 215. if skill("spark") >= 2 else 155.
+	var hits := {}
+	var jumps := 1 + int(skill("spark") >= 3) + int(skill_value("spark_chain"))
+	for i in jumps:
+		var nearest = null
+		var best := reach * reach
+		for foe in combat.enemies:
+			var dist: float = origin.distance_squared_to(foe.position)
+			if dist < best and not hits.has(foe) and reachable_target(foe, origin):
+				nearest = foe
+				best = dist
+		if nearest == null:
+			break
+		hits[nearest] = true
+		combat.add_shot(origin, nearest.position, Color("#ffc377"), .21)
+		origin = nearest.position
+		combat.damage_enemy(nearest, (24. if i == 0 else 18.) * (1.+.05*skill("spark_temper")), true)
+		reach = 100.
+	if hits.is_empty():
+		return false
+	var burst := skill_value("spark_burst")
+	if burst > 0.:
+		combat.add_ring(origin, 65., Color("#ffb774"), .36)
+		for foe in combat.enemies:
+			if origin.distance_squared_to(foe.position) <= 65.**2 and reachable_target(foe, origin):
+				combat.damage_enemy(foe, burst, true)
+	return true
+
+func dash_sweep(start: Vector2, end: Vector2) -> void:
+	if skill("step") < 3 or start.is_equal_approx(end):
+		return
+	for foe in combat.enemies:
+		var contact := Geometry2D.get_closest_point_to_segment(foe.position, start, end)
+		if dash_hits.has(foe) or contact.distance_squared_to(foe.position) > (20.+foe.radius)**2 or not reachable_target(foe, contact):
+			continue
+		if dash_hits.is_empty():
+			oil = minf(100., oil + skill_value("step_oil"))
+		dash_hits[foe] = true
+		combat.add_shot(start, foe.position, Color("#bbd9c9"), .20)
+		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper")))
+
 
 func near_machine() -> bool:
 	if not night or not manifest.has("industry"): return false

@@ -1,12 +1,10 @@
 extends RefCounted
 
-const SKILLS := {"blade":"长刃","ring":"巡火环","lamp":"四照提灯"}
-const LESSONS := {"blade":["延长剑锋","横扫宽弧","迅捷连斩"],"ring":["铜环绕身","扩大环径","错相双环"],"lamp":["远距聚光","侧灯照敌","四向照明"]}
-const STYLE := {"blade":"迎面横扫，斩开前排","ring":"沿敌群绕行，用铜环掠过敌人","lamp":"举灯揭开暗影，灼烧光束中的敌人"}
-const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"]}
-var levels := {"blade":0,"ring":0,"lamp":0}
-var primary := "blade"
-var secondary := "lamp"
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
+const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"],"spark":["DUST","MIGHT","MARK","FIGHT"],"step":["FAST","STOP","NEAR","WRAP"]}
+var levels := {}
+var last_family := ""
+var expedition_picks := 0
 var xp := 0
 var learned := 0
 var pending := 0
@@ -24,17 +22,25 @@ func setup() -> void:
 		var file := FileAccess.open(file_path,FileAccess.READ)
 		if file:
 			var data = file.get_var(false)
-			if data is Dictionary and data.get("version",0) == 1:
-				for key in ["levels","primary","secondary","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
-					set(key,data[key])
+			file.close()
+			if data is Dictionary and data.get("version", 0) in [1, 2]:
+				for key in ["levels","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+					set(key, data.get(key, get(key)))
+				last_family = data.get("last_family", data.get("primary", ""))
+				expedition_picks = data.get("expedition_picks", 0)
+				if data.version == 1:
+					if learned == 0:
+						last_family = ""
+					bank_experience()
+					save()
 	if seed_value == 0:
 		new_seed()
 
 func save() -> void:
 	if file_path.is_empty():
 		return
-	var data := {"version":1}
-	for key in ["levels","primary","secondary","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
+	var data := {"version":2}
+	for key in ["levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","credits"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -52,6 +58,8 @@ func new_seed() -> void:
 	claims.clear()
 	checkpoint.clear()
 	credits = 0
+	expedition_picks = 0
+	last_family = ""
 
 func stream(tag: String) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
@@ -59,38 +67,80 @@ func stream(tag: String) -> RandomNumberGenerator:
 	return rng
 
 func threshold() -> int:
-	return 12 + 8 * mini(learned + pending,9)
+	return 12 + 2 * mini(expedition_picks + pending, 6)
+
+func bank_experience() -> void:
+	while xp >= threshold():
+		xp -= threshold()
+		pending += 1
 
 func award(identity: String, amount: int) -> void:
 	if identity.is_empty() or claims.has(identity):
 		return
 	claims[identity] = true
 	xp += amount
-	while xp >= threshold():
-		xp -= threshold()
-		if learned + pending < 9:
-			pending += 1
-		else:
-			credits += 1
+	bank_experience()
 	save()
 
-func learn(skill: String) -> bool:
-	if pending <= 0 or not levels.has(skill) or levels[skill] >= 3:
+func strength(id: String) -> int:
+	return levels.get(id, 0)
+
+func eligible() -> Array[String]:
+	var pool: Array[String] = []
+	for gear: String in Lessons.FORMS:
+		if strength(gear) < 3:
+			pool.append(gear)
+			continue
+		var branches: Array = Lessons.SIDES[gear]
+		for id: String in branches:
+			if strength(id) < 3:
+				pool.append(id)
+		if strength(branches[0]) == 3 and strength(branches[1]) == 3:
+			pool.append(gear + "_temper")
+	return pool
+
+func lesson_offers() -> Array[String]:
+	var pool := eligible()
+	var rng := stream("lessons/%d" % learned)
+	for i in range(pool.size()-1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap := pool[i]
+		pool[i] = pool[j]
+		pool[j] = swap
+	var hand: Array[String] = []
+	var sides: Array = Lessons.SIDES.get(last_family, [])
+	if sides.size() == 2 and sides[0] in pool and sides[1] in pool and strength(sides[0]) + strength(sides[1]) == 0:
+		hand.assign(sides)
+	else:
+		for id in pool:
+			if Lessons.family(id) == last_family:
+				hand.append(id)
+				break
+	for id in pool:
+		if Lessons.family(id) != last_family:
+			hand.append(id)
+			break
+	for id in pool:
+		if hand.size() == 3:
+			break
+		if id not in hand:
+			hand.append(id)
+	return hand
+
+func learn(id: String) -> bool:
+	if pending <= 0 or id not in lesson_offers():
 		return false
-	levels[skill] += 1
+	levels[id] = strength(id) + 1
+	last_family = Lessons.family(id)
 	pending -= 1
 	learned += 1
+	expedition_picks += 1
 	save()
 	return true
 
-func strength(skill: String) -> int:
-	if skill == primary:
-		return levels[skill]
-	return mini(levels[skill],1) if skill == secondary else 0
-
 func offers(owned: Array,forced: String,tag: String,previous: Array = []) -> Array[String]:
 	var rng := stream("oath/"+tag+str(previous))
-	var affinity: Array = AFFINITY[primary]
+	var affinity: Array = AFFINITY.get(last_family, [])
 	var buckets := [[],[],[],[]]
 	var picks: Array[String] = []
 	if forced != "" and forced not in owned:

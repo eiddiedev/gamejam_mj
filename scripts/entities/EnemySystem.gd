@@ -218,11 +218,16 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	var fire_dps: float = oath_book.light_damage(combat.owned_oaths(), strength)
 	if foe.burned > 0.0:
 		fire_dps += 2.6
+	if foe.lamp_brand_left > 0.0:
+		var duration := minf(delta, foe.lamp_brand_left)
+		damage_enemy(foe, foe.lamp_brand_dps * duration, true, true)
+		foe.lamp_brand_left -= duration
 	if fire_dps > 0.0:
 		damage_enemy(foe, fire_dps * delta, true, true)
 	if foe.removed:
 		return
-	var slow := 0.0
+	var slow := foe.chill_fraction if foe.chill_left > 0. else 0.
+	foe.chill_left = maxf(0., foe.chill_left - delta)
 	for link in tower_sys.links:
 		var near := Geometry2D.get_closest_point_to_segment(foe.position, link.from, link.to)
 		if near.distance_squared_to(foe.position) <= float(link.width) ** 2:
@@ -596,7 +601,7 @@ func enemy_defeated(foe: Enemy) -> void:
 	if battle.has_method("record_defeat"): battle.record_defeat(foe,reward_xp)
 	combat.enemy_slain.emit(foe.kind, reward_xp, foe.position)
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
-		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0)
+		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
 	battle.run.embers += foe.reward.x * rule.loot_scale
 	battle.run.bone += foe.reward.y * rule.loot_scale
 	if rule.fire_heal > 0.0:

@@ -171,6 +171,11 @@ func step(delta: float) -> void:
 		squall.initial_velocity_max = 6.3 if weather==1 else 2.0
 		flake.albedo_color = Color("#c4a47778") if weather==1 else Color("#d0e8fba3")
 	var lantern_lit: bool = is_night and field.lantern_on and field.oil>0.
+	var icy: bool = field.skill("lamp_frost") > 0
+	var fiery: bool = field.skill("lamp_brand") > 0
+	var tint := Color("#e5b3a6") if icy and fiery else (Color("#a5d9dc") if icy else (Color("#ff995b") if fiery else Color("#ffbc73")))
+	torch.light_color = tint
+	lamp_camp.light_color = tint
 	var lantern_rule := OathDatabase.lantern_modifiers(field.run.oaths,field.still)
 	lamp_camp.visible = lantern_lit and lantern_rule.radius>=2.
 	if lamp_camp.visible:
@@ -194,6 +199,7 @@ func step(delta: float) -> void:
 			light.global_position = feet+Vector3.UP*1.2
 			light.spot_range = torch.spot_range
 			light.light_energy = 2.8
+			light.light_color = tint
 			light.look_at(feet+Vector3(direction.x*3.8,.2,direction.y*3.8),Vector3.UP)
 	figures.visible = is_night
 	valley.walker.figure.global_position = feet

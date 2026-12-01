@@ -144,6 +144,8 @@ func slash(heavy := false) -> bool:
 	strike_timing = STRIKE_TIMINGS[3 if heavy else combo - 1] / float(mods.attack_speed)
 	if battle.has_method("skill") and battle.skill("blade")==3:
 		strike_timing /= 1.36
+		if not heavy:
+			strike_timing /= 1. + .01 * battle.skill_value("blade_quick")
 	strike_total = strike_timing.x + strike_timing.y + strike_timing.z
 	strike_clock = 0.0
 	slash_left = strike_total + 0.026
@@ -209,6 +211,8 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var cone := -0.12 if strike_heavy else 0.24
 	if battle.has_method("skill"):
 		var blade: int = battle.skill("blade")
+		damage *= 1. + .05 * battle.skill("blade_temper")
+		if strike_heavy: damage *= 1. + .01 * battle.skill_value("blade_heavy")
 		if blade >= 1: reach *= 1.46
 		if blade >= 2: cone -= .48
 	var connected := false
@@ -258,18 +262,22 @@ func dash(enemies: Array[Enemy]) -> bool:
 		return false
 	var start: Vector2 = battle.player
 	var direction: Vector2 = battle.aim.normalized()
-	var destination: Vector2 = battle.move_watcher_in_world(start, direction * 112.0, 12.0)
+	var boot_rank: int = battle.skill("step") if battle.has_method("skill") else 0
+	var distance := 144. if boot_rank >= 2 else 112.
+	var destination: Vector2 = battle.move_watcher_in_world(start, direction * distance, 12.0)
 	if destination.distance_squared_to(start) < 8.0 ** 2:
 		return false
 	cancel_charge()
 	strike_clock = -1.0
 	queued_strike = -1
 	dash_origin = start
-	dash_extent = 112.0
+	dash_extent = distance
+	if boot_rank >= 3:
+		battle.dash_hits.clear()
 	dash_direction = direction
 	dash_travel = DASH_TIME
 	var perk: int = battle.perks.get("step", 0)
-	dash_left = 1.9 / (1.0 + 0.17 * perk)
+	dash_left = (1.5 if boot_rank > 0 else 1.9) / (1.0 + 0.17 * perk)
 	dash_grace = 0.26
 	watcher.dash = DASH_TIME + 0.10
 	combat.add_shot(start, destination, Color("#94b1bf"), 0.13)
@@ -289,7 +297,10 @@ func advance_dash(delta: float) -> void:
 	var fraction := 1.0 - dash_travel / DASH_TIME
 	var swept := 1.0 - pow(1.0 - fraction, 1.72)
 	var wanted := dash_origin + dash_direction * dash_extent * swept
-	battle.player = battle.move_watcher_in_world(battle.player, wanted - battle.player, 12.0)
+	var before: Vector2 = battle.player
+	battle.player = battle.move_watcher_in_world(before, wanted - before, 12.0)
+	if battle.has_method("dash_sweep"):
+		battle.dash_sweep(before, battle.player)
 
 
 func hurt_player(amount: float, attacker: Vector2) -> bool:

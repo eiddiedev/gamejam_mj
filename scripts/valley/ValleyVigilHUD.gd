@@ -153,7 +153,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	oil.get_node("Readout").text = "灯油     %d / 100" % ceili(oil.value)
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
 	var legacy = field.stage.campaign.legacy
-	rank.text = "%s · %d/%d 传承"%[legacy.SKILLS[legacy.primary],legacy.xp,legacy.threshold()] if field.night else ""
+	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
 	feedback.text = notice
 	feedback.visible = not notice.is_empty()
 	note.visible = not action.is_empty()

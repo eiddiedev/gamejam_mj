@@ -96,9 +96,9 @@ func setup_frame_limits() -> void:
 		return
 	manages_frame_limit = true
 	previous_fps = Engine.max_fps
-	set_foreground(get_window().has_focus())
 	get_window().focus_entered.connect(set_foreground.bind(true))
 	get_window().focus_exited.connect(set_foreground.bind(false))
+	set_foreground(get_window().has_focus())
 
 func _exit_tree() -> void:
 	if manages_frame_limit:
@@ -329,10 +329,11 @@ func set_atlas_open(open: bool) -> void:
 	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
 
 func make_hud(fires: Node3D) -> void:
+	# macOS can deliver the activating click before the world resumes on focus_entered.
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud)
 	hud.add_child(location_name)
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Songti SC","Noto Serif CJK SC","Microsoft YaHei","Hiragino Sans GB"])
+	var font := preload("res://heading.tres")
 	location_name.add_theme_font_override("font",font)
 	location_name.add_theme_font_size_override("font_size",26)
 	location_name.add_theme_color_override("font_color",Color("#f3e8cb"))

@@ -245,12 +245,13 @@ func verify_exploration_and_gifts() -> void:
 	field.combat.damage_enemy(foe,10000.)
 	campaign.step(.01)
 	check(is_instance_valid(campaign.training),"Killing an enemy opens permanent training")
-	if campaign.training: campaign.training.choose("blade")
-	check(campaign.legacy.levels.blade==1 and not campaign.modal_open(),"Training changes blade reach")
+	var picked: String = campaign.legacy.lesson_offers()[0]
+	if campaign.training: campaign.training.choose(picked)
+	check(campaign.legacy.strength(picked)==1 and not campaign.modal_open(),"Training immediately grants the selected item")
 	field.hurt_fire(1000.)
 	check(campaign.failed,"Fire extinguished ends the expedition")
 	campaign.retry()
-	check(campaign.chapter==0 and campaign.legacy.levels.blade==1 and campaign.run.oaths.is_empty(),"Death keeps training and clears oaths")
+	check(campaign.chapter==0 and campaign.legacy.strength(picked)==1 and campaign.run.oaths.is_empty(),"Death keeps training and clears oaths")
 	check(not campaign.run.ally and campaign.run.speed_bonus==0.,"A new expedition clears temporary allies")
 
 
@@ -277,7 +278,7 @@ func verify_relics() -> void:
 func verify_jaw_echo() -> void:
 	# Spend any permanent lesson earned from the previous camp's flute.
 	campaign.step(.01)
-	if campaign.training: campaign.training.choose("ring")
+	if campaign.training: campaign.training.choose(campaign.training.order[0])
 	campaign.continue_cycle()
 	campaign.select_site(1)
 	var f = campaign.current
@@ -293,7 +294,7 @@ func verify_jaw_echo() -> void:
 	place(f.manifest.fire)
 	campaign.begin_night()
 	campaign.step(.016)
-	if campaign.training: campaign.training.choose("ring")
+	if campaign.training: campaign.training.choose(campaign.training.order[0])
 	check(not f.ring_jaw(),"Ringing the skull requires reaching the winch")
 	place(f.manifest.sites[0][1])
 	var key := InputEventKey.new()

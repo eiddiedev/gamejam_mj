@@ -40,6 +40,7 @@ func run() -> void:
 	profile = OS.get_cache_dir()+"/vigil-test-%d.save"%Time.get_ticks_usec()
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
 	await load_world()
+	seed_offering("blade")
 	var seed1: int = c.legacy.seed_value
 	stand(c.current.manifest.fire)
 	c.run.bone=80
@@ -119,18 +120,16 @@ func verify_builds() -> void:
 	c.begin_night(true)
 	var f=c.current
 	var origin: Vector2=f.player
-	for key in c.legacy.levels: c.legacy.levels[key]=3
-	c.legacy.primary="blade"
-	c.legacy.secondary="ring"
+	c.legacy.levels = {"blade":3}
 	var foe=f.combat.spawn(3,0)
 	foe.position=origin+Vector2.RIGHT*134.
 	f.aim=Vector2.RIGHT
 	f.combat.slash()
 	var hp: float=foe.health
 	for i in 16: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
-	check(hp>foe.health and f.skill("ring")==1,"Long blade reaches beyond ordinary range; support uses basic form")
-	c.legacy.primary="ring"
-	c.legacy.secondary="blade"
+	check(hp>foe.health,"Long blade reaches beyond ordinary range")
+	c.legacy.levels.ring=3
+	check(f.skill("ring")==3 and f.skill("blade")==3,"All learned weapons work together")
 	for i in 2:
 		f.night_age=2.
 		foe.position=f.ring_tip(i,2.)
@@ -140,7 +139,8 @@ func verify_builds() -> void:
 		var after: float=foe.health
 		f._advance_skills(.016)
 		check(foe.health==after,"Ring contact is debounced per enemy and ring")
-	c.legacy.primary="lamp"
+	c.legacy.levels.lamp=3
+	c.legacy.levels.lamp_brand=3
 	f.four_way=true
 	f.aim=Vector2.RIGHT
 	f.refresh_lights()
@@ -149,7 +149,9 @@ func verify_builds() -> void:
 	foe.position=origin+Vector2.LEFT*100.
 	hp=foe.health
 	f._advance_skills(.5)
-	check(foe.health<hp,"A side or rear lamp can deal damage")
+	check(foe.lamp_brand_left>0.,"A side or rear lamp can ignite a target")
+	f.combat.enemy_sys.step_enemy(foe,.3)
+	check(foe.health<hp,"Lamp burn deals damage over time")
 	f.four_way=false
 	check(f.lamp_fans().size()==1,"Focused lamp switches back to one beam")
 func verify_machines() -> void:
@@ -201,8 +203,8 @@ func verify_north_wall_builds() -> void:
 	c.begin_night(true)
 	var f=c.current
 	for build in ["blade","ring","lamp"]:
-		c.legacy.primary=build
-		c.legacy.secondary="lamp" if build=="blade" else "blade"
+		c.legacy.levels = {build:3}
+		if build=="lamp": c.legacy.levels.lamp_brand=3
 		c.run.oaths.assign(["DUST"] if build=="blade" else ["MARK"] if build=="ring" else ["MIGHT","MARK"])
 		f.combat.clear_enemies()
 		stand(f.manifest.fire)
@@ -252,13 +254,19 @@ func verify_bell() -> void:
 
 func verify_mastery() -> void:
 	var book=c.legacy
-	book.learned=9
+	book.levels.clear()
+	for gear: String in book.Lessons.FORMS:
+		book.levels[gear]=3
+		for technique: String in book.Lessons.SIDES[gear]:
+			book.levels[technique]=3
+	book.learned=45
 	book.pending=0
 	book.xp=book.threshold()-1
-	var previous: int=book.credits
 	book.award("test/full",1)
-	check(book.credits==previous+1 and book.pending==0,"Full mastery awards a run reroll")
-	book.primary="blade"
+	var hand_after: Array = book.lesson_offers()
+	check(book.pending==1 and hand_after.size()==3 and hand_after[0].ends_with("_temper"),"Full mastery still offers combat upgrades")
+	check(book.learn(hand_after[0]),"A veteran can take a permanent refinement")
+	book.last_family="blade"
 	var owned: Array=book.AFFINITY.blade.duplicate()
 	owned.erase("DUST")
 	var hand: Array=book.offers(owned,"","mastery")
@@ -269,10 +277,8 @@ func verify_opening(build: String) -> void:
 	DirAccess.remove_absolute(profile)
 	await reload_world()
 	stand(c.current.manifest.fire)
-	c.open_training(false)
-	c.training.equip(build,true)
-	c.training.close()
-	await process_frame
+	check(c.training == null, "Fresh expedition starts directly at the camp")
+	seed_offering(build)
 	for watch in 3:
 		var f=c.current
 		check(c.begin_night(),"Fresh %s expedition can begin watch %d"%[build,watch+1])
@@ -317,3 +323,9 @@ func verify_supply_seed() -> void:
 	check(c.run.cycle==2 and restored.point==point and restored.watch==2,"Second-cycle salvage restores at the same surveyed point")
 	var first_watch: Dictionary=c.works[c.active].caches[-2]
 	check(first_watch.watch==1 and not first_watch.node.visible,"Previous watch's loose find is hidden")
+
+func seed_offering(id: String) -> void:
+	for test_seed in range(1, 100):
+		c.legacy.seed_value = test_seed
+		if id in c.legacy.lesson_offers(): return
+	check(false, "No fresh expedition offers " + id)

@@ -87,8 +87,6 @@ func setup(valley: Node3D) -> void:
 		restoring = false
 		if legacy.checkpoint.is_empty():
 			Checkpoint.write(self,"day")
-			if DisplayServer.get_name()!="headless":
-				open_training(false)
 		else:
 			Checkpoint.restore(self)
 	if survey:
@@ -206,8 +204,8 @@ func cancel_pointer_charge() -> void:
 func step(delta: float) -> void:
 	if survey:
 		return
-	if legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
-		open_training(true)
+	if current.night and legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
+		open_training()
 	var reading: bool = world.in_overview or modal_open()
 	world.walker.reading_atlas = reading or failed or finished
 	if dawn_left > 0.:
@@ -370,7 +368,7 @@ func _open_settings() -> void:
 	var effects := Atlas.volume_slider(panel,"交互与战斗","sfx",run.sfx_volume,162.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  地图    B  营火配装    V  切换灯束    Enter  提前入夜",Rect2(30,211,580,60),16)
+	Atlas.label(panel,"E  拾取与修缮     G  调查遗迹     Q  添火     F  提灯\nM  地图    V  切换灯束    Enter  提前入夜",Rect2(30,211,580,60),16)
 	Atlas.label(panel,"每夜可耗 25 火势救人一次。再次倒地或火灭，本次远征结束。\n灯油供提灯照敌。余烬养火，骨材修工事。后期部分三级工程两者都用。",Rect2(30,280,580,76),16,Atlas.MUTED)
 	Atlas.button(panel,"继续行程",Rect2(142,382,356,46),_close_settings,true).grab_focus()
 	current.play_cue("fuel")
@@ -417,9 +415,6 @@ func handle(event: InputEvent) -> bool:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return false
 	match event.physical_keycode:
-		KEY_B:
-			if not current.night and current.player.length()<HEARTH_REACH: open_training(false)
-			return true
 		KEY_V:
 			if current.skill("lamp")==3:
 				current.four_way = not current.four_way
@@ -665,12 +660,12 @@ func night_key() -> String:
 func forced_oath() -> String:
 	return "SWORE" if current.manifest.id=="fallen_king" and run.cycle==1 else ""
 
-func open_training(study: bool) -> void:
-	if is_instance_valid(training): return
+func open_training() -> void:
+	if is_instance_valid(training) or not current.night or legacy.pending <= 0: return
 	cancel_pointer_charge()
 	training = preload("res://scripts/valley/VigilTraining.gd").new()
 	world.hud.add_child(training)
-	training.open(self,study)
+	training.open(self)
 
 func retry() -> void:
 	if not failed: return
@@ -678,7 +673,6 @@ func retry() -> void:
 	run.bone = 7
 	run.embers = 9
 	reset_land()
-	if DisplayServer.get_name()!="headless": open_training(legacy.pending>0)
 
 func continue_cycle() -> void:
 	dawn_left = 0.
@@ -772,7 +766,7 @@ func _refresh_hud() -> void:
 		if work_site < 0:
 			if current.player.length() < HEARTH_REACH:
 				if not current.night:
-					action.append("B  营火配装    Enter  提前入夜")
+					action.append("Enter  提前入夜")
 					if not current.teaching_watch(): detail = current.sign_text()
 				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
 					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
