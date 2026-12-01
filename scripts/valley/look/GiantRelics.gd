@@ -653,6 +653,14 @@ func reset_cracked_jars() -> void:
 			for body in node.find_children("*", "CollisionShape3D", true, false):
 				(body as CollisionShape3D).set_deferred("disabled", false)
 
+func reset_all_pois() -> void:
+	for item in pois:
+		item.collected = false
+		var marker: Node3D = item.marker
+		if is_instance_valid(marker):
+			marker.show()
+	reset_cracked_jars()
+
 func poi_markers() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for item in pois:

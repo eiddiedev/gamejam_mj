@@ -409,7 +409,9 @@ func _open_settings() -> void:
 	if legacy.has_manual_save():
 		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
 	Atlas.label(panel,save_hint,Rect2(30,422,580,26),13,Atlas.GOLD)
-	Atlas.button(panel,"继续行程",Rect2(142,492,356,46),_close_settings,true).grab_focus()
+	var restart_btn := Atlas.button(panel,"退出本局重新开始",Rect2(30,492,282,46),restart_run,false,16)
+	restart_btn.tooltip_text = "放弃本局进度并从锈剑营火重新开始（永久本领保留）"
+	Atlas.button(panel,"继续行程",Rect2(328,492,282,46),_close_settings,true,16).grab_focus()
 	current.play_cue("fuel")
 
 const BESTIARY_ROWS := [
@@ -841,6 +843,30 @@ func retry() -> void:
 	run.embers = 9
 	reset_land()
 
+func restart_run() -> void:
+	if is_instance_valid(settings):
+		_close_settings()
+	if is_instance_valid(training):
+		training.queue_free()
+		training = null
+	if is_instance_valid(forge):
+		forge.queue_free()
+		forge = null
+	if is_instance_valid(discoveries.overlay):
+		discoveries.close()
+	dawn_left = 0.0
+	work_site = -1
+	_clear_tracked_material()
+	if next_camp:
+		escort.stop(world.walker)
+	if not failed and not finished:
+		_record_history("重开")
+	run.start_new()
+	run.bone = 7
+	run.embers = 9
+	reset_land()
+	announce("已重新开始本局 · 从锈剑营火出发（永久本领保留）")
+
 func continue_cycle() -> void:
 	dawn_left = 0.
 	if next_camp:
@@ -856,7 +882,12 @@ func reset_land() -> void:
 	pending_cauldron_hp = false
 	run_millstone_stacks = 0
 	if world.giant_relics:
-		world.giant_relics.reset_cracked_jars()
+		world.giant_relics.reset_all_pois()
+		var markers: Array[Dictionary] = world.giant_relics.poi_markers()
+		if is_instance_valid(world.minimap):
+			world.minimap.set_giant_pois(markers)
+		if is_instance_valid(world.trail_guide):
+			world.trail_guide.set_giant_pois(markers)
 	forge_refresh.clear()
 	for item in encounters:
 		item.queue_free()
