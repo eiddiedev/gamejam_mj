@@ -351,7 +351,7 @@ func update_camp_preview(i: int) -> void:
 	if i not in unlocked:
 		line += "　·　曾经到访" if i in explored else "　·　尚未点亮"
 	elif not travel_available:
-		line += "　·　天亮后可前往"
+		line += "　·　白天自由行动时可前往"
 	elif hard and i not in challenges:
 		line += "　·　先在普通难度守住这座营火"
 	elif hard:
@@ -379,7 +379,7 @@ func _position_button(i: int) -> void:
 		x = pin.x - button.size.x - 11.
 	button.position = Vector2(clampf(x,frame.position.x,frame.end.x-button.size.x),clampf(pin.y-button.size.y*.5,frame.position.y,frame.end.y-button.size.y))
 	button.disabled = campaign_map and (not travel_available or i not in unlocked or (challenge_button.button_pressed and i not in challenges))
-	button.tooltip_text = "天亮后可前往" if not travel_available else (("曾到访 · 本次远征尚未点亮" if i in explored else "沿主路守成后点亮") if button.disabled else ("前往营火" if campaign_map else "标记路线"))
+	button.tooltip_text = "白天自由行动时可前往" if not travel_available else (("曾到访 · 本次远征尚未点亮" if i in explored else "沿主路守成后点亮") if button.disabled else ("前往营火" if campaign_map else "标记路线"))
 	if campaign_map and travel_available and i in unlocked and challenge_button.button_pressed:
 		button.tooltip_text = "前往营火，按 Enter 挑战困难守夜" if i in challenges else "先在普通难度守住这座营火"
 	button.add_theme_color_override("font_disabled_color", Color("#c5c0b4") if i in explored else Color("#928e84"))
