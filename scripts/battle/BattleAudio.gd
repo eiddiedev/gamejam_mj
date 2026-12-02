@@ -7,6 +7,8 @@ const DRONE_SECONDS := 8.0
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
 	"skip_hint": -13.0,
+	"dash": -7.0,
+	"level_up": -4.5,
 	"hammer": -6.5,
 	"bowstring": -10.0,
 	"swish": -12.0,

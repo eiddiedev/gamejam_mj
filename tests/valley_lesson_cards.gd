@@ -11,7 +11,7 @@ func check(ok: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
-func click(button: Button) -> void:
+func mouse(button: Button, pressed: bool) -> void:
 	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
 	var motion := InputEventMouseMotion.new()
 	motion.position = point
@@ -22,11 +22,12 @@ func click(button: Button) -> void:
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.position = point
 	event.global_position = point
-	event.pressed = true
+	event.pressed = pressed
 	root.push_input(event, true)
-	event = event.duplicate()
-	event.pressed = false
-	root.push_input(event, true)
+
+func click(button: Button) -> void:
+	mouse(button, true)
+	mouse(button, false)
 
 func send_key(key: Key) -> void:
 	var event := InputEventKey.new()
@@ -93,6 +94,13 @@ func run() -> void:
 	check(c.training==null,"No daytime equipment selection")
 	check(c.begin_night(true),"Begin watch")
 	var f=c.current
+	if DisplayServer.get_name() == "headless":
+		c.audio.setup()
+	send_key(KEY_SHIFT)
+	check(c.audio.resolve_stream("dash") != null and c.audio.last_played_ms.has("dash"), "A successful nighttime dash sounds")
+	c.audio.last_played_ms.erase("dash")
+	send_key(KEY_SHIFT)
+	check(not c.audio.last_played_ms.has("dash"), "A dash on cooldown stays silent")
 	for i in 3:
 		f.spawner.release(f.spawner.schedule[i][0], f.scheduled_spawn)
 		f.combat.damage_enemy(f.combat.enemies.back(),1000.)
@@ -104,6 +112,7 @@ func run() -> void:
 		DirAccess.remove_absolute(profile)
 		quit(1)
 		return
+	check(c.audio.resolve_stream("level_up") != null and c.audio.last_played_ms.has("level_up"), "Opening the draft sounds its own cue")
 	var age: float = f.night_age
 	c.step(1.)
 	check(is_equal_approx(age,f.night_age),"Selection pauses the watch")
@@ -119,6 +128,13 @@ func run() -> void:
 					var covered := face.base_font.has_char(cp) or face.fallbacks.any(func(font: Font): return font.has_char(cp))
 					check(covered,"Missing bundled glyph "+ch)
 	var chosen: String=menu.order[1]
+	click(buttons[1])
+	check(c.training == menu and c.legacy.pending == 1, "Combat clicks cannot spend an upgrade when cards first appear")
+	mouse(buttons[1], true)
+	while Time.get_ticks_msec() <= menu.accept_click_at:
+		await process_frame
+	mouse(buttons[1], false)
+	check(c.training == menu and c.legacy.pending == 1, "Releasing a guarded press after the delay cannot choose a card")
 	world.set_foreground(false)
 	click(buttons[1])
 	check(c.training==null and c.legacy.strength(chosen)==1,"First activating click learns the pictured effect")

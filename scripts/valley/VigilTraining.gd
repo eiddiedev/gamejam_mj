@@ -3,6 +3,10 @@ extends ColorRect
 const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
+const CLICK_GUARD_MS := 450
+
+var accept_click_at := 0
+var fresh_press := false
 var campaign
 var panel: Panel
 var order: Array[String] = []
@@ -15,6 +19,9 @@ func open(owner_campaign) -> void:
 	refresh()
 
 func refresh() -> void:
+	accept_click_at = Time.get_ticks_msec() + CLICK_GUARD_MS
+	fresh_press = false
+	campaign.current.play_cue("level_up")
 	if panel:
 		remove_child(panel)
 		panel.queue_free()
@@ -74,7 +81,17 @@ func choose(id: String) -> void:
 		queue_free()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			fresh_press = Time.get_ticks_msec() >= accept_click_at
+		if not fresh_press:
+			get_viewport().set_input_as_handled()
+		if not event.pressed:
+			fresh_press = false
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var index: int = event.physical_keycode - KEY_1
 	if index >= 0 and index < order.size():
