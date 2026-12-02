@@ -524,7 +524,7 @@ func _open_loadout() -> void:
 		_open_settings(),true).grab_focus()
 
 const BESTIARY_ROWS := [
-	["夜行爬尸 · 流亡残兵", "百年前随北方巨王南下却冻饿而死的流亡兵卒残骸，死后仍本能扑向温暖营火。\n【破法】先修西路骨围栏聚怪，再以长剑横扫或巡火环清理。"],
+	["夜行爬尸 · 流亡残兵", "三百年前随北方巨王南下却冻饿而死的流亡兵卒残骸，死后仍本能扑向温暖营火。\n【破法】先修西路骨围栏聚怪，再以长剑横扫或巡火环清理。"],
 	["影潜者 · 溺亡斥候", "沉入护城河与运河浓雾的斥候残影，在暗处免疫弩矢与剑锋。\n【破法】点亮桥口火盆或举提灯照出真身，配「破暗印记」瞬杀。"],
 	["噬火蛾 · 焦油黑蛾", "吸食巨王腐烂焦油与炭窑黑烟异化的夜蛾，越过围栏直扑火盆与提灯。\n【破法】绕到侧翼举灯引偏其扑击路线，俯冲前挥剑斩落。"],
 	["掘骨巨尸 · 亲卫重盾", "巨王亲卫残甲重盾兵，正面护甲极厚、拆路障极快。\n【破法】当年守军用铁链绊倒后重创其背——绕背出剑可穿甲并增伤 35%。"],
@@ -547,7 +547,7 @@ func _open_bestiary() -> void:
 	var panel := Atlas.panel(curtain,Rect2(0,0,680,540),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel,"怪物志 · 永夜残怨录",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
-	Atlas.label(panel,"百年前原初陨王陨落南谷，追随其南迁的十五米巨裔部族化作未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
+	Atlas.label(panel,"三百年前原初陨王陨落南谷，追随其南迁的十五米巨裔部族化作未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(30,98)
 	scroll.size = Vector2(620,362)
@@ -929,7 +929,7 @@ func _receive_oath(id: String) -> void:
 		finished = true
 		_record_history("凯旋")
 		Checkpoint.write(self,"finished")
-		announce("长墙破晓，万家灯火重燃 · 按 Enter 开启下一轮永夜巡守")
+		announce("北墙主烽火重燃，已向西路亮灯回应 · 按 Enter 开启下一轮永夜巡守")
 		return
 	chapter += 1
 	night_number = 1

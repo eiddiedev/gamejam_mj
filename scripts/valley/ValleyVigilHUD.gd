@@ -102,10 +102,10 @@ func _ready() -> void:
 	local_callout.hide()
 	prologue_plate = plate(Control.PRESET_CENTER_TOP, Rect2(-330, 184, 660, 122))
 	prologue_plate.hide()
-	prologue_title = Atlas.label(prologue_plate, "序章 · 南谷接灯", Rect2(22, 10, 616, 26), 17, GOLD, true)
+	prologue_title = Atlas.label(prologue_plate, "THE LONG WATCH · 西路接火", Rect2(22, 10, 616, 26), 17, GOLD, true)
 	prologue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prologue_body = Atlas.label(prologue_plate,
-		"百年前，百米原初陨王率北境巨裔逃离冰封死地，倒在南岸重链与断剑之下。\n百年后，黑曜长墙崩裂，未能归乡的寒潮残怨再度循河谷南扑。\n今夜，你拾起失踪队长的黄铜提灯自南谷北上——护住每一座石堡烽火，直到黎明。",
+		"巨人战争结束三百年后，长夜逼近北方山口，河谷里的烽火一座接一座熄灭。\n父亲守了西路很多年——往常每晚他点起烽火，山脊上的北墙就会亮灯回应。\n今夜你接替父亲点起烽火，北墙却一片漆黑。提灯北上重燃八座烽台，直到北墙再度回应。",
 		Rect2(22, 40, 616, 74), 14, PAPER)
 	prologue_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
@@ -258,12 +258,12 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 		if epilogue_mode != target_mode:
 			epilogue_mode = target_mode
 			if camp.finished:
-				epilogue_title.text = "破晓终局 · 万家灯火重燃"
-				epilogue_body.text = "极北黑曜长墙的第一缕晨光刺穿寒雾，原初陨王与流亡巨裔百年的执念终随风雪消散。\n身后的双像高桥、水门环堡与南岸运河城邦次第亮起炊烟与晨钟——前任队长未竟的北上巡路，终于在你手中走完。提灯不熄，守望不止。"
+				epilogue_title.text = "破晓终局 · 北墙亮灯回应"
+				epilogue_body.text = "极北山脊上的北墙主烽火终于再度冲破寒雾，向南谷西路遥遥亮起回应的火光，三百年的亡者执念随晨风消散。\n双像高桥、水门环堡与南岸运河城邦次第燃起炊烟——父亲守望多年的那束北墙回光，终于由你亲手点亮。"
 				epilogue_btn.text = "开启下一轮永夜巡守（Enter）"
 			else:
-				epilogue_title.text = "营火暂熄 · 后继者接灯"
-				epilogue_body.text = "风雪掩埋了哨所最后的余温，但你刻在石堡与提灯上的剑路并未失传。\n后继守夜人已在南谷十字路口拾起你留下的黄铜提灯与全部传承本领，准备再度向北启程。"
+				epilogue_title.text = "烽火暂熄 · 后继者接灯"
+				epilogue_body.text = "寒雾吞没了这座烽台最后的余温，但父辈与你刻在石堡与提灯上的剑路并未断绝。\n后继守夜人已在西路十字路口拾起那盏黄铜提灯与全部传承本领，再度向北墙启程。"
 				epilogue_btn.text = "后继者接灯重发（Enter）"
 		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  已习得永久本领 %d 项" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
