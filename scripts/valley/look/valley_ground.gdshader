@@ -164,11 +164,15 @@ void fragment() {
 	vec3 hearth_soil = mix(vec3(.122,.085,.052), vec3(.285,.216,.116),smoothstep(.28,.64,bed.r*.61+exposure.b*.39));
 	ALBEDO = mix(field,hearth_soil*(.80+.50*clamp(dot(silt,vec3(.26,.56,.18)),0.,1.)),scuff*.80);
 	ALBEDO = tread_material(ALBEDO,p,survey,road,verge,bed,exposure,silt,marsh,sandstone_cover,snow,damp);
-	float road_wet = clamp(marsh*.89+damp*.44+snow*.69,0.,1.);
-	ROUGHNESS = mix(mix(.99,.82,glossy),mix(.97,.79,road_wet),road);
-	SPECULAR = mix(.065+glossy*.075,.064+road_wet*.092,road);
+	// A thin water film gathers in low patches. Keep dry gravel, rock
+	// faces and powder snow matte so only wet soil takes a grazing glint.
+	float film = smoothstep(.20,.84, max(glossy, marsh*.72) + (bed.g-.5)*.24);
+	film *= (1.-snow) * (1.-.75*scarp);
+	ALBEDO *= 1. - .12*film;
+	ROUGHNESS = mix(.95 - .04*road, .44, film);
+	SPECULAR = mix(.13, .42, film);
 
-	vec2 grit = (detail.rg * 2.0 - 1.0) * mix(.16,.065,snow) * (1.-.67*road);
+	vec2 grit = (detail.rg * 2.0 - 1.0) * mix(.19,.065,snow) * (1.-.62*road) * (1.-.30*film);
 	vec3 tangent = normalize(vec3(1.,0.,0.) - n*n.x + vec3(.0001));
 	vec3 bitangent = normalize(cross(tangent,n));
 	vec3 bumped = normalize(n + tangent*grit.x + bitangent*grit.y);

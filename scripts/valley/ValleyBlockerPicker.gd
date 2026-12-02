@@ -2,7 +2,9 @@ extends RefCounted
 
 ## Select scenery whose actual rendered triangles cross the watcher's view rays.
 ## MultiMesh selections are individual planted instances, not whole map cells.
+const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const SPRAYS := preload("res://scripts/valley/look/field/crown_sprays.gdshader")
+const BUILT_TRIANGLES := &"vigil_blocker_triangles"
 const FAR_TREES := preload("res://scripts/valley/look/distant_canopy.gdshader")
 # A 1.73 m standing capsule needs a little clearance below solid scenery.
 const STANDING_HEADROOM := 1.80
@@ -18,6 +20,54 @@ const BODY_SAMPLES := [
 var _bvh: Dictionary = {}
 var _leaf_uv: Dictionary = {}
 var _alpha_images: Dictionary = {}
+# Only the baked scenery batches are immutable. Runtime/edited batches keep the
+# live transform path. Godot does not signal individual 3D instance writes.
+class StaticBatch:
+	const CELL := 6.0
+	var resource: MultiMesh
+	var mesh: Mesh
+	var valid := true
+	var placement: Transform3D
+	var lod_center: Vector3
+	var transforms: Array[Transform3D] = []
+	var buffer: PackedFloat32Array
+	var cells := {}
+
+	func _init(geom: MultiMeshInstance3D) -> void:
+		resource = geom.multimesh
+		resource.changed.connect(invalidate,CONNECT_ONE_SHOT)
+		mesh = resource.mesh
+		mesh.changed.connect(invalidate,CONNECT_ONE_SHOT)
+		placement = geom.global_transform
+		lod_center = geom.get_aabb().get_center()
+		var mesh_box := mesh.get_aabb()
+		for i in resource.instance_count:
+			var xf := placement * resource.get_instance_transform(i)
+			transforms.append(xf)
+			var box := xf * mesh_box
+			var lo := Vector2i(floori(box.position.x / CELL), floori(box.position.z / CELL))
+			var hi := Vector2i(floori(box.end.x / CELL), floori(box.end.z / CELL))
+			for z in range(lo.y, hi.y + 1):
+				for x in range(lo.x, hi.x + 1):
+					var cell := Vector2i(x,z)
+					if not cells.has(cell): cells[cell] = []
+					cells[cell].append(i)
+		# Reading instance transforms above has already populated the renderer's
+		# CPU cache. Bulk comparison also catches unsignalled per-instance edits.
+		buffer = resource.buffer
+
+	func invalidate() -> void:
+		valid = false
+
+	func candidates(bounds: AABB) -> Array:
+		var found := {}
+		for z in range(floori(bounds.position.z / CELL), floori(bounds.end.z / CELL) + 1):
+			for x in range(floori(bounds.position.x / CELL), floori(bounds.end.x / CELL) + 1):
+				for i: int in cells.get(Vector2i(x,z), []):
+					found[i] = true
+		return found.keys()
+
+var _static_batches: Dictionary[int, StaticBatch] = {}
 var _terrain: Node
 
 func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, ignored_layer_mask: int, fixture := Vector3.INF) -> Dictionary:
@@ -62,10 +112,19 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 		if geom.has_meta("occlusion_opaque"):
 			continue
 		var world_xf := geom.global_transform
-		var local_bounds := geom.custom_aabb if geom.custom_aabb.has_volume() else geom.get_aabb()
-		var lod_distance := camera_center.distance_to(world_xf*local_bounds.get_center())
-		if lod_distance < geom.visibility_range_begin or (geom.visibility_range_end > 0. and lod_distance > geom.visibility_range_end):
-			continue
+		var index: StaticBatch = _static_batches.get(id)
+		if index and (not index.valid or geom.multimesh != index.resource or index.resource.mesh != index.mesh or
+				index.resource.instance_count != index.transforms.size() or world_xf != index.placement or index.resource.buffer != index.buffer):
+			_static_batches.erase(id)
+			index = null
+		if geom.visibility_range_begin > 0. or geom.visibility_range_end > 0.:
+			var center: Vector3
+			if geom.custom_aabb.has_volume(): center = geom.custom_aabb.get_center()
+			elif index: center = index.lod_center
+			else: center = geom.get_aabb().get_center()
+			var lod_distance := camera_center.distance_to(world_xf * center)
+			if lod_distance < geom.visibility_range_begin or (geom.visibility_range_end > 0. and lod_distance > geom.visibility_range_end):
+				continue
 		var mesh: Mesh
 		var batch: MultiMesh
 		if geom is MultiMeshInstance3D:
@@ -100,8 +159,12 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 			instance_count = batch.instance_count if batch.visible_instance_count < 0 else batch.visible_instance_count
 		var hits: Array[int] = []
 		var mesh_box := mesh.get_aabb()
-		for i in instance_count:
-			var xf := world_xf*batch.get_instance_transform(i) if batch else world_xf
+		var nearby := index.candidates(bounds.grow(.91)) if index else range(instance_count)
+		for i: int in nearby:
+			if i >= instance_count: continue
+			var xf := world_xf
+			if index: xf = index.transforms[i]
+			elif batch: xf *= batch.get_instance_transform(i)
 			var box := (xf*mesh_box).grow(.01)
 			var check_fixture := fixture.is_finite() and (geom.has_meta("foliage_crown") or leaf_texture != null)
 			if not box.grow(.88).intersects_segment(center_ray_start,center_ray_end) and not (check_fixture and box.grow(.4).intersects_segment(starts[-2],ends[-2])):
@@ -117,6 +180,7 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 					hits.append(i if batch else -1)
 					break
 		if not hits.is_empty():
+			if index: hits.sort()
 			selected[geom] = hits
 	return selected
 
@@ -125,41 +189,60 @@ func _can_stand_under(mesh: Mesh, bounds: AABB, xf: Transform3D, inv: Transform3
 	var to := Vector3(feet.x,bounds.end.y+.02,feet.z)
 	if to.y < feet.y+STANDING_HEADROOM or not bounds.intersects_segment(from,to):
 		return false
-	var triangles := _mesh_tree(mesh)
+	var triangles := triangles_for(mesh)
 	if not triangles:
 		return false
 	var hit := triangles.intersect_segment(inv*from,inv*to)
 	return not hit.is_empty() and (xf*hit.position).y >= feet.y+STANDING_HEADROOM
 
-# Prepare the expensive woodland leaves and landmark stone in the loading phase.
-# Other scenery and anything spawned later build their BVH on first encounter.
-func prepare(stage: Node3D) -> void:
-	var prepared := {}
-	for region in ["RiverAndCrossings","ValleyLandmarks/RootKeep","ValleyLandmarks/ValleyEcology/WoodlandEdgesAndRockShelf"]:
+# Prepare the baked blocker meshes, including understory rocks and planted
+# ground cover, and the generated relics already attached before camera setup.
+func prepare(stage: Node3D, budget: BuildBudget = null) -> void:
+	for region in ["RiverAndCrossings", "ValleyLandmarks/RootKeep", "ValleyLandmarks/ValleyEcology", "ValleyLandmarks/GiantRelics", "ValleyLandmarks/CampHearths"]:
 		var root := stage.get_node_or_null(region)
 		if not root: continue
+		# Keep a run of MultiMesh buffer/mesh reads in one renderer sync.
+		var batch_count := 0
 		for geom: GeometryInstance3D in root.find_children("*","GeometryInstance3D",true,false):
-			if geom.visibility_range_begin > 0. or geom.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			if budget and batch_count % 64 == 0: await budget.checkpoint()
+			batch_count += 1
+			if geom.has_meta("occlusion_opaque") or geom.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				continue
 			var mesh: Mesh
 			if geom is MeshInstance3D: mesh = geom.mesh
 			elif geom is MultiMeshInstance3D and geom.multimesh: mesh = geom.multimesh.mesh
-			if not mesh or prepared.has(mesh): continue
-			prepared[mesh] = true
-			var material := geom.material_override as ShaderMaterial
+			if not mesh: continue
+			var material := geom.material_override
 			if not material and mesh.get_surface_count() == 1:
-				material = (geom.get_active_material(0) if geom is MeshInstance3D else mesh.surface_get_material(0)) as ShaderMaterial
-			if not material or not material.shader: continue
-			var basename := material.shader.resource_path.get_file()
-			if basename not in ["crown_sprays.gdshader","woodland_branch.gdshader","cut_stone.gdshader","etched_masonry.gdshader","ink_oak.gdshader","outcrops.gdshader"]:
-				continue
-			var tri := _mesh_tree(mesh)
-			if tri and material.shader == SPRAYS:
-				_alpha_coords(mesh,tri)
-				var texture: Texture2D = material.get_shader_parameter("leaf_map")
-				if texture: _alpha_image(texture)
+				material = geom.get_active_material(0) if geom is MeshInstance3D else mesh.surface_get_material(0)
+			if material is ShaderMaterial and material.shader == FAR_TREES: continue
+			if material is BaseMaterial3D and material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA: continue
+			if geom is MultiMeshInstance3D and geom.multimesh.resource_path.begins_with("res://scenes/valley/groundwork/"):
+				var id := geom.get_instance_id()
+				_static_batches[id] = StaticBatch.new(geom)
+			var triangles := triangles_for(mesh)
+			var texture: Texture2D
+			if material is ShaderMaterial and material.shader == SPRAYS:
+				texture = material.get_shader_parameter("leaf_map")
+			elif material is BaseMaterial3D and material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+				texture = material.albedo_texture
+			if triangles and texture:
+				_alpha_coords(mesh,triangles)
+				_alpha_image(texture)
 
-func _mesh_tree(mesh: Mesh) -> TriangleMesh:
+# Combat parts are unindexed triangle lists. Use the very same vertices the
+# builder uploads, while they are still on the CPU.
+func prepare_faces(mesh: Mesh, faces: PackedVector3Array) -> void:
+	if mesh.has_meta(BUILT_TRIANGLES): return
+	var triangles := TriangleMesh.new()
+	if triangles.create_from_faces(faces):
+		# Keep generated parts and their trees under the same lifetime when
+		# switching camps. Editing the mesh invalidates its prepared tree.
+		mesh.set_meta(BUILT_TRIANGLES,triangles)
+		mesh.changed.connect(mesh.remove_meta.bind(BUILT_TRIANGLES),CONNECT_ONE_SHOT)
+
+func triangles_for(mesh: Mesh) -> TriangleMesh:
+	if mesh.has_meta(BUILT_TRIANGLES): return mesh.get_meta(BUILT_TRIANGLES)
 	if not _bvh.has(mesh):
 		_bvh[mesh] = mesh.generate_triangle_mesh()
 		mesh.changed.connect(_mesh_changed.bind(mesh.get_instance_id()),CONNECT_ONE_SHOT)
@@ -195,7 +278,7 @@ func _alpha_image(texture: Texture2D) -> Image:
 	return _alpha_images[texture]
 
 func _hits_mesh(mesh: Mesh, start: Vector3, end: Vector3, mask: Texture2D, threshold: float) -> bool:
-	var tri := _mesh_tree(mesh)
+	var tri := triangles_for(mesh)
 	if not tri:
 		return false
 	var hit := tri.intersect_segment(start,end)

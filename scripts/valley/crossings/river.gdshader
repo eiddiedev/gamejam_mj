@@ -130,13 +130,15 @@ void fragment() {
 	color = mix(color,skylight.rgb,crests*.32 + fine*.18);
 	color *= 1.-clamp(troughs*.29,0.,.32);
 	color = mix(color,foam.rgb,clamp(bank_line*.53 + ripples*.93,0.,.95));
-	ALBEDO = color;
+	ALBEDO = color * (1. - .11*deep);
 	EMISSION = skylight.rgb * min(ripples,1.)*.052;
-	vec2 slope = swell.xy;
+	// Broader unresolved waves at atlas scale suppress subpixel specular shimmer.
+	vec2 slope = swell.xy * mix(2.1, .7, distant);
 	vec3 n = normalize(vec3(slope.x+ripple_normal.x*.20,1.,slope.y+ripple_normal.y*.20));
 	NORMAL = normalize(mat3(VIEW_MATRIX)*n);
-	ROUGHNESS = mix(.33,.45,1.-deep);
-	SPECULAR = .53;
+	float smooth_water = deep * (.72 + .28*light_patch);
+	ROUGHNESS = mix(.40, .235, smooth_water) + distant*.12;
+	SPECULAR = mix(.56, .68, deep);
 	// Gravel and the submerged portion of a boot stay visible at the ford.
 	float opacity = mix(.34,.89,smoothstep(.0,.94,submerged));
 	opacity = mix(opacity,.91,clamp(ripples*.95 + troughs*.40 + bank_line*.39,0.,1.));

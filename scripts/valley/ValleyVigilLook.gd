@@ -1,10 +1,7 @@
 extends Node3D
 
 const Figures := preload("res://scripts/model/CombatPuppets.gd")
-const Flame := preload("res://scripts/valley/look/ember_fire.gdshader")
-const Day := Color("#d3d1b6")
-const Moon := Color("#7891be")
-const Haze := Color("#8d9c9a")
+const Look := preload("res://scripts/valley/ValleyLook.gd")
 var valley: Node3D
 var field: Node2D
 const Impact := preload("res://scripts/model/BattleImpact.gd")
@@ -20,40 +17,37 @@ var writing_strokes := false
 var stars := 0.0
 var effect_mesh: MeshInstance3D
 var traces := StandardMaterial3D.new()
-var base_environment: Environment
 var primary: DirectionalLight3D
 var fill: DirectionalLight3D
 var squall: CPUParticles3D
-var flake := StandardMaterial3D.new()
+var lantern_sparks: CPUParticles3D
+var hearth_embers: CPUParticles3D
 var weather_kind := -1
-var last_stars := -1.0
-var last_daylight_biome := -1
 var echo_surfaces: Array[Node] = []
 var echo_drawn := false
-var last_mist := -1.
-var last_soft_ahead := -1.
 
 func setup(world: Node3D) -> void:
 	valley = world
 	camera = world.camera
-	var scene_light: WorldEnvironment = world.get_node("Daylight/ValleyAtmosphere")
-	scene_light.environment = scene_light.environment.duplicate()
-	base_environment = scene_light.environment
-	primary = world.get_node("Daylight/ValleyMoonlight")
-	fill = world.get_node("Daylight/WesternSkyBounce")
+	primary = world.field_look.key
+	fill = world.field_look.bounce
 	torch = SpotLight3D.new()
 	torch.light_color = Color("#ffbc73")
-	torch.light_energy = 4.40
+	torch.light_energy = 5.4
+	torch.spot_attenuation = 1.15
+	torch.light_specular = .78
 	torch.spot_angle = 47.
-	torch.spot_angle_attenuation = .73
+	torch.spot_angle_attenuation = .91
 	torch.spot_range = 5.4
 	torch.shadow_enabled = true
-	torch.shadow_bias = .13
+	torch.shadow_bias = .12
+	torch.shadow_blur = 1.28
 	add_child(torch)
 	torch.hide()
 	lamp_camp = OmniLight3D.new()
 	lamp_camp.light_color = torch.light_color
-	lamp_camp.light_energy = 2.8
+	lamp_camp.omni_attenuation = 1.23
+	lamp_camp.light_specular = .76
 	lamp_camp.hide()
 	add_child(lamp_camp)
 	for i in 3:
@@ -62,10 +56,11 @@ func setup(world: Node3D) -> void:
 		side.shadow_enabled = false
 		side_lamps.append(side)
 	hearth = OmniLight3D.new()
-	hearth.light_color = Color("#ff994c")
-	hearth.omni_range = 8.5
+	hearth.light_color = Color("#ff9b53")
+	hearth.omni_range = 9.6
 	hearth.light_energy = 6.6
-	hearth.omni_attenuation = 1.06
+	hearth.omni_attenuation = 1.28
+	hearth.shadow_blur = 1.38
 	hearth.shadow_enabled = true
 	hearth.shadow_bias = .10
 	add_child(hearth)
@@ -80,28 +75,27 @@ func setup(world: Node3D) -> void:
 	effect_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	effect_mesh.set_meta("occlusion_opaque",true)
 	add_child(effect_mesh)
-	squall = CPUParticles3D.new()
-	squall.name = "Weather above the lanes"
-	squall.emitting = false
-	squall.amount = 140
-	squall.lifetime = 4.
-	squall.local_coords = false
+	squall = Look.flecks("LaneWeather", 140, 4., Vector2(.09,.085))
 	squall.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	squall.emission_box_extents = Vector3(13,1,13)
-	squall.direction = Vector3(.8,-.4,.15)
-	squall.spread = 28.
-	squall.scale_amount_min = .44
-	squall.scale_amount_max = 1.12
-	squall.gravity = Vector3(.19,-.22,.10)
-	var flecks := QuadMesh.new()
-	flecks.size = Vector2(.067,.05)
-	flake.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flake.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	flake.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flecks.material = flake
-	squall.mesh = flecks
-	squall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(squall)
+	hearth_embers = Look.flecks("HearthEmbers", 24, 2.3, Vector2(.066,.096))
+	hearth_embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	hearth_embers.emission_sphere_radius = .32
+	hearth_embers.spread = 19.
+	hearth_embers.direction = Vector3.UP
+	hearth_embers.initial_velocity_min = .65
+	hearth_embers.initial_velocity_max = 1.45
+	hearth_embers.gravity = Vector3(.18,.22,-.08)
+	hearth_embers.color = Color(2.2,.77,.22,.92)
+	add_child(hearth_embers)
+	lantern_sparks = Look.flecks("LanternSparks", 7, .95, Vector2(.038,.058))
+	lantern_sparks.direction = Vector3.UP
+	lantern_sparks.spread = 24.
+	lantern_sparks.initial_velocity_min = .34
+	lantern_sparks.initial_velocity_max = .68
+	lantern_sparks.gravity = Vector3(.10,.12,0.)
+	add_child(lantern_sparks)
 
 func bind(attached: Node2D) -> void:
 	if figures:
@@ -120,11 +114,13 @@ func bind(attached: Node2D) -> void:
 			echo_surfaces.append_array(king.get_node(part_name).find_children("*","MeshInstance3D",true,false))
 	figures = Figures.new()
 	add_child(figures)
+	figures.prepare_blocker_faces = valley.occlusion_view.picker.prepare_faces
 	figures.setup(self,field,false)
 	valley.walker.figure.equip_sword(figures)
 	impact = Impact.new()
 	add_child(impact)
 	impact.setup(self,field.combat,field.audio_sys)
+	valley.occlusion_view.picker.triangles_for(impact.fragments[0].body.mesh)
 	impact.hide()
 	figures.hide()
 
@@ -143,40 +139,51 @@ func step(delta: float) -> void:
 	stars = move_toward(stars,float(field.night),delta/2.8)
 	var flash: float = field.weather_left
 	var is_night: bool = field.night
-	var daylight_biome: int = clampi(valley.nearest,0,3)
+	var biome: int = field.biome if is_night else valley.nearest
 	var mist: float = field.mist_strength()*stars
-	var soft_ahead: float = 0.0044 if (not is_night and valley.campaign != null and not valley.campaign.survey and daylight_biome > field.biome) else 0.0
-	if stars != last_stars or daylight_biome != last_daylight_biome or mist != last_mist or soft_ahead != last_soft_ahead:
-		last_stars = stars
-		last_daylight_biome = daylight_biome
-		last_mist = mist
-		last_soft_ahead = soft_ahead
-		var palette: Color = [Color("#dee5a0"),Color("#ffe0a9"),Color("#e6e2af"),Color("#e1edfa")][daylight_biome]
-		base_environment.ambient_light_color = Day.lerp(Moon,stars)
-		base_environment.ambient_light_energy = lerpf(.73,.29,stars)
-		base_environment.fog_light_color = (Color("#a8c2cf") if soft_ahead > 0.0 else Haze).lerp(Color("#293955"),stars)
-		base_environment.fog_density = lerpf(.0014,.0052,stars) + .007*mist + soft_ahead
-		primary.light_color = palette.lerp(Color("#94b5e2"),stars)
-		primary.light_energy = lerpf(1.73,.23,stars)
-		fill.light_energy = lerpf(.44,.057,stars)
+	var unexplored: bool = not is_night and not valley.campaign.survey and biome > field.biome
+	var feet: Vector3 = valley.walker.render_feet()
+	valley.field_look.update_field(feet, biome, stars, mist, unexplored, delta)
+	var detailed: bool = valley.field_look.detailed
+	var flicker: float = 1. + .075*sin(field.clock*7.7) + .035*sin(field.clock*16.9)
 	hearth.visible = stars>.07 and field.fire_hp>0. and not valley.campaign.next_camp
+	hearth_embers.visible = hearth.visible and detailed
+	hearth_embers.emitting = hearth_embers.visible
 	if hearth.visible:
 		hearth.global_position = field.floor_at(Vector2.ZERO,1.25)
-		hearth.light_energy = 5.1*(.20+.80*field.fire_hp/100.)*stars*(1.+.10*sin(field.clock*13.)+.042*sin(field.clock*23.))
-	var feet: Vector3 = valley.walker.render_feet()
+		hearth.shadow_enabled = detailed
+		hearth.light_energy = 6.8*(.20+.80*field.fire_hp/100.)*stars*flicker
+		hearth_embers.global_position = hearth.global_position + Vector3.UP*.28
 	var weather: int = field.biome if is_night and (field.biome==3 or field.biome==1 and flash>0.) else -1
 	if weather >= 0:
-		squall.global_position = feet+Vector3.UP*5.
-	if weather != weather_kind:
+		squall.global_position = feet + Vector3.UP * (2.4 if weather==1 else 5.)
+	var count := 140 if detailed else 48
+	if weather != weather_kind or squall.amount != count:
 		weather_kind = weather
-		squall.emitting = weather >= 0
-		squall.initial_velocity_min = 3.2 if weather==1 else .85
-		squall.initial_velocity_max = 6.3 if weather==1 else 2.0
-		flake.albedo_color = Color("#c4a47778") if weather==1 else Color("#d0e8fba3")
+		squall.amount = count
+		squall.visible = weather >= 0
+		squall.emitting = squall.visible
+		var sand := weather == 1
+		squall.direction = Vector3(.94,-.10,.25) if sand else Vector3(.32,-1.,.18)
+		squall.spread = 16. if sand else 36.
+		squall.gravity = Vector3(.36,-.13,.08) if sand else Vector3(.09,-.31,.05)
+		squall.initial_velocity_min = 2.8 if sand else .68
+		squall.initial_velocity_max = 5.4 if sand else 1.6
+		squall.color = Color("#cba87d80") if sand else Color("#cfdef2c2")
+		var quad := squall.mesh as QuadMesh
+		quad.size = Vector2(.19,.052) if sand else Vector2(.095,.085)
 	var lantern_lit: bool = is_night and field.lantern_on and field.oil>0.
 	var icy: bool = field.skill("lamp_frost") > 0
 	var fiery: bool = field.skill("lamp_brand") > 0
 	var tint := Color("#e5b3a6") if icy and fiery else (Color("#a5d9dc") if icy else (Color("#ff995b") if fiery else Color("#ffbc73")))
+	var lamp_pulse: float = 1. + .036*sin(field.clock*8.1) + .019*sin(field.clock*15.7)
+	torch.light_energy = 5.4*lamp_pulse
+	lamp_camp.light_energy = 3.7*lamp_pulse
+	lantern_sparks.visible = lantern_lit and detailed
+	lantern_sparks.emitting = lantern_sparks.visible
+	if lantern_sparks.visible:
+		lantern_sparks.global_position = feet + Vector3(field.aim.x*.39,1.26,field.aim.y*.39)
+		lantern_sparks.color = tint
 	torch.light_color = tint
 	lamp_camp.light_color = tint
 	var lantern_rule := OathDatabase.lantern_modifiers(field.run.oaths,field.still)
@@ -201,7 +208,7 @@ func step(delta: float) -> void:
 			var direction: Vector2 = field.aim.rotated(fans[i+1])
 			light.global_position = feet+Vector3.UP*1.2
 			light.spot_range = torch.spot_range
-			light.light_energy = 2.8
+			light.light_energy = 2.8*lamp_pulse
 			light.light_color = tint
 			light.look_at(feet+Vector3(direction.x*3.8,.2,direction.y*3.8),Vector3.UP)
 	figures.visible = is_night

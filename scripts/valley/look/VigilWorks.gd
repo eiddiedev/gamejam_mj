@@ -1,5 +1,6 @@
 extends Node3D
 
+const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Mark := preload("res://scripts/valley/look/VigilMark.gd")
 const Brush := preload("res://scripts/model/MeshBuilder.gd")
 const Fittings := preload("res://scripts/model/RelicWorks.gd")
@@ -47,8 +48,9 @@ func _ready() -> void:
 	light_paint.albedo_color = Color("#497b76")
 	light_paint.emission_energy_multiplier = .60
 
-func populate() -> void:
+func populate(budget: BuildBudget = null) -> void:
 	for i in field.manifest.sites.size():
+		if budget: await budget.checkpoint()
 		var spec: Array = field.manifest.sites[i]
 		var station := _anchor(spec[0],field.slot_points[i],spec[5])
 		var height: float = spec[7]
@@ -124,6 +126,7 @@ func populate() -> void:
 		var mark := Mark.new()
 		mark.attach(station,maxf(.9, height + .74))
 		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0})
+	if budget: await budget.checkpoint()
 	for loot: Array in field.manifest.cache:
 		caches.append(make_pickup(loot))
 	for cluster: Dictionary in field.crystals:
@@ -167,12 +170,16 @@ func populate() -> void:
 			side_mark.attach(fire,1.45)
 		if field.manifest.id == "wreck":
 			_ship()
+	if budget: await budget.checkpoint()
 	industry.build_signs(self)
 	if field.manifest.has("industry"): industry.place(self)
 	if field.manifest.has("echo_origin"):
 		_rig_jaw_line()
+	if budget: await budget.checkpoint()
 	_set_dressing()
+	if budget: await budget.checkpoint()
 	_plant_landmarks()
+	if budget: await budget.checkpoint()
 	_place_watch_relics()
 	if field.manifest.id=="high_bridge":
 		_bridge_guardians()
@@ -728,6 +735,7 @@ func _import_model(parent: Node3D,file: String,extent: Vector3,is_tree := false)
 			var canopy := MeshInstance3D.new()
 			canopy.name = "Overhanging crown"
 			canopy.mesh = slices[1]
+			field.stage.occlusion_view.picker.triangles_for(canopy.mesh)
 			canopy.transform = source.transform
 			canopy.set_meta("foliage_crown",true)
 			source.mesh = slices[0]

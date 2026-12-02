@@ -35,6 +35,14 @@ var lantern_asset: PackedScene
 var lantern_mount: Node3D
 var sword_mount: Node3D
 var draw_local_watcher := true
+# The hidden rest rigs own the immutable meshes. Each live rig owns its paint
+# and foot pins; neither a hit flash nor a planted foot can affect a sibling.
+var enemy_templates := {}
+var boss_aura_template: Node3D
+var spare_rigs := {}
+var next_warm_kind := 0
+var prepare_blocker_faces: Callable
+const SPARES_PER_KIND := 2
 
 func setup(model: Node3D, level: Node2D, include_watcher := true) -> void:
 	draw_local_watcher = include_watcher
@@ -51,6 +59,23 @@ func setup(model: Node3D, level: Node2D, include_watcher := true) -> void:
 	if combat.ally != null:
 		combat.ally.draw_body = false
 	sync(0.0)
+	set_process(true)
+
+func _process(_delta: float) -> void:
+	if not battle: return
+	# Spread visual preparation over frames; never advance the wave clock.
+	if next_warm_kind < ENEMY_SCALES.size():
+		var kind := next_warm_kind
+		next_warm_kind += 1
+		prepare_enemy_kind(kind)
+	if next_warm_kind >= ENEMY_SCALES.size():
+		set_process(false)
+
+func prepare_enemy_kind(kind: int) -> void:
+	if not enemy_templates.has(kind):
+		var rig := _copy_enemy_rig(kind)
+		rig.root.hide()
+		spare_rigs[kind].append(rig)
 
 func sync(delta: float) -> void:
 	var combat = battle.combat
@@ -64,7 +89,7 @@ func sync(delta: float) -> void:
 				fallen.append({"rig": rig, "time": 0.0, "ground": root.position,
 					"size": root.scale, "turn": root.rotation.y})
 			else:
-				root.queue_free()
+				_release_rig(rig)
 			actors.erase(source)
 	step_fallen(delta)
 	if draw_local_watcher:
@@ -93,10 +118,10 @@ func sync(delta: float) -> void:
 func clear_night_actors() -> void:
 	for source in actors.keys():
 		if not is_instance_valid(source) or source is Enemy:
-			(actors[source].root as Node3D).queue_free()
+			_release_rig(actors[source])
 			actors.erase(source)
 	for pose in fallen:
-		(pose.rig.root as Node3D).queue_free()
+		_release_rig(pose.rig)
 	fallen.clear()
 
 func step_fallen(delta: float) -> void:
@@ -106,7 +131,7 @@ func step_fallen(delta: float) -> void:
 		var rig: Dictionary = pose.rig
 		var root: Node3D = rig.root
 		if pose.time > 0.45:
-			root.queue_free()
+			_release_rig(rig)
 			fallen.remove_at(index)
 			continue
 		var slip := ease(clampf(pose.time / 0.43, 0.0, 1.0), 0.53)
@@ -122,18 +147,97 @@ func step_fallen(delta: float) -> void:
 func use_actor(source: Node2D, kind: int) -> Dictionary:
 	if actors.has(source):
 		return actors[source]
-	var rig := make_moth() if kind == Enemy.MOTH else make_biped(kind)
+	var rig: Dictionary
+	if kind < 0:
+		rig = make_biped(kind)
+	elif spare_rigs.has(kind) and not spare_rigs[kind].is_empty():
+		rig = spare_rigs[kind].pop_back()
+		rig.root.show()
+	else:
+		rig = _copy_enemy_rig(kind)
 	actors[source] = rig
 	return rig
+
+func _copy_enemy_rig(kind: int) -> Dictionary:
+	if not enemy_templates.has(kind):
+		var rest := make_moth() if kind == Enemy.MOTH else make_biped(kind)
+		rest.root.hide()
+		enemy_templates[kind] = rest
+		spare_rigs[kind] = []
+	var rest: Dictionary = enemy_templates[kind]
+	var root: Node3D = rest.root.duplicate(0)
+	var paint: StandardMaterial3D = rest.material.duplicate()
+	var nodes := {}
+	_bind_rig_copy(rest.root,root,rest.material,paint,nodes)
+	var rig := rest.duplicate()
+	for key in rest:
+		if rest[key] is Node3D:
+			rig[key] = nodes[rest[key]]
+		elif rest[key] is Array and key != "feet":
+			var parts: Array = rest[key].duplicate()
+			for i in parts.size():
+				parts[i] = nodes[parts[i]]
+			rig[key] = parts
+	if rest.has("feet"): rig.feet = [FootPin.new(),FootPin.new()]
+	rig.material = paint
+	rig.kind = kind
+	rig.rest_nodes = nodes
+	add_child(root)
+	root.show()
+	return rig
+
+func _bind_rig_copy(rest: Node3D, copy: Node3D, source_paint: Material, paint: Material, nodes: Dictionary) -> void:
+	nodes[rest] = copy
+	if copy is MeshInstance3D and copy.material_override == source_paint:
+		copy.material_override = paint
+	for i in rest.get_child_count():
+		_bind_rig_copy(rest.get_child(i),copy.get_child(i),source_paint,paint,nodes)
+
+func _release_rig(rig: Dictionary) -> void:
+	var root: Node3D = rig.root
+	root.hide()
+	if not rig.has("kind") or spare_rigs[rig.kind].size() >= SPARES_PER_KIND:
+		root.queue_free()
+		return
+	if rig.has("boss_aura"):
+		var aura: Node3D = rig.boss_aura
+		root.remove_child(aura)
+		aura.queue_free()
+	for key in ["boss_aura","boss_crowned","moth_dive","rake_feet","reveal"]:
+		rig.erase(key)
+	var rest: Dictionary = enemy_templates[rig.kind]
+	for key in ["stride","last","velocity","pace_peak","placed","reset_feet"]:
+		rig[key] = rest[key]
+	for original: Node3D in rig.rest_nodes:
+		var copy: Node3D = rig.rest_nodes[original]
+		copy.transform = original.transform
+		copy.visible = original.visible
+		if copy is GeometryInstance3D: copy.cast_shadow = original.cast_shadow
+	if rest.has("feet"): rig.feet = [FootPin.new(),FootPin.new()]
+	var paint: StandardMaterial3D = rig.material
+	paint.albedo_color = rest.material.albedo_color
+	paint.transparency = rest.material.transparency
+	paint.emission = rest.material.emission
+	paint.emission_energy_multiplier = rest.material.emission_energy_multiplier
+	spare_rigs[rig.kind].append(rig)
 
 func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	rig["boss_crowned"] = true
 	var root: Node3D = rig.root
 	var boost := 1.56 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else 1.42)
 	root.scale *= boost
+	if not boss_aura_template:
+		boss_aura_template = _build_boss_aura()
+	var aura := boss_aura_template.duplicate(0) as Node3D
+	root.add_child(aura)
+	aura.show()
+	rig["boss_aura"] = aura
+
+func _build_boss_aura() -> Node3D:
 	var aura := Node3D.new()
 	aura.name = "BossAura"
-	root.add_child(aura)
+	aura.hide()
+	add_child(aura)
 	var ring_builder := Builder.new()
 	var inner_r := 0.38
 	var outer_r := 0.45
@@ -167,7 +271,7 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	glow.shadow_enabled = false
 	glow.position = Vector3(0.0, 0.68, 0.0)
 	aura.add_child(glow)
-	rig["boss_aura"] = aura
+	return aura
 
 func puppet_root(label: String, factor: float) -> Dictionary:
 	var root := Node3D.new()
@@ -196,6 +300,8 @@ func part(parent: Node3D, label: String, mesh: Builder, paint: StandardMaterial3
 	var component := MeshInstance3D.new()
 	component.name = label
 	component.mesh = mesh.build()
+	if prepare_blocker_faces.is_valid() and not mesh.vertices.is_empty():
+		prepare_blocker_faces.call(component.mesh,mesh.vertices)
 	component.material_override = paint
 	parent.add_child(component)
 	return component
@@ -751,9 +857,7 @@ func pose_moth(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 func release_moth_on_contact(_where: Vector2, _direction: Vector2, _destination: int, moth: Node2D) -> void:
 	if not actors.has(moth):
 		return
-	var root: Node3D = actors[moth].root
-	root.hide()
-	root.queue_free()
+	_release_rig(actors[moth])
 	actors.erase(moth)
 
 

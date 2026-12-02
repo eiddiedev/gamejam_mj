@@ -76,6 +76,9 @@ func setup(model: Node3D, fight: Node2D, shared_audio: BattleAudio = null) -> vo
 		var fragment := Fragment.new()
 		fragment.body = MeshInstance3D.new()
 		fragment.body.mesh = wedge
+		# Bind all contact variants to the actual pooled mesh before the first
+		# strike. Lighting and visibility still start on the combat signal.
+		fragment.body.material_override = (warm_materials if index < SPARKS / 2 else chalk_materials)[index % SPARK_COLORS.size()]
 		fragment.body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fragment.body.hide()
 		add_child(fragment.body)
@@ -126,7 +129,9 @@ func setup(model: Node3D, fight: Node2D, shared_audio: BattleAudio = null) -> vo
 	add_child(rite_voice)
 	for voice in ["swish","shear","bone","iron","thud","rite","moth"]:
 		if mixer:
-			if not mixer.stream_cache.has(voice) and voice != "moth":
+			if voice == "moth":
+				mixer.resolve_stream(voice)
+			elif not mixer.stream_cache.has(voice):
 				mixer.stream_cache[voice] = texture_of_sound(voice)
 		else:
 			sounds[voice] = texture_of_sound(voice)

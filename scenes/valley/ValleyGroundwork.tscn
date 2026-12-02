@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[node name="RiverValley" type="Node3D"]
+
+[node name="Daylight" parent="." instance_placeholder="res://scenes/valley/groundwork/ValleyDaylight.scn"]
+
+[node name="RiverValleyTerrain" parent="." instance_placeholder="res://scenes/valley/groundwork/RiverTerrain.scn"]
+
+[node name="RiverAndCrossings" parent="." instance_placeholder="res://scenes/valley/groundwork/RiverCrossings.scn"]
+
+[node name="ValleyLandmarks" type="Node3D" parent="."]
+
+[node name="BuriedGiant" parent="ValleyLandmarks" instance_placeholder="res://scenes/valley/groundwork/FallenKing.scn"]
+
+[node name="Fortifications" parent="ValleyLandmarks" instance_placeholder="res://scenes/valley/groundwork/WatchRuins.scn"]
+
+[node name="RootKeep" parent="ValleyLandmarks" instance_placeholder="res://scenes/valley/groundwork/RootKeepAndGroves.scn"]
+
+[node name="ValleyEcology" parent="ValleyLandmarks" instance_placeholder="res://scenes/valley/groundwork/ValleyUnderstory.scn"]
+
+[node name="PlacedScenery" type="Node3D" parent="ValleyLandmarks"]

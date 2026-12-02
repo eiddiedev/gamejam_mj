@@ -1,13 +1,153 @@
 extends RefCounted
 
-const GROUND := preload("res://scripts/valley/look/ground_material.tres")
-const Woodland := preload("res://scripts/valley/look/Woodland.gd")
-const GroundCover := preload("res://scripts/valley/look/GroundCover.gd")
+# The baked rig supplies the neutral atlas and packed rear cameras. Install the
+# field grade on its own Environment after those cameras have taken their copies.
+const DAY_KEYS := [Color("#ffe1b3"), Color("#ffd09d"), Color("#efe1b9"), Color("#e5edf7")]
+const MOON_KEYS := [Color("#9dbbe8"), Color("#b3bbdc"), Color("#93bfdb"), Color("#b6d2f6")]
+const DAY_FILL := Color("#afc7dc")
+const NIGHT_FILL := Color("#9cb1d7")
+var environment: Environment
+var rear: Environment
+var key: DirectionalLight3D
+var bounce: DirectionalLight3D
+var ink: ShaderMaterial
+var motes: CPUParticles3D
+var day_key: Color = DAY_KEYS[0]
+var moon_key: Color = MOON_KEYS[0]
+var unexplored_haze := 0.
+var last_air := Vector3.INF
+var detailed := false
+
+
+func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial, saver: bool) -> void:
+	var world: WorldEnvironment = daylight.get_node("ValleyAtmosphere")
+	environment = world.environment.duplicate()
+	world.environment = environment
+	rear = plate
+	ink = illustration
+	key = daylight.get_node("ValleyMoonlight")
+	bounce = daylight.get_node("WesternSkyBounce")
+	key.shadow_blur = 1.42
+	key.shadow_normal_bias = .44
+	bounce.light_specular = .20
+	bounce.rotation_degrees = Vector3(-29., -81., 0.)
+	for env: Environment in [environment, rear]:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.fog_height = 3.1 # River datum, in world metres.
+		env.fog_sun_scatter = .07
+	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
+	if forward:
+		environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+		environment.adjustment_enabled = true
+		environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+		environment.glow_hdr_threshold = 1.08
+		environment.glow_hdr_scale = 1.35
+		environment.set_glow_level(0, .12)
+		environment.set_glow_level(1, .52)
+		environment.set_glow_level(2, .30)
+		environment.set_glow_level(3, .12)
+	motes = flecks("ValleyMotes", 66, 5.5, Vector2(.083, .083))
+	motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	motes.emission_box_extents = Vector3(11, 1.7, 9)
+	motes.direction = Vector3(.65, .38, -.12)
+	motes.spread = 46.
+	motes.initial_velocity_min = .12
+	motes.initial_velocity_max = .44
+	motes.gravity = Vector3(.016, .026, -.013)
+	daylight.add_child(motes)
+	set_quality(saver)
+	update_field(Vector3.ZERO, 0, 0., 0., false, 0.)
+
+
+func set_quality(saver: bool) -> void:
+	detailed = not saver and RenderingServer.get_current_rendering_method() == "forward_plus"
+	environment.glow_enabled = detailed
+	environment.ssao_enabled = detailed
+	rear.ssao_enabled = detailed
+	motes.visible = detailed
+	motes.emitting = detailed
+
+
+func update_field(feet: Vector3, biome: int, night: float, mist: float, unexplored: bool, delta: float) -> void:
+	motes.global_position = feet + Vector3.UP * 1.9
+	var region := clampi(biome, 0, DAY_KEYS.size() - 1)
+	var daylight: Color = DAY_KEYS[region]
+	var moonlight: Color = MOON_KEYS[region]
+	unexplored_haze = move_toward(unexplored_haze, float(unexplored), delta)
+	var air := Vector3(night, mist, unexplored_haze)
+	if last_air == air and day_key == daylight and moon_key == moonlight:
+		return
+	last_air = air
+	var blend := 1. - exp(-2.6 * delta)
+	day_key = daylight if day_key.is_equal_approx(daylight) else day_key.lerp(daylight, blend)
+	moon_key = moonlight if moon_key.is_equal_approx(moonlight) else moon_key.lerp(moonlight, blend)
+	key.light_color = day_key.lerp(moon_key, night)
+	key.light_energy = lerpf(1.92, .42, night)
+	# The moon sits across the river from the fixed walking camera. Wave
+	# crests tilt into its reflection while the calm troughs stay blue.
+	key.rotation_degrees = Vector3(-38., 76., 0.).lerp(Vector3(-39., 129., 0.), night)
+	key.shadow_opacity = lerpf(.91, .77, night)
+	bounce.light_color = DAY_FILL.lerp(NIGHT_FILL, night)
+	bounce.light_energy = lerpf(.34, .14, night)
+	var haze := Color("#abb4ae").lerp(day_key, .15).lerp(Color("#a8c2cf"), unexplored_haze)
+	for env: Environment in [environment, rear]:
+		env.ambient_light_color = Color("#a8b5c0").lerp(Color("#728db8"), night)
+		env.ambient_light_energy = lerpf(.66, .39, night)
+		env.ambient_light_sky_contribution = lerpf(.48, .20, night)
+		env.background_energy_multiplier = lerpf(.94, .32, night)
+		env.fog_light_color = haze.lerp(Color("#40577b"), night)
+		env.fog_light_energy = lerpf(.62, .39, night)
+		env.fog_density = lerpf(.0016, .0036, night) + .006 * mist + .0044 * unexplored_haze
+		env.fog_height_density = lerpf(.016, .031, night)
+	environment.adjustment_saturation = lerpf(.88, .97, night)
+	environment.adjustment_contrast = lerpf(1.035, 1.045, night)
+	environment.tonemap_exposure = lerpf(1.08, 1.02, night)
+	environment.glow_intensity = lerpf(.16, .29, night)
+	ink.set_shader_parameter("night_amount", night)
+	motes.color = Color("#ffe0a552").lerp(Color("#c9edbca4"), night)
+
+
+# A feathered sprite and lifetime fade keep tiny particles readable at
+# orthographic zooms. The illustration layer is excluded from all captures.
+static func flecks(label: String, count: int, life: float, size: Vector2) -> CPUParticles3D:
+	var radial := GradientTexture2D.new()
+	radial.width = 32
+	radial.height = 32
+	radial.fill = GradientTexture2D.FILL_RADIAL
+	radial.fill_from = Vector2(.5, .5)
+	radial.fill_to = Vector2(1., .5)
+	radial.gradient = Gradient.new()
+	radial.gradient.colors = PackedColorArray([Color.WHITE, Color(1,1,1,0)])
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
+	material.albedo_texture = radial
+	var quad := QuadMesh.new()
+	quad.size = size
+	quad.material = material
+	var emitter := CPUParticles3D.new()
+	emitter.name = label
+	emitter.emitting = false
+	emitter.amount = count
+	emitter.lifetime = life
+	emitter.local_coords = false
+	emitter.layers = preload("res://scripts/valley/ValleyOcclusion.gd").PAPER_LAYER
+	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	emitter.mesh = quad
+	emitter.scale_amount_min = .55
+	emitter.scale_amount_max = 1.2
+	emitter.color_ramp = Gradient.new()
+	emitter.color_ramp.offsets = PackedFloat32Array([0., .14, .65, 1.])
+	emitter.color_ramp.colors = PackedColorArray([Color(1,1,1,0), Color.WHITE, Color.WHITE, Color(1,1,1,0)])
+	return emitter
 
 
 static func terrain_material() -> ShaderMaterial:
-	var paint := GROUND.duplicate() as ShaderMaterial
-	var hearth := preload("res://scripts/valley/look/keep/HearthCourt.gd").HEARTH_PIXEL
+	var paint := load("res://scripts/valley/look/ground_material.tres").duplicate() as ShaderMaterial
+	var hearth: Vector2 = load("res://scripts/valley/look/keep/HearthCourt.gd").HEARTH_PIXEL
 	paint.set_shader_parameter("keep_hearth", preload("res://scripts/valley/ValleyLayout.gd").pixels_to_world(hearth))
 	return paint
 
@@ -81,5 +221,5 @@ static func light_world(parent: Node3D) -> void:
 
 
 static func dress_ground(parent: Node3D, relief: Node3D) -> void:
-	GroundCover.populate(parent, relief)
-	Woodland.new().build(parent)
+	load("res://scripts/valley/look/GroundCover.gd").populate(parent, relief)
+	load("res://scripts/valley/look/Woodland.gd").new().build(parent)

@@ -19,23 +19,12 @@ uniform vec3 reveal_feet;
 uniform float reveal_span;
 uniform vec3 reveal_fixture;
 
+uniform float night_amount : hint_range(0.,1.) = 0.;
+
 #include "res://scripts/valley/look/field/occluder_edge.gdshaderinc"
-const vec3 LUMA = vec3(.25,.60,.15);
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy,1.,1.);
-}
-
-vec3 wash_palette(float value) {
-	// Values are in a perceptual space. Shadows use indigo and fir; broad
-	// stone planes turn to cool sage and then a desaturated chalk.
-	vec3 dark = vec3(.047,.090,.108);
-	vec3 fir = vec3(.205,.278,.279);
-	vec3 sage = vec3(.381,.449,.398);
-	vec3 chalk = vec3(.716,.759,.689);
-	vec3 under = mix(dark,fir,smoothstep(.0,.33,value));
-	vec3 middle = mix(under,sage,smoothstep(.24,.61,value));
-	return mix(middle,chalk,smoothstep(.49,1.04,value)) + max(value-1.0,0.0)*.36;
 }
 
 vec3 reveal_from(sampler2D plate, vec2 uv, float view_z, vec3 front, vec3 graphite, float opening, float lip) {
@@ -64,15 +53,8 @@ void fragment() {
 #endif
 	vec4 view = INV_PROJECTION_MATRIX * vec4(ndc,1.);
 	vec3 world = (INV_VIEW_MATRIX * vec4(view.xyz/view.w,1.)).xyz;
-	vec2 paper_pos = world.xz+world.yy*vec2(.32,.67);
-	float tick = floor(TIME*6.);
-	float stroke = sin(dot(paper_pos,vec2(5.9,2.7))+.44*sin(paper_pos.y*11.));
-	float twitch = valley_hash(floor(paper_pos*2.)+vec2(tick,-tick))-.5;
-	float press = clamp(VIEWPORT_SIZE.y / 770.,.94,1.62);
-	// The plate stays registered; only the tip pressure changes for each
-	// held six-frame-per-second drawing. Large foreground forms carry a
-	// fine, soft shoulder around the stronger center of the line.
-	float pen = press * mix(1.1,.72,atlas) * (1.+.12*stroke+.12*twitch);
+	// Orthographic metres per pixel and a fixed nib keep the stroke still.
+	float pen = clamp(VIEWPORT_SIZE.y / 800., .95, 1.6) * mix(1., .76, atlas);
 	vec2 dx = vec2(px.x*pen,0.);
 	vec2 dy = vec2(0.,px.y*pen);
 	float l = textureLod(scene_depth,uv-dx,0.).r;
@@ -92,35 +74,16 @@ void fragment() {
 	silhouette = max(silhouette,shoulder*mix(.62,.22,atlas));
 
 	vec3 color = textureLod(scene_color,uv,0.).rgb;
-	vec3 sum = color*1.65;
-	float total = 1.65;
-	// Smooth scanned grit in a single pass. At an occlusion boundary only
-	// taps on the same plane contribute, so pale stone never bleeds into sky.
-	vec2 taps[4] = { -dx,dx,-dy,dy };
-	float zs[4] = { l,r,u,d };
-	for(int i=0;i<4;i++){
-		float w = 1.-smoothstep(.045, max(.14,world_pixel*6.), abs(c-zs[i])*depth_scale);
-		sum += textureLod(scene_color,uv+taps[i],0.).rgb*w;
-		total += w;
-	}
-	vec3 pigment = sqrt(max(mix(color, sum/total,.32),vec3(0.)));
-	float value = dot(pigment,LUMA);
-	float ember = smoothstep(.045,.23,pigment.r-pigment.b) * smoothstep(.008,.105,pigment.r-pigment.g);
-	ember *= smoothstep(.13,.42,pigment.r);
-	float step_size = .085;
-	float block = (floor(value/step_size)+smoothstep(.22,.78,fract(value/step_size)))*step_size;
-	float v = mix(value,block,.55);
-	// Tint the value of the drawing, leaving the pigment differences between
-	// leaf, bark and stone intact even when they receive the same illumination.
-	vec3 palette = wash_palette(v);
-	float ink_value = mix(v, dot(palette,LUMA), .26);
-	vec3 wash = vec3(ink_value) + (pigment-vec3(value))*1.12;
-	wash += (palette-vec3(dot(palette,LUMA))) * mix(.16,.08,atlas);
-	// Along the oblique field camera, distant walls recede into blue slate,
-	// while vegetation below the camera keeps the greener underlying pigment.
-	float distance_wash = smoothstep(-2.,13.,-view.z/view.w - 25.) * (1.-atlas);
-	wash = mix(wash, wash*vec3(.86,.98,1.09)+vec3(.001,.005,.015),distance_wash*.79);
-	wash = mix(wash,pigment,ember*.85);
+	// Work in perceptual values for ink and the packed rear-colour blend.
+	// Squaring the result returns the full HDR range to the field tonemapper.
+	vec3 pigment = sqrt(max(color, vec3(0.)));
+	float ember = smoothstep(.055,.28,pigment.r-pigment.b) * smoothstep(.015,.16,pigment.r-pigment.g);
+	ember *= smoothstep(.22,.65,pigment.r);
+	// Fade only beyond the 25 m focus plane. A tilted orthographic view
+	// needs axial depth here, not the radial distance to the camera origin.
+	float distance_haze = smoothstep(26.,43.,-view.z/view.w) * (1.-atlas);
+	vec3 air = mix(vec3(.43,.49,.53), vec3(.14,.21,.31), night_amount);
+	vec3 wash = mix(pigment, air, distance_haze * .14 * (1.-ember));
 
 	float crease = 0.0;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -144,13 +107,8 @@ void fragment() {
 	crease *= 1.-.83*inside_crown;
 #endif
 	float geom = max(silhouette,crease);
-	float nib = valley_hash(floor(paper_pos*34.));
-	float skip = valley_hash(floor(paper_pos*16.)+vec2(tick, -tick));
-	float pressure = .88+.12*nib-.105*step(.90,skip);
-	vec3 graphite = mix(vec3(.022,.038,.046),wash,.095 + atlas*.13);
-	// The reflected light may show through an edge caught by the fire.
-	vec3 paint = mix(wash,graphite,geom*pressure*(1.-.30*ember));
-	paint *= 1.0 + (nib-.5)*.025;
+	vec3 graphite = mix(vec3(.028,.044,.057), wash, .24 + atlas*.13);
+	vec3 paint = mix(wash, graphite, geom * .77 * (1.-.75*ember));
 	if (reveal_rect.z > .0001) {
 		vec2 tile = (uv-reveal_rect.xy) / reveal_rect.zw;
 		vec2 from_walker = (tile-.5)*reveal_span;
@@ -181,5 +139,7 @@ void fragment() {
 			paint = mix(prior,next,reveal_blend);
 		}
 	}
-	ALBEDO = paint*paint;
+	vec2 frame = uv*2.-1.;
+	float edge = smoothstep(.30, 1.8, dot(frame,frame));
+	ALBEDO = paint*paint * (1. - edge*mix(.095,.23,night_amount)*(1.-atlas));
 }

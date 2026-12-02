@@ -2,6 +2,7 @@ extends Node3D
 
 signal startup_prepared
 
+const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Walker = preload("res://scripts/valley/ValleyWalker.gd")
 const WalkerOcclusion = preload("res://scripts/valley/ValleyOcclusion.gd")
@@ -43,6 +44,7 @@ var terrain_only := false
 var nearest := -1
 var help_left := 12.0
 var player_dot := Panel.new()
+var field_look := preload("res://scripts/valley/ValleyLook.gd").new()
 var atlas_environment: Environment
 var camp_sites := Layout.camps()
 var trail_guide := TrailGuide.new()
@@ -64,8 +66,12 @@ var startup_ready := false
 
 func _ready() -> void:
 	DisplayServer.window_set_title("长夜守望者 · 陨王河谷")
-	var environment: Environment = $Daylight/ValleyAtmosphere.environment
 	setup_frame_limits()
+	var budget := BuildBudget.new(get_tree()) if startup_loading else null
+	for slot: InstancePlaceholder in find_children("*", "InstancePlaceholder", true, false):
+		slot.create_instance(true)
+		if budget: await budget.checkpoint()
+	var environment: Environment = $Daylight/ValleyAtmosphere.environment
 	adjust_display()
 	get_window().size_changed.connect(adjust_display)
 	atlas_environment = environment.duplicate()
@@ -74,13 +80,18 @@ func _ready() -> void:
 	atlas_environment.fog_enabled = false
 	var fires := CAMPS.new()
 	scenery.add_child(fires)
+	if budget: await budget.checkpoint()
 	$ValleyLandmarks/PlacedScenery.add_child(Landmarks.new())
+	if budget: await budget.checkpoint()
 	giant_relics = GiantRelics.new()
 	scenery.add_child(giant_relics)
+	if budget: await budget.checkpoint()
 	guidance = ValleyGuidance.new()
 	scenery.add_child(guidance)
+	if budget: await budget.checkpoint()
 	living_world = LivingWorld.new()
 	scenery.add_child(living_world)
+	if budget: await budget.checkpoint()
 	walker.water = Water.new()
 	add_child(walker.water)
 	walker.water.bind_to($RiverAndCrossings)
@@ -92,7 +103,10 @@ func _ready() -> void:
 	camera.cull_mask &= ~MAP_INK_LAYER
 	add_child(camera)
 	camera.make_current()
-	add_illustration_pass()
+	if budget: await budget.checkpoint()
+	await add_illustration_pass(budget)
+	field_look.setup($Daylight, occlusion_view.cameras[0].environment, occlusion_view.composite, power_saver)
+	if budget: await budget.checkpoint()
 	make_hud(fires)
 	if giant_relics:
 		var markers: Array[Dictionary] = giant_relics.poi_markers()
@@ -110,7 +124,7 @@ func _ready() -> void:
 		campaign = source.new()
 		campaign.name = "Vigil"
 		add_child(campaign)
-		await campaign.setup(self, startup_loading)
+		await campaign.setup(self, budget)
 		if not campaign.survey:
 			controls.modulate.a = 0.
 			help_left = 0.
@@ -211,18 +225,17 @@ func capture_map(daylight: Environment) -> void:
 	for piece: VisualInstance3D in walker.figure.find_children("*","VisualInstance3D",true,false):
 		piece.layers = WALKER_LAYER
 	await RenderingServer.frame_post_draw
-	var pixels := viewport.get_texture().get_image()
+	# Freeze a mipmapped copy on the GPU so the temporary 3D buffers can be freed.
+	var page := preload("res://scripts/valley/ValleyMapTexture.gd").snapshot(viewport.get_texture(),viewport.size)
 	viewport.queue_free()
-	if pixels == null or pixels.is_empty():
-		return
-	pixels.generate_mipmaps()
-	var page := ImageTexture.create_from_image(pixels)
 	minimap.set_map_texture(page)
 	trail_guide.set_map_texture(page)
 
 # Keep the interface at native resolution. On a Retina-sized window, the
 # temporal upscaler reconstructs the 3D image from a smaller shading buffer.
 func adjust_display() -> void:
+	if field_look.environment:
+		field_look.set_quality(power_saver)
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var viewport := get_viewport()
@@ -241,7 +254,7 @@ func adjust_display() -> void:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.use_taa = true
 
-func add_illustration_pass() -> void:
+func add_illustration_pass(budget: BuildBudget = null) -> void:
 	var paper := ShaderMaterial.new()
 	paper.shader = preload("res://scripts/valley/look/valley_illustration.gdshader")
 	# Draw over opaque stone and ground, then let translucent flames and water
@@ -260,7 +273,7 @@ func add_illustration_pass() -> void:
 	pass_mesh.position.z = -2.0
 	camera.add_child(pass_mesh)
 	add_child(occlusion_view)
-	occlusion_view.setup(self,camera,walker.figure,paper)
+	await occlusion_view.setup(self,camera,walker.figure,paper,budget)
 
 
 func move_to_camp(index: int) -> void:
@@ -300,6 +313,8 @@ func _process(delta: float) -> void:
 	if which!=nearest:
 		nearest = which
 		location_name.text = Layout.CAMP_NAMES[which]
+	if not campaign and field_look.environment and not in_overview:
+		field_look.update_field(walker.render_feet(), nearest, 0., 0., false, delta)
 	help_left = maxf(0.0,help_left-delta)
 	controls.modulate.a = move_toward(controls.modulate.a,1.0 if help_left>0 or in_overview else 0.0,delta*2)
 	player_dot.visible = false

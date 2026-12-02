@@ -1,5 +1,6 @@
 extends Node3D
 
+const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Field := preload("res://scripts/valley/ValleyVigilField.gd")
@@ -76,7 +77,7 @@ func day_budget_for(index: int) -> float:
 	var b: int = int(Sites.CAMPS[clampi(index, 0, Sites.CAMPS.size() - 1)].biome)
 	return 300.0 + float(b) * 25.0
 
-func setup(valley: Node3D, staged := false) -> void:
+func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world = valley
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
@@ -90,13 +91,14 @@ func setup(valley: Node3D, staged := false) -> void:
 	add_child(audio)
 	if not survey and DisplayServer.get_name() != "headless":
 		audio.setup()
+	if budget: await budget.checkpoint()
 	lighting.setup(world)
 	world.hud.add_child(chronicle)
 	var skiff := world.get_node_or_null("RiverAndCrossings/MooringRowboat") as Node3D
 	if skiff:
 		skiff.hide()
 	_repurpose_beacon()
-	await _install_land(staged)
+	await _install_land(budget)
 	select_site(0)
 	if not survey:
 		discoveries.setup(self)
@@ -109,7 +111,7 @@ func setup(valley: Node3D, staged := false) -> void:
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
-		if not staged:
+		if not budget:
 			guide.setup(self)
 	if survey:
 		world.update_hints()
@@ -122,7 +124,7 @@ func _repurpose_beacon() -> void:
 		elif object is MeshInstance3D and object.mesh is QuadMesh and object.position.x < -95.:
 			object.hide()
 
-func _install_land(staged := false) -> void:
+func _install_land(budget: BuildBudget = null) -> void:
 	for site: Dictionary in Sites.CAMPS:
 		var field := Field.new()
 		field.configure(world,site)
@@ -131,25 +133,27 @@ func _install_land(staged := false) -> void:
 		field.install_lanes()
 		field.report.connect(announce)
 		field.vigil_finished.connect(_finish_night.bind(field))
+		if budget: await budget.checkpoint()
 		var scenery := Works.new()
 		scenery.name = site.id
 		scenery.field = field
 		world.scenery.get_node("PlacedScenery").add_child(scenery)
-		scenery.populate()
+		await scenery.populate(budget)
 		works.append(scenery)
 		encounters.append(field)
 		_apply_camp_state(encounters.size()-1)
-		if staged:
-			await get_tree().process_frame
+		if budget: await budget.checkpoint()
 
 	if not survey:
 		var occupied := {}
 		for loot: Array in Salvage.roll(legacy.stream("salvage/%d"%run.cycle)):
+			if budget: await budget.checkpoint()
 			var pickup := works[0].make_pickup(loot)
 			pickup.node.hide()
 			wild_supplies.append(pickup)
 			occupied[loot[0]]=true
 		for scenery in works:
+			if budget: await budget.checkpoint()
 			var site: Dictionary = scenery.field.manifest
 			if site.id=="fallen_king": continue
 			for watch in range(1,site.nights+1):

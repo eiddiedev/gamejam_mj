@@ -243,9 +243,9 @@ func _ready() -> void:
 		light.name = "Firelight"
 		light.light_color = Color("#ff974b")
 		light.light_energy = FIRE_ENERGY * (1.2 if is_boss else 1.0)
-		light.light_specular = .15
+		light.light_specular = .57
 		light.omni_range = 17.5 if is_boss else 14.0
-		light.omni_attenuation = 1.15
+		light.omni_attenuation = 1.24
 		light.distance_fade_enabled = true
 		light.distance_fade_begin = 38.0
 		light.distance_fade_length = 16.0
@@ -303,7 +303,7 @@ func _process(delta: float) -> void:
 	for i in fires.size():
 		var light := fires[i]
 		if camera.global_position.distance_squared_to(light.global_position) < 48.0*48.0:
-			light.light_energy = FIRE_ENERGY * hearth_ratios[i] * (1.0 + .029*sin(clock*6.7+i*2.1) + .018*sin(clock*11.3+i))
+			light.light_energy = FIRE_ENERGY * hearth_ratios[i] * (1.0 + .059*sin(clock*5.3+i*2.1) + .025*sin(clock*9.7+i))
 
 func set_fuel(index: int,ratio: float) -> void:
 	hearth_ratios[index] = ratio
