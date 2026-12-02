@@ -1,6 +1,6 @@
 # Living-World & 4-Biome Narrative Filler 3D Models (CC BY 4.0)
 
-All 12 `.glb` models in this folder are original low-poly stylized Western dark-fantasy 3D assets created by the development team in **Blender 5.3** for **《长夜守望者 · THE LONG WATCH》** (2026 OSGJ) and released under **CC BY 4.0**:
+All 12 `.glb` models in this folder are original low-poly stylized Western dark-fantasy 3D assets created by the development team in Blender for **《长夜守望者 · THE LONG WATCH》** (2026 OSGJ) and released under **CC BY 4.0**:
 
 | Asset | Purpose |
 | --- | --- |
@@ -16,3 +16,5 @@ All 12 `.glb` models in this folder are original low-poly stylized Western dark-
 | `sandstone_quarry_arch.glb` | Biome 1 open-space sandstone quarry arches |
 | `canal_village_ruin.glb` | Biome 2 open-space collapsed canal dwelling walls |
 | `frost_cairn_chevaux.glb` | Biome 3 open-space watchman cairns & frost timber chevaux-de-frise |
+
+The eleven wayside and wildlife models can be rebuilt with [the Blender source](../../../../tools/valley/sculpt_living.py). Stone and timber reuse the valley’s [existing scans](../../../../scripts/valley/look/ASSET_SOURCES.md) and [weathered planks](../../../../scripts/valley/crossings/ASSET_SOURCES.md). The arch, ruined house, outcrop, cairn and reef include simplified static contact meshes. The reef cache and the raven’s wings have separate pivots for gameplay.

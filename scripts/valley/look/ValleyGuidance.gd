@@ -18,57 +18,57 @@ const LANTERN_SPACING_M := 18.0
 # 48 surveyed open-meadow / valley pockets filled with 4-biome narrative Blender .glb architecture
 const BIOME_FILLERS := [
 	# Biome 0: 陨王遗谷（断链锚桩 + 苔石荆丛）
-	{"px":Vector2(338,855),"glb":"giant_chain_anchor.glb","sc":1.25,"r":1.35},
-	{"px":Vector2(495,862),"glb":"moss_thorn_outcrop.glb","sc":1.35,"r":1.35},
-	{"px":Vector2(532,768),"glb":"giant_chain_anchor.glb","sc":1.18,"r":1.25},
-	{"px":Vector2(604,748),"glb":"moss_thorn_outcrop.glb","sc":1.42,"r":1.45},
-	{"px":Vector2(648,844),"glb":"moss_thorn_outcrop.glb","sc":1.30,"r":1.30},
-	{"px":Vector2(716,756),"glb":"giant_chain_anchor.glb","sc":1.22,"r":1.30},
-	{"px":Vector2(476,758),"glb":"moss_thorn_outcrop.glb","sc":1.25,"r":1.25},
-	{"px":Vector2(246,818),"glb":"giant_chain_anchor.glb","sc":1.28,"r":1.35},
-	{"px":Vector2(228,704),"glb":"moss_thorn_outcrop.glb","sc":1.38,"r":1.40},
-	{"px":Vector2(358,708),"glb":"giant_chain_anchor.glb","sc":1.15,"r":1.25},
-	{"px":Vector2(424,724),"glb":"moss_thorn_outcrop.glb","sc":1.30,"r":1.30},
-	{"px":Vector2(562,848),"glb":"moss_thorn_outcrop.glb","sc":1.28,"r":1.30},
+	{"px":Vector2(344,857),"glb":"giant_chain_anchor.glb","sc":1.25},
+	{"px":Vector2(524,785),"glb":"moss_thorn_outcrop.glb","sc":1.35},
+	{"px":Vector2(506,761),"glb":"giant_chain_anchor.glb","sc":1.18},
+	{"px":Vector2(633,731),"glb":"moss_thorn_outcrop.glb","sc":1.42},
+	{"px":Vector2(674,876),"glb":"moss_thorn_outcrop.glb","sc":1.30},
+	{"px":Vector2(683,712),"glb":"giant_chain_anchor.glb","sc":1.22},
+	{"px":Vector2(474,764),"glb":"moss_thorn_outcrop.glb","sc":1.25},
+	{"px":Vector2(291,806),"glb":"giant_chain_anchor.glb","sc":1.28},
+	{"px":Vector2(228,704),"glb":"moss_thorn_outcrop.glb","sc":1.38},
+	{"px":Vector2(352,710),"glb":"giant_chain_anchor.glb","sc":1.15},
+	{"px":Vector2(427,737),"glb":"moss_thorn_outcrop.glb","sc":1.30},
+	{"px":Vector2(491,792),"glb":"moss_thorn_outcrop.glb","sc":1.28},
 	# Biome 1: 蚀沙古台（砂岩采石拱门 + 风蚀岩丛）
-	{"px":Vector2(332,592),"glb":"sandstone_quarry_arch.glb","sc":1.28,"r":1.50},
-	{"px":Vector2(448,608),"glb":"sandstone_quarry_arch.glb","sc":1.18,"r":1.45},
-	{"px":Vector2(512,648),"glb":"moss_thorn_outcrop.glb","sc":1.32,"r":1.35},
-	{"px":Vector2(486,418),"glb":"sandstone_quarry_arch.glb","sc":1.25,"r":1.45},
-	{"px":Vector2(336,364),"glb":"sandstone_quarry_arch.glb","sc":1.22,"r":1.45},
-	{"px":Vector2(376,348),"glb":"moss_thorn_outcrop.glb","sc":1.22,"r":1.25},
-	{"px":Vector2(482,340),"glb":"sandstone_quarry_arch.glb","sc":1.30,"r":1.50},
-	{"px":Vector2(534,394),"glb":"sandstone_quarry_arch.glb","sc":1.20,"r":1.40},
-	{"px":Vector2(576,448),"glb":"sandstone_quarry_arch.glb","sc":1.26,"r":1.45},
-	{"px":Vector2(286,518),"glb":"sandstone_quarry_arch.glb","sc":1.22,"r":1.40},
-	{"px":Vector2(364,234),"glb":"sandstone_quarry_arch.glb","sc":1.24,"r":1.45},
-	{"px":Vector2(492,196),"glb":"moss_thorn_outcrop.glb","sc":1.35,"r":1.35},
+	{"px":Vector2(280,609),"glb":"sandstone_quarry_arch.glb","sc":1.28},
+	{"px":Vector2(416,617),"glb":"sandstone_quarry_arch.glb","sc":1.18},
+	{"px":Vector2(525,625),"glb":"moss_thorn_outcrop.glb","sc":1.32},
+	{"px":Vector2(474,425),"glb":"sandstone_quarry_arch.glb","sc":1.25},
+	{"px":Vector2(364,392),"glb":"sandstone_quarry_arch.glb","sc":1.22},
+	{"px":Vector2(396,383),"glb":"moss_thorn_outcrop.glb","sc":1.22},
+	{"px":Vector2(540,356),"glb":"sandstone_quarry_arch.glb","sc":1.30},
+	{"px":Vector2(543,403),"glb":"sandstone_quarry_arch.glb","sc":1.20},
+	{"px":Vector2(595,429),"glb":"sandstone_quarry_arch.glb","sc":1.26},
+	{"px":Vector2(283,512),"glb":"sandstone_quarry_arch.glb","sc":1.22},
+	{"px":Vector2(392,206),"glb":"sandstone_quarry_arch.glb","sc":1.24},
+	{"px":Vector2(560,210),"glb":"moss_thorn_outcrop.glb","sc":1.35},
 	# Biome 2: 枯木环堡（运河废弃民居断壁 + 苔石）
-	{"px":Vector2(624,638),"glb":"canal_village_ruin.glb","sc":1.30,"r":1.55},
-	{"px":Vector2(692,664),"glb":"canal_village_ruin.glb","sc":1.22,"r":1.48},
-	{"px":Vector2(724,522),"glb":"canal_village_ruin.glb","sc":1.28,"r":1.52},
-	{"px":Vector2(806,518),"glb":"canal_village_ruin.glb","sc":1.25,"r":1.50},
-	{"px":Vector2(818,694),"glb":"canal_village_ruin.glb","sc":1.32,"r":1.55},
-	{"px":Vector2(886,690),"glb":"canal_village_ruin.glb","sc":1.24,"r":1.50},
-	{"px":Vector2(928,518),"glb":"canal_village_ruin.glb","sc":1.28,"r":1.52},
-	{"px":Vector2(1012,520),"glb":"canal_village_ruin.glb","sc":1.22,"r":1.48},
-	{"px":Vector2(968,754),"glb":"canal_village_ruin.glb","sc":1.26,"r":1.50},
-	{"px":Vector2(1062,692),"glb":"canal_village_ruin.glb","sc":1.30,"r":1.55},
-	{"px":Vector2(1042,462),"glb":"canal_village_ruin.glb","sc":1.24,"r":1.48},
-	{"px":Vector2(1182,478),"glb":"canal_village_ruin.glb","sc":1.26,"r":1.50},
+	{"px":Vector2(624,638),"glb":"canal_village_ruin.glb","sc":1.30},
+	{"px":Vector2(689,677),"glb":"canal_village_ruin.glb","sc":1.22},
+	{"px":Vector2(773,532),"glb":"canal_village_ruin.glb","sc":1.28},
+	{"px":Vector2(806,518),"glb":"canal_village_ruin.glb","sc":1.25},
+	{"px":Vector2(867,684),"glb":"canal_village_ruin.glb","sc":1.32},
+	{"px":Vector2(916,742),"glb":"canal_village_ruin.glb","sc":1.24},
+	{"px":Vector2(902,511),"glb":"canal_village_ruin.glb","sc":1.28},
+	{"px":Vector2(1007,465),"glb":"canal_village_ruin.glb","sc":1.22},
+	{"px":Vector2(953,787),"glb":"canal_village_ruin.glb","sc":1.26},
+	{"px":Vector2(1056,672),"glb":"canal_village_ruin.glb","sc":1.30},
+	{"px":Vector2(1049,436),"glb":"canal_village_ruin.glb","sc":1.24},
+	{"px":Vector2(1189,478),"glb":"canal_village_ruin.glb","sc":1.26},
 	# Biome 3: 黑曜长墙（雪原石冢拒马 + 寒荒锚桩）
-	{"px":Vector2(616,350),"glb":"frost_cairn_chevaux.glb","sc":1.25,"r":1.35},
-	{"px":Vector2(704,358),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40},
-	{"px":Vector2(776,356),"glb":"frost_cairn_chevaux.glb","sc":1.22,"r":1.35},
-	{"px":Vector2(834,322),"glb":"frost_cairn_chevaux.glb","sc":1.32,"r":1.40},
-	{"px":Vector2(898,328),"glb":"frost_cairn_chevaux.glb","sc":1.26,"r":1.35},
-	{"px":Vector2(968,368),"glb":"frost_cairn_chevaux.glb","sc":1.28,"r":1.38},
-	{"px":Vector2(1038,266),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40},
-	{"px":Vector2(1118,284),"glb":"frost_cairn_chevaux.glb","sc":1.25,"r":1.35},
-	{"px":Vector2(842,188),"glb":"frost_cairn_chevaux.glb","sc":1.28,"r":1.38},
-	{"px":Vector2(952,138),"glb":"frost_cairn_chevaux.glb","sc":1.24,"r":1.35},
-	{"px":Vector2(786,232),"glb":"giant_chain_anchor.glb","sc":1.22,"r":1.35},
-	{"px":Vector2(1078,196),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40}
+	{"px":Vector2(597,355),"glb":"frost_cairn_chevaux.glb","sc":1.25},
+	{"px":Vector2(669,338),"glb":"frost_cairn_chevaux.glb","sc":1.30},
+	{"px":Vector2(783,356),"glb":"frost_cairn_chevaux.glb","sc":1.22},
+	{"px":Vector2(834,322),"glb":"frost_cairn_chevaux.glb","sc":1.32},
+	{"px":Vector2(873,318),"glb":"frost_cairn_chevaux.glb","sc":1.26},
+	{"px":Vector2(1013,389),"glb":"frost_cairn_chevaux.glb","sc":1.28},
+	{"px":Vector2(981,214),"glb":"frost_cairn_chevaux.glb","sc":1.30},
+	{"px":Vector2(1148,312),"glb":"frost_cairn_chevaux.glb","sc":1.25},
+	{"px":Vector2(868,195),"glb":"frost_cairn_chevaux.glb","sc":1.28},
+	{"px":Vector2(945,150),"glb":"frost_cairn_chevaux.glb","sc":1.24},
+	{"px":Vector2(728,265),"glb":"giant_chain_anchor.glb","sc":1.22},
+	{"px":Vector2(1087,187),"glb":"frost_cairn_chevaux.glb","sc":1.30}
 ]
 
 # 28 meadow & road-shoulder Western dark-fantasy prop clusters (extra dense in early valley!)
@@ -422,18 +422,17 @@ func _place_narrative_biome_fillers() -> void:
 		body.position = Vector3(xz.x, y - 0.08, xz.y)
 		body.rotation.y = fmod(float(idx) * 1.17 + 0.35, TAU)
 		add_child(body)
-		var col := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = float(spec.r)
-		cyl.height = 1.95
-		col.shape = cyl
-		col.position.y = 0.96
-		body.add_child(col)
 		var inst := packed.instantiate() as Node3D
-		if inst != null:
-			var sc := float(spec.sc)
-			inst.scale = Vector3(sc, sc, sc)
-			body.add_child(inst)
+		var sc := float(spec.sc)
+		inst.scale = Vector3.ONE * sc
+		body.add_child(inst)
+		# The ruined walls, arch, cairn and outcrop carry their own contact meshes.
+		if glb_name == "giant_chain_anchor.glb":
+			var contacts := preload("res://assets/maps/valley/giants/RelicContacts.tres")
+			var col := CollisionShape3D.new()
+			col.shape = contacts.get_item_shapes(contacts.find_item_by_name(glb_name))[0]
+			col.scale = Vector3.ONE * sc
+			body.add_child(col)
 		placed.append(xz)
 		filler_count += 1
 

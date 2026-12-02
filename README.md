@@ -270,5 +270,5 @@ godot --headless --fixed-fps 60 --path . --script res://tests/valley_lesson_card
 ## AI 使用与素材声明（2026 开源游戏开发大赛合规说明）
 
 - **引擎与开源协议**：本项目基于开源引擎 **Godot 4.7.2** 开发，核心脚本、玩法逻辑、UI 矢量绘制、音频混音与自动化测试均为团队在 16 天赛期内编写与迭代。
-- **AI 辅助工具与 3D 资产说明**：开发过程中使用 AI 编程助手辅助 GDScript 编码、关卡测试脚本与文档整理；场景内部分远古石构遗迹由 Tripo 3D 辅助生成（见各目录下 `ASSET_SOURCES.md`），8 大类巨人遗物与铸铁灯柱（9 套，见 `assets/maps/valley/giants/README.md`）以及活世界友善 NPC、非敌对生灵、可劈障碍、礁石跳台与 4 境旷野叙事景观（12 套，见 `assets/maps/valley/living/README.md`）共 21 套 `.glb` 模型由团队使用 **Blender 5.3** 原创建模并按 CC BY 4.0 协议开放。所有资产均经人工筛选、比例校准、碰撞重建与风格统一调整后接入游戏。
+- **AI 辅助工具与 3D 资产说明**：开发过程中使用 AI 编程助手辅助 GDScript 编码、关卡测试脚本与文档整理；场景内部分远古石构遗迹由 Tripo 3D 辅助生成（见各目录下 `ASSET_SOURCES.md`），8 大类巨人遗物与铸铁灯柱（9 套，见 `assets/maps/valley/giants/README.md`）以及活世界友善 NPC、非敌对生灵、可劈障碍、礁石跳台与 4 境旷野叙事景观（12 套，见 `assets/maps/valley/living/README.md`）共 21 套 `.glb` 模型由团队使用 **Blender** 原创建模并按 CC BY 4.0 协议开放。所有资产均经人工筛选、比例校准、碰撞重建与风格统一调整后接入游戏。
 - **字体与第三方素材授权**：项目内嵌字体均为 **SIL Open Font License (OFL 1.1)** 开源字体（`NotoSansCJKsc-Regular.otf`、`NotoSerifCJKsc-Regular.otf`、`ZCOOLXiaoWei-Regular.ttf`，已附完整 `OFL-*.txt` 授权文本于 `art/` 目录）；音效为团队程序合成及开放许可素材整理。

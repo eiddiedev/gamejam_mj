@@ -19,25 +19,25 @@ const NPC_SPECS := [
 	 "hint":"去前方金色菱形标记的河岸礁石捞取沉水铜钟（靠近按 E）",
 	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。」（+10 骨材 / +6 余烬）",
 	 "bone":10,"embers":6,"xp":8},
-	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(779,809),"biome":1,"quest":"hearth",
+	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(792,832),"biome":1,"quest":"hearth",
 	 "cloak":Color("#8b5446"),"target_off":Vector2(3.0, -1.5),
 	 "intro":"熬汤妇人护着冷灶叹息：「炭潮了点不着……守夜人，请你开着提灯（F）靠在石灶边替我引燃炭火吧。」",
 	 "hint":"保持提灯开启（F），站在妇人旁的冷石灶边 2 秒引燃炉火",
 	 "done_text":"滚烫麦汤盛入陶碗，你瞬间恢复满血满油！「三百年前寒冬全靠那口巨裔铁釜活命。这捆柏木柴你带上！」（满血满油 / +8 余烬 / +1 捆干柴）",
 	 "bone":4,"embers":8,"xp":8},
-	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(451,282),"biome":1,"quest":"crystals",
+	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(438,298),"biome":1,"quest":"crystals",
 	 "cloak":Color("#536f57"),"target_off":Vector2(4.6, 2.0),
 	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快用左键挥剑帮我劈碎挡住棚口的两簇寒晶！」",
 	 "hint":"左键挥剑劈碎挡在学徒身旁的 2 簇发光寒晶",
 	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。」（+18 传承经验 / +10 骨材）",
 	 "bone":10,"embers":4,"xp":18},
-	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(669,293),"biome":2,"quest":"pilings",
+	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(630,316),"biome":2,"quest":"pilings",
 	 "cloak":Color("#786b52"),"target_off":Vector2(6.5, -2.5),
 	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，用剑脊帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
 	 "hint":"左键挥剑依次敲紧老石匠附近的 3 根松动石桩",
 	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / +12 骨材 / +8 余烬）",
 	 "bone":12,"embers":8,"xp":12},
-	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(863,641),"biome":2,"quest":"mud_tags",
+	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(898,680),"biome":2,"quest":"mud_tags",
 	 "cloak":Color("#675574"),"target_off":Vector2(7.0, 4.0),
 	 "intro":"独臂老兵指着昏暗河滩：「西路老兄弟的守夜铜牌埋在泥滩里，开提灯（F）走过三处微光泥点帮我寻出来吧。」",
 	 "hint":"开启提灯（F）依次走过河岸 3 处泛光泥点寻回守夜铜牌",
@@ -47,17 +47,17 @@ const NPC_SPECS := [
 
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
-	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(278,881),"biome":0,"flight_off":Vector2(22.0, -10.0)},
-	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(481,232),"biome":1,"flight_off":Vector2(20.0, 12.0)},
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(265,908),"biome":0,"flight_off":Vector2(22.0, -10.0)},
+	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(493,251),"biome":1,"flight_off":Vector2(20.0, 12.0)},
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
-	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1076,485),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
+	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
 	# 3 Pale Valley Stags (Turn Lantern OFF + Walk slowly -> bows & sheds antler bone!)
-	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(632,794),"biome":0},
-	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(289,402),"biome":1},
-	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(417,342),"biome":1},
+	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(601,772),"biome":0},
+	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(331,419),"biome":1},
+	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(417,349),"biome":1},
 	# 3 Lantern Wisp Swarms (Turn Lantern ON -> follow player 15m to light unlit roadside shrine!)
-	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(556,278),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
-	{"id":"wisp_loopc","kind":"wisp","title":"林间灯蛾群","pixel":Vector2(410,236),"biome":1,"shrine_off":Vector2(3.0, -15.0)},
+	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(559,296),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
+	{"id":"wisp_loopc","kind":"wisp","title":"林间灯蛾群","pixel":Vector2(415,231),"biome":1,"shrine_off":Vector2(3.0, -15.0)},
 	{"id":"wisp_east","kind":"wisp","title":"河岸灯蛾群","pixel":Vector2(1019,658),"biome":2,"shrine_off":Vector2(15.0, -5.0)}
 ]
 
@@ -70,9 +70,9 @@ const ACTION_SPECS := [
 	{"id":"brk_crate_1","kind":"crate","title":"藤缠旧补给箱","pixel":Vector2(874,744),"biome":1,"lore":"当年运河商队弃置的橡木箱，劈开枯藤仍能取出军备。"},
 	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,177),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
 	# 4 Jump/Climb Reef & Ruin Platforms (Space/C jump to top -> claim chest!)
-	{"id":"plt_reef_1","kind":"platform","title":"南岸礁石跳台","pixel":Vector2(358,908),"biome":0,"lore":"潮落露出的层叠河礁，登顶可望见废渡口搁浅的补给船。"},
+	{"id":"plt_reef_1","kind":"platform","title":"南岸礁石跳台","pixel":Vector2(315,870),"biome":0,"lore":"潮落露出的层叠河礁，登顶可望见废渡口搁浅的补给船。"},
 	{"id":"plt_reef_2","kind":"platform","title":"中滩古礁高台","pixel":Vector2(631,585),"biome":1,"lore":"河湾石柱构成的天然跳台，顶上搁着前人留下的补给匣。"},
-	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1154,362),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
+	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1174,351),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
 	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"}
 ]
 
@@ -102,9 +102,9 @@ func _ready() -> void:
 
 func _init_materials() -> void:
 	_mat_gold = _emit_mat(Color("#f7d06b"), Color("#ffb83d"), 1.8)
-	_mat_jade = _emit_mat(Color("#7ae890"), Color("#56db7a"), 1.6)
-	_mat_pink = _emit_mat(Color("#f29ac0"), Color("#eb72a8"), 1.55)
-	_mat_cyan = _emit_mat(Color("#72e0f5"), Color("#4bcbe8"), 1.65)
+	_mat_jade = _emit_mat(Color("#a2be97"), Color("#7caf8a"), 0.56)
+	_mat_pink = _emit_mat(Color("#cf9b93"), Color("#d39c91"), 0.58)
+	_mat_cyan = _emit_mat(Color("#87b9bd"), Color("#66a5ad"), 0.70)
 	_mat_stone = StandardMaterial3D.new()
 	_mat_stone.albedo_color = Color("#6e7672")
 	_mat_stone.roughness = 0.88
@@ -195,26 +195,40 @@ func _make_badge(text: String, col: Color, y_off: float) -> Label3D:
 func _make_ring(radius: float, mat: Material, y_off := 0.10) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = maxf(0.15, radius - 0.12)
+	tm.inner_radius = maxf(0.15, radius - 0.042)
 	tm.outer_radius = radius
 	tm.rings = 20
 	tm.ring_segments = 8
 	mi.mesh = tm
+	mi.set_meta("field_radius", radius)
 	mi.material_override = mat
 	mi.position.y = y_off
 	return mi
 
-func _tint_meshes(node: Node3D, cloak_col: Color) -> void:
-	for child in node.find_children("*", "MeshInstance3D", true, false):
-		var mi := child as MeshInstance3D
-		if mi == null or mi.mesh == null:
-			continue
-		var mat := mi.get_active_material(0)
-		if mat is StandardMaterial3D:
-			var dup := mat.duplicate() as StandardMaterial3D
-			if dup.albedo_color.s > 0.08 or dup.albedo_color.v < 0.55:
-				dup.albedo_color = dup.albedo_color.lerp(cloak_col, 0.52)
-			mi.material_override = dup
+# Project both edges of the narrow marker onto the same height field as the terrain.
+func _seat_ring(ring: MeshInstance3D, xz: Vector2) -> void:
+	var radius := float(ring.get_meta("field_radius"))
+	var base_y := Relief.height_at(xz)
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in range(49):
+		var radial := Vector2.from_angle(-TAU * i / 48.0)
+		for r in [radius, radius - 0.045]:
+			var offset: Vector2 = radial * r
+			mesh.set_normal(Vector3.UP)
+			mesh.add_vertex(Vector3(offset.x, Relief.height_at(xz + offset) - base_y, offset.y))
+	ring.mesh = mesh.commit()
+	ring.position.y = 0.06
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _dye_cloak(model: Node3D, color: Color) -> void:
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		for i in mesh.mesh.get_surface_count():
+			var source := mesh.get_active_material(i) as StandardMaterial3D
+			if source and source.resource_name == "Wayfarer wool":
+				var dyed := source.duplicate() as StandardMaterial3D
+				dyed.albedo_color = color
+				mesh.set_surface_override_material(i, dyed)
 
 # ---------------------------------------------------------------------------
 # 1) 5 Friendly Quest-Giving NPCs
@@ -229,7 +243,7 @@ func _build_npc(spec: Dictionary) -> void:
 
 	var model := _spawn_glb("npc_friendly.glb", Vector3(1.12, 1.12, 1.12))
 	if model != null:
-		_tint_meshes(model, spec.cloak)
+		_dye_cloak(model, spec.cloak)
 		root.add_child(model)
 	else:
 		var cap := MeshInstance3D.new()
@@ -241,41 +255,30 @@ func _build_npc(spec: Dictionary) -> void:
 		root.add_child(cap)
 		model = cap
 
-	# Tier-B Wayside Camp Vignette for Friendly Quest NPCs (lantern post + luggage + double rose-gold ring)
-	var ring := _make_ring(1.25, _mat_pink, 0.12)
+	# The traveller can turn to greet the player while the wayside camp stays put.
+	var ring := _make_ring(1.22, _mat_pink)
 	root.add_child(ring)
-	var outer_ring := _make_ring(1.62, _mat_gold, -0.04)
-	ring.add_child(outer_ring)
+	_seat_ring(ring, xz)
 
-	var post_mat := StandardMaterial3D.new()
-	post_mat.albedo_color = Color("#3a3f42")
-	post_mat.metallic = 0.48
-	post_mat.roughness = 0.58
-	var lantern_pole := MeshInstance3D.new()
-	var lpm := CylinderMesh.new()
-	lpm.top_radius = 0.045
-	lpm.bottom_radius = 0.065
-	lpm.height = 2.15
-	lantern_pole.mesh = lpm
-	lantern_pole.material_override = post_mat
-	lantern_pole.position = Vector3(1.08, 1.07, -0.45)
-	root.add_child(lantern_pole)
-	var lamp_orb := MeshInstance3D.new()
-	var lom := SphereMesh.new()
-	lom.radius = 0.14
-	lom.height = 0.28
-	lamp_orb.mesh = lom
-	lamp_orb.material_override = _mat_gold
-	lamp_orb.position = Vector3(1.08, 2.22, -0.45)
-	root.add_child(lamp_orb)
-	var pack_box := MeshInstance3D.new()
-	var pbm := BoxMesh.new()
-	pbm.size = Vector3(0.62, 0.44, 0.48)
-	pack_box.mesh = pbm
-	pack_box.material_override = _mat_stone
-	pack_box.position = Vector3(-0.95, 0.22, -0.52)
-	pack_box.rotation.y = 0.42
-	root.add_child(pack_box)
+	var lantern := preload("res://assets/maps/valley/giants/watertown_lantern.glb").instantiate() as Node3D
+	var lamp_offset := Vector2(1.08, -0.45)
+	lantern.position = Vector3(lamp_offset.x, Relief.height_at(xz + lamp_offset) - y - 0.04, lamp_offset.y)
+	root.add_child(lantern)
+	var luggage := _spawn_glb("vine_supply_crate.glb", Vector3.ONE * 0.44)
+	if luggage:
+		var offset := Vector2(-0.95, -0.52)
+		luggage.position = Vector3(offset.x, Relief.height_at(xz + offset) - y, offset.y)
+		luggage.rotation.y = 0.42
+		root.add_child(luggage)
+	var body := StaticBody3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.26
+	capsule.height = 1.90
+	var collision := CollisionShape3D.new()
+	collision.shape = capsule
+	collision.position.y = 0.95
+	body.add_child(collision)
+	root.add_child(body)
 
 	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.95)
 	root.add_child(badge)
@@ -444,9 +447,10 @@ func _build_creature(spec: Dictionary) -> void:
 	# Tier-C compact subtle ring (does not visually compete with Tier-S/A Camps or Tier-B NPCs/Giants)
 	var ring := _make_ring(0.86, _mat_jade, 0.09)
 	root.add_child(ring)
+	_seat_ring(ring, xz)
 
 	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
-	var badge := _make_badge(str(spec.title) + "\n" + tip, Color("#b6f5be"), 2.80 if kind == "stag" else 2.20)
+	var badge := _make_badge(str(spec.title) + "\n" + tip, Color("#b6f5be"), 3.30 if kind == "stag" else 2.20)
 	root.add_child(badge)
 
 	var rec := {
@@ -470,6 +474,9 @@ func _build_creature(spec: Dictionary) -> void:
 	}
 
 	if kind == "raven":
+		rec.wing_left = model.get_node_or_null("WingLeft")
+		rec.wing_right = model.get_node_or_null("WingRight")
+		_pose_raven(rec, 0.0)
 		var dest := _safe_world_point(xz + (spec.flight_off as Vector2), 1.4, 5.0)
 		rec.target_xz = dest
 		var stash := Node3D.new()
@@ -530,47 +537,42 @@ func _build_action(spec: Dictionary) -> void:
 	add_child(root)
 
 	if kind == "platform":
-		var body := StaticBody3D.new()
-		root.add_child(body)
-		# 3 climbable stepped boxes matching river_reef_platform.glb
-		var steps := [
-			{"sz": Vector3(2.2, 0.65, 2.2), "pos": Vector3(-0.7, 0.32, 0.4)},
-			{"sz": Vector3(2.0, 1.25, 2.0), "pos": Vector3(0.3, 0.62, -0.2)},
-			{"sz": Vector3(1.8, 1.85, 1.8), "pos": Vector3(0.9, 0.92, -0.7)}
-		]
-		for st in steps:
-			var col := CollisionShape3D.new()
-			var b := BoxShape3D.new()
-			b.size = st.sz
-			col.shape = b
-			col.position = st.pos
-			body.add_child(col)
-		var mdl := _spawn_glb("river_reef_platform.glb", Vector3(1.15, 1.15, 1.15))
-		if mdl != null:
-			body.add_child(mdl)
+		var mdl := _spawn_glb("river_reef_platform.glb", Vector3.ONE * 1.15)
+		var chest_node: Node3D
+		if mdl:
+			root.add_child(mdl)
+			chest_node = mdl.get_node("ReefCache")
 		else:
-			for st in steps:
-				var mi := MeshInstance3D.new()
-				var bm := BoxMesh.new()
-				bm.size = st.sz
-				mi.mesh = bm
-				mi.material_override = _mat_stone
-				mi.position = st.pos
-				body.add_child(mi)
-		var chest_node := Node3D.new()
-		chest_node.position = Vector3(0.9, 1.92, -0.7)
-		root.add_child(chest_node)
-		var box_m := MeshInstance3D.new()
-		var cmesh := BoxMesh.new()
-		cmesh.size = Vector3(0.56, 0.38, 0.44)
-		box_m.mesh = cmesh
-		box_m.material_override = _mat_cyan
-		box_m.position.y = 0.22
-		chest_node.add_child(box_m)
-		chest_node.add_child(_make_ring(0.75, _mat_cyan, 0.05))
+			var body := StaticBody3D.new()
+			root.add_child(body)
+			for step in [Vector3(-1.90, 0.74, 0.0), Vector3(0, 1.44, -0.15), Vector3(1.98, 2.14, 0)]:
+				var size := Vector3(2.12, step.y, 1.92)
+				var collision := CollisionShape3D.new()
+				var shape := BoxShape3D.new()
+				shape.size = size
+				collision.shape = shape
+				collision.position = Vector3(step.x, step.y * 0.5, step.z)
+				body.add_child(collision)
+				var slab := MeshInstance3D.new()
+				var box := BoxMesh.new()
+				box.size = size
+				slab.mesh = box
+				slab.material_override = _mat_stone
+				slab.position = collision.position
+				body.add_child(slab)
+			chest_node = Node3D.new()
+			chest_node.position = Vector3(1.98, 2.14, 0)
+			root.add_child(chest_node)
+			var cache := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(0.76, 0.44, 0.50)
+			cache.mesh = box
+			cache.position.y = 0.22
+			chest_node.add_child(cache)
+		chest_node.add_child(_make_ring(0.62, _mat_cyan, 0.028))
 		var badge := _make_badge(str(spec.title) + "\n【Space / C 跳上顶台取匣】", Color("#a2ecff"), 1.45)
 		chest_node.add_child(badge)
-		var top_world := Vector3(xz.x + 0.9, y + 1.92, xz.y - 0.7)
+		var top_world := chest_node.global_position
 		actions.append({
 			"id": spec.id,
 			"kind": "platform",
@@ -590,11 +592,22 @@ func _build_action(spec: Dictionary) -> void:
 		var body := StaticBody3D.new()
 		root.add_child(body)
 		var col := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = 0.85
-		cyl.height = 1.65
-		col.shape = cyl
-		col.position.y = 0.82
+		if kind == "crate":
+			var box := BoxShape3D.new()
+			box.size = Vector3(1.64, 1.12, 1.20)
+			col.shape = box
+			col.position.y = box.size.y * 0.5
+		else:
+			# Enclose the crystal bases and follow the taper to the highest tip.
+			var hull := ConvexPolygonShape3D.new()
+			var points := PackedVector3Array()
+			for i in 10:
+				var a := TAU * i / 10.0
+				points.append(Vector3(cos(a) * 0.91, 0.02, sin(a) * 0.79))
+				points.append(Vector3(cos(a) * 0.68, 0.85, sin(a) * 0.47))
+			points.append(Vector3(0.21, 2.20, -0.14))
+			hull.points = points
+			col.shape = hull
 		body.add_child(col)
 		var glb_file := "frost_crystal_cluster.glb" if kind == "frost" else "vine_supply_crate.glb"
 		var mdl := _spawn_glb(glb_file, Vector3(1.1, 1.1, 1.1))
@@ -610,6 +623,7 @@ func _build_action(spec: Dictionary) -> void:
 			body.add_child(mi)
 		var ring := _make_ring(0.92, _mat_cyan, 0.10)
 		body.add_child(ring)
+		_seat_ring(ring, xz)
 		var badge := _make_badge(str(spec.title) + "\n【左键挥剑劈碎】", Color("#a2ecff"), 2.05)
 		body.add_child(badge)
 		actions.append({
@@ -640,11 +654,10 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 	for npc in npcs:
 		var m: Node3D = npc.model
 		if is_instance_valid(m):
-			m.position.y = sin(_clock * 2.2 + float(npc.biome)) * 0.04
 			var to_p := p2 - (npc.xz as Vector2)
 			if to_p.length_squared() < 16.0 * 16.0 and to_p.length_squared() > 0.01:
 				var desired_yaw := atan2(to_p.x, to_p.y)
-				(npc.node as Node3D).rotation.y = lerp_angle((npc.node as Node3D).rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
+				m.rotation.y = lerp_angle(m.rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
 		if is_night or npc.state == "done":
 			continue
 		var d_npc := p2.distance_to(npc.xz as Vector2)
@@ -700,7 +713,6 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 		var d_p := p2.distance_to(cur_xz)
 		if kind == "raven":
 			if cr.state == "idle":
-				(cr.model as Node3D).position.y = absf(sin(_clock * 3.0)) * 0.14
 				if not is_night and d_p <= (7.2 if lantern_on else 5.0):
 					cr.state = "flying"
 					cr.timer = 0.0
@@ -714,25 +726,23 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				var t := clampf(float(cr.timer) / 3.4, 0.0, 1.0)
 				var dest: Vector2 = cr.target_xz
 				var pos2 := (cr.home_xz as Vector2).lerp(dest, t)
-				var arc_y := sin(t * PI) * 4.5 + 0.65
+				var arc_y := sin(t * PI) * 4.5 + 0.42 * t
 				root.position = Vector3(pos2.x, Relief.height_at(pos2) + arc_y, pos2.y)
 				var dir2 := (dest - (cr.home_xz as Vector2)).normalized()
 				root.rotation.y = atan2(dir2.x, dir2.y)
-				(cr.model as Node3D).rotation.z = sin(_clock * 14.0) * 0.25
+				_pose_raven(cr, sin(_clock * 14.0), true)
 				cr.xz = pos2
 				if t >= 1.0:
 					cr.state = "landed"
-					(cr.model as Node3D).rotation.z = 0.0
-					root.position = Vector3(dest.x, Relief.height_at(dest), dest.y)
+					_pose_raven(cr, 0.0)
+					root.position = Vector3(dest.x, Relief.height_at(dest) + 0.42, dest.y)
 					(cr.badge as Label3D).text = "暗匣已现\n【按 E 拾取】"
 					if is_instance_valid(cr.extra_node):
 						(cr.extra_node as Node3D).show()
 					_markers_dirty = true
-			elif cr.state == "landed":
-				(cr.model as Node3D).position.y = absf(sin(_clock * 2.4)) * 0.10
 		elif kind == "stag":
 			if cr.state == "idle":
-				(cr.model as Node3D).position.y = sin(_clock * 1.8) * 0.04
+				(cr.model as Node3D).position.y = 0.0
 				if not is_night:
 					if d_p <= 7.2 and (lantern_on or sprinting):
 						# Spooked! Flees 11m away and warns player how to calm it
@@ -741,6 +751,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 							away = Vector2.RIGHT
 						var flee_xz := _safe_world_point(cur_xz + away * 10.5, 1.5, 6.0)
 						cr.target_xz = flee_xz
+						(cr.ring as Node3D).hide()
 						cr.state = "spooked"
 						cr.timer = 0.0
 						campaign.current.play_cue("refused")
@@ -765,16 +776,20 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				var next_xz := cur_xz.move_toward(dest, delta * 7.8)
 				var move_dir := (dest - cur_xz)
 				if move_dir.length_squared() > 0.01:
-					root.rotation.y = atan2(move_dir.x, move_dir.y)
-				root.position = Vector3(next_xz.x, Relief.height_at(next_xz) + absf(sin(_clock * 11.0)) * 0.35, next_xz.y)
+					(cr.model as Node3D).rotation.y = atan2(move_dir.x, move_dir.y)
+				root.position = Vector3(next_xz.x, Relief.height_at(next_xz), next_xz.y)
+				(cr.model as Node3D).position.y = absf(sin(_clock * 11.0)) * 0.19
 				cr.xz = next_xz
 				if next_xz.distance_to(dest) < 0.4 or float(cr.timer) > 2.2:
 					cr.state = "idle"
 					cr.home_xz = next_xz
+					_seat_ring(cr.ring, next_xz)
+					(cr.ring as Node3D).show()
+					(cr.model as Node3D).position.y = 0.0
 					_markers_dirty = true
 		elif kind == "wisp":
 			if cr.state == "idle":
-				(cr.model as Node3D).position.y = 0.8 + sin(_clock * 3.5) * 0.25
+				(cr.model as Node3D).position.y = 0.10 + sin(_clock * 3.5) * 0.18
 				(cr.model as Node3D).rotation.y = _clock * 1.4
 				if not is_night and lantern_on and d_p <= 5.8:
 					cr.state = "following"
@@ -787,11 +802,14 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				var orbit := Vector2.from_angle(_clock * 2.6) * 1.35
 				var goal_xz := (p2 + orbit) if lantern_on else (cr.home_xz as Vector2)
 				var next_xz := cur_xz.move_toward(goal_xz, delta * 6.5)
-				root.position = Vector3(next_xz.x, Relief.height_at(next_xz) + 1.1 + sin(_clock * 5.0) * 0.2, next_xz.y)
+				root.position = Vector3(next_xz.x, Relief.height_at(next_xz), next_xz.y)
+				(cr.model as Node3D).position.y = 0.10 + sin(_clock * 5.0) * 0.18
 				(cr.model as Node3D).rotation.y = _clock * 2.4
 				cr.xz = next_xz
 				if not lantern_on and next_xz.distance_to(cr.home_xz as Vector2) < 1.2:
 					cr.state = "idle"
+					root.position = Vector3(cr.home_xz.x, Relief.height_at(cr.home_xz), cr.home_xz.y)
+					cr.xz = cr.home_xz
 					(cr.ring as Node3D).show()
 					(cr.badge as Label3D).text = str(cr.title) + "\n【开提灯(F)引导灯蛾点亮暗灯龛】"
 				elif lantern_on and p2.distance_to(cr.target_xz as Vector2) <= 4.2:
@@ -815,9 +833,20 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 			if act.done or act.kind != "platform":
 				continue
 			var top: Vector3 = act.top_pos
-			var horiz := p2.distance_to(Vector2(top.x, top.z))
-			if horiz <= 1.85 and player_pos.y >= top.y - 0.75:
+			if _at_reef_cache(player_pos, top) and campaign.world.walker.is_on_floor():
 				_claim_action_reward(act, campaign)
+
+func _at_reef_cache(feet: Vector3, deck: Vector3) -> bool:
+	return absf(feet.y - deck.y) < 0.14 and Vector2(feet.x - deck.x, feet.z - deck.z).length_squared() < 1.1
+
+func _pose_raven(cr: Dictionary, stroke: float, flying := false) -> void:
+	var left := cr.wing_left as Node3D
+	var right := cr.wing_right as Node3D
+	if left and right:
+		var sweep := 0.0 if flying else 0.72
+		var lift := 0.88 * stroke if flying else -0.38
+		left.rotation = Vector3(0.0, -sweep, -lift)
+		right.rotation = Vector3(0.0, sweep, lift)
 
 func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	if npc.state == "done":
@@ -946,7 +975,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 	for act in actions:
 		if not act.done and act.kind == "platform":
 			var top: Vector3 = act.top_pos
-			if p2.distance_to(Vector2(top.x, top.z)) <= 2.6 and player_pos.y >= top.y - 0.9:
+			if _at_reef_cache(player_pos, top) and campaign.world.walker.is_on_floor():
 				_claim_action_reward(act, campaign)
 				return true
 	return false
@@ -1067,6 +1096,7 @@ func reset_all() -> void:
 		cr.xz = cr.home_xz
 		var root: Node3D = cr.node
 		root.show()
+		root.rotation = Vector3.ZERO
 		root.position = Vector3((cr.home_xz as Vector2).x, Relief.height_at(cr.home_xz as Vector2), (cr.home_xz as Vector2).y)
 		(cr.ring as Node3D).show()
 		var kind := str(cr.kind)
@@ -1074,6 +1104,7 @@ func reset_all() -> void:
 		(cr.badge as Label3D).show()
 		(cr.badge as Label3D).text = str(cr.title) + "\n" + tip
 		if kind == "raven" and is_instance_valid(cr.extra_node):
+			_pose_raven(cr, 0.0)
 			(cr.extra_node as Node3D).hide()
 		elif kind == "wisp":
 			if is_instance_valid(cr.shrine_light):

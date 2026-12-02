@@ -9,6 +9,7 @@ const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const TRIPO_DIR := "res://assets/maps/valley/giants/"
+const CONTACTS: MeshLibrary = preload("res://assets/maps/valley/giants/RelicContacts.tres")
 const LABEL_FONT: Font = preload("res://heading.tres")
 
 # 16 Western dark-fantasy Giant Relic POIs distributed along main road shoulders & 2nd-tier trails.
@@ -67,16 +68,16 @@ const GIANT_POIS := [
 	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"}
 ]
 
-# Tactical cracked bronze oil jars near each main camp (night-explosive!)
+# Tactical cracked oil jars on open ground near each main camp.
 const CRACKED_JARS := [
-	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(398,810)},
+	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(398,835)},
 	{"id":"jar_ossuary","camp":"ossuary_hunt","pixel":Vector2(276,761)},
-	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(318,672)},
-	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(426,486)},
+	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(274,642)},
+	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(438,461)},
 	{"id":"jar_mill","camp":"watermill","pixel":Vector2(782,598)},
 	{"id":"jar_keep","camp":"root_keep","pixel":Vector2(1169,605)},
-	{"id":"jar_bridge","camp":"high_bridge","pixel":Vector2(1113,435)},
-	{"id":"jar_wall","camp":"obsidian_wall","pixel":Vector2(929,232)}
+	{"id":"jar_bridge","camp":"high_bridge","pixel":Vector2(1118,455)},
+	{"id":"jar_wall","camp":"obsidian_wall","pixel":Vector2(941,216)}
 ]
 
 var pois: Array[Dictionary] = []
@@ -204,6 +205,15 @@ func _measure_aabb(node: Node3D) -> AABB:
 		acc = box if first else acc.merge(box)
 		first = false
 	return acc if not first else AABB(Vector3(-0.5, 0.0, -0.5), Vector3(1.0, 1.0, 1.0))
+
+# The contact mesh uses the same model-space origin as the rendered GLB.
+func _mount_relic(body: StaticBody3D, collision: CollisionShape3D, model: Node3D) -> void:
+	body.add_child(model)
+	var item := CONTACTS.find_item_by_name(model.scene_file_path.get_file())
+	if item >= 0:
+		collision.shape = CONTACTS.get_item_shapes(item)[0]
+		collision.position = model.position
+		collision.scale = Vector3.ONE * model.scale.y
 
 func _build_poi(spec: Dictionary) -> void:
 	var clear := 3.5 if spec.kind == "oil_jar" else 2.6
@@ -419,9 +429,10 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 	col.position.y = height * 0.5
 	root.add_child(col)
 
-	var tripo := _instantiate_tripo_or_null("giant_oil_jar.glb", height, true)
+	var asset_name := "giant_cracked_oil_jar.glb" if cracked else "giant_oil_jar.glb"
+	var tripo := _instantiate_tripo_or_null(asset_name, height, true)
 	if tripo != null:
-		root.add_child(tripo)
+		_mount_relic(root, col, tripo)
 	else:
 		_add_outlined_cyl(root, radius * 0.84, radius * 0.72, height * 0.72, Vector3(0.0, height * 0.36, 0.0), _mat_bronze)
 		_add_cyl(root, radius * 0.94, radius * 0.84, height * 0.22, Vector3(0.0, height * 0.80, 0.0), _mat_bronze_dark)
@@ -429,13 +440,14 @@ func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: fl
 		for side in [-1.0, 1.0]:
 			_add_box(root, Vector3(radius * 0.26, height * 0.28, radius * 0.24), Vector3(side * radius * 0.92, height * 0.64, 0.0), Vector3.ZERO, _mat_bronze_dark)
 
-	if cracked:
+	if cracked and tripo == null:
 		var crack_r := minf(radius * 0.78, height * 0.52)
 		for k in 3:
 			var ang := float(k) * 2.1 + 0.4
 			_add_box(root, Vector3(radius * 0.08, height * 0.46, radius * 0.08),
 				Vector3(cos(ang) * crack_r, height * 0.46, sin(ang) * crack_r),
 				Vector3(0.0, -ang, 0.16), _mat_oil_glow)
+	if cracked:
 		var glow := OmniLight3D.new()
 		glow.light_color = Color("#ff9332")
 		glow.light_energy = 1.45
@@ -459,7 +471,7 @@ func _spawn_giant_shield(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_shield.glb", 2.2)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		_add_box(body, Vector3(2.45, 0.32, 3.20), Vector3.ZERO, Vector3.ZERO, _mat_bronze_dark)
 		_add_cyl(body, 0.48, 0.65, 0.22, Vector3(0.0, 0.22, 0.0), _mat_bronze)
@@ -483,7 +495,9 @@ func _spawn_giant_war_horn(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_war_horn.glb", 2.0)
 	if tripo != null:
-		body.add_child(tripo)
+		# Seat the low curve of the horn in the ground under the interaction body.
+		tripo.position.y = -0.57
+		_mount_relic(body, col, tripo)
 	else:
 		# Curved segmented colossal bronze war horn
 		var segs := [
@@ -514,7 +528,7 @@ func _spawn_giant_helm(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_war_helm.glb", 2.8)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		var dome := MeshInstance3D.new()
 		var d_mesh := SphereMesh.new()
@@ -547,7 +561,7 @@ func _spawn_giant_cauldron(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_cauldron.glb", 2.1)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		# Tripod giant bronze marching cauldron (鼎/铜釜)
 		for k in 3:
@@ -578,7 +592,7 @@ func _spawn_giant_wine_jar(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_wine_jar.glb", 2.5)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		# Wide clay wine amphora with crimson mud seal
 		_add_outlined_cyl(body, 1.42, 0.96, 1.35, Vector3(0.0, 0.68, 0.0), _mat_clay)
@@ -602,7 +616,7 @@ func _spawn_giant_oar(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_oar.glb", 1.6)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		# Sloped giant broken boat oar footbridge
 		_add_box(body, Vector3(0.46, 0.34, 3.2), Vector3(0.0, 0.0, -1.1), Vector3.ZERO, _mat_wood)
@@ -627,7 +641,7 @@ func _spawn_giant_millstone(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 
 	var tripo := _instantiate_tripo_or_null("giant_millstone.glb", 1.4)
 	if tripo != null:
-		body.add_child(tripo)
+		_mount_relic(body, col, tripo)
 	else:
 		_add_outlined_cyl(body, 1.64, 1.68, 0.52, Vector3(0.0, 0.26, 0.0), _mat_stone)
 		_add_outlined_cyl(body, 1.56, 1.60, 0.52, Vector3(0.08, 0.78, -0.05), _mat_stone)
