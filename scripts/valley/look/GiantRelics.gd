@@ -57,7 +57,7 @@ const GIANT_POIS := [
 	 "lore":"号身上的铭文记载着三百年前迷雾之夜的真相——原初陨王倒下前吹响此号，只为呼唤走散的巨裔子民撤回北山。"},
 	{"id":"north_millstone","kind":"millstone","cat":"life","title":"冰坂守夜磨剑石·下篇","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
 	 "action":"E  登盘磨刃取火石粉（本轮剑伤永久 +12% · 灯油回满）",
-	 "lore":"前任守夜队长北上途中曾借这面巨裔石磨砥砺长剑，石沿刻着守夜团箴言：「HOLD UNTIL DAWN」。"},
+	 "lore":"父亲北上查探长墙途中曾借这面巨裔石磨砥砺长剑，石沿刻着他常念的守夜箴言：「HOLD UNTIL DAWN」。"},
 	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"北墙南麓思乡酒桶·下篇","pixel":Vector2(878,256),"yaw":0.18,"embers":12,"bone":0,
 	 "action":"E  敲开红蜡封口淬剑（+12 余烬 · 下夜前 35 秒剑锋灼烧与 +25% 伤）",
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},

@@ -9,7 +9,7 @@ const CAMPS := [
 		0:[Vector2(353,814),Vector2(372,816),Vector2(385,818),Vector2(403,820),Vector2(413,819)],
 		1:[Vector2(351,831),Vector2(369,827),Vector2(377,825),Vector2(385,818),Vector2(413,819)],
 		2:[Vector2(351,814),Vector2(374,816),Vector2(383,817),Vector2(396,817),Vector2(413,819)]},
-	 "story":"三百年前河谷先辈用重链绊倒百米高的原初陨王，将其佩剑钉入南谷；追随南迁的十五米巨裔部族随之溃散。修好西路骨围栏，守住南岸第一座石堡烽火。",
+	 "story":"巨人战争三百年后，你接替父亲点起西路第一座烽火，山脊上的北墙却一片漆黑。捡起原初陨王断剑旁的散骨修好西路围栏，守住起点烽火。",
 	 "sites":[
 		["bone_rail",Vector2(385,818),"barricade","断剑骨围栏","gate",1.57,"",0.],
 		["watch_bow",Vector2(388,802),"ballista","断剑侧旧弩床","battery",-.38,"弩机零件",.74],
@@ -26,7 +26,7 @@ const CAMPS := [
 		2:[Vector2(283,806),Vector2(275,791),Vector2(269,771),Vector2(260,753)]},
 	 "echo_origin":Vector2(236,750),
 	 "uses":{"rib_cord":"用旧军绳接上下颌。夜里按 R 叩骨，使靠近颅骨的地面敌人硬直","rib_rail":"用散骨补上肩侧缺口，挡住南路","rib_bowl":"在颌北避风处照出绕行的暗影"},
-	 "story":"原初陨王倾倒的百米颅骨化作了南谷山脊哨垒。捡回肩旁旧军绳接上颌骨鸣索，夜里拉响骨鸣震退来敌，迎战巨裔先锋副将「断剑骸将」。",
+	 "story":"儿时父亲曾带你在这具百米陨王肋骨下扎营北望。捡回肩旁旧军绳接上颌骨鸣索，夜里拉响骨鸣震退来敌，迎战巨裔先锋副将「断剑骸将」。",
 	 "sites":[
 		["rib_cord",Vector2(251,751),"barricade","颌骨鸣索","capstan",1.1,"旧军绳",0.],
 		["rib_rail",Vector2(269,770),"barricade","肋间骨桩","gate",-.6,"",0.],
@@ -92,7 +92,7 @@ const CAMPS := [
 	 "cache":[[Vector2(1100,442),"旧链轴",8,4],[Vector2(1158,394),"桥栏弃置骨材",10,2],[Vector2(1096,385),"信号油布",0,16,"upper_deck"]]},
 	{"id":"obsidian_wall","title":"北墙烽台","biome":3,"nights":2,"fire":Vector2(909,219),
 	 "entries":[Vector2(931,250),Vector2(955,168),Vector2(925,202)],
-	 "story":"极北黑曜长墙已裂，巨王残怨化作永夜先驱南扑河谷。扛柴续火、斩碎裂隙晶簇，守到天明，替身后运河城邦望见黎明。",
+	 "story":"山脊上的北墙烽台一片漆黑，三百年前的寒潮残怨化作永夜先驱盘踞于此。扛柴重燃北墙主烽火并守到黎明，让西路再度看见北墙的亮灯回应！",
 	 "sites":[
 		["west_gate",Vector2(915,224),"barricade","西门石堡落闸","gate",.02,"军车铁件",0.],
 		["wall_bow",Vector2(922,214),"ballista","西门旧箭垛","battery",.32,"",1.30],
@@ -107,7 +107,7 @@ const CAMPS := [
 	 "crystals":[Vector2(933,235),Vector2(916,240)]},
 	{"id":"wreck","title":"废渡口","biome":0,"optional":true,"nights":1,"fire":Vector2(468,906),
 	 "entries":[Vector2(420,897),Vector2(447,864),Vector2(404,879)],
-	 "story":"前任守夜队长去年北上押运的补给驳船在此搁浅，舱壁刻着他留给后继者的字迹：「若我未归，取走船中路障图谱，替我继续向北。」",
+	 "story":"父亲独自北上查探长墙失联前，曾乘这艘补给船渡河搁浅；舱壁刻着他留给你的字迹：「北墙未亮，我先往北查探。取走船中路障图谱守好后路。」",
 	 "sites":[
 		["stern_light",Vector2(471,905),"brazier","船尾信号火盆","beacon",0.,"",0.],
 		["dock_gate",Vector2(456,907),"barricade","码头横栏","gate",1.24,"船板",0.],
@@ -118,7 +118,7 @@ const CAMPS := [
 	 "mud":[[Vector2(453,904),Vector2(5,3.0)]]},
 	{"id":"wood_outpost","title":"旧烽火台","biome":1,"optional":true,"nights":1,"fire":Vector2(391,136),
 	 "entries":[Vector2(426,164),Vector2(415,153),Vector2(402,148)],
-	 "story":"林线后的旧圆塔留着前任队长染血的披风与半壶鲸油——他曾在此独守石桥掩护斥候南撤，临行前将一枚「巡夜油芯」封入塔龛。",
+	 "story":"林线后的旧圆塔留着父亲染血的披风与半壶鲸油——他曾在此独守石桥掩护斥候南撤，临行前将一枚「巡夜油芯」封入塔龛留给你。",
 	 "sites":[
 		["round_tower",Vector2(383,126),"ballista","林中旧圆塔箭位","battery",-.33,"弩轴",3.45],
 		["bridge_gate",Vector2(400,144),"barricade","林桥拒马","gate",1.4,"",0.],
@@ -128,7 +128,7 @@ const CAMPS := [
 		[Vector2(476,183),"旧营骨片",8,2]]},
 	{"id":"snow_stele","title":"雪盆孤碑","biome":3,"optional":true,"nights":1,"fire":Vector2(1123,114),
 	 "entries":[Vector2(1073,122),Vector2(1109,114),Vector2(1097,120)],
-	 "story":"雪碑下埋着前任队长的断剑与绝笔石匣：「寒潮并非恶魔，只是迷途亡魂。取出匣中誓文守亮长墙，送他们与故乡一同迎来黎明。」",
+	 "story":"雪碑下埋着父亲折断的旧剑与绝笔石匣：「寒潮并非恶魔，只是三百年前迷途的亡魂。取出匣中誓文点亮北墙，送他们与故乡一同迎来黎明。」",
 	 "sites":[
 		["stele_lamp",Vector2(1122,108),"brazier","石碑引火龛","beacon",0.,"旧誓匣",0.],
 		["stele_rail",Vector2(1112,118),"barricade","碑道防风木栏","gate",.65,"",0.],

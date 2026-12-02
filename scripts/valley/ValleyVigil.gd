@@ -955,7 +955,7 @@ func _receive_oath(id: String) -> void:
 		finished = true
 		_record_history("凯旋")
 		Checkpoint.write(self,"finished")
-		announce("长墙破晓，万家灯火重燃 · 按 Enter 开启下一轮永夜巡守")
+		announce("北墙主烽火重燃，已向西路亮灯回应 · 按 Enter 开启下一轮永夜巡守")
 		return
 	chapter += 1
 	night_number = 1
