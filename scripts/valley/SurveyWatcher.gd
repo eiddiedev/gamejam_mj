@@ -19,6 +19,8 @@ var layer := Layer.new()
 var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
 var reading_map := false
 var pickup_left := 0.0
+var day_swing_left := 0.0
+var day_swing_combo := 0
 var work_time := -1.0
 var _fight: PlayerCombat
 var _map_age := 0.0
@@ -152,9 +154,10 @@ func equip_sword(puppets: Node3D) -> void:
 func set_battle_pose(night: bool, fight: Node2D) -> void:
 	if in_combat != night:
 		pickup_left = 0.0
+		day_swing_left = 0.0
 	in_combat = night
 	_fight = fight.player_sys
-	wick.visible = not night or fight.battle.lantern_on
+	wick.visible = fight.battle.lantern_on
 	var lunge := clampf(fight.watcher.dash / 0.20, 0.0, 1.0)
 	_model.position.y = -0.14 * lunge
 	rotation.x = 0.34 * lunge
@@ -184,7 +187,7 @@ func present_pose(delta: float) -> void:
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"]
 	if sword:
-		sword.visible = in_combat and layer.action != &"ReadAtlas" and not _hammer.visible
+		sword.visible = (in_combat or day_swing_left > 0.0) and layer.action != &"ReadAtlas" and not _hammer.visible
 	_chart.visible = layer.action == &"ReadAtlas" and layer.sample_time > .12
 
 
@@ -197,6 +200,7 @@ func _select_action(delta: float) -> void:
 	_fall_age = 0.0
 	if reading_map:
 		pickup_left = 0.0
+		day_swing_left = 0.0
 		layer.sample(&"ReadAtlas", _map_age)
 		return
 	if in_combat and _fight.recovery_left > 0.0:
@@ -219,6 +223,8 @@ func _select_action(delta: float) -> void:
 			layer.sample(&"Repair", fmod(work_time, .54))
 	elif pickup_left > 0.0:
 		layer.sample(&"Pickup", .44 - pickup_left)
+	elif not in_combat and day_swing_left > 0.0:
+		layer.sample(CUTS[day_swing_combo % 3], clampf(1.0 - day_swing_left / 0.36, 0.0, 1.0))
 	elif layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] and _stow_age < .18:
 		_stow_age += delta
 		layer.sample(&"RepairEnd", _stow_age)
@@ -229,6 +235,7 @@ func _select_action(delta: float) -> void:
 	else:
 		layer.sample(&"", 0.0)
 	pickup_left = maxf(0.0, pickup_left - delta)
+	day_swing_left = maxf(0.0, day_swing_left - delta)
 
 
 # The four authored intervals meet at wind-up, contact, follow-through

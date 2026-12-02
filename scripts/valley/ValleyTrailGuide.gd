@@ -33,6 +33,7 @@ var close_button := Button.new()
 var destinations: Array = []
 var tracked_materials: Array[Dictionary] = []
 var giant_pois: Array[Dictionary] = []
+var living_pois: Array[Dictionary] = []
 var loop_trails: Array[PackedVector3Array] = []
 var atlas_backdrop := ColorRect.new()
 var atlas_face := ColorRect.new()
@@ -96,6 +97,10 @@ func set_tracked_materials(points: Array[Dictionary]) -> void:
 
 func set_giant_pois(items: Array[Dictionary]) -> void:
 	giant_pois = items
+	queue_redraw()
+
+func set_living_pois(items: Array[Dictionary]) -> void:
+	living_pois = items
 	queue_redraw()
 
 func build_network(starts: Array) -> void:
@@ -322,24 +327,26 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
-		draw_string(atlas_font,Vector2(142,33),"金线：一级主路（铁灯）   虚线：二级暗路回环   ▲ 战争巨物   ● 生活巨物",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
+		draw_string(atlas_font,Vector2(142,33),"金实线：一级主路   青实线：二级支路回环   粉圆：友善NPC   绿圆：生灵   青方：可劈/攀爬点",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
 		for loop_poly: PackedVector3Array in loop_trails:
-			var prev_p := project_atlas(loop_poly[0])
-			for k in range(1, loop_poly.size()):
-				var next_p := project_atlas(loop_poly[k])
-				draw_dashed_line(prev_p, next_p, Color("#d4b472b8"), 2.0, 7.0, true, true)
-				prev_p = next_p
+			var pts := PackedVector2Array()
+			for k in loop_poly.size():
+				pts.append(project_atlas(loop_poly[k]))
+			if pts.size() > 1:
+				draw_polyline(pts, INK, 4.0, true)
+				draw_polyline(pts, Color("#66a6b8e6"), 2.0, true)
 		if atlas_line.size() > 1:
 			draw_polyline(atlas_line, INK,4.5,true)
 			draw_polyline(atlas_line, GOLD,2.,true)
 		for item: Dictionary in giant_pois:
+			if bool(item.get("visited", false)):
+				continue
 			var wp: Vector2 = item.get("world", Vector2.ZERO)
 			var gp := project_atlas(Vector3(wp.x, 0.0, wp.y))
-			var visited: bool = bool(item.get("visited", false))
 			var is_war: bool = str(item.get("cat", "war")) == "war"
-			var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+			var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
 			if is_war:
 				var tri := PackedVector2Array([gp + Vector2(0, -5.5), gp + Vector2(5.2, 4.0), gp + Vector2(-5.2, 4.0)])
 				draw_colored_polygon(tri, col)
@@ -348,6 +355,28 @@ func _draw() -> void:
 			else:
 				draw_circle(gp, 4.4, col, true, -1, true)
 				draw_arc(gp, 4.6, 0.0, TAU, 16, INK, 1.2, true)
+		for item: Dictionary in living_pois:
+			if bool(item.get("done", false)):
+				continue
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			var lp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			var kind := str(item.get("kind", "creature"))
+			if kind == "npc":
+				draw_circle(lp, 5.2, Color("#f08eb6"), true, -1, true)
+				draw_arc(lp, 5.4, 0.0, TAU, 16, INK, 1.25, true)
+				draw_circle(lp, 2.0, Color("#fff2da"), true, -1, true)
+			elif kind == "npc_target":
+				var dia2 := PackedVector2Array([lp + Vector2(0, -6.2), lp + Vector2(6.2, 0), lp + Vector2(0, 6.2), lp + Vector2(-6.2, 0)])
+				draw_colored_polygon(dia2, Color("#ffe066"))
+				dia2.append(dia2[0])
+				draw_polyline(dia2, INK, 1.3, true)
+			elif kind == "creature":
+				draw_circle(lp, 4.0, Color("#6fe07c"), true, -1, true)
+				draw_arc(lp, 4.2, 0.0, TAU, 14, INK, 1.15, true)
+			else:
+				var sq := Rect2(lp - Vector2(3.8, 3.8), Vector2(7.6, 7.6))
+				draw_rect(sq, Color("#68d8f0"), true)
+				draw_rect(sq, INK, false, 1.15)
 		for i in camp_ids.size():
 			var at := map_pin(i)
 			draw_circle(at,6.5,INK,true,-1,true)
@@ -394,14 +423,14 @@ func _draw() -> void:
 		draw_colored_polygon(arrow,GOLD)
 
 func _draw_atlas_legend(frame: Rect2) -> void:
-	var box_w := 268.0
-	var box_h := 178.0
+	var box_w := 282.0
+	var box_h := 244.0
 	var box := Rect2(frame.end.x - box_w - 14.0, frame.end.y - box_h - 14.0, box_w, box_h)
 	draw_rect(box, Color("#0d1715dc"), true)
 	draw_rect(box, Color("#a99262"), false, 1.5)
 	var x0 := box.position.x + 14.0
 	var y := box.position.y + 21.0
-	draw_string(atlas_font, Vector2(x0, y), "图例说明", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, GOLD)
+	draw_string(atlas_font, Vector2(x0, y), "图例说明（已完成点自动隐去）", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, GOLD)
 	y += 22.0
 	# 1. Player
 	var mp := Vector2(x0 + 8.0, y - 4.0)
@@ -420,19 +449,37 @@ func _draw_atlas_legend(frame: Rect2) -> void:
 	var w1 := Vector2(x0 + 8.0, y - 4.0)
 	var tri := PackedVector2Array([w1 + Vector2(0, -5.5), w1 + Vector2(5.2, 4.0), w1 + Vector2(-5.2, 4.0)])
 	draw_colored_polygon(tri, Color("#f2b65a"))
-	draw_string(atlas_font, Vector2(x0 + 24.0, y), "战争巨物 POI（攀爬/增益）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f4cf8e"))
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "战争巨物（挥剑/举灯/攀爬）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f4cf8e"))
 	y += 22.0
 	# 4. Life Giant POI
 	var l1 := Vector2(x0 + 8.0, y - 4.0)
 	draw_circle(l1, 4.4, Color("#6ed4bc"), true, -1, true)
-	draw_string(atlas_font, Vector2(x0 + 24.0, y), "生活巨物 POI（补给/强化）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9de4d4"))
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "生活巨物（挥剑/举灯/补给）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#9de4d4"))
 	y += 22.0
-	# 5. Tracked Material / Onboarding Target
+	# 5. Friendly Quest NPC
+	var n1 := Vector2(x0 + 8.0, y - 4.0)
+	draw_circle(n1, 4.8, Color("#f08eb6"), true, -1, true)
+	draw_circle(n1, 1.8, Color("#fff2da"), true, -1, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "友善 NPC（支线委托与剧情）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f8bdd6"))
+	y += 22.0
+	# 6. Living Creatures
+	var b1 := Vector2(x0 + 8.0, y - 4.0)
+	draw_circle(b1, 4.2, Color("#6fe07c"), true, -1, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "友善生灵（渡鸦/白鹿/灯蛾）", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#a8f2b0"))
+	y += 22.0
+	# 7. Action Breakables & Climb Platforms
+	var a1 := Vector2(x0 + 8.0, y - 4.0)
+	draw_rect(Rect2(a1 - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), Color("#68d8f0"), true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "可劈障碍 / 礁石跳台", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#a5e9f8"))
+	y += 22.0
+	# 8. Tracked Material / Onboarding Target
 	var d1 := Vector2(x0 + 8.0, y - 4.0)
 	var dia := PackedVector2Array([d1 + Vector2(0, -5.5), d1 + Vector2(5.5, 0), d1 + Vector2(0, 5.5), d1 + Vector2(-5.5, 0)])
 	draw_colored_polygon(dia, Color("#6ef2d6"))
 	draw_string(atlas_font, Vector2(x0 + 24.0, y), "引导目标 / 缺失零件材料", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#b8fff0"))
 	y += 22.0
-	# 6. Roads
-	draw_line(Vector2(x0, y - 4.0), Vector2(x0 + 18.0, y - 4.0), GOLD, 2.2, true)
-	draw_string(atlas_font, Vector2(x0 + 24.0, y), "一级主路   虚线：二级回环", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#cbb98b"))
+	# 9. Roads (solid Tier-1 gold & solid Tier-2 teal)
+	draw_line(Vector2(x0, y - 4.0), Vector2(x0 + 18.0, y - 4.0), GOLD, 2.4, true)
+	draw_line(Vector2(x0 + 102.0, y - 4.0), Vector2(x0 + 120.0, y - 4.0), Color("#66a6b8"), 2.0, true)
+	draw_string(atlas_font, Vector2(x0 + 24.0, y), "一级主路", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#cbb98b"))
+	draw_string(atlas_font, Vector2(x0 + 126.0, y), "二级支路回环", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#96cddc"))

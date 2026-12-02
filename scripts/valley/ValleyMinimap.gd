@@ -22,6 +22,7 @@ var campfires := PackedVector2Array()
 var open_camps: Array[int] = []
 var tracked_materials: Array[Dictionary] = []
 var giant_pois: Array[Dictionary] = []
+var living_pois: Array[Dictionary] = []
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
@@ -78,6 +79,10 @@ func set_giant_pois(items: Array[Dictionary]) -> void:
 	giant_pois = items
 	queue_redraw()
 
+func set_living_pois(items: Array[Dictionary]) -> void:
+	living_pois = items
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
@@ -111,6 +116,7 @@ func _draw() -> void:
 			if lit:
 				draw_circle(at,1.8,colour,true,-1,true)
 	_draw_giant_pois()
+	_draw_living_pois()
 	_draw_tracked_materials()
 
 	var mark := PackedVector2Array()
@@ -174,14 +180,15 @@ func _stroke_route() -> void:
 
 func _draw_giant_pois() -> void:
 	for item: Dictionary in giant_pois:
+		if bool(item.get("visited", false)):
+			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
 		var radial := (wp - coordinates) * SCALE
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			continue
 		var at := MID + radial
-		var visited: bool = bool(item.get("visited", false))
 		var is_war: bool = str(item.get("cat", "war")) == "war"
-		var col := Color("#7d8278") if visited else (Color("#f2b65a") if is_war else Color("#6ed4bc"))
+		var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
 		if is_war:
 			var tri := PackedVector2Array([at + Vector2(0, -4.4), at + Vector2(4.2, 3.2), at + Vector2(-4.2, 3.2)])
 			draw_colored_polygon(tri, col)
@@ -190,6 +197,33 @@ func _draw_giant_pois() -> void:
 		else:
 			draw_circle(at, 3.6, col, true, -1, true)
 			draw_arc(at, 3.8, 0.0, TAU, 16, INK, 1.1, true)
+
+func _draw_living_pois() -> void:
+	for item: Dictionary in living_pois:
+		if bool(item.get("done", false)):
+			continue
+		var wp: Vector2 = item.get("world", Vector2.ZERO)
+		var radial := (wp - coordinates) * SCALE
+		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
+			continue
+		var at := MID + radial
+		var kind := str(item.get("kind", "creature"))
+		if kind == "npc":
+			draw_circle(at, 4.3, Color("#f08eb6"), true, -1, true)
+			draw_arc(at, 4.5, 0.0, TAU, 16, INK, 1.15, true)
+			draw_circle(at, 1.6, Color("#fff2da"), true, -1, true)
+		elif kind == "npc_target":
+			var dia := PackedVector2Array([at + Vector2(0, -5.2), at + Vector2(5.2, 0), at + Vector2(0, 5.2), at + Vector2(-5.2, 0)])
+			draw_colored_polygon(dia, Color("#ffe066"))
+			dia.append(dia[0])
+			draw_polyline(dia, INK, 1.2, true)
+		elif kind == "creature":
+			draw_circle(at, 3.5, Color("#6fe07c"), true, -1, true)
+			draw_arc(at, 3.7, 0.0, TAU, 14, INK, 1.1, true)
+		else:
+			var sq := Rect2(at - Vector2(3.1, 3.1), Vector2(6.2, 6.2))
+			draw_rect(sq, Color("#68d8f0"), true)
+			draw_rect(sq, INK, false, 1.1)
 
 func _draw_tracked_materials() -> void:
 	if tracked_materials.is_empty():

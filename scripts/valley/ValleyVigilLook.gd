@@ -31,6 +31,7 @@ var last_daylight_biome := -1
 var echo_surfaces: Array[Node] = []
 var echo_drawn := false
 var last_mist := -1.
+var last_soft_ahead := -1.
 
 func setup(world: Node3D) -> void:
 	valley = world
@@ -144,15 +145,17 @@ func step(delta: float) -> void:
 	var is_night: bool = field.night
 	var daylight_biome: int = clampi(valley.nearest,0,3)
 	var mist: float = field.mist_strength()*stars
-	if stars != last_stars or daylight_biome != last_daylight_biome or mist != last_mist:
+	var soft_ahead: float = 0.0044 if (not is_night and valley.campaign != null and not valley.campaign.survey and daylight_biome > field.biome) else 0.0
+	if stars != last_stars or daylight_biome != last_daylight_biome or mist != last_mist or soft_ahead != last_soft_ahead:
 		last_stars = stars
 		last_daylight_biome = daylight_biome
 		last_mist = mist
+		last_soft_ahead = soft_ahead
 		var palette: Color = [Color("#dee5a0"),Color("#ffe0a9"),Color("#e6e2af"),Color("#e1edfa")][daylight_biome]
 		base_environment.ambient_light_color = Day.lerp(Moon,stars)
 		base_environment.ambient_light_energy = lerpf(.73,.29,stars)
-		base_environment.fog_light_color = Haze.lerp(Color("#293955"),stars)
-		base_environment.fog_density = lerpf(.0014,.0052,stars) + .007*mist
+		base_environment.fog_light_color = (Color("#a8c2cf") if soft_ahead > 0.0 else Haze).lerp(Color("#293955"),stars)
+		base_environment.fog_density = lerpf(.0014,.0052,stars) + .007*mist + soft_ahead
 		primary.light_color = palette.lerp(Color("#94b5e2"),stars)
 		primary.light_energy = lerpf(1.73,.23,stars)
 		fill.light_energy = lerpf(.44,.057,stars)

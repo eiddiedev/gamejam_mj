@@ -9,6 +9,7 @@ const Minimap = preload("res://scripts/valley/ValleyMinimap.gd")
 const Landmarks = preload("res://scripts/valley/look/SurveyLandmarks.gd")
 const GiantRelics = preload("res://scripts/valley/look/GiantRelics.gd")
 const ValleyGuidance = preload("res://scripts/valley/look/ValleyGuidance.gd")
+const LivingWorld = preload("res://scripts/valley/look/ValleyLivingWorld.gd")
 const CAMPS = preload("res://scripts/valley/ValleyCamps.gd")
 const VigilSites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vector2(925,232)]
@@ -46,6 +47,7 @@ var trail_guide := TrailGuide.new()
 var minimap := Minimap.new()
 var giant_relics: Node3D
 var guidance: Node3D
+var living_world: Node3D
 @export var campaign_mode := false
 var campaign: Node3D
 var power_saver := false
@@ -70,6 +72,8 @@ func _ready() -> void:
 	scenery.add_child(giant_relics)
 	guidance = ValleyGuidance.new()
 	scenery.add_child(guidance)
+	living_world = LivingWorld.new()
+	scenery.add_child(living_world)
 	walker.water = Water.new()
 	add_child(walker.water)
 	walker.water.bind_to($RiverAndCrossings)
@@ -87,6 +91,10 @@ func _ready() -> void:
 		var markers: Array[Dictionary] = giant_relics.poi_markers()
 		minimap.set_giant_pois(markers)
 		trail_guide.set_giant_pois(markers)
+	if living_world:
+		var l_markers: Array[Dictionary] = living_world.map_markers()
+		minimap.set_living_pois(l_markers)
+		trail_guide.set_living_pois(l_markers)
 	# The solo field survey opens at the illustrated hearth. The atlas and
 	# camp shortcuts provide access to the full valley from the first frame.
 	move_to_camp(0 if campaign_mode else 2)
@@ -394,7 +402,7 @@ func update_hints() -> void:
 	if in_overview:
 		controls.text = "点营地名  标记路线     M / Esc  返回行走"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 行走   E 采集 / 修建   G 调查   Enter 提前入夜   Esc 设置   鼠标 / 空格 挥剑   Shift 冲刺   F 提灯   M 总览"
+		controls.text = "WASD 行走   左键 挥剑（破晶/撬盾）   E 采集/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 入夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD / 方向键  行走     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:

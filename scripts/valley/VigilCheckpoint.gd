@@ -16,7 +16,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 	var state := {}
 	for key in ["cycle","embers","bone","blueprints","relics","oaths","ally","speed_bonus"]:
 		state[key] = c.run.get(key)
-	return {"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
+	return {"pacing_ver":2,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
 		"night":c.night_number,"resume":c.resumed_night,"prep":c.preparation,"resume_prep":c.resume_preparation,
 		"feet":c.world.walker.global_position,"spent":ids(c,c.side_spent),"sites":sites,"state":state,
 		"wood":Vector2i(c.wood_left,c.wood_carried),"gear":c.gear,"discoveries":c.discoveries.spent,
@@ -101,7 +101,9 @@ static func restore(c) -> void:
 	c.world.focus = c.world.walker.global_position
 	c.world.update_camera(1.)
 	c.select_site(c.Sites.index_of(s.active),s.phase=="march")
-	c.preparation = s.prep
+	c.preparation = float(s.prep)
+	if int(s.get("pacing_ver", 1)) < 2 and s.phase == "day":
+		c.preparation = maxf(c.preparation, c.day_budget_for(c.active))
 	for i in c.works.size(): c._apply_camp_state(i)
 	c.world.minimap.set_open_camps(c.visited_camps)
 	match s.phase:

@@ -1,0 +1,1059 @@
+extends Node3D
+## Living-World Ecosystem (25 new POIs achieving <=10s pacing across all 17 valley roads):
+## - 5 Friendly Quest-Giving NPCs (spatial mini-quests with distinct actions, lore & rewards)
+## - 10 Non-Hostile Living Creatures (4 Watch Ravens, 3 Pale Valley Stags, 3 Lantern Wisp Swarms)
+## - 10 Action Breakables & Parkour Platforms (4 Frost Crystal Clusters, 2 Vine Crates, 4 Reef Climb Platforms)
+## Uses stylized Western dark-fantasy Blender .glb models from res://assets/maps/valley/living/.
+
+const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const Relief := preload("res://scripts/valley/ValleyRelief.gd")
+const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
+const LABEL_FONT: Font = preload("res://heading.tres")
+const LIVING_DIR := "res://assets/maps/valley/living/"
+
+const NPC_SPECS := [
+	{"id":"npc_ferryman","title":"老渡船匠","pixel":Vector2(554,810),"biome":0,"quest":"bell",
+	 "cloak":Color("#4b7385"),"target_off":Vector2(18.0, 6.0),
+	 "intro":"老渡船匠朝你挥手：「帮我把前面礁石上的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！」",
+	 "hint":"去前方金色菱形标记的河岸礁石捞取沉水铜钟（靠近按 E）",
+	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。」（+10 骨材 / +6 余烬）",
+	 "bone":10,"embers":6,"xp":8},
+	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(779,809),"biome":1,"quest":"hearth",
+	 "cloak":Color("#8b5446"),"target_off":Vector2(3.0, -1.5),
+	 "intro":"熬汤妇人护着冷灶叹息：「炭潮了点不着……守夜人，请你开着提灯（F）靠在石灶边替我引燃炭火吧。」",
+	 "hint":"保持提灯开启（F），站在妇人旁的冷石灶边 2 秒引燃炉火",
+	 "done_text":"滚烫麦汤盛入陶碗，你瞬间恢复满血满油！「三百年前寒冬全靠那口巨裔铁釜活命。这捆柏木柴你带上！」（满血满油 / +8 余烬 / +1 捆干柴）",
+	 "bone":4,"embers":8,"xp":8},
+	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(451,282),"biome":1,"quest":"crystals",
+	 "cloak":Color("#536f57"),"target_off":Vector2(4.6, 2.0),
+	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快用左键挥剑帮我劈碎挡住棚口的两簇寒晶！」",
+	 "hint":"左键挥剑劈碎挡在学徒身旁的 2 簇发光寒晶",
+	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。」（+18 传承经验 / +10 骨材）",
+	 "bone":10,"embers":4,"xp":18},
+	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(669,293),"biome":2,"quest":"pilings",
+	 "cloak":Color("#786b52"),"target_off":Vector2(6.5, -2.5),
+	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，用剑脊帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
+	 "hint":"左键挥剑依次敲紧老石匠附近的 3 根松动石桩",
+	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / +12 骨材 / +8 余烬）",
+	 "bone":12,"embers":8,"xp":12},
+	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(863,641),"biome":2,"quest":"mud_tags",
+	 "cloak":Color("#675574"),"target_off":Vector2(7.0, 4.0),
+	 "intro":"独臂老兵指着昏暗河滩：「西路老兄弟的守夜铜牌埋在泥滩里，开提灯（F）走过三处微光泥点帮我寻出来吧。」",
+	 "hint":"开启提灯（F）依次走过河岸 3 处泛光泥点寻回守夜铜牌",
+	 "done_text":"老兵摩挲着三枚铜牌低声道：「你父亲把西路老兄弟的牌子都托付在这儿。带着他们的灯油往北去吧。」（+14 余烬 / +10 骨材 / +15 经验）",
+	 "bone":10,"embers":14,"xp":15}
+]
+
+const CREATURE_SPECS := [
+	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(278,881),"biome":0,"flight_off":Vector2(22.0, -10.0)},
+	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(481,232),"biome":1,"flight_off":Vector2(20.0, 12.0)},
+	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
+	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1076,485),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
+	# 3 Pale Valley Stags (Turn Lantern OFF + Walk slowly -> bows & sheds antler bone!)
+	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(632,794),"biome":0},
+	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(289,402),"biome":1},
+	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(417,342),"biome":1},
+	# 3 Lantern Wisp Swarms (Turn Lantern ON -> follow player 15m to light unlit roadside shrine!)
+	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(556,278),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
+	{"id":"wisp_loopc","kind":"wisp","title":"林间灯蛾群","pixel":Vector2(410,236),"biome":1,"shrine_off":Vector2(3.0, -15.0)},
+	{"id":"wisp_east","kind":"wisp","title":"河岸灯蛾群","pixel":Vector2(1019,658),"biome":2,"shrine_off":Vector2(15.0, -5.0)}
+]
+
+const ACTION_SPECS := [
+	# 6 Sword-Breakable Obstacles (Left-Click daytime sword slash -> shatter for loot & lore!)
+	{"id":"brk_frost_1","kind":"frost","title":"西坡寒晶簇","pixel":Vector2(342,308),"biome":1,"lore":"晶壁封着旧斥候留下的干燥火绒与兽骨。"},
+	{"id":"brk_frost_2","kind":"frost","title":"东坡寒晶簇","pixel":Vector2(779,298),"biome":2,"lore":"寒潮前锋凝成的冰簇，劈碎后露出守夜余烬。"},
+	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1036,130),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
+	{"id":"brk_frost_4","kind":"frost","title":"北坡寒晶簇","pixel":Vector2(1046,156),"biome":3,"lore":"碎裂的寒晶散发微弱冰气，留下一袋耐烧余烬。"},
+	{"id":"brk_crate_1","kind":"crate","title":"藤缠旧补给箱","pixel":Vector2(874,744),"biome":1,"lore":"当年运河商队弃置的橡木箱，劈开枯藤仍能取出军备。"},
+	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,177),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
+	# 4 Jump/Climb Reef & Ruin Platforms (Space/C jump to top -> claim chest!)
+	{"id":"plt_reef_1","kind":"platform","title":"南岸礁石跳台","pixel":Vector2(358,908),"biome":0,"lore":"潮落露出的层叠河礁，登顶可望见废渡口搁浅的补给船。"},
+	{"id":"plt_reef_2","kind":"platform","title":"中滩古礁高台","pixel":Vector2(631,585),"biome":1,"lore":"河湾石柱构成的天然跳台，顶上搁着前人留下的补给匣。"},
+	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1154,362),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
+	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"}
+]
+
+var npcs: Array[Dictionary] = []
+var creatures: Array[Dictionary] = []
+var actions: Array[Dictionary] = []
+var _glb_cache: Dictionary = {}
+var _clock := 0.0
+var _markers_dirty := true
+
+var _mat_gold: StandardMaterial3D
+var _mat_jade: StandardMaterial3D
+var _mat_pink: StandardMaterial3D
+var _mat_cyan: StandardMaterial3D
+var _mat_stone: StandardMaterial3D
+
+func _ready() -> void:
+	name = "ValleyLivingWorld"
+	_init_materials()
+	for spec in NPC_SPECS:
+		_build_npc(spec)
+	for spec in CREATURE_SPECS:
+		_build_creature(spec)
+	for spec in ACTION_SPECS:
+		_build_action(spec)
+	_markers_dirty = true
+
+func _init_materials() -> void:
+	_mat_gold = _emit_mat(Color("#f7d06b"), Color("#ffb83d"), 1.8)
+	_mat_jade = _emit_mat(Color("#7ae890"), Color("#56db7a"), 1.6)
+	_mat_pink = _emit_mat(Color("#f29ac0"), Color("#eb72a8"), 1.55)
+	_mat_cyan = _emit_mat(Color("#72e0f5"), Color("#4bcbe8"), 1.65)
+	_mat_stone = StandardMaterial3D.new()
+	_mat_stone.albedo_color = Color("#6e7672")
+	_mat_stone.roughness = 0.88
+	_mat_stone.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+
+func _emit_mat(col: Color, em: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = em
+	m.emission_energy_multiplier = energy
+	return m
+
+func _load_glb(filename: String) -> PackedScene:
+	if _glb_cache.has(filename):
+		return _glb_cache[filename]
+	var path := LIVING_DIR + filename
+	var packed: PackedScene = null
+	if ResourceLoader.exists(path):
+		packed = load(path) as PackedScene
+	_glb_cache[filename] = packed
+	return packed
+
+func _spawn_glb(filename: String, scale_v := Vector3.ONE) -> Node3D:
+	var packed := _load_glb(filename)
+	if packed == null:
+		return null
+	var inst := packed.instantiate() as Node3D
+	if inst != null:
+		inst.scale = scale_v
+	return inst
+
+func _safe_point(pixel: Vector2, min_road: float, min_camp := 7.5) -> Vector2:
+	var origin := Layout.pixels_to_world(pixel)
+	if _is_valid_spot(origin, min_road, min_camp):
+		return origin
+	for ring in range(1, 14):
+		var rad := float(ring) * 1.9
+		for k in 12:
+			var cand := origin + Vector2.from_angle(TAU * float(k) / 12.0) * rad
+			if _is_valid_spot(cand, min_road, min_camp):
+				return cand
+	return origin
+
+func _safe_world_point(origin: Vector2, min_road: float, min_camp := 6.5) -> Vector2:
+	if _is_valid_spot(origin, min_road, min_camp):
+		return origin
+	for ring in range(1, 14):
+		var rad := float(ring) * 1.8
+		for k in 12:
+			var cand := origin + Vector2.from_angle(TAU * float(k) / 12.0) * rad
+			if _is_valid_spot(cand, min_road, min_camp):
+				return cand
+	return origin
+
+func _is_valid_spot(xz: Vector2, min_road: float, min_camp: float) -> bool:
+	var half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5 - Vector2(6.0, 6.0)
+	if absf(xz.x) > half.x or absf(xz.y) > half.y:
+		return false
+	if Roads.verge_distance(xz) < min_road:
+		return false
+	var h := Relief.height_at(xz)
+	if h < Relief.water_height_at(xz) + 0.35:
+		return false
+	for camp in Sites.CAMPS:
+		if xz.distance_to(Layout.pixels_to_world(camp.fire)) < min_camp:
+			return false
+		for site in camp.sites:
+			if xz.distance_to(Layout.pixels_to_world(site[1])) < 3.4:
+				return false
+	return true
+
+func _make_badge(text: String, col: Color, y_off: float) -> Label3D:
+	var lbl := Label3D.new()
+	lbl.font = LABEL_FONT
+	lbl.text = text
+	lbl.font_size = 32
+	lbl.pixel_size = 0.0082
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.visibility_range_end = 0.0
+	lbl.modulate = col
+	lbl.outline_modulate = Color("#131c1a")
+	lbl.outline_size = 9
+	lbl.position.y = y_off
+	return lbl
+
+func _make_ring(radius: float, mat: Material, y_off := 0.10) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = maxf(0.15, radius - 0.12)
+	tm.outer_radius = radius
+	tm.rings = 20
+	tm.ring_segments = 8
+	mi.mesh = tm
+	mi.material_override = mat
+	mi.position.y = y_off
+	return mi
+
+func _tint_meshes(node: Node3D, cloak_col: Color) -> void:
+	for child in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := child as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var mat := mi.get_active_material(0)
+		if mat is StandardMaterial3D:
+			var dup := mat.duplicate() as StandardMaterial3D
+			if dup.albedo_color.s > 0.08 or dup.albedo_color.v < 0.55:
+				dup.albedo_color = dup.albedo_color.lerp(cloak_col, 0.52)
+			mi.material_override = dup
+
+# ---------------------------------------------------------------------------
+# 1) 5 Friendly Quest-Giving NPCs
+# ---------------------------------------------------------------------------
+func _build_npc(spec: Dictionary) -> void:
+	var xz := _safe_point(spec.pixel, 2.0, 8.0)
+	var y := Relief.height_at(xz)
+	var root := Node3D.new()
+	root.name = "NPC_" + str(spec.id)
+	root.position = Vector3(xz.x, y, xz.y)
+	add_child(root)
+
+	var model := _spawn_glb("npc_friendly.glb", Vector3(1.12, 1.12, 1.12))
+	if model != null:
+		_tint_meshes(model, spec.cloak)
+		root.add_child(model)
+	else:
+		var cap := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.34
+		cm.height = 1.65
+		cap.mesh = cm
+		cap.position.y = 0.85
+		root.add_child(cap)
+		model = cap
+
+	var ring := _make_ring(1.25, _mat_pink, 0.12)
+	root.add_child(ring)
+	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.85)
+	root.add_child(badge)
+
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ffcf9e")
+	light.light_energy = 1.35
+	light.omni_range = 5.6
+	light.position.y = 1.8
+	root.add_child(light)
+
+	# Build spatial quest sub-nodes
+	var sub_nodes: Array[Dictionary] = []
+	var qkind := str(spec.quest)
+	var base_off: Vector2 = spec.target_off
+	if qkind == "bell":
+		var bx := _safe_world_point(xz + base_off, 1.0, 5.0)
+		var by := Relief.height_at(bx)
+		var bn := Node3D.new()
+		bn.position = Vector3(bx.x, by, bx.y)
+		add_child(bn)
+		var bell_m := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.18
+		cyl.bottom_radius = 0.38
+		cyl.height = 0.52
+		bell_m.mesh = cyl
+		bell_m.material_override = _mat_gold
+		bell_m.position.y = 0.34
+		bn.add_child(bell_m)
+		bn.add_child(_make_ring(0.95, _mat_gold, 0.12))
+		bn.add_child(_make_badge("沉水铜钟\n【靠近按 E 捞取】", Color("#ffe48c"), 1.35))
+		bn.hide()
+		sub_nodes.append({"node": bn, "xz": bx, "done": false})
+	elif qkind == "hearth":
+		var hx := _safe_world_point(xz + base_off, 1.4, 5.0)
+		var hy := Relief.height_at(hx)
+		var hn := Node3D.new()
+		hn.position = Vector3(hx.x, hy, hx.y)
+		add_child(hn)
+		var stove := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = 0.56
+		sm.bottom_radius = 0.72
+		sm.height = 0.65
+		stove.mesh = sm
+		stove.material_override = _mat_stone
+		stove.position.y = 0.32
+		hn.add_child(stove)
+		var flame := MeshInstance3D.new()
+		var fm := SphereMesh.new()
+		fm.radius = 0.32
+		fm.height = 0.55
+		flame.mesh = fm
+		flame.material_override = _mat_gold
+		flame.position.y = 0.82
+		flame.hide()
+		hn.add_child(flame)
+		var h_ring := _make_ring(1.15, _mat_gold, 0.12)
+		hn.add_child(h_ring)
+		var h_badge := _make_badge("冷石灶\n【开提灯(F)贴近引火】", Color("#ffe48c"), 1.55)
+		hn.add_child(h_badge)
+		sub_nodes.append({"node": hn, "flame": flame, "ring": h_ring, "badge": h_badge, "xz": hx, "heat": 0.0, "done": false})
+	elif qkind == "crystals":
+		for k in 2:
+			var ang := float(k) * 1.65 + 0.4
+			var cx := _safe_world_point(xz + Vector2.from_angle(ang) * 4.2, 1.4, 5.0)
+			var cy := Relief.height_at(cx)
+			var cn := Node3D.new()
+			cn.position = Vector3(cx.x, cy, cx.y)
+			add_child(cn)
+			var cm := _spawn_glb("frost_crystal_cluster.glb", Vector3(0.75, 0.75, 0.75))
+			if cm != null:
+				cn.add_child(cm)
+			cn.add_child(_make_ring(1.05, _mat_cyan, 0.12))
+			cn.add_child(_make_badge("封路寒晶\n【左键挥剑劈碎】", Color("#9beeff"), 1.65))
+			sub_nodes.append({"node": cn, "xz": cx, "hits": 0, "done": false})
+	elif qkind == "pilings":
+		for k in 3:
+			var px := _safe_world_point(xz + Vector2(3.5 + float(k) * 4.5, -2.0 + float(k % 2) * 3.2), 1.4, 5.0)
+			var py := Relief.height_at(px)
+			var pn := Node3D.new()
+			pn.position = Vector3(px.x, py, px.y)
+			add_child(pn)
+			var post := MeshInstance3D.new()
+			var pm := CylinderMesh.new()
+			pm.top_radius = 0.24
+			pm.bottom_radius = 0.28
+			pm.height = 1.15
+			post.mesh = pm
+			post.material_override = _mat_stone
+			post.position.y = 0.56
+			post.rotation.z = 0.24
+			pn.add_child(post)
+			var p_ring := _make_ring(0.90, _mat_gold, 0.12)
+			pn.add_child(p_ring)
+			var p_badge := _make_badge("松动石桩\n【左键挥剑敲紧】", Color("#ffe48c"), 1.65)
+			pn.add_child(p_badge)
+			sub_nodes.append({"node": pn, "post": post, "ring": p_ring, "badge": p_badge, "xz": px, "done": false})
+	elif qkind == "mud_tags":
+		for k in 3:
+			var mx := _safe_world_point(xz + Vector2(4.0 + float(k) * 5.2, 2.5 - float(k % 2) * 4.0), 1.1, 5.0)
+			var my := Relief.height_at(mx)
+			var mn := Node3D.new()
+			mn.position = Vector3(mx.x, my, mx.y)
+			add_child(mn)
+			var glint := MeshInstance3D.new()
+			var gm := SphereMesh.new()
+			gm.radius = 0.20
+			gm.height = 0.20
+			glint.mesh = gm
+			glint.material_override = _mat_gold
+			glint.position.y = 0.22
+			mn.add_child(glint)
+			mn.add_child(_make_ring(0.95, _mat_gold, 0.10))
+			mn.add_child(_make_badge("泥中微光\n【开灯(F)走过寻牌】", Color("#ffe48c"), 1.25))
+			mn.hide()
+			sub_nodes.append({"node": mn, "xz": mx, "done": false})
+
+	npcs.append({
+		"id": spec.id,
+		"title": spec.title,
+		"biome": spec.biome,
+		"quest": qkind,
+		"intro": spec.intro,
+		"hint": spec.hint,
+		"done_text": spec.done_text,
+		"bone": spec.bone,
+		"embers": spec.embers,
+		"xp": spec.xp,
+		"xz": xz,
+		"node": root,
+		"model": model,
+		"ring": ring,
+		"badge": badge,
+		"state": "idle", # idle -> active -> done
+		"subs": sub_nodes
+	})
+
+# ---------------------------------------------------------------------------
+# 2) 10 Living Non-Hostile Creatures
+# ---------------------------------------------------------------------------
+func _build_creature(spec: Dictionary) -> void:
+	var xz := _safe_point(spec.pixel, 1.9, 7.5)
+	var y := Relief.height_at(xz)
+	var kind := str(spec.kind)
+	var root := Node3D.new()
+	root.name = "Creature_" + str(spec.id)
+	root.position = Vector3(xz.x, y, xz.y)
+	add_child(root)
+
+	var glb_name := "watch_raven.glb" if kind == "raven" else ("valley_stag.glb" if kind == "stag" else "lantern_wisp.glb")
+	var sc := Vector3(1.15, 1.15, 1.15) if kind == "raven" else (Vector3(1.08, 1.08, 1.08) if kind == "stag" else Vector3(1.25, 1.25, 1.25))
+	var model := _spawn_glb(glb_name, sc)
+	if model != null:
+		root.add_child(model)
+	else:
+		var fallback := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.45
+		fallback.mesh = sm
+		fallback.position.y = 0.7
+		root.add_child(fallback)
+		model = fallback
+
+	var ring := _make_ring(1.15, _mat_jade, 0.10)
+	root.add_child(ring)
+
+	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+	var badge := _make_badge(str(spec.title) + "\n" + tip, Color("#b6f5be"), 2.80 if kind == "stag" else 2.20)
+	root.add_child(badge)
+
+	var rec := {
+		"id": spec.id,
+		"kind": kind,
+		"title": spec.title,
+		"biome": spec.biome,
+		"home_xz": xz,
+		"xz": xz,
+		"node": root,
+		"model": model,
+		"ring": ring,
+		"badge": badge,
+		"state": "idle", # raven: idle->flying->landed->done | stag: idle->spooked/calmed->done | wisp: idle->following->done
+		"timer": 0.0,
+		"target_xz": xz,
+		"extra_node": null,
+		"shrine_light": null,
+		"shrine_badge": null,
+		"done": false
+	}
+
+	if kind == "raven":
+		var dest := _safe_world_point(xz + (spec.flight_off as Vector2), 1.4, 5.0)
+		rec.target_xz = dest
+		var stash := Node3D.new()
+		stash.position = Vector3(dest.x, Relief.height_at(dest), dest.y)
+		add_child(stash)
+		var chest := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.55, 0.36, 0.42)
+		chest.mesh = bm
+		chest.material_override = _mat_gold
+		chest.position.y = 0.24
+		stash.add_child(chest)
+		stash.add_child(_make_ring(0.95, _mat_gold, 0.10))
+		stash.add_child(_make_badge("渡鸦指路暗匣\n【靠近按 E 拾取】", Color("#ffe48c"), 1.30))
+		stash.hide()
+		rec.extra_node = stash
+	elif kind == "wisp":
+		var sx := _safe_world_point(xz + (spec.shrine_off as Vector2), 1.6, 5.5)
+		rec.target_xz = sx
+		var shrine := Node3D.new()
+		shrine.position = Vector3(sx.x, Relief.height_at(sx), sx.y)
+		add_child(shrine)
+		var pillar := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.24
+		pm.bottom_radius = 0.34
+		pm.height = 1.65
+		pillar.mesh = pm
+		pillar.material_override = _mat_stone
+		pillar.position.y = 0.82
+		shrine.add_child(pillar)
+		var sl := OmniLight3D.new()
+		sl.light_color = Color("#ffcf6e")
+		sl.light_energy = 2.1
+		sl.omni_range = 8.5
+		sl.position.y = 1.75
+		sl.hide()
+		shrine.add_child(sl)
+		var sb := _make_badge("暗灯龛\n【带灯蛾靠近点亮】", Color("#ffe48c"), 2.25)
+		shrine.add_child(sb)
+		shrine.add_child(_make_ring(1.15, _mat_gold, 0.12))
+		rec.extra_node = shrine
+		rec.shrine_light = sl
+		rec.shrine_badge = sb
+
+	creatures.append(rec)
+
+# ---------------------------------------------------------------------------
+# 3) 10 Action Breakables & Parkour Reef Platforms
+# ---------------------------------------------------------------------------
+func _build_action(spec: Dictionary) -> void:
+	var kind := str(spec.kind)
+	var xz := _safe_point(spec.pixel, 2.3 if kind == "platform" else 1.85, 7.5)
+	var y := Relief.height_at(xz)
+	var root := Node3D.new()
+	root.name = "Action_" + str(spec.id)
+	root.position = Vector3(xz.x, y, xz.y)
+	add_child(root)
+
+	if kind == "platform":
+		var body := StaticBody3D.new()
+		root.add_child(body)
+		# 3 climbable stepped boxes matching river_reef_platform.glb
+		var steps := [
+			{"sz": Vector3(2.2, 0.65, 2.2), "pos": Vector3(-0.7, 0.32, 0.4)},
+			{"sz": Vector3(2.0, 1.25, 2.0), "pos": Vector3(0.3, 0.62, -0.2)},
+			{"sz": Vector3(1.8, 1.85, 1.8), "pos": Vector3(0.9, 0.92, -0.7)}
+		]
+		for st in steps:
+			var col := CollisionShape3D.new()
+			var b := BoxShape3D.new()
+			b.size = st.sz
+			col.shape = b
+			col.position = st.pos
+			body.add_child(col)
+		var mdl := _spawn_glb("river_reef_platform.glb", Vector3(1.15, 1.15, 1.15))
+		if mdl != null:
+			body.add_child(mdl)
+		else:
+			for st in steps:
+				var mi := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = st.sz
+				mi.mesh = bm
+				mi.material_override = _mat_stone
+				mi.position = st.pos
+				body.add_child(mi)
+		var chest_node := Node3D.new()
+		chest_node.position = Vector3(0.9, 1.92, -0.7)
+		root.add_child(chest_node)
+		var box_m := MeshInstance3D.new()
+		var cmesh := BoxMesh.new()
+		cmesh.size = Vector3(0.56, 0.38, 0.44)
+		box_m.mesh = cmesh
+		box_m.material_override = _mat_cyan
+		box_m.position.y = 0.22
+		chest_node.add_child(box_m)
+		chest_node.add_child(_make_ring(0.75, _mat_cyan, 0.05))
+		var badge := _make_badge(str(spec.title) + "\n【Space / C 跳上顶台取匣】", Color("#a2ecff"), 1.45)
+		chest_node.add_child(badge)
+		var top_world := Vector3(xz.x + 0.9, y + 1.92, xz.y - 0.7)
+		actions.append({
+			"id": spec.id,
+			"kind": "platform",
+			"title": spec.title,
+			"biome": spec.biome,
+			"lore": spec.lore,
+			"xz": Vector2(top_world.x, top_world.z),
+			"top_pos": top_world,
+			"node": root,
+			"visual": chest_node,
+			"badge": badge,
+			"hits": 0,
+			"hits_need": 0,
+			"done": false
+		})
+	else:
+		var body := StaticBody3D.new()
+		root.add_child(body)
+		var col := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.85
+		cyl.height = 1.65
+		col.shape = cyl
+		col.position.y = 0.82
+		body.add_child(col)
+		var glb_file := "frost_crystal_cluster.glb" if kind == "frost" else "vine_supply_crate.glb"
+		var mdl := _spawn_glb(glb_file, Vector3(1.1, 1.1, 1.1))
+		if mdl != null:
+			body.add_child(mdl)
+		else:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(1.1, 1.3, 1.1)
+			mi.mesh = bm
+			mi.material_override = _mat_cyan
+			mi.position.y = 0.65
+			body.add_child(mi)
+		var ring := _make_ring(1.25, _mat_cyan, 0.12)
+		body.add_child(ring)
+		var badge := _make_badge(str(spec.title) + "\n【左键挥剑劈碎】", Color("#a2ecff"), 2.05)
+		body.add_child(badge)
+		actions.append({
+			"id": spec.id,
+			"kind": kind,
+			"title": spec.title,
+			"biome": spec.biome,
+			"lore": spec.lore,
+			"xz": xz,
+			"top_pos": Vector3(xz.x, y + 0.8, xz.y),
+			"node": root,
+			"visual": body,
+			"col": col,
+			"badge": badge,
+			"hits": 0,
+			"hits_need": 2,
+			"done": false
+		})
+
+# ---------------------------------------------------------------------------
+# Frame Simulation (NPC Quest Logic + Living Creature AI + Reef Top Touch)
+# ---------------------------------------------------------------------------
+func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, is_night: bool, campaign: Node) -> void:
+	_clock += delta
+	var p2 := Vector2(player_pos.x, player_pos.z)
+
+	# 1) Animate & advance NPC quests
+	for npc in npcs:
+		var m: Node3D = npc.model
+		if is_instance_valid(m):
+			m.position.y = sin(_clock * 2.2 + float(npc.biome)) * 0.04
+			var to_p := p2 - (npc.xz as Vector2)
+			if to_p.length_squared() < 16.0 * 16.0 and to_p.length_squared() > 0.01:
+				var desired_yaw := atan2(to_p.x, to_p.y)
+				(npc.node as Node3D).rotation.y = lerp_angle((npc.node as Node3D).rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
+		if is_night or npc.state == "done":
+			continue
+		var d_npc := p2.distance_to(npc.xz as Vector2)
+		if npc.state == "idle" and d_npc <= 4.4:
+			npc.state = "active"
+			(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
+			for sub: Dictionary in npc.subs:
+				(sub.node as Node3D).show()
+			campaign.current.play_cue("fuel")
+			campaign.announce(str(npc.intro))
+			_markers_dirty = true
+		elif npc.state == "active":
+			var qkind := str(npc.quest)
+			if qkind == "hearth":
+				var sub: Dictionary = npc.subs[0]
+				if not sub.done and lantern_on and p2.distance_to(sub.xz as Vector2) <= 4.0:
+					sub.heat = float(sub.heat) + delta
+					var pct := mini(100, roundi(float(sub.heat) / 2.0 * 100.0))
+					(sub.badge as Label3D).text = "引燃石灶 %d%%" % pct
+					if float(sub.heat) >= 2.0:
+						sub.done = true
+						(sub.flame as Node3D).show()
+						(sub.ring as Node3D).hide()
+						(sub.badge as Label3D).text = "石灶已燃"
+						_complete_npc_quest(npc, campaign)
+			elif qkind == "mud_tags":
+				var all_found := true
+				for sub: Dictionary in npc.subs:
+					if sub.done:
+						continue
+					if lantern_on and p2.distance_to(sub.xz as Vector2) <= 3.1:
+						sub.done = true
+						(sub.node as Node3D).hide()
+						campaign.current.play_cue("fuel")
+						var count_done := 0
+						for s2: Dictionary in npc.subs:
+							if s2.done:
+								count_done += 1
+						campaign.announce("提灯照出守夜铜牌（%d/3）" % count_done)
+						_markers_dirty = true
+					else:
+						all_found = false
+				if all_found:
+					_complete_npc_quest(npc, campaign)
+
+	# 2) Animate & advance 10 Non-Hostile Creatures
+	for cr in creatures:
+		if cr.done:
+			continue
+		var kind := str(cr.kind)
+		var root: Node3D = cr.node
+		var cur_xz: Vector2 = cr.xz
+		var d_p := p2.distance_to(cur_xz)
+		if kind == "raven":
+			if cr.state == "idle":
+				(cr.model as Node3D).position.y = absf(sin(_clock * 3.0)) * 0.14
+				if not is_night and d_p <= (7.2 if lantern_on else 5.0):
+					cr.state = "flying"
+					cr.timer = 0.0
+					(cr.ring as Node3D).hide()
+					(cr.badge as Label3D).text = "渡鸦带路中！"
+					campaign.current.play_cue("wave")
+					campaign.announce("%s振翅起飞 · 顺着渡鸦飞向寻找暗匣！" % str(cr.title))
+					_markers_dirty = true
+			elif cr.state == "flying":
+				cr.timer = float(cr.timer) + delta
+				var t := clampf(float(cr.timer) / 3.4, 0.0, 1.0)
+				var dest: Vector2 = cr.target_xz
+				var pos2 := (cr.home_xz as Vector2).lerp(dest, t)
+				var arc_y := sin(t * PI) * 4.5 + 0.65
+				root.position = Vector3(pos2.x, Relief.height_at(pos2) + arc_y, pos2.y)
+				var dir2 := (dest - (cr.home_xz as Vector2)).normalized()
+				root.rotation.y = atan2(dir2.x, dir2.y)
+				(cr.model as Node3D).rotation.z = sin(_clock * 14.0) * 0.25
+				cr.xz = pos2
+				if t >= 1.0:
+					cr.state = "landed"
+					(cr.model as Node3D).rotation.z = 0.0
+					root.position = Vector3(dest.x, Relief.height_at(dest), dest.y)
+					(cr.badge as Label3D).text = "暗匣已现\n【按 E 拾取】"
+					if is_instance_valid(cr.extra_node):
+						(cr.extra_node as Node3D).show()
+					_markers_dirty = true
+			elif cr.state == "landed":
+				(cr.model as Node3D).position.y = absf(sin(_clock * 2.4)) * 0.10
+		elif kind == "stag":
+			if cr.state == "idle":
+				(cr.model as Node3D).position.y = sin(_clock * 1.8) * 0.04
+				if not is_night:
+					if d_p <= 7.2 and (lantern_on or sprinting):
+						# Spooked! Flees 11m away and warns player how to calm it
+						var away := (cur_xz - p2).normalized()
+						if away.is_zero_approx():
+							away = Vector2.RIGHT
+						var flee_xz := _safe_world_point(cur_xz + away * 10.5, 1.5, 6.0)
+						cr.target_xz = flee_xz
+						cr.state = "spooked"
+						cr.timer = 0.0
+						campaign.current.play_cue("refused")
+						campaign.announce("%s被光亮与急步惊走 · 按 F 熄灭提灯、慢步靠近才能安抚它" % str(cr.title))
+					elif d_p <= 4.3 and not lantern_on and not sprinting:
+						# Calmed! Bows & gifts antler bone!
+						cr.state = "done"
+						cr.done = true
+						(cr.ring as Node3D).hide()
+						(cr.badge as Label3D).hide()
+						var b_gain: int = 8 + int(cr.biome) * 3
+						var e_gain: int = 4 + int(cr.biome) * 2
+						campaign.run.bone += b_gain
+						campaign.run.embers += e_gain
+						campaign.current.play_cue("fuel")
+						campaign.announce("%s低首卸下旧鹿角相赠 · 骨材 +%d、余烬 +%d（熄灯慢行方得亲近）" % [str(cr.title), b_gain, e_gain])
+						root.hide()
+						_markers_dirty = true
+			elif cr.state == "spooked":
+				cr.timer = float(cr.timer) + delta
+				var dest: Vector2 = cr.target_xz
+				var next_xz := cur_xz.move_toward(dest, delta * 7.8)
+				var move_dir := (dest - cur_xz)
+				if move_dir.length_squared() > 0.01:
+					root.rotation.y = atan2(move_dir.x, move_dir.y)
+				root.position = Vector3(next_xz.x, Relief.height_at(next_xz) + absf(sin(_clock * 11.0)) * 0.35, next_xz.y)
+				cr.xz = next_xz
+				if next_xz.distance_to(dest) < 0.4 or float(cr.timer) > 2.2:
+					cr.state = "idle"
+					cr.home_xz = next_xz
+					_markers_dirty = true
+		elif kind == "wisp":
+			if cr.state == "idle":
+				(cr.model as Node3D).position.y = 0.8 + sin(_clock * 3.5) * 0.25
+				(cr.model as Node3D).rotation.y = _clock * 1.4
+				if not is_night and lantern_on and d_p <= 5.8:
+					cr.state = "following"
+					(cr.ring as Node3D).hide()
+					(cr.badge as Label3D).text = "随灯同行 · 领向暗灯龛"
+					campaign.current.play_cue("fuel")
+					campaign.announce("%s被提灯暖光吸引 · 领着它们走向旁边的暗灯龛！" % str(cr.title))
+					_markers_dirty = true
+			elif cr.state == "following":
+				var orbit := Vector2.from_angle(_clock * 2.6) * 1.35
+				var goal_xz := (p2 + orbit) if lantern_on else (cr.home_xz as Vector2)
+				var next_xz := cur_xz.move_toward(goal_xz, delta * 6.5)
+				root.position = Vector3(next_xz.x, Relief.height_at(next_xz) + 1.1 + sin(_clock * 5.0) * 0.2, next_xz.y)
+				(cr.model as Node3D).rotation.y = _clock * 2.4
+				cr.xz = next_xz
+				if not lantern_on and next_xz.distance_to(cr.home_xz as Vector2) < 1.2:
+					cr.state = "idle"
+					(cr.ring as Node3D).show()
+					(cr.badge as Label3D).text = str(cr.title) + "\n【开提灯(F)引导灯蛾点亮暗灯龛】"
+				elif lantern_on and p2.distance_to(cr.target_xz as Vector2) <= 4.2:
+					cr.state = "done"
+					cr.done = true
+					root.hide()
+					if is_instance_valid(cr.shrine_light):
+						(cr.shrine_light as Node3D).show()
+					if is_instance_valid(cr.shrine_badge):
+						(cr.shrine_badge as Label3D).text = "灯龛已亮"
+					var e_gain: int = 10 + int(cr.biome) * 3
+					campaign.run.embers += e_gain
+					campaign.current.oil = 100.0
+					campaign.current.play_cue("burn")
+					campaign.announce("灯蛾群涌入暗灯龛点亮路标 · 余烬 +%d，提灯油回满！" % e_gain)
+					_markers_dirty = true
+
+	# 3) Auto-claim climbed reef platform chests when standing on top deck!
+	if not is_night:
+		for act in actions:
+			if act.done or act.kind != "platform":
+				continue
+			var top: Vector3 = act.top_pos
+			var horiz := p2.distance_to(Vector2(top.x, top.z))
+			if horiz <= 1.85 and player_pos.y >= top.y - 0.75:
+				_claim_action_reward(act, campaign)
+
+func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
+	if npc.state == "done":
+		return
+	npc.state = "done"
+	(npc.ring as Node3D).hide()
+	(npc.badge as Label3D).text = "✓ " + str(npc.title)
+	campaign.run.bone += int(npc.bone)
+	campaign.run.embers += int(npc.embers)
+	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
+	var qkind := str(npc.quest)
+	if qkind == "hearth":
+		campaign.current.combat.player_hp = campaign.current.combat.player_hp_max
+		campaign.current.oil = 100.0
+		campaign.wood_carried += 1
+	elif qkind == "pilings":
+		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
+	campaign.current.play_cue("dawn")
+	campaign.announce(str(npc.done_text))
+	_markers_dirty = true
+
+func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
+	if act.done:
+		return
+	act.done = true
+	var vis: Node3D = act.visual
+	if is_instance_valid(vis):
+		vis.hide()
+	if act.has("col") and is_instance_valid(act.col):
+		(act.col as CollisionShape3D).set_deferred("disabled", true)
+	var b_gain: int = 6 + int(act.biome) * 3
+	var e_gain: int = 6 + int(act.biome) * 3
+	campaign.run.bone += b_gain
+	campaign.run.embers += e_gain
+	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
+	var verb := "登顶开启" if act.kind == "platform" else "一剑劈碎"
+	campaign.announce("%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
+	_markers_dirty = true
+
+# ---------------------------------------------------------------------------
+# Daytime Sword Slash Handler (Breakables + Apprentice Crystals + Mason Pilings)
+# ---------------------------------------------------------------------------
+func try_sword_slash(player_pos: Vector3, campaign: Node) -> bool:
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	# 1) Active NPC sword quests (crystals & pilings)
+	for npc in npcs:
+		if npc.state == "done":
+			continue
+		var qkind := str(npc.quest)
+		if qkind != "crystals" and qkind != "pilings":
+			continue
+		for sub: Dictionary in npc.subs:
+			if sub.done:
+				continue
+			if p2.distance_to(sub.xz as Vector2) <= 3.6:
+				if npc.state == "idle":
+					npc.state = "active"
+					(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
+				sub.done = true
+				if qkind == "crystals":
+					(sub.node as Node3D).hide()
+					campaign.current.play_cue("bone")
+				else:
+					(sub.post as Node3D).rotation.z = 0.0
+					(sub.ring as Node3D).hide()
+					(sub.badge as Label3D).text = "石桩已稳"
+					campaign.current.play_cue("hammer")
+				var remain := 0
+				for s2: Dictionary in npc.subs:
+					if not s2.done:
+						remain += 1
+				if remain == 0:
+					_complete_npc_quest(npc, campaign)
+				else:
+					campaign.announce("%s进度 · 剩余 %d 处目标" % [str(npc.title), remain])
+				_markers_dirty = true
+				return true
+
+	# 2) 6 Sword-Breakable Obstacles (Frost Crystals & Vine Crates)
+	for act in actions:
+		if act.done or act.kind == "platform":
+			continue
+		if p2.distance_to(act.xz as Vector2) <= 3.8:
+			act.hits = int(act.hits) + 1
+			campaign.current.play_cue("hammer" if act.kind == "frost" else "wood")
+			if int(act.hits) >= int(act.hits_need):
+				_claim_action_reward(act, campaign)
+			else:
+				(act.badge as Label3D).text = "%s\n【再劈 %d 剑破碎】" % [str(act.title), int(act.hits_need) - int(act.hits)]
+				campaign.announce("剑锋震裂%s · 再挥 %d 剑劈碎！" % [str(act.title), int(act.hits_need) - int(act.hits)])
+			return true
+	return false
+
+# ---------------------------------------------------------------------------
+# E-key Fallback / Pickup (Ferryman Bell, Raven Landed Cache, Platform Top Chest)
+# ---------------------------------------------------------------------------
+func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	# 1) Ferryman sunken bell
+	for npc in npcs:
+		if npc.state == "active" and str(npc.quest) == "bell":
+			var sub: Dictionary = npc.subs[0]
+			if not sub.done and p2.distance_to(sub.xz as Vector2) <= 3.6:
+				sub.done = true
+				(sub.node as Node3D).hide()
+				_complete_npc_quest(npc, campaign)
+				return true
+	# 2) Landed Raven hidden cache
+	for cr in creatures:
+		if not cr.done and str(cr.kind) == "raven" and cr.state == "landed":
+			if p2.distance_to(cr.target_xz as Vector2) <= 3.6:
+				cr.done = true
+				cr.state = "done"
+				(cr.node as Node3D).hide()
+				if is_instance_valid(cr.extra_node):
+					(cr.extra_node as Node3D).hide()
+				var b_gain: int = 7 + int(cr.biome) * 3
+				var e_gain: int = 7 + int(cr.biome) * 3
+				campaign.run.bone += b_gain
+				campaign.run.embers += e_gain
+				campaign.current.play_cue("fuel")
+				campaign.announce("开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
+				_markers_dirty = true
+				return true
+	# 3) Climb platform chest (if standing near top)
+	for act in actions:
+		if not act.done and act.kind == "platform":
+			var top: Vector3 = act.top_pos
+			if p2.distance_to(Vector2(top.x, top.z)) <= 2.6 and player_pos.y >= top.y - 0.9:
+				_claim_action_reward(act, campaign)
+				return true
+	return false
+
+# ---------------------------------------------------------------------------
+# Contextual HUD Prompt Helper
+# ---------------------------------------------------------------------------
+func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictionary:
+	if is_night:
+		return {}
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	for npc in npcs:
+		if npc.state == "done":
+			continue
+		if npc.state == "active":
+			var qkind := str(npc.quest)
+			for sub: Dictionary in npc.subs:
+				if sub.done:
+					continue
+				if p2.distance_to(sub.xz as Vector2) <= 4.2:
+					if qkind == "bell":
+						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint)}
+					elif qkind == "hearth":
+						return {"action": ("举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"), "detail": str(npc.hint)}
+					elif qkind == "crystals":
+						return {"action": "左键挥剑  劈碎封路寒晶（学徒委托）", "detail": str(npc.hint)}
+					elif qkind == "pilings":
+						return {"action": "左键挥剑  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint)}
+					elif qkind == "mud_tags":
+						return {"action": ("提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"), "detail": str(npc.hint)}
+		if p2.distance_to(npc.xz as Vector2) <= 5.2:
+			return {"action": "友善 NPC · " + str(npc.title), "detail": str(npc.hint)}
+
+	for cr in creatures:
+		if cr.done:
+			continue
+		var kind := str(cr.kind)
+		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
+			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资"}
+		if p2.distance_to(cr.xz as Vector2) <= 5.6:
+			if kind == "stag":
+				return {
+					"action": ("保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"),
+					"detail": "强光或 Shift 奔跑会惊走河谷白鹿，熄灯轻步即可获赠鹿角骨材"
+				}
+			elif kind == "wisp":
+				return {
+					"action": ("领着灯蛾走向旁边暗灯龛" if cr.state == "following" else ("开提灯(F)吸引灯蛾群" if not lantern_on else "靠近灯蛾群带它们点亮暗灯龛")),
+					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可回满灯油并获余烬"
+				}
+			elif kind == "raven" and cr.state == "idle":
+				return {"action": "靠近或举灯惊起守夜渡鸦 · 随它寻宝", "detail": "渡鸦将飞向二十余米外的隐秘补给点"}
+
+	for act in actions:
+		if act.done:
+			continue
+		if act.kind == "platform":
+			var top: Vector3 = act.top_pos
+			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
+				return {"action": "Space / C  跳攀%s（登顶取匣）" % str(act.title), "detail": str(act.lore)}
+		elif p2.distance_to(act.xz as Vector2) <= 4.4:
+			return {"action": "左键挥剑  劈碎%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore)}
+	return {}
+
+func consume_dirty() -> bool:
+	var was := _markers_dirty
+	_markers_dirty = false
+	return was
+
+func map_markers() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for npc in npcs:
+		if npc.state == "done":
+			continue
+		out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
+		if npc.state == "active":
+			for sub: Dictionary in npc.subs:
+				if not sub.done:
+					out.append({"world": sub.xz, "kind": "npc_target", "title": npc.title, "done": false})
+	for cr in creatures:
+		if cr.done:
+			continue
+		var wp: Vector2 = cr.target_xz if (cr.kind == "raven" and cr.state == "landed") else cr.xz
+		out.append({"world": wp, "kind": "creature", "title": cr.title, "done": false})
+		if cr.kind == "wisp" and cr.state == "following":
+			out.append({"world": cr.target_xz, "kind": "npc_target", "title": "暗灯龛", "done": false})
+	for act in actions:
+		if act.done:
+			continue
+		out.append({"world": act.xz, "kind": "action", "title": act.title, "done": false})
+	return out
+
+func reset_all() -> void:
+	for npc in npcs:
+		npc.state = "idle"
+		(npc.ring as Node3D).show()
+		(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【靠近交谈接委托】"
+		var qkind := str(npc.quest)
+		for sub: Dictionary in npc.subs:
+			sub.done = false
+			if qkind == "bell" or qkind == "mud_tags":
+				(sub.node as Node3D).hide()
+			else:
+				(sub.node as Node3D).show()
+			if qkind == "hearth":
+				sub.heat = 0.0
+				(sub.flame as Node3D).hide()
+				(sub.ring as Node3D).show()
+				(sub.badge as Label3D).text = "冷石灶\n【开提灯(F)贴近引火】"
+			elif qkind == "pilings":
+				(sub.post as Node3D).rotation.z = 0.24
+				(sub.ring as Node3D).show()
+				(sub.badge as Label3D).text = "松动石桩\n【左键挥剑敲紧】"
+	for cr in creatures:
+		cr.done = false
+		cr.state = "idle"
+		cr.timer = 0.0
+		cr.xz = cr.home_xz
+		var root: Node3D = cr.node
+		root.show()
+		root.position = Vector3((cr.home_xz as Vector2).x, Relief.height_at(cr.home_xz as Vector2), (cr.home_xz as Vector2).y)
+		(cr.ring as Node3D).show()
+		var kind := str(cr.kind)
+		var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+		(cr.badge as Label3D).show()
+		(cr.badge as Label3D).text = str(cr.title) + "\n" + tip
+		if kind == "raven" and is_instance_valid(cr.extra_node):
+			(cr.extra_node as Node3D).hide()
+		elif kind == "wisp":
+			if is_instance_valid(cr.shrine_light):
+				(cr.shrine_light as Node3D).hide()
+			if is_instance_valid(cr.shrine_badge):
+				(cr.shrine_badge as Label3D).text = "暗灯龛\n【带灯蛾靠近点亮】"
+	for act in actions:
+		act.done = false
+		act.hits = 0
+		if is_instance_valid(act.visual):
+			(act.visual as Node3D).show()
+		if act.has("col") and is_instance_valid(act.col):
+			(act.col as CollisionShape3D).set_deferred("disabled", false)
+		if act.kind == "platform":
+			(act.badge as Label3D).text = str(act.title) + "\n【Space / C 跳上顶台取匣】"
+		else:
+			(act.badge as Label3D).text = str(act.title) + "\n【左键挥剑劈碎】"
+	_markers_dirty = true

@@ -73,11 +73,11 @@ func _ready() -> void:
 	feedback.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	feedback.offset_left = -460
 	feedback.offset_right = 460
-	feedback.offset_top = 95
-	feedback.offset_bottom = 134
+	feedback.offset_top = 93
+	feedback.offset_bottom = 142
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
-	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,138,680,36))
+	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,148,680,36))
 	guide_plate.hide()
 	guide_label = Atlas.label(guide_plate,"",Rect2(16,4,648,28),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -230,7 +230,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	guide_plate.visible = not guide_text.is_empty()
 	if guide_plate.visible:
 		var tall_guide := guide_text.length() > 42
-		guide_plate.offset_bottom = 190 if tall_guide else 174
+		guide_plate.offset_bottom = 200 if tall_guide else 184
 		guide_label.size = Vector2(648, 44 if tall_guide else 28)
 	var active_boss = null
 	if field.night and field.combat != null:

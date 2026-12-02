@@ -28,6 +28,19 @@ const LANDMARKS := [
 	[-2, Vector2(408,168), Vector2(428,154), Vector2(416,147)],
 	[3, Vector2(1114,102), Vector2(1090,109)],
 	[-2, Vector2(1148,116), Vector2(1134,125), Vector2(1138,132)],
+	# Progressive mid/late-biome salvage along R6 south bank, R4 north ridge, R1 canal & North Wall
+	[3, Vector2(610,805), Vector2(624,804)],
+	[-3, Vector2(732,806), Vector2(746,808)],
+	[3, Vector2(834,768), Vector2(850,758)],
+	[-3, Vector2(510,276), Vector2(525,274)],
+	[3, Vector2(615,286), Vector2(630,288)],
+	[-3, Vector2(726,296), Vector2(742,297)],
+	[3, Vector2(910,618), Vector2(924,610)],
+	[-3, Vector2(1044,612), Vector2(1062,608)],
+	[3, Vector2(1136,520), Vector2(1144,506)],
+	[-3, Vector2(972,248), Vector2(960,238)],
+	[3, Vector2(890,264), Vector2(878,270)],
+	[-3, Vector2(996,174), Vector2(1010,166)],
 ]
 
 static func roll(rng := RandomNumberGenerator.new()) -> Array:

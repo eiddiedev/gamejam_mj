@@ -12,7 +12,64 @@ const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const LANTERN_GLB := "res://assets/maps/valley/giants/watertown_lantern.glb"
+const LIVING_DIR := "res://assets/maps/valley/living/"
 const LANTERN_SPACING_M := 18.0
+
+# 48 surveyed open-meadow / valley pockets filled with 4-biome narrative Blender .glb architecture
+const BIOME_FILLERS := [
+	# Biome 0: 陨王遗谷（断链锚桩 + 苔石荆丛）
+	{"px":Vector2(338,855),"glb":"giant_chain_anchor.glb","sc":1.25,"r":1.35},
+	{"px":Vector2(495,862),"glb":"moss_thorn_outcrop.glb","sc":1.35,"r":1.35},
+	{"px":Vector2(532,768),"glb":"giant_chain_anchor.glb","sc":1.18,"r":1.25},
+	{"px":Vector2(604,748),"glb":"moss_thorn_outcrop.glb","sc":1.42,"r":1.45},
+	{"px":Vector2(648,844),"glb":"moss_thorn_outcrop.glb","sc":1.30,"r":1.30},
+	{"px":Vector2(716,756),"glb":"giant_chain_anchor.glb","sc":1.22,"r":1.30},
+	{"px":Vector2(476,758),"glb":"moss_thorn_outcrop.glb","sc":1.25,"r":1.25},
+	{"px":Vector2(246,818),"glb":"giant_chain_anchor.glb","sc":1.28,"r":1.35},
+	{"px":Vector2(228,704),"glb":"moss_thorn_outcrop.glb","sc":1.38,"r":1.40},
+	{"px":Vector2(358,708),"glb":"giant_chain_anchor.glb","sc":1.15,"r":1.25},
+	{"px":Vector2(424,724),"glb":"moss_thorn_outcrop.glb","sc":1.30,"r":1.30},
+	{"px":Vector2(562,848),"glb":"moss_thorn_outcrop.glb","sc":1.28,"r":1.30},
+	# Biome 1: 蚀沙古台（砂岩采石拱门 + 风蚀岩丛）
+	{"px":Vector2(332,592),"glb":"sandstone_quarry_arch.glb","sc":1.28,"r":1.50},
+	{"px":Vector2(448,608),"glb":"sandstone_quarry_arch.glb","sc":1.18,"r":1.45},
+	{"px":Vector2(512,648),"glb":"moss_thorn_outcrop.glb","sc":1.32,"r":1.35},
+	{"px":Vector2(486,418),"glb":"sandstone_quarry_arch.glb","sc":1.25,"r":1.45},
+	{"px":Vector2(336,364),"glb":"sandstone_quarry_arch.glb","sc":1.22,"r":1.45},
+	{"px":Vector2(376,348),"glb":"moss_thorn_outcrop.glb","sc":1.22,"r":1.25},
+	{"px":Vector2(482,340),"glb":"sandstone_quarry_arch.glb","sc":1.30,"r":1.50},
+	{"px":Vector2(534,394),"glb":"sandstone_quarry_arch.glb","sc":1.20,"r":1.40},
+	{"px":Vector2(576,448),"glb":"sandstone_quarry_arch.glb","sc":1.26,"r":1.45},
+	{"px":Vector2(286,518),"glb":"sandstone_quarry_arch.glb","sc":1.22,"r":1.40},
+	{"px":Vector2(364,234),"glb":"sandstone_quarry_arch.glb","sc":1.24,"r":1.45},
+	{"px":Vector2(492,196),"glb":"moss_thorn_outcrop.glb","sc":1.35,"r":1.35},
+	# Biome 2: 枯木环堡（运河废弃民居断壁 + 苔石）
+	{"px":Vector2(624,638),"glb":"canal_village_ruin.glb","sc":1.30,"r":1.55},
+	{"px":Vector2(692,664),"glb":"canal_village_ruin.glb","sc":1.22,"r":1.48},
+	{"px":Vector2(724,522),"glb":"canal_village_ruin.glb","sc":1.28,"r":1.52},
+	{"px":Vector2(806,518),"glb":"canal_village_ruin.glb","sc":1.25,"r":1.50},
+	{"px":Vector2(818,694),"glb":"canal_village_ruin.glb","sc":1.32,"r":1.55},
+	{"px":Vector2(886,690),"glb":"canal_village_ruin.glb","sc":1.24,"r":1.50},
+	{"px":Vector2(928,518),"glb":"canal_village_ruin.glb","sc":1.28,"r":1.52},
+	{"px":Vector2(1012,520),"glb":"canal_village_ruin.glb","sc":1.22,"r":1.48},
+	{"px":Vector2(968,754),"glb":"canal_village_ruin.glb","sc":1.26,"r":1.50},
+	{"px":Vector2(1062,692),"glb":"canal_village_ruin.glb","sc":1.30,"r":1.55},
+	{"px":Vector2(1042,462),"glb":"canal_village_ruin.glb","sc":1.24,"r":1.48},
+	{"px":Vector2(1182,478),"glb":"canal_village_ruin.glb","sc":1.26,"r":1.50},
+	# Biome 3: 黑曜长墙（雪原石冢拒马 + 寒荒锚桩）
+	{"px":Vector2(616,350),"glb":"frost_cairn_chevaux.glb","sc":1.25,"r":1.35},
+	{"px":Vector2(704,358),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40},
+	{"px":Vector2(776,356),"glb":"frost_cairn_chevaux.glb","sc":1.22,"r":1.35},
+	{"px":Vector2(834,322),"glb":"frost_cairn_chevaux.glb","sc":1.32,"r":1.40},
+	{"px":Vector2(898,328),"glb":"frost_cairn_chevaux.glb","sc":1.26,"r":1.35},
+	{"px":Vector2(968,368),"glb":"frost_cairn_chevaux.glb","sc":1.28,"r":1.38},
+	{"px":Vector2(1038,266),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40},
+	{"px":Vector2(1118,284),"glb":"frost_cairn_chevaux.glb","sc":1.25,"r":1.35},
+	{"px":Vector2(842,188),"glb":"frost_cairn_chevaux.glb","sc":1.28,"r":1.38},
+	{"px":Vector2(952,138),"glb":"frost_cairn_chevaux.glb","sc":1.24,"r":1.35},
+	{"px":Vector2(786,232),"glb":"giant_chain_anchor.glb","sc":1.22,"r":1.35},
+	{"px":Vector2(1078,196),"glb":"frost_cairn_chevaux.glb","sc":1.30,"r":1.40}
+]
 
 # 28 meadow & road-shoulder Western dark-fantasy prop clusters (extra dense in early valley!)
 const FUNNEL_CLUSTERS := [
@@ -52,6 +109,7 @@ const FUNNEL_CLUSTERS := [
 
 var lantern_count := 0
 var obstacle_count := 0
+var filler_count := 0
 var _mat_stone: StandardMaterial3D
 var _mat_roof: StandardMaterial3D
 var _mat_glow: StandardMaterial3D
@@ -59,6 +117,7 @@ var _mat_wood: StandardMaterial3D
 var _mat_iron: StandardMaterial3D
 var _mat_moss_rock: StandardMaterial3D
 var _lantern_scene: PackedScene
+var _filler_cache: Dictionary = {}
 
 func _ready() -> void:
 	name = "ValleyGuidance"
@@ -67,6 +126,7 @@ func _ready() -> void:
 		_lantern_scene = load(LANTERN_GLB) as PackedScene
 	_place_roadside_lanterns()
 	_place_meadow_obstacles()
+	_place_narrative_biome_fillers()
 
 func _init_materials() -> void:
 	_mat_stone = _toon_mat(Color("#727870"), 0.04, 0.88)
@@ -340,3 +400,62 @@ func _add_cyl(parent: Node3D, top_r: float, bot_r: float, h: float, segs: int, p
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
+
+func _place_narrative_biome_fillers() -> void:
+	var placed: Array[Vector2] = []
+	for idx in BIOME_FILLERS.size():
+		var spec: Dictionary = BIOME_FILLERS[idx]
+		var origin := Layout.pixels_to_world(spec.px)
+		var xz := _find_filler_pocket(origin, placed)
+		if not is_finite(xz.x):
+			continue
+		var glb_name := str(spec.glb)
+		if not _filler_cache.has(glb_name):
+			var path := LIVING_DIR + glb_name
+			_filler_cache[glb_name] = load(path) as PackedScene if ResourceLoader.exists(path) else null
+		var packed: PackedScene = _filler_cache[glb_name]
+		if packed == null:
+			continue
+		var y := Relief.height_at(xz)
+		var body := StaticBody3D.new()
+		body.name = "BiomeFiller_%02d" % idx
+		body.position = Vector3(xz.x, y - 0.08, xz.y)
+		body.rotation.y = fmod(float(idx) * 1.17 + 0.35, TAU)
+		add_child(body)
+		var col := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = float(spec.r)
+		cyl.height = 1.95
+		col.shape = cyl
+		col.position.y = 0.96
+		body.add_child(col)
+		var inst := packed.instantiate() as Node3D
+		if inst != null:
+			var sc := float(spec.sc)
+			inst.scale = Vector3(sc, sc, sc)
+			body.add_child(inst)
+		placed.append(xz)
+		filler_count += 1
+
+func _find_filler_pocket(origin: Vector2, placed: Array[Vector2]) -> Vector2:
+	if _filler_spot_ok(origin, placed):
+		return origin
+	for ring in range(1, 9):
+		var rad := float(ring) * 2.4
+		for k in 10:
+			var cand := origin + Vector2.from_angle(TAU * float(k) / 10.0) * rad
+			if _filler_spot_ok(cand, placed):
+				return cand
+	return Vector2(INF, INF)
+
+func _filler_spot_ok(xz: Vector2, placed: Array[Vector2]) -> bool:
+	var half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5 - Vector2(8.0, 8.0)
+	if absf(xz.x) > half.x or absf(xz.y) > half.y:
+		return false
+	if Roads.verge_distance(xz) < 4.2:
+		return false
+	if Relief.height_at(xz) < Relief.water_height_at(xz) + 0.50:
+		return false
+	if not _far_from_camps(xz, 11.5):
+		return false
+	return _far_from_list(xz, placed, 9.0)

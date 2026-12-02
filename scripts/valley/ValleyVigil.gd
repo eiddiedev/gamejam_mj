@@ -10,6 +10,7 @@ const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const Audio := preload("res://scripts/battle/BattleAudio.gd")
 const DAY_BUDGET := 120.0
+const CAMP_DAY_BUDGETS := [300.0, 315.0, 330.0, 345.0, 360.0, 375.0, 390.0, 420.0]
 const Escort := preload("res://scripts/valley/ValleyEscort.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := 145.
@@ -61,6 +62,17 @@ var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
 var prologue_left := 0.0
+var _day_swing_cd := 0.0
+var _soft_mist_warned_biome := -1
+var _dusk_warned := false
+var _tracked_pickups: Array[Dictionary] = []
+var _onboarding_had_marks := false
+
+func day_budget_for(index: int) -> float:
+	if index >= 0 and index < CAMP_DAY_BUDGETS.size():
+		return CAMP_DAY_BUDGETS[index]
+	var b: int = int(Sites.CAMPS[clampi(index, 0, Sites.CAMPS.size() - 1)].biome)
+	return 300.0 + float(b) * 25.0
 
 func setup(valley: Node3D) -> void:
 	world = valley
@@ -151,9 +163,10 @@ func _apply_camp_state(index: int) -> void:
 	if index == active:
 		for pickup in wild_supplies:
 			var distance := _pickup_distance_sq(pickup)
-			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and distance < 30. ** 2
+			var tracked_here := _is_pickup_tracked(pickup)
+			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and (distance < 45. ** 2 or tracked_here)
 			pickup.node.visible = visible_here
-			pickup.mark.show_at(visible_here and distance < 13. ** 2,distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2)
+			pickup.mark.show_at(visible_here and (distance < 15. ** 2 or tracked_here),distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2 or tracked_here)
 	var hearth: int = BUILT_IN_HEARTHS.get(field.manifest.id,-1)
 	if hearth >= 0:
 		world.scenery.get_node("CampHearths").set_fuel(hearth,field.fire_hp / 100. if opened else 0.)
@@ -192,8 +205,10 @@ func _arrive() -> void:
 		current.combat.player_hp = current.combat.player_hp_max
 		current.fire_hp = 100.
 		current.oil = 100.
-	var day_limit := 180. if current.teaching_watch() else DAY_BUDGET
+	var day_limit := day_budget_for(active)
 	preparation = resume_preparation if was_marching and not first_visit else day_limit
+	_dusk_warned = false
+	_soft_mist_warned_biome = -1
 	_apply_camp_state(active)
 	if not survey:
 		world.minimap.set_open_camps(visited_camps)
@@ -237,15 +252,33 @@ func step(delta: float) -> void:
 				_arrive()
 		else:
 			if not current.night and not current.ended:
+				var prev_prep := preparation
 				preparation = maxf(0.,preparation-delta)
+				if not _dusk_warned and prev_prep > 30.0 and preparation <= 30.0:
+					_dusk_warned = true
+					current.play_cue("wave")
+					announce("夜幕将至（余 30 秒）· 按 B 可随时疾驰归火备战")
 				if preparation < .00001:
 					begin_night(true)
+				else:
+					var cur_biome: int = clampi(world.nearest, 0, 3)
+					if cur_biome > current.biome and _soft_mist_warned_biome != cur_biome:
+						_soft_mist_warned_biome = cur_biome
+						announce("前方寒雾未散 · 建议先守住「%s」再深入北境（按 B 可随时归火）" % str(current.manifest.title))
+					_step_giant_lantern_pois(delta)
 			var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
 			world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
 				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
 			world.walker.allow_sprint = not current.night
 			current.step_guard(delta)
 	if not reading and not failed and not finished:
+		_day_swing_cd = maxf(0.0, _day_swing_cd - delta)
+		if world.living_world != null:
+			world.living_world.step(delta, world.walker.global_position, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self)
+			if world.living_world.consume_dirty():
+				var lm: Array[Dictionary] = world.living_world.map_markers()
+				world.minimap.set_living_pois(lm)
+				world.trail_guide.set_living_pois(lm)
 		run_elapsed += delta
 		if prologue_left > 0.0:
 			prologue_left = maxf(0.0, prologue_left - delta)
@@ -263,6 +296,7 @@ func step(delta: float) -> void:
 	next_hud_tick -= delta
 	if next_hud_tick <= 0.:
 		next_hud_tick = .10
+		_prune_tracked_materials()
 		var near_site := current.closest(current.slot_points,2.5*Field.UNITS)
 		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
 			if near_site >= 0 and not next_camp else Vector3.INF)
@@ -313,16 +347,18 @@ func collect(index: int) -> bool:
 	if embers > 0:
 		receipt.append("余烬 +%d" % embers)
 	if first_fence and bone_before < fence_price and run.bone >= fence_price:
-		preparation = minf(210., preparation + 25.)
+		preparation = minf(day_budget_for(active) + 60.0, preparation + 25.)
 		receipt.append("够修断剑骨围栏了（备战 +25秒）")
 	elif current.teaching_watch() and not pickup.loose and str(pickup.name) == "弩机零件":
-		preparation = minf(210., preparation + 30.)
+		preparation = minf(day_budget_for(active) + 60.0, preparation + 30.)
 		receipt.append("备战 +30秒")
 	announce("拾取  " + "  ·  ".join(receipt))
 	callout_time = 0.0
 	callout_text = ""
 	if not tracked_kind.is_empty():
 		_refresh_tracked_markers()
+	else:
+		_prune_tracked_materials()
 	return true
 
 func repair_installation(index: int) -> bool:
@@ -347,7 +383,7 @@ func repair_installation(index: int) -> bool:
 	var made: bool = current.combat.build(index,spec[2])
 	if made:
 		if current.teaching_watch() and index == 0:
-			preparation = minf(210., preparation + 45.)
+			preparation = minf(day_budget_for(active) + 60.0, preparation + 45.)
 		if pending_shield_rivet and spec[2] == "barricade":
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
@@ -408,7 +444,7 @@ func _open_settings() -> void:
 	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,152.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"E  拾取/修缮/引爆油瓮     G  调查遗迹     Q  添火     F  提灯     H  营火存档\nSpace  白昼跳爬巨瓮 / 夜间挥剑     C  随时跳跃     Shift  白昼奔跑 / 夜间冲刺     M  地图",Rect2(30,196,580,54),14)
+	Atlas.label(panel,"左键 / J  白昼破晶撬盾 · 夜间挥剑     E  拾取/修缮/捞钟     F  提灯(炙号/安抚白鹿)\nB  白天疾驰归火     G  调查遗迹     Q  添火     H  营火存档     Space / C  跳爬     M  地图",Rect2(30,196,580,54),14)
 	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,256,580,42),14,Atlas.MUTED)
 	var can_save := can_manual_save()
 	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,310,282,40),func():
@@ -636,6 +672,9 @@ func handle(event: InputEvent) -> bool:
 			return false
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not current.night:
+			if event.pressed:
+				_daytime_sword_swing()
+				return true
 			return false
 		if event.pressed:
 			aim_locked = true
@@ -670,10 +709,20 @@ func handle(event: InputEvent) -> bool:
 		KEY_E:
 			interact()
 			return true
+		KEY_B:
+			if not current.night and not next_camp and not failed and not finished:
+				world.walker.place_at(current.manifest.fire)
+				current.player = current.field_point(world.walker.global_position)
+				world.focus = world.walker.position
+				current.play_cue("fuel")
+				announce("疾驰归火 · 已回到%s" % str(current.manifest.title))
+			return true
 		KEY_F:
 			if current.oil>0.:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
+				if not current.night:
+					announce("提灯已点亮（可炙热战号/石灶、吸引灯蛾）" if current.lantern_on else "提灯已熄灭（慢步靠近可安抚白鹿）")
 			return true
 		KEY_Q:
 			if not failed and current.player.length()<HEARTH_REACH and (current.run.embers >= 9 or wood_carried>0):
@@ -710,6 +759,8 @@ func handle(event: InputEvent) -> bool:
 			if current.night:
 				current.combat.slash()
 				_try_detonate_jar_by_slash()
+			else:
+				_daytime_sword_swing()
 			return true
 		KEY_C:
 			world.walker.request_jump()
@@ -737,8 +788,12 @@ func interact() -> void:
 		select_site(side)
 		return
 	if next_camp:
+		if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
+			return
 		if _try_collect_giant_stash():
 			return
+		return
+	if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
 		return
 	if _try_collect_giant_stash():
 		return
@@ -828,6 +883,12 @@ func begin_night(automatic := false) -> bool:
 		return false
 	Checkpoint.write(self,"dusk")
 	prologue_left = 0.0
+	var pulled_back := false
+	if automatic and current.player.length() > 35.0 * Field.UNITS:
+		world.walker.place_at(current.manifest.fire)
+		current.player = current.field_point(world.walker.global_position)
+		world.focus = world.walker.position
+		pulled_back = true
 	world.set_atlas_open(false)
 	if discoveries.pending_wood:
 		current.heal_fire(40.)
@@ -850,7 +911,10 @@ func begin_night(automatic := false) -> bool:
 		pending_cauldron_regen = false
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
-	announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
+	if pulled_back:
+		announce("夜幕降临 · 闻警驰援，已疾驰赶回%s迎敌！" % str(current.manifest.title))
+	else:
+		announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
 	return true
 
 func _finish_night(success: bool,field: Field) -> void:
@@ -880,8 +944,10 @@ func _reward_night(field: Field) -> void:
 	run.ally = false
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
-	run.embers += (28 if field.elite else 16) + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0)
-	run.bone += (13 if field.elite else 9) + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0)
+	var biome_embers: int = field.biome * 5
+	var biome_bones: int = field.biome * 4
+	run.embers += (28 if field.elite else 16) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0)
+	run.bone += (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0)
 	if "守火铜环" in run.relics:
 		field.heal_fire(12.)
 	if field.optional:
@@ -901,7 +967,8 @@ func _reward_night(field: Field) -> void:
 		field.ended = false
 		field.heal_fire(58.)
 		field.oil = minf(100.,field.oil+50.)
-		preparation = DAY_BUDGET
+		preparation = day_budget_for(active)
+		_dusk_warned = false
 		field.prepare_sign(night_number)
 		Checkpoint.write(self,"day")
 		announce("黎明 · 工事保留，下一夜会有敌人从侧路来")
@@ -1001,6 +1068,17 @@ func reset_land() -> void:
 			world.minimap.set_giant_pois(markers)
 		if is_instance_valid(world.trail_guide):
 			world.trail_guide.set_giant_pois(markers)
+	if world.living_world:
+		world.living_world.reset_all()
+		var l_markers: Array[Dictionary] = world.living_world.map_markers()
+		if is_instance_valid(world.minimap):
+			world.minimap.set_living_pois(l_markers)
+		if is_instance_valid(world.trail_guide):
+			world.trail_guide.set_living_pois(l_markers)
+	_tracked_pickups.clear()
+	_soft_mist_warned_biome = -1
+	_dusk_warned = false
+	_onboarding_had_marks = false
 	forge_refresh.clear()
 	for item in encounters:
 		item.queue_free()
@@ -1115,7 +1193,13 @@ func _refresh_hud() -> void:
 				var poi_idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
 				if poi_idx >= 0:
 					var gp: Dictionary = world.giant_relics.pois[poi_idx]
-					action.append(str(gp.action))
+					var verb := str(gp.get("verb", "search"))
+					if verb == "slash" and int(gp.get("hits", 0)) > 0:
+						action.append("左键挥剑继续敲击%s（%d/%d）" % [str(gp.title).split("·")[0], int(gp.hits), int(gp.hits_need)])
+					elif verb == "lantern" and not current.lantern_on:
+						action.append("按 F 开启提灯 · 贴近%s炙热 1.5 秒" % str(gp.title).split("·")[0])
+					else:
+						action.append(str(gp.action))
 					if detail.is_empty():
 						detail = str(gp.lore)
 				elif current.night:
@@ -1128,6 +1212,16 @@ func _refresh_hud() -> void:
 						action.append("Space / C  跳跃攀爬巨盾与焦油瓮（登顶按 E 开遗匣）")
 						if detail.is_empty():
 							detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
+			if world.living_world != null:
+				var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
+				if not l_prompt.is_empty():
+					action.append(str(l_prompt.action))
+					if detail.is_empty():
+						detail = str(l_prompt.detail)
+			if not current.night and action.is_empty() and current.player.length() > 30.0 * Field.UNITS:
+				action.append("B  疾驰返回当前营火")
+				if detail.is_empty():
+					detail = "探索走远时可随时按 B 回到「%s」，或等待夜幕自动驰援" % str(current.manifest.title)
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
 	_check_first_tips(discovery)
 	var p_alpha := clampf(prologue_left / 1.5, 0.0, 1.0)
@@ -1141,12 +1235,73 @@ var pending_wine_flame := false
 var pending_cauldron_regen := false
 var run_millstone_stacks := 0
 
+func _daytime_sword_swing() -> void:
+	if _day_swing_cd > 0.0 or current.night or next_camp or failed or finished or modal_open():
+		return
+	_day_swing_cd = 0.28
+	world.walker.figure.day_swing_left = 0.36
+	world.walker.figure.day_swing_combo += 1
+	if not current.aim.is_zero_approx():
+		world.walker.heading = atan2(current.aim.x, current.aim.y)
+		world.walker.figure.rotation.y = world.walker.heading
+	current.play_cue("shear")
+	if world.living_world != null and world.living_world.try_sword_slash(world.walker.global_position, self):
+		return
+	if world.giant_relics == null:
+		return
+	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	if idx < 0:
+		return
+	var gp: Dictionary = world.giant_relics.pois[idx]
+	if str(gp.get("verb", "")) != "slash":
+		return
+	gp.hits = int(gp.get("hits", 0)) + 1
+	var need: int = maxi(1, int(gp.get("hits_need", 1)))
+	current.play_cue("hammer" if str(gp.kind) in ["shield", "millstone"] else "wood")
+	if int(gp.hits) >= need:
+		_resolve_giant_poi(idx)
+	else:
+		var short_name := str(gp.title).split("·")[0]
+		if gp.has("badge") and is_instance_valid(gp.badge):
+			(gp.badge as Label3D).text = "%s\n【再挥剑 %d 下】" % [short_name, need - int(gp.hits)]
+		announce("剑锋击中%s（%d/%d）· 再劈 %d 下！" % [short_name, int(gp.hits), need, need - int(gp.hits)])
+
+func _step_giant_lantern_pois(delta: float) -> void:
+	if world.giant_relics == null or not current.lantern_on or current.oil <= 0.0:
+		return
+	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	if idx < 0:
+		return
+	var gp: Dictionary = world.giant_relics.pois[idx]
+	if str(gp.get("verb", "")) != "lantern":
+		return
+	gp.heat = float(gp.get("heat", 0.0)) + delta
+	var need: float = maxf(0.5, float(gp.get("heat_need", 1.5)))
+	var pct := mini(100, roundi(float(gp.heat) / need * 100.0))
+	if gp.has("badge") and is_instance_valid(gp.badge):
+		(gp.badge as Label3D).text = "%s\n【提灯炙热 %d%%】" % [str(gp.title).split("·")[0], pct]
+	if float(gp.heat) >= need:
+		_resolve_giant_poi(idx)
+
 func _try_collect_giant_stash() -> bool:
 	if world.giant_relics == null:
 		return false
 	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
 	if idx < 0:
 		return false
+	var gp: Dictionary = world.giant_relics.pois[idx]
+	var verb := str(gp.get("verb", "search"))
+	if verb == "slash":
+		current.play_cue("refused")
+		announce("%s需用鼠标左键挥剑敲开（按左键或 J 挥剑）" % str(gp.title).split("·")[0])
+		return true
+	if verb == "lantern":
+		current.play_cue("refused")
+		announce("%s需按 F 开启提灯并贴近 1.5 秒炙热！" % str(gp.title).split("·")[0])
+		return true
+	return _resolve_giant_poi(idx)
+
+func _resolve_giant_poi(idx: int) -> bool:
 	var gp: Dictionary = world.giant_relics.consume_poi(idx)
 	if gp.is_empty():
 		return false
@@ -1162,52 +1317,83 @@ func _try_collect_giant_stash() -> bool:
 			run.bone += int(gp.bone)
 			pending_shield_rivet = true
 			current.play_cue("wall")
-			announce("撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
+			announce("挥剑撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
 		"war_horn":
 			pending_horn_dread = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
 			current.play_cue("wave")
-			announce("鸣响%s · 附近隐秘补给已标图，下夜初段敌速 -25%%" % title)
+			announce("提灯炙响%s · 附近隐秘补给已标图，下夜初段敌速 -25%%" % title)
 		"war_helm":
-			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), 12)
+			var xp_amt := 16 if str(gp.id) == "wall_helm" else 12
+			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), xp_amt)
 			current.play_cue("fuel")
-			announce("探查%s · 传承经验 +12 · %s" % [title, current.sign_text()])
+			announce("探查%s · 传承经验 +%d · %s" % [title, xp_amt, current.sign_text()])
 		"cauldron":
 			var spent: bool = run.spend_embers(4)
 			current.combat.player_hp = current.combat.player_hp_max
 			current.oil = 100.0
 			pending_cauldron_regen = true
 			current.play_cue("fuel")
-			announce("复燃%s%s · 生命与灯油全满，下夜获「热汤回春」（每秒恢复 1.5 生命）" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
+			announce("提灯复燃%s%s · 生命与灯油全满，下夜获「热汤回春」（每秒恢复 1.5 生命）" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
 		"wine_jar":
 			run.embers += int(gp.embers)
 			pending_wine_flame = true
 			current.play_cue("burn")
-			announce("启封%s「HOME」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
+			announce("挥剑斩封%s「HOME」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
 		"oar":
 			wood_carried += 1
 			current.play_cue("wood")
-			announce("劈取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
+			announce("挥剑劈取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
 			current.oil = 100.0
 			current.play_cue("hammer")
-			announce("借%s磨快长剑 · 本轮剑伤 +%d%%，灯油回满" % [title, run_millstone_stacks * 12])
+			announce("借%s砺剑生花 · 本轮剑伤 +%d%%，灯油回满" % [title, run_millstone_stacks * 12])
 	var markers: Array[Dictionary] = world.giant_relics.poi_markers()
 	world.minimap.set_giant_pois(markers)
 	world.trail_guide.set_giant_pois(markers)
 	return true
 
+func _is_pickup_tracked(pickup: Dictionary) -> bool:
+	for entry in _tracked_pickups:
+		if entry.get("pickup") == pickup:
+			return true
+	return false
+
+func _prune_tracked_materials() -> void:
+	if _tracked_pickups.is_empty():
+		return
+	var kept: Array[Dictionary] = []
+	var marks: Array[Dictionary] = []
+	var changed := false
+	for entry in _tracked_pickups:
+		var pickup: Dictionary = entry.get("pickup", {})
+		if pickup.is_empty() or not bool(pickup.get("available", false)) or not is_instance_valid(pickup.get("node")):
+			changed = true
+			continue
+		kept.append(entry)
+		marks.append({"world": entry.world, "label": entry.label})
+	if changed:
+		_tracked_pickups = kept
+		if is_instance_valid(world) and is_instance_valid(world.minimap):
+			world.minimap.set_tracked_materials(marks)
+			if is_instance_valid(world.minimap.guide):
+				world.minimap.guide.set_tracked_materials(marks)
+		if _tracked_pickups.is_empty() and tracked_kind.is_empty():
+			tracked_time = 0.0
+
 func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
 	var marks: Array[Dictionary] = []
+	_tracked_pickups.clear()
 	for item in wild_supplies:
-		if not is_instance_valid(item.node) or not item.node.visible:
+		if not item.available or not is_instance_valid(item.node):
 			continue
 		var p3: Vector3 = item.node.global_position
 		var p2 := Vector2(p3.x, p3.z)
 		if p2.distance_to(origin_xz) <= 75.0:
 			marks.append({"world": p2, "label": str(item.name)})
+			_tracked_pickups.append({"pickup": item, "world": p2, "label": str(item.name)})
 		if marks.size() >= 6:
 			break
 	if not marks.is_empty():
@@ -1338,6 +1524,7 @@ func _clear_tracked_material() -> void:
 	tracked_name = ""
 	tracked_price = Vector2i.ZERO
 	tracked_time = 0.0
+	_tracked_pickups.clear()
 	var empty: Array[Dictionary] = []
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(empty)
@@ -1403,6 +1590,7 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 	var marks: Array[Dictionary] = []
 	if is_finite(target_px.x):
 		marks.append({"world": Layout.pixels_to_world(target_px), "label": label})
+	_onboarding_had_marks = not marks.is_empty()
 	world.minimap.set_tracked_materials(marks)
 	if is_instance_valid(world.minimap.guide):
 		world.minimap.guide.set_tracked_materials(marks)
@@ -1433,6 +1621,8 @@ func _sync_onboarding_wild_bones() -> Vector2:
 
 func _onboarding_step() -> String:
 	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:
+		if _onboarding_had_marks and tracked_kind.is_empty() and tracked_time <= 0.0:
+			_sync_onboarding_beacon(Vector2(INF, INF), "")
 		return ""
 	if current.night:
 		_sync_onboarding_beacon(Vector2(INF, INF), "")

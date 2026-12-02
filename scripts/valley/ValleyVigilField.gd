@@ -7,13 +7,16 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
 const NativeLight := preload("res://scripts/valley/ValleyVigilLight.gd")
 const UNITS := 40.0
-const WATCH_LENGTH := {"fallen_king":100., "ossuary_hunt":120., "charcoal_kilns":125., "watermill":145., "sandstone":135., "root_keep":150.,
-	"high_bridge":165., "obsidian_wall":180., "wreck":115., "wood_outpost":130., "snow_stele":150.}
+const WATCH_LENGTH := {"fallen_king":300., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
+	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
 const BOW_READY := 49.
 const FIRST_WATCH := [[1,0,0],[10,0,0],[17,0,0],
-	[29,1,1],[36,1,1],[43,0,0],
-	[50,0,2],[55,1,1],[61,0,2],[65,0,0],
-	[72,1,1],[76,0,2],[82,0,0],[87,1,1],[91,0,2]]
+	[29,1,1],[38,1,1],[46,0,0],
+	[54,0,2],[64,1,1],[73,0,2],[82,0,0],
+	[92,1,1],[104,0,2],[115,0,0],[126,1,1],[138,0,2],
+	[150,0,0],[162,1,1],[174,0,2],[186,2,1],[198,0,0],
+	[210,1,2],[222,0,0],[234,2,1],[246,1,2],[258,0,0],
+	[268,0,2],[276,1,1],[284,0,0],[290,1,2]]
 var rescued := false
 var herald_slain := false
 var stage_boss_spawned := false
@@ -271,11 +274,11 @@ func begin_guard(number: int) -> void:
 		var rng: RandomNumberGenerator = stage.campaign.legacy.stream("packs/"+stage.campaign.night_key())
 		for row in spawner.schedule:
 			row[2] = (int(row[2])+main_lane)%3
-		for pack in range(1+chapter):
-			var time := rng.randf_range(5.,42.)
+		for pack in range(2+chapter+biome):
+			var time := rng.randf_range(5.,48.)
 			var lane := main_lane if pack%2==0 else (main_lane+1)%3
 			spawner.schedule.append([time,[3,2,1][threat],lane])
-			for j in 1+floori(chapter*.5):
+			for j in 2+floori((chapter+biome)*.5):
 				spawner.schedule.append([time+.55*(j+1),0,lane])
 		if manifest.id=="high_bridge":
 			for i in 5:
@@ -506,6 +509,10 @@ func scheduled_spawn(kind: int,lane: int) -> void:
 	var foe = combat.spawn(kind,lane)
 	if not foe: return
 	foe.receipt = str(spawner.cursor)
+	if biome > 0:
+		var tier_scale := 1.0 + float(biome) * 0.17
+		foe.max_health *= tier_scale
+		foe.health = foe.max_health
 	if kind == combat.Enemy.HERALD:
 		foe.boss_title = "终局首领 · 永夜先驱"
 		stage_boss_spawned = true
