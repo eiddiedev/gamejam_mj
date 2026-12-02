@@ -6,13 +6,13 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 # Each point reuses an existing landmark or cache on the walking map.
 const PLACES := [
-	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可得一枚史诗铭文，但血气会令下一夜来敌移速提高 15%。"],
+	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可立下「孤身赴暗」，但血气会令下一夜来敌移速提高 15%。"],
 	["余烬营地", Vector2(461,910), "搁浅的河城补给驳船里封着防潮干柴与石匠图谱。取走干柴续火，或在船板上重绘一张城防工事蓝图。"],
-	["铸誓祭坛", Vector2(391,136), "旧石塔下的守夜铭碑仍有余温。改写一字立下新誓（如 SWORD → SWORE），也可花 30 余烬重唤候选铭文。"],
+	["铸誓祭坛", Vector2(391,136), "旧石塔下的守夜铭碑仍有余温。用灯火改写 ASH，在祭坛前立下「余烬祈愿」。"],
 	["冻僵的逃兵", Vector2(909,229), "北墙粮车后蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；车里另留着一份干粮。"],
 	["断路铁匠铺", Vector2(420,445), "堡垒铁匠炉里留着当年锻造绊巨铁链的淬火骨钉。花 30 余烬重燃锻炉升级蓝图，或拆走炉架上的骨材。"],
 	["盲眼守灯人", Vector2(1184,617), "水门老守灯人世世代代替归岸驳船点灯，怀里护着守夜遗物与几件刻满代价的双刃古物。他想借一簇暖火，也愿与你共守片刻。"],
-	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆葬着前代北上的守夜骑士。倾出灯油引燃旧冢即可续写誓言，也可收起他们留给后来者的封蜡灯油。"],
+	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆葬着前代北上的守夜骑士。倾出灯油引燃旧冢可立下「残影信标」，也可收起他们留给后来者的封蜡灯油。"],
 	["极北商旅残车", Vector2(925,228), "翻覆在长墙外的补给雪橇压着整箱城防军械。撬开箱盖的动静会惊动暗影追兵，也可只轻手取走柴薪骨材。"]
 ]
 # Discovery supplies and inhabitants become available when their camp is opened.
@@ -73,13 +73,13 @@ func close(play_sound := true) -> void:
 		overlay.hide()
 		overlay.queue_free()
 		overlay = null
-		if play_sound: campaign.current.play_cue("wood")
+		if play_sound: campaign.current.play_cue("ui_back")
 
 func open(i: int, blueprints := false) -> void:
 	if i < 0 or i != nearest():
 		return
 	close(false)
-	campaign.current.play_cue("fuel")
+	campaign.current.play_cue("page_turn")
 	var shade := ColorRect.new()
 	shade.color = Color("#08120fba")
 	overlay = shade
@@ -91,7 +91,7 @@ func open(i: int, blueprints := false) -> void:
 	Atlas.label(panel,PLACES[i][2],Rect2(28,74,508,92),16)
 	var actions: Array
 	match i:
-		0: actions = [["触碰剑痕",forge_here.bind(i),OathDatabase.epic_unowned(campaign.run.oaths).is_empty()]]
+		0: actions = [["触碰剑痕",forge_here.bind(i),campaign.Sites.DISCOVERY_OATHS[0] in campaign.run.oaths]]
 		1,4:
 			if blueprints:
 				for kind: String in campaign.run.TOWERS:
@@ -100,7 +100,7 @@ func open(i: int, blueprints := false) -> void:
 				actions = [["重燃锻炉 · 30 余烬换蓝图",open.bind(i,true),campaign.run.embers < 30 or not campaign.run.has_upgradeable_blueprint()],["拆取骨材 · 骨材 +32",accept.bind(i,"smith"),false]]
 			else:
 				actions = [["带走干柴 · 下一夜火势恢复 40",accept.bind(i,"wood"),false],["选择工事蓝图",open.bind(i,true),false]]
-		2: actions = [["在誓石前铸誓",forge_here.bind(i),false]]
+		2: actions = [["在誓石前铸誓",forge_here.bind(i),campaign.Sites.DISCOVERY_OATHS[i] in campaign.run.oaths]]
 		3: actions = [["分出灯油 · 下夜助战",accept.bind(i,"ally"),campaign.current.oil<30.],["取走干粮 · 余烬 +60",accept.bind(i,"rations"),false]]
 		5:
 			var tradeoff: String = campaign.run.pick_double_edged_relic(campaign.legacy.seed_value + campaign.run.cycle)
@@ -109,7 +109,7 @@ func open(i: int, blueprints := false) -> void:
 				["一同守灯 · 火势 +20、余烬 +25",accept.bind(i,"keep"),false],
 				["检视双刃遗物 · 可选收下或换 15 余烬",open_relic_choice.bind(i,tradeoff),tradeoff.is_empty()]
 			]
-		6: actions = [["引燃旧冢 · 40 灯油换一次铸誓",forge_here.bind(i),campaign.current.oil < 40.],["收起封蜡灯油 · 灯油全满、余烬 +35",accept.bind(i,"oil"),false]]
+		6: actions = [["引燃旧冢 · 40 灯油换一次铸誓",forge_here.bind(i),campaign.current.oil < 40. or campaign.Sites.DISCOVERY_OATHS[i] in campaign.run.oaths],["收起封蜡灯油 · 灯油全满、余烬 +35",accept.bind(i,"oil"),false]]
 		7: actions = [["搬空军械箱 · 余烬 +55、骨材 +40，下夜敌速 +15%",accept.bind(i,"raid"),false],["取柴薪 · 火势 +25、骨材 +15",accept.bind(i,"skim"),false]]
 	actions.append(["离开",close,false])
 	var focused := false
@@ -202,12 +202,10 @@ func accept(i: int, reward: String) -> void:
 func forge_here(i: int, already_paid := false) -> void:
 	if spent.has(i):
 		return
-	var forced := ""
-	if i == 0:
-		var available := OathDatabase.epic_unowned(campaign.run.oaths)
-		if available.is_empty():
-			return
-		forced = available[campaign.legacy.stream("discovery/%d/%d"%[campaign.run.cycle,i]).randi_range(0,available.size()-1)]
+	var forced := str(campaign.Sites.DISCOVERY_OATHS.get(i, ""))
+	if forced.is_empty() or forced in campaign.run.oaths:
+		if already_paid: finish(i,"誓石已读")
+		return
 	if i == 6 and not already_paid:
 		if campaign.current.oil < 40.: return
 		campaign.current.oil -= 40.
@@ -216,16 +214,16 @@ func forge_here(i: int, already_paid := false) -> void:
 	campaign.current.play_cue("burn")
 	var forge := Forge.instantiate()
 	overlay = forge
-	campaign.world.hud.add_child(forge)
-	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	campaign.mount_forge(forge)
 	forge.chosen.connect(receive_oath.bind(i),CONNECT_ONE_SHOT)
-	forge.configure(campaign.run,forced,i==2 or campaign.legacy.credits>0,campaign,"discovery/%d/%d"%[campaign.run.cycle,i])
+	forge.configure(campaign.run,forced,false,campaign,"discovery/%d/%d"%[campaign.run.cycle,i])
 
 func receive_oath(id: String,i: int) -> void:
-	campaign.run.add_oath(id)
+	if id != campaign.Sites.DISCOVERY_OATHS.get(i, ""): return
+	campaign.record_oath(id, str(PLACES[i][0]))
 	if i==0 and not id.is_empty():
 		campaign.run.speed_bonus = .15
-	finish(i,"誓石已读" if id.is_empty() else "铭文已刻入誓言")
+	finish(i, "%s · %s 誓言在本次远征持续生效。" % [OathDatabase.OATHS[id].title,OathDatabase.usage(id)])
 
 func finish(i: int, words: String) -> void:
 	spent[i] = true

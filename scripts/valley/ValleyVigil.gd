@@ -1,5 +1,7 @@
 extends Node3D
 
+signal forge_opened(panel: Control)
+
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Field := preload("res://scripts/valley/ValleyVigilField.gd")
@@ -9,9 +11,6 @@ const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
 const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const Audio := preload("res://scripts/battle/BattleAudio.gd")
-const DAY_BUDGET := 120.0
-const CAMP_DAY_BUDGETS := [300.0, 315.0, 330.0, 345.0, 360.0, 375.0, 390.0, 420.0]
-const Escort := preload("res://scripts/valley/ValleyEscort.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := 145.
 const CAMPAIGN_SPAWN_PX := Vector2(338, 806)
@@ -21,7 +20,14 @@ const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
 var notice_left := 0.
+var notice_priority := -1
+var notice_key := ""
+var notice_queue: Array[Dictionary] = []
+var manual_page := ""
+var bestiary_seen_only := true
 var training: Control
+var lesson_beat_left := 0.0
+var skill_debuts: Dictionary[String, String] = {}
 var restoring := true
 var rewarded := {}
 var forge_refresh := {}
@@ -40,10 +46,16 @@ var chapter := 0
 var active := 0
 var night_number := 1
 var side_spent: Array[int] = []
-var resumed_night := 1
 var next_camp := false
-var escort := Escort.new()
-var resume_preparation := DAY_BUDGET
+var escort := preload("res://scripts/valley/ValleyEscort.gd").new()
+var march_save_left := 0.0
+var cleared_sites := {}
+var completed_watches := {}
+var hard_mode := false
+var watch_serial := 1
+var gained_oath := ""
+var retreat_left := 0.0
+const RETREAT_SECONDS := 2.0
 var settings: Control
 var failed := false
 var finished := false
@@ -54,7 +66,6 @@ var dawn_left := 0.
 var work_site := -1
 var work_elapsed := 0.
 var working_at_night := false
-var preparation := DAY_BUDGET
 var notification := ""
 var notification_time := 0.
 var next_hud_tick := 0.
@@ -63,18 +74,7 @@ var survey := false
 var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
-var prologue_left := 0.0
-var _day_swing_cd := 0.0
-var _soft_mist_warned_biome := -1
-var _dusk_warned := false
 var _tracked_pickups: Array[Dictionary] = []
-var _onboarding_had_marks := false
-
-func day_budget_for(index: int) -> float:
-	if index >= 0 and index < CAMP_DAY_BUDGETS.size():
-		return CAMP_DAY_BUDGETS[index]
-	var b: int = int(Sites.CAMPS[clampi(index, 0, Sites.CAMPS.size() - 1)].biome)
-	return 300.0 + float(b) * 25.0
 
 func setup(valley: Node3D, staged := false) -> void:
 	world = valley
@@ -82,10 +82,7 @@ func setup(valley: Node3D, staged := false) -> void:
 	survey = "--walk-only" in OS.get_cmdline_user_args()
 	if not survey:
 		legacy.setup()
-		run.start_new()
-		run.cycle = legacy.checkpoint.get("state",{}).get("cycle",1)
-		run.bone = 7
-		run.embers = 9
+		run.start_valley_expedition(legacy.checkpoint.get("state",{}).get("cycle",1), legacy.blueprint_archive)
 	add_child(lighting)
 	add_child(audio)
 	if not survey and DisplayServer.get_name() != "headless":
@@ -105,7 +102,6 @@ func setup(valley: Node3D, staged := false) -> void:
 			world.walker.place_at(CAMPAIGN_SPAWN_PX)
 			world.focus = world.walker.position
 			world.update_camera(1.0)
-			prologue_left = 9.5 if legacy.journal.has("oath") else 0.0
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
@@ -130,6 +126,7 @@ func _install_land(staged := false) -> void:
 		add_child(field)
 		field.install_lanes()
 		field.report.connect(announce)
+		field.combat.player_sys.cut_resolved.connect(_on_relic_cut.bind(field))
 		field.vigil_finished.connect(_finish_night.bind(field))
 		var scenery := Works.new()
 		scenery.name = site.id
@@ -152,12 +149,11 @@ func _install_land(staged := false) -> void:
 		for scenery in works:
 			var site: Dictionary = scenery.field.manifest
 			if site.id=="fallen_king": continue
-			for watch in range(1,site.nights+1):
-				var tagged := "camp-find/%d/%s/%d"%[run.cycle,site.id,watch]
+			for pile in range(1, int(site.get("salvage_piles",1))+1):
+				var tagged := "camp-find/%d/%s/%d"%[run.cycle,site.id,pile]
 				var loot := Salvage.camp_find(site.fire,occupied,legacy.stream(tagged))
 				if loot.is_empty(): continue
 				var pickup := scenery.make_pickup(loot)
-				pickup.watch=watch
 				pickup.node.hide()
 				scenery.caches.append(pickup)
 
@@ -178,13 +174,59 @@ func _apply_camp_state(index: int) -> void:
 		world.scenery.get_node("CampHearths").set_fuel(hearth,field.fire_hp / 100. if opened else 0.)
 
 
+func is_site_unlocked(index: int) -> bool:
+	if index < 0 or index >= Sites.CAMPS.size():
+		return false
+	if index < Sites.MAIN_COUNT:
+		return index <= chapter
+	return index in side_spent
+
+func can_discover_side(index: int) -> bool:
+	if not Sites.SIDE_CLUES.has(index) or index in side_spent:
+		return false
+	var source_index: int = Sites.SIDE_CLUES[index][0]
+	return cleared_sites.has(Sites.CAMPS[source_index].id)
+
+func unlock_side_clue(index: int) -> bool:
+	if not can_discover_side(index) or next_camp or current.night or current.ended or failed:
+		return false
+	var at_clue: bool = world.walker.global_position.distance_to(side_clue_target(index)) < 4.
+	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
+		return false
+	side_spent.append(index)
+	_refresh_map_access()
+	Checkpoint.write(self, "day")
+	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
+	return true
+
+func hard_available(index: int) -> bool:
+	return is_site_unlocked(index) and legacy.challenges.has(Sites.CAMPS[index].id)
+
+func cycle_complete() -> bool:
+	return cleared_sites.has(Sites.CAMPS[Sites.MAIN_COUNT - 1].id)
+
+func travel_to_site(index: int, hard := false) -> bool:
+	if not is_site_unlocked(index) or next_camp or survey or failed or current.night or current.ended or modal_open():
+		return false
+	if hard and not hard_available(index):
+		return false
+	hard_mode = hard
+	world.walker.place_at_world(encounters[index].floor_at(Vector2.ZERO,.11))
+	world.focus = world.walker.position
+	world.update_camera(1.0)
+	select_site(index)
+	world.set_atlas_open(false,false)
+	return true
+
 func select_site(index: int, march := false) -> void:
 	cancel_pointer_charge()
+	if next_camp: escort.stop(world.walker)
 	world.walker.figure.pickup_left = 0.0
 	var previous := active
 	active = index
 	current = encounters[index]
 	next_camp = march
+	night_number = 1
 	current.ended = false
 	current.player = current.field_point(world.walker.global_position)
 	lighting.bind(current)
@@ -192,18 +234,23 @@ func select_site(index: int, march := false) -> void:
 	next_hud_tick = 0.
 	_apply_camp_state(previous)
 	if march:
+		world.walker.reading_atlas = false
+		world.walker.velocity = Vector3.ZERO
 		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active)
+		march_save_left = 4.
 		_apply_camp_state(active)
+		_refresh_map_access()
 		Checkpoint.write(self,"march")
-		announce("自动行军 · 前往" + current.manifest.title)
 	else:
 		_arrive()
 
 func _arrive() -> void:
-	var was_marching := next_camp
-	if was_marching:
+	var marched := next_camp
+	if marched:
 		escort.stop(world.walker)
-	next_camp = false
+		next_camp = false
+		if active < Sites.MAIN_COUNT: chapter = maxi(chapter,active)
+		current.player = current.field_point(world.walker.global_position)
 	var first_visit := active not in visited_camps
 	if first_visit:
 		visited_camps.append(active)
@@ -211,20 +258,19 @@ func _arrive() -> void:
 		current.combat.player_hp = current.combat.player_hp_max
 		current.fire_hp = 100.
 		current.oil = 100.
-	var day_limit := day_budget_for(active)
-	preparation = resume_preparation if was_marching and not first_visit else day_limit
-	_dusk_warned = false
-	_soft_mist_warned_biome = -1
-	_apply_camp_state(active)
 	if not survey:
-		world.minimap.set_open_camps(visited_camps)
-	if not survey and (was_marching or current.optional):
-		current.play_cue("burn" if first_visit else "wood")
-	current.prepare_sign(night_number)
+		legacy.explored[current.manifest.id] = true
+		_refresh_map_access()
+	_apply_camp_state(active)
+	current.prepare_sign(1)
 	Checkpoint.write(self,"day")
-	announce(("抵达，营火已燃。 " if was_marching and first_visit else "") + current.manifest.story)
+	if marched and not restoring:
+		current.play_cue("burn")
+		notice("营火已点亮", "抵达%s。可以在这里整备，准备好后在营火旁开始守夜。" % current.manifest.title, "", 3)
+	elif not restoring and (active != 0 or not first_visit): announce("抵达" + str(current.manifest.title))
 
 func cancel_pointer_charge() -> void:
+	_end_cooking()
 	work_site = -1
 	aim_locked = false
 	if is_instance_valid(current):
@@ -233,52 +279,42 @@ func cancel_pointer_charge() -> void:
 func step(delta: float) -> void:
 	if survey:
 		return
-	if current.night and legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
+	lesson_beat_left = maxf(0., lesson_beat_left - delta)
+	if current.night and lesson_beat_left <= 0. and legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
 		open_training()
 	var reading: bool = world.in_overview or modal_open()
-	world.walker.reading_atlas = reading or failed or finished
-	if dawn_left > 0.:
+	if reading or failed or finished or current.ended or current.night:
+		_end_cooking()
+	world.walker.reading_atlas = reading or failed or finished or current.ended
+	if retreat_left > 0.:
+		if not reading:
+			retreat_left = maxf(0., retreat_left - delta)
+			if retreat_left == 0.:
+				_finish_retreat()
+	elif dawn_left > 0.:
 		if not reading:
 			dawn_left = maxf(0.,dawn_left-delta)
 			if dawn_left == 0.:
 				_reward_night(current)
-	elif not reading and not failed and not finished:
-		var pointer: Vector2 = world.get_viewport().get_mouse_position()
-		var from: Vector3 = world.camera.project_ray_origin(pointer)
-		var toward: Vector3 = world.camera.project_ray_normal(pointer)
-		var foot: Vector3 = world.walker.global_position
-		var depth := (foot.y+.60-from.y)/toward.y if absf(toward.y)>.001 else 0.
-		var direction := from+toward*depth-foot
-		var aimed := Vector2(direction.x,direction.z)
-		if aimed.length()>.20:
-			current.aim = aimed.normalized()
-		if next_camp:
-			current.player = current.field_point(foot)
-			if escort.advance(world.walker,delta):
-				_arrive()
+	elif next_camp and not reading:
+		current.player = current.field_point(world.walker.global_position)
+		if escort.advance(world.walker,delta):
+			_arrive()
 		else:
-			if not current.night and not current.ended:
-				var prev_prep := preparation
-				preparation = maxf(0.,preparation-delta)
-				if not _dusk_warned and prev_prep > 30.0 and preparation <= 30.0:
-					_dusk_warned = true
-					current.play_cue("wave")
-					announce("夜幕将至（余 30 秒）· 按 B 可随时疾驰归火备战")
-				if preparation < .00001:
-					begin_night(true)
-				else:
-					var cur_biome: int = clampi(world.nearest, 0, 3)
-					if cur_biome > current.biome and _soft_mist_warned_biome != cur_biome:
-						_soft_mist_warned_biome = cur_biome
-						announce("前方寒雾未散 · 建议先守住「%s」再深入北境（按 B 可随时归火）" % str(current.manifest.title))
-					_step_giant_lantern_pois(delta)
-			var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
-			world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
-				* (1.+.07*current.perks.step) * current.combat.player_move_factor())
-			world.walker.allow_sprint = not current.night
-			current.step_guard(delta)
-	if not reading and not failed and not finished:
-		_day_swing_cd = maxf(0.0, _day_swing_cd - delta)
+			march_save_left -= delta
+			if march_save_left <= 0.:
+				march_save_left = 4.
+				Checkpoint.write(self,"march")
+	elif not reading and not failed and not finished:
+		aim_at_pointer(world.get_viewport().get_mouse_position())
+		if not current.night and not current.ended:
+			_step_giant_lantern_pois(delta)
+		var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
+		world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
+			* (1.+.07*current.perks.step) * current.combat.player_move_factor())
+		world.walker.allow_sprint = not current.night
+		current.step_guard(delta)
+	if not reading and not failed and not finished and not current.ended and not next_camp:
 		if world.living_world != null:
 			world.living_world.step(delta, world.walker.global_position, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self)
 			if world.living_world.consume_dirty():
@@ -286,14 +322,10 @@ func step(delta: float) -> void:
 				world.minimap.set_living_pois(lm)
 				world.trail_guide.set_living_pois(lm)
 		run_elapsed += delta
-		if prologue_left > 0.0:
-			prologue_left = maxf(0.0, prologue_left - delta)
-			var spawn_w := Layout.pixels_to_world(CAMPAIGN_SPAWN_PX)
-			if Vector2(world.walker.global_position.x, world.walker.global_position.z).distance_to(spawn_w) > 16.0:
-				prologue_left = minf(prologue_left, 1.2)
 	_step_work(delta,reading)
 	if not reading:
 		notice_left = maxf(0.,notice_left-delta)
+		if notice_left == 0. and not notice_queue.is_empty(): _display_notice(notice_queue.pop_front())
 		notification_time = maxf(0.,notification_time-delta)
 		callout_time = maxf(0.,callout_time-delta)
 		if tracked_time > 0.:
@@ -313,9 +345,7 @@ func step(delta: float) -> void:
 		works[active].sync(not world.power_saver)
 		_apply_camp_state(active)
 		for i in range(Sites.MAIN_COUNT,works.size()):
-			var can_accept := not next_camp and not current.optional and not current.night and not failed and not finished and i not in side_spent
-			var distance := encounters[i].field_point(world.walker.global_position).length()
-			works[i].side_mark.show_at(can_accept and distance < 13. * Field.UNITS,distance < HEARTH_REACH)
+			works[i].side_mark.show_at(false, false)
 		audio.update_atmosphere(current.night,current.weather_left > 0. or current.night and current.biome == 3,
 			current.elite and current.night,current.fire_hp / 100.,reading or failed or finished)
 		_refresh_hud()
@@ -342,6 +372,7 @@ func collect(index: int) -> bool:
 	world.walker.figure.pickup_left = .44
 	pickup.available = false
 	pickup.node.hide()
+	_refresh_map_access()
 	var bonus: bool = not pickup.loose and "残薪灰钵" in run.relics
 	var embers: int = pickup.embers + (4 if bonus else 0)
 	var bones: int = pickup.bone + (3 if bonus else 0)
@@ -357,11 +388,7 @@ func collect(index: int) -> bool:
 	if embers > 0:
 		receipt.append("余烬 +%d" % embers)
 	if first_fence and bone_before < fence_price and run.bone >= fence_price:
-		preparation = minf(day_budget_for(active) + 60.0, preparation + 25.)
-		receipt.append("够修断剑骨围栏了 · 靠近金色骨桩长按 E 修围栏（备战 +25秒）")
-	elif current.teaching_watch() and not pickup.loose and str(pickup.name) == "弩机零件":
-		preparation = minf(day_budget_for(active) + 60.0, preparation + 30.)
-		receipt.append("备战 +30秒")
+		receipt.append("够修断剑骨围栏了 · 靠近金色骨桩长按 E 修围栏")
 	guide.update_route()
 	announce("拾取  " + "  ·  ".join(receipt))
 	callout_time = 0.0
@@ -387,14 +414,12 @@ func repair_installation(index: int) -> bool:
 		announce("%s重新立起" % spec[3])
 		return true
 	if slot.level > 0:
-		return current.combat.upgrade(index)
+		return _leaves_first_repair_material(index,_work_cost(index)) and current.combat.upgrade(index)
 	if spec[6] != "" and not has_part(spec[6]):
 		announce("缺少 " + spec[6] + " · 在营地附近的废弃物资里找")
 		return false
 	var made: bool = current.combat.build(index,spec[2])
 	if made:
-		if current.teaching_watch() and index == 0:
-			preparation = minf(day_budget_for(active) + 60.0, preparation + 45.)
 		if pending_shield_rivet and spec[2] == "barricade":
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
@@ -429,258 +454,354 @@ func _near_supply() -> int:
 			index = i
 	return index
 
+func side_clue_target(index: int) -> Vector3:
+	if index == 8:
+		for place in world.living_world.actions:
+			if place.id == "plt_reef_1": return place.top_pos
+	var row: Array = Sites.SIDE_CLUES[index]
+	var field := encounters[int(row[0])]
+	return field.floor_at(field.to_field(row[1]), .15)
+
 func _near_side() -> int:
-	if current.optional or current.night or next_camp or failed or finished:
+	if current.night or current.ended or failed:
 		return -1
 	var feet: Vector3 = world.walker.global_position
-	for i in range(Sites.MAIN_COUNT,encounters.size()):
-		if not i in side_spent and encounters[i].field_point(feet).length()<HEARTH_REACH:
-			return i
+	for index: int in Sites.SIDE_CLUES:
+		if can_discover_side(index) and feet.distance_to(side_clue_target(index)) < 4.:
+			return index
 	return -1
 
 func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
 
-func _open_settings() -> void:
+func _manual_sheet(id: String, title: String, extent := Vector2(580,526)) -> Panel:
 	cancel_pointer_charge()
+	var turning := is_instance_valid(settings)
+	if turning:
+		settings.hide()
+		settings.queue_free()
 	var curtain := ColorRect.new()
-	curtain.color = Color("#1a140f69")
+	curtain.color = Color("#11130fc9")
 	settings = curtain
+	manual_page = id
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,640,608),Atlas.PANEL,Atlas.EDGE)
+	var panel := Atlas.panel(curtain,Rect2(Vector2.ZERO,extent),Atlas.PANEL,Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"守夜手册",Rect2(30,16,550,46),30,Atlas.GOLD,true,true)
-	Atlas.volume_slider(panel,"总音量","master",run.master_volume,76.)
-	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,114.)
-	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,152.)
+	Atlas.label(panel,title,Rect2(30,19,extent.x-60,44),29,Atlas.GOLD,true,true)
+	if not _returning_manual: current.play_cue("page_turn" if turning else "ui_confirm")
+	_returning_manual = false
+	return panel
+
+var _returning_manual := false
+
+func _manual_button(panel: Panel, title: String, y: float, callback: Callable, primary := false) -> Button:
+	return Atlas.button(panel,title,Rect2(30,y,panel.size.x-60,42),callback,primary,17)
+
+func _manual_footer(panel: Panel) -> void:
+	_manual_button(panel,"返回上一级   Esc",panel.size.y-66,_manual_back).grab_focus()
+
+func _open_settings() -> void:
+	var panel := _manual_sheet("home","守夜手册")
+	var resume := _manual_button(panel,"继续行程",84,_close_settings,true)
+	_manual_button(panel,"营火存档",141,_open_saves)
+	_manual_button(panel,"随身行囊",198,_open_loadout)
+	_manual_button(panel,"守夜手记",255,_open_journal)
+	_manual_button(panel,"设置",312,_open_preferences)
+	Atlas.label(panel,"驻地　" + str(current.manifest.title),Rect2(31,414,500,32),15,Atlas.MUTED)
+	resume.grab_focus()
+
+func _open_preferences() -> void:
+	var panel := _manual_sheet("preferences","设置")
+	_manual_button(panel,"声音",92,_open_sound)
+	_manual_button(panel,"操作",151,_open_controls)
+	_manual_button(panel,"画面",210,_open_video)
+	_manual_footer(panel)
+
+func _open_sound() -> void:
+	var panel := _manual_sheet("sound","声音",Vector2(640,440))
+	Atlas.volume_slider(panel,"总音量","master",run.master_volume,106.)
+	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,171.)
+	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,236.)
 	effects.drag_ended.connect(func(changed: bool):
-		if changed: current.play_cue("wood"))
-	var controls := "左键 / J  白昼破晶撬盾 · 夜间挥剑     E  拾取/修缮/捞钟     F  提灯(炙号/安抚白鹿)\nB  白天疾驰归火     G  调查遗迹     Q  添火"
-	if not legacy.fresh_start:
-		controls += "     H  营火存档"
-	controls += "     Space / C  跳爬     M  地图"
-	Atlas.label(panel,controls,Rect2(30,196,580,54),14)
-	var rules := "每夜可耗 25 火势救人一次。"
-	if not legacy.fresh_start:
-		rules += "抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。"
-	Atlas.label(panel,rules,Rect2(30,256,580,42),14,Atlas.MUTED)
-	var can_save := can_manual_save()
-	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,310,282,40),func():
-		if save_at_campfire():
-			_close_settings(),false,15)
-	save_btn.disabled = not can_save
-	if not legacy.fresh_start:
-		save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
-	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(328,310,282,40),func():
-		if load_manual_save():
-			_close_settings(),false,15)
+		if changed: current.play_cue("ui_confirm"))
+	_manual_footer(panel)
+
+func _open_controls() -> void:
+	var panel := _manual_sheet("controls","操作")
+	var rows := [
+		"WASD / 方向键　行走　　　鼠标　转身与瞄准",
+		"白天 Shift 奔跑，Space / C 跳跃；夜间 Shift 冲刺，C 跳跃",
+		"夜间左键 / J / Space 挥剑，按住左键蓄力后松开",
+		"E 采集或调查物件，长按 E 修缮；G 调查遗迹，R 操作机关",
+		"F 开关提灯，Q 在营火添火，Shift + Q 只补灯油，B 白天归营",
+		"Enter 在营火开始守夜，H 在白天营火旁存档",
+		"M 打开总图，滚轮缩放地图，拖动平移，点击营火前往",
+		"小地图上滚轮调整查看范围；场景中滚轮调整镜头"
+	]
+	for i in rows.size(): Atlas.label(panel,rows[i],Rect2(30,80+i*40,520,38),15)
+	_manual_footer(panel)
+
+func _open_video() -> void:
+	var panel := _manual_sheet("video","画面")
+	var button := _manual_button(panel,"",100,func():
+		world.power_saver = not world.power_saver
+		world.apply_frame_limit()
+		world.adjust_display()
+		world.update_hints()
+		_open_video())
+	button.text = "省电模式　" + ("开启 · 30 帧" if world.power_saver else "关闭")
+	_manual_footer(panel)
+
+func _open_journal() -> void:
+	var panel := _manual_sheet("journal","守夜手记")
+	_manual_button(panel,"怪物图鉴",86,_open_bestiary)
+	_manual_button(panel,"旧事 · 重温西路接火",146,_replay_story)
+	_manual_button(panel,"巡夜记录与支线线索",206,_open_history)
+	_manual_button(panel,"誓言碑文",266,_open_oath_archive)
+	_manual_button(panel,"河谷遗物",326,_open_landmarks)
+	_manual_footer(panel)
+
+func _open_saves() -> void:
+	var panel := _manual_sheet("saves","营火存档")
+	var save := _manual_button(panel,"刻录营火存档",92,func():
+		if save_at_campfire(): _open_saves())
+	save.disabled = not can_manual_save()
+	var msg := "白天站在当前营火旁可刻录。抵达、点火前与守成后会自动存档。"
+	if legacy.fresh_start: msg = "当前试玩使用临时进度，手动存档不可用。"
+	Atlas.label(panel,msg,Rect2(30,143,520,54),15,Atlas.MUTED)
+	var load_btn := _manual_button(panel,"读取手动存档",208,func():
+		if load_manual_save(): _close_settings())
 	load_btn.disabled = not legacy.has_manual_save()
-	if legacy.has_manual_save():
-		load_btn.tooltip_text = "%s · %s" % [str(legacy.manual_save.get("camp_title","营火")), str(legacy.manual_save.get("saved_at",""))]
-	var bag_total: int = int(run.oaths.size()) + int(run.relics.size()) + _active_buff_lines().size()
-	Atlas.button(panel,"随身行囊 · 誓言 / 遗物 / 增益（%d）" % bag_total,Rect2(30,360,580,42),_open_loadout,true,15)
-	Atlas.button(panel,"巡夜志（远征历史）",Rect2(30,412,282,40),_open_history,false,15)
-	Atlas.button(panel,"怪物志（来历与弱点）",Rect2(328,412,282,40),_open_bestiary,false,15)
-	var save_hint := "暂无手动营火存档（抵达与黎明仍会自动存档）"
-	if legacy.fresh_start:
-		save_hint = "本次试玩已关闭存档，下次将从开局开始。"
-	elif legacy.has_manual_save():
-		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
-	Atlas.label(panel,save_hint,Rect2(30,464,580,26),13,Atlas.GOLD)
-	Atlas.button(panel,"重温誓言",Rect2(30,492,282,32),_replay_story,false,15)
-	Atlas.button(panel,"异闻图鉴 · 已遇之敌",Rect2(328,492,282,32),_open_book,false,15)
-	var restart_btn := Atlas.button(panel,"退出本局重新开始",Rect2(30,534,282,46),restart_run,false,16)
-	restart_btn.tooltip_text = "放弃本局进度并从锈剑营火重新开始（永久本领保留）"
-	Atlas.button(panel,"继续行程",Rect2(328,534,282,46),_close_settings,true,16).grab_focus()
-	current.play_cue("fuel")
+	var recent := "%s　%s" % [legacy.manual_save.get("camp_title","营火"),legacy.manual_save.get("saved_at","")]
+	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。请先在营火旁刻录。",Rect2(30,262,520,50),15,Atlas.MUTED)
+	_manual_button(panel,"远征管理",342,_open_expedition_menu)
+	_manual_footer(panel)
+
+func _open_expedition_menu() -> void:
+	var panel := _manual_sheet("expeditions","远征管理")
+	Atlas.label(panel,"开启新远征会从锈剑营火重新出发。本趟的技能、经验、材料、誓言效果与随身遗物都会重置，图纸、地图历史和手记保留。",Rect2(30,81,520,94),17,Atlas.CREAM)
+	_manual_button(panel,"重新开始第一周目",202,_confirm_expedition.bind(false))
+	var next := _manual_button(panel,"开启下一周目",265,_confirm_expedition.bind(true))
+	next.disabled = not cycle_complete()
+	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,323,520,46),15,Atlas.MUTED)
+	_manual_footer(panel)
+
+func _confirm_expedition(next: bool) -> void:
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
+	Atlas.label(panel,"确认后将替换本趟远征及其营火存档。",Rect2(30,115,520,70),18)
+	_manual_button(panel,"确认开启",213,continue_cycle if next else restart_run)
+	_manual_footer(panel)
+
+func _manual_back() -> void:
+	if not is_instance_valid(settings): return
+	current.play_cue("ui_back")
+	_returning_manual = true
+	match manual_page:
+		"sound","controls","video": _open_preferences()
+		"history","bestiary","archive","landmarks": _open_journal()
+		"expeditions": _open_saves()
+		"confirm": _open_expedition_menu()
+		"home": _close_settings(false)
+		_: _open_settings()
 
 func _active_buff_lines() -> Array[String]:
 	var out: Array[String] = []
 	if pending_shield_rivet:
 		out.append("◆ 巨盾青铜铆钉：下一座新建骨围栏耐久上限提高 25%。")
 	if pending_horn_dread or (current != null and current.horn_dread_left > 0.0):
-		out.append("◆ 巨裔战号余威：下一夜（或本夜初段）来敌移速降低 25%。")
+		out.append("◆ 旧战号　下一夜（或本夜初段）来敌移速降低 25%。")
 	if pending_wine_flame or (current != null and current.wine_flame_left > 0.0):
 		out.append("◆ 「HOME」烈酒淬锋：下一夜前 35 秒挥剑附带火焰灼烧且伤害 +25%。")
 	if pending_cauldron_regen or (current != null and current.cauldron_regen_active):
-		out.append("◆ 行军铁釜热汤回春：下一夜（或本夜全程）每秒恢复 1.5 点生命。")
+		out.append("◆ 营地汤锅：下一夜（或本夜全程）每秒恢复 1.5 点生命。")
 	if run_millstone_stacks > 0:
-		out.append("◆ 巨裔石磨砺刃（%d 层）：本轮远征挥剑伤害永久 +%d%%。" % [run_millstone_stacks, run_millstone_stacks * 12])
+		out.append("◆ 巨裔石磨砺刃（%d 层）：本次远征挥剑伤害 +%d%%。" % [run_millstone_stacks, run_millstone_stacks * 12])
 	if wood_carried > 0:
 		out.append("◆ 随身防水柏木柴 ×%d：在营火旁按 Q 可免费恢复 38 火势与 33 灯油。" % wood_carried)
 	if run.ally:
 		out.append("◆ 石堡助战民兵：下一夜将出营协助巡守迎敌。")
 	if discoveries.pending_wood:
 		out.append("◆ 补给船防潮干柴：下一次入夜时自动恢复 40 点火势。")
-	for kind_key in run.blueprints.keys():
-		var lv := int(run.blueprints[kind_key])
-		if lv > 1 and run.TOWERS.has(kind_key):
-			out.append("◆ %s蓝图（%d 阶）：建造即享高阶城防图纸。" % [str(run.TOWERS[kind_key]), lv])
 	return out
 
+func _manual_list(panel: Panel, top := 84.) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(30,top)
+	scroll.size = Vector2(panel.size.x-60,panel.size.y-top-82)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation",9)
+	scroll.add_child(list)
+	return list
+
+func _book_line(parent: Container, text: String, heading := false) -> Label:
+	var lbl := Atlas.label(parent,text,Rect2(),17 if heading else 15,Atlas.GOLD if heading else Atlas.CREAM,heading)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return lbl
+
+func _write_oath(list: Container, id: String, source: String) -> void:
+	var od := OathDatabase.get_oath(id)
+	var base := str(od.get("base",""))
+	_book_line(list,"%s（%s） → %s（%s）　%s" % [base,OathDatabase.meaning(base),id,OathDatabase.meaning(id),od.get("title","")],true)
+	_book_line(list,"%s\n%s\n%s" % [OathDatabase.usage(id),od.get("effect",""),source])
+
+func _open_landmarks() -> void:
+	var panel := _manual_sheet("landmarks","河谷遗物",Vector2(684,556))
+	var list := _manual_list(panel)
+	var found := 0
+	for item: Dictionary in world.giant_relics.pois:
+		if not item.collected and not legacy.journal.has("relic/"+str(item.id)):
+			continue
+		var closest := INF
+		var region := ""
+		for site: Dictionary in Sites.CAMPS:
+			var dist: float = item.world_xz.distance_squared_to(Layout.pixels_to_world(site.fire))
+			if dist < closest:
+				closest = dist
+				region = site.title
+		_book_line(list,str(item.title)+"　"+region,true)
+		_book_line(list,str(item.lore))
+		found += 1
+	if found == 0:
+		_book_line(list,"调查河谷里的旧器物后，可以在这里重读它的来历。")
+	_manual_footer(panel)
+
+func _open_oath_archive() -> void:
+	var panel := _manual_sheet("archive","誓言碑文",Vector2(684,556))
+	var list := _manual_list(panel)
+	_book_line(list,"碑文在历次远征间保留。")
+	for id: String in OathDatabase.OATHS:
+		var known: bool = legacy.oath_archive.has(id) or id in run.oaths
+		if known:
+			var source := str(legacy.oath_archive.get(id,Sites.oath_source(id)))
+			_write_oath(list,id,source + ("　·　本次远征生效" if id in run.oaths else "　·　往期碑文"))
+		else:
+			_book_line(list,"%s → %s　%s" % [OathDatabase.get_oath(id).base,id,Sites.oath_source(id)])
+	_manual_footer(panel)
+
 func _open_loadout() -> void:
-	if is_instance_valid(settings):
-		settings.hide()
-		settings.queue_free()
-	var curtain := ColorRect.new()
-	curtain.color = Color("#08120fc9")
-	settings = curtain
-	world.hud.add_child(curtain)
-	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,680,548),Atlas.PANEL,Atlas.EDGE)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"随身行囊 · 誓言、遗物与增益",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
-	Atlas.label(panel,"第 %d 轮巡守  ·  驻地：%s  ·  已铸誓言 %d  ·  随身遗物 %d  ·  永久本领 %d 项" % [
-		int(run.cycle), str(current.manifest.title), run.oaths.size(), run.relics.size(), int(legacy.learned)
-	],Rect2(30,64,620,24),14,Atlas.MUTED)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(30,98)
-	scroll.size = Vector2(620,370)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation",10)
-	scroll.add_child(list)
-	var sec1 := Atlas.label(list,"【一、巨裔器物与战前增益】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
-	sec1.custom_minimum_size = Vector2(592, 0)
+	var panel := _manual_sheet("bag","随身行囊",Vector2(684,556))
+	var list := _manual_list(panel)
+	_book_line(list,"本次远征的誓言",true)
+	if run.oaths.is_empty(): _book_line(list,"守住营火，可在古碑上立誓。")
+	for id: String in run.oaths:
+		_write_oath(list,id,"本次远征有效")
+	_book_line(list,"随身遗物",true)
+	if run.relics.is_empty(): _book_line(list,"尚未取得遗物。")
+	for id: String in run.relics:
+		var data = run.get_relic_data(id)
+		_book_line(list,id + "　" + (str(data.description) if data else str(run.RELICS.get(id,""))))
+	_book_line(list,"设施图纸",true)
+	for id: String in run.blueprints:
+		_book_line(list,"%s　%d 阶" % [run.TOWERS.get(id,id),run.blueprints[id]])
+	_book_line(list,"本趟增益",true)
 	var buffs := _active_buff_lines()
-	if buffs.is_empty():
-		var none_b := Atlas.label(list,"暂无生效中的临时增益（沿路探索巨裔遗物或调查遗迹即可获取）。",Rect2(0,0,592,0),14,Atlas.MUTED)
-		none_b.custom_minimum_size = Vector2(592, 0)
-	else:
-		for line in buffs:
-			var bl := Atlas.label(list,line,Rect2(0,0,592,0),14,Color("#dff0c8"))
-			bl.custom_minimum_size = Vector2(592, 0)
-	var sec2 := Atlas.label(list,"【二、已铸誓言铭文（改字铸誓）】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
-	sec2.custom_minimum_size = Vector2(592, 0)
-	if run.oaths.is_empty():
-		var none_o := Atlas.label(list,"尚未铸立誓言（守住营地破晓结算或调查誓石即可改字铸誓）。",Rect2(0,0,592,0),14,Atlas.MUTED)
-		none_o.custom_minimum_size = Vector2(592, 0)
-	else:
-		for oath_id in run.oaths:
-			var od: Dictionary = OathDatabase.get_oath(oath_id)
-			var head := "%s → %s  ·  %s" % [str(od.get("base", oath_id)), str(oath_id), str(od.get("title", "守夜誓约"))]
-			var oh := Atlas.label(list,head,Rect2(0,0,592,0),15,Color("#a8dfd0"),true)
-			oh.custom_minimum_size = Vector2(592, 0)
-			var ob := Atlas.label(list,str(od.get("effect","")),Rect2(0,0,592,0),14,Atlas.CREAM)
-			ob.custom_minimum_size = Vector2(592, 0)
-	var sec3 := Atlas.label(list,"【三、随身守夜遗物】",Rect2(0,0,592,0),16,Atlas.GOLD,true)
-	sec3.custom_minimum_size = Vector2(592, 0)
-	if run.relics.is_empty():
-		var none_r := Atlas.label(list,"尚未持有守夜遗物（完成精英营地、支线营地或拜访水门守灯人可获赠）。",Rect2(0,0,592,0),14,Atlas.MUTED)
-		none_r.custom_minimum_size = Vector2(592, 0)
-	else:
-		for relic_id in run.relics:
-			var r_def = run.get_relic_data(relic_id)
-			var r_desc: String = r_def.description if r_def != null else str(run.RELICS.get(relic_id, ""))
-			var is_curse: bool = relic_id in run.DOUBLE_EDGED_RELICS
-			var rh := Atlas.label(list,("❖ 双刃遗物 · " if is_curse else "◆ 守夜遗物 · ") + str(relic_id),Rect2(0,0,592,0),15,Color("#f09a78") if is_curse else Color("#edc27d"),true)
-			rh.custom_minimum_size = Vector2(592, 0)
-			var rb := Atlas.label(list,r_desc,Rect2(0,0,592,0),14,Atlas.CREAM)
-			rb.custom_minimum_size = Vector2(592, 0)
-	Atlas.button(panel,"返回守夜手册",Rect2(162,482,356,44),func():
-		_close_settings()
-		_open_settings(),true).grab_focus()
+	if buffs.is_empty(): _book_line(list,"尚无生效中的增益。")
+	for line in buffs: _book_line(list,line)
+	_manual_footer(panel)
 
-const BESTIARY_ROWS := [
-	["夜行爬尸 · 流亡残兵", "三百年前随北方巨王南下却冻饿而死的流亡兵卒残骸，死后仍本能扑向温暖营火。\n【破法】先修西路骨围栏聚怪，再以长剑横扫或巡火环清理。"],
-	["影潜者 · 溺亡斥候", "沉入护城河与运河浓雾的斥候残影，在暗处免疫弩矢与剑锋。\n【破法】点亮桥口火盆或举提灯照出真身，配「破暗印记」瞬杀。"],
-	["噬火蛾 · 焦油黑蛾", "吸食巨王腐烂焦油与炭窑黑烟异化的夜蛾，越过围栏直扑火盆与提灯。\n【破法】绕到侧翼举灯引偏其扑击路线，俯冲前挥剑斩落。"],
-	["掘骨巨尸 · 亲卫重盾", "巨王亲卫残甲重盾兵，正面护甲极厚、拆路障极快。\n【破法】当年守军用铁链绊倒后重创其背——绕背出剑可穿甲并增伤 35%。"],
-	["灰烬咒术师 · 冻原萨满", "北方巨族随军萨满残魂，停步施法以寒咒冻结堡垒弩床使其停射。\n【破法】见其停步施法立即冲刺切入打断，莫让弩床哑火。"],
-	["第一境首领 · 断剑骸将", "巨骨猎场第 2 夜登场。最先被河谷重链绊倒的巨王先锋重甲副将。\n【破法】拉响改装后的颌骨鸣索（R）震晕，或绕背穿甲集火。"],
-	["第二境首领 · 鸣钟沙主", "风口驿营第 2 夜登场。摇响青铜战钟催动流亡残兵冲锋的号令官残魂。\n【破法】切入近战打断其举钟动作，斩杀额外夺回 16 余烬、10 骨材。"],
-	["第三境首领 · 渡潮影魁", "水门营火第 2 夜登场。凿穿护城河水门时被守军开闸溺毙的潜袭统领怨灵。\n【破法】点亮水门火盆或提灯破隐，配合庭院泄水口冲退。"],
-	["终局首领 · 永夜先驱", "北墙烽台第 2 夜降临。巨王未能归乡的寒潮执念化身，周期熄灯召怪。\n【破法】护住营火至黎明或斩杀夺「北墙誓物」，送亡者安息、迎河谷破晓。"]
-]
+func _open_bestiary(selected_entry := -1) -> void:
+	var panel := _manual_sheet("bestiary","怪物图鉴",Vector2(684,568))
+	var known := guide.known_pages()
+	Atlas.label(panel,"已遇 %d / 10" % known.size(),Rect2(30,76,240,33),16,Atlas.MUTED)
+	Atlas.button(panel,"仅看已遇" if not bestiary_seen_only else "查看全部",Rect2(485,69,162,34),func():
+		bestiary_seen_only = not bestiary_seen_only
+		_open_bestiary(),false,15)
+	var list := _manual_list(panel,122.)
+	if bestiary_seen_only and known.is_empty():
+		_add_plate_row(list,-1,"手记尚空","第一次遇到敌人时，它的画像与应对会记录在此。")
+	for index in 10:
+		if bestiary_seen_only and index not in known: continue
+		var boss: Dictionary = guide.REGIONAL_PAGES.get(index,{})
+		var title := str(boss.title) if not boss.is_empty() else str(guide.Enemy.NAMES[index])
+		var words: Array = boss.text if not boss.is_empty() else guide.ENTRIES[index]
+		var thumb := _add_plate_row(list,index,title + ("　·　已遇" if index in known else "　·　未遇"),words[0])
+		if index == selected_entry:
+			thumb.grab_focus.call_deferred()
+			var scroll := list.get_parent() as ScrollContainer
+			scroll.ensure_control_visible.call_deferred(thumb)
+	_manual_footer(panel)
 
-func _open_bestiary() -> void:
-	if is_instance_valid(settings):
-		settings.hide()
-		settings.queue_free()
-	var curtain := ColorRect.new()
-	curtain.color = Color("#08120fc9")
-	settings = curtain
-	world.hud.add_child(curtain)
-	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,680,540),Atlas.PANEL,Atlas.EDGE)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"怪物志 · 永夜残怨录",Rect2(30,16,620,44),28,Atlas.GOLD,true,true)
-	Atlas.label(panel,"三百年前原初陨王陨落南谷，追随其南迁的十五米巨裔部族化作未能归乡的寒潮残怨。",Rect2(30,64,620,24),13,Atlas.MUTED)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(30,98)
-	scroll.size = Vector2(620,362)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation",12)
-	scroll.add_child(list)
-	for i in BESTIARY_ROWS.size():
-		var row: Array = BESTIARY_ROWS[i]
-		var is_boss := i >= 5
-		var title_lbl := Atlas.label(list,str(row[0]),Rect2(0,0,592,0),16,Atlas.GOLD if is_boss else Color("#a8dfd0"),true)
-		title_lbl.custom_minimum_size = Vector2(592, 0)
-		var body_lbl := Atlas.label(list,str(row[1]),Rect2(0,0,592,0),14,Atlas.CREAM)
-		body_lbl.custom_minimum_size = Vector2(592, 0)
-	Atlas.button(panel,"返回守夜手册",Rect2(162,476,356,44),func():
-		_close_settings()
-		_open_settings(),true).grab_focus()
+func _add_plate_row(list: VBoxContainer, index: int, title: String, copy: String) -> TextureButton:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",20)
+	list.add_child(row)
+	var art := TextureButton.new()
+	art.texture_normal = preload("res://scripts/valley/VigilDossier.gd").portrait_for(index)
+	art.ignore_texture_size = true
+	art.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	art.custom_minimum_size = Vector2(70,98)
+	art.accessibility_name = "查看插图 · " + title
+	art.pressed.connect(_read_archive_plate.bind(index))
+	row.add_child(art)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	_book_line(words,title,true)
+	_book_line(words,copy)
+	return art
+
+func _read_archive_plate(entry: int) -> void:
+	_close_settings(false)
+	current.play_cue("page_turn")
+	guide.read_archive(entry)
 
 func _open_history() -> void:
+	var panel := _manual_sheet("history","巡夜记录",Vector2(684,558))
+	var list := _manual_list(panel)
+	for index: int in Sites.SIDE_CLUES:
+		if not can_discover_side(index): continue
+		var button := Atlas.button(list,"查阅" + str(Sites.SIDE_CLUES[index][2]) + "的线索",Rect2(),func():
+			if unlock_side_clue(index): _open_history(),false,16)
+		button.custom_minimum_size.y = 37.
+		button.disabled = current.night or current.field_point(world.walker.global_position).length() > HEARTH_REACH
+		if button.disabled: _book_line(list,"白天回到营火旁可查阅这条线索。")
+	for i in Sites.CAMPS.size():
+		var id: String = Sites.CAMPS[i].id
+		if not cleared_sites.has(id) and not legacy.challenges.has(id): continue
+		var best: Dictionary = legacy.challenges.get(id,{})
+		_book_line(list,"%s　·　本趟守成 %d 次" % [Sites.CAMPS[i].title,cleared_sites.get(id,0)],true)
+		var receipt = rewarded.get("%d/%s/watch-%d" % [run.cycle,id,completed_watches.get(id,0)])
+		if receipt is Dictionary:
+			_book_line(list,"最近守成　" + str(receipt.summary))
+			if not str(receipt.oath).is_empty(): _book_line(list,"本夜铸誓　" + str(OathDatabase.OATHS[receipt.oath].title))
+		if best.has("fire"): _book_line(list,"高难最佳　火势 %d　·　达成目标 %d 次" % [ceili(best.fire),best.get("clears",0)])
+	if legacy.history.is_empty() and list.get_child_count() == 0: _book_line(list,"守成后，会在这里记下营火与沿途听到的线索。")
+	for item: Dictionary in legacy.history:
+		_book_line(list,"%s　·　第 %d 轮　·　%s　·　击杀 %d　·　誓言 %d" % [item.get("result","远征"),item.get("cycle",1),item.get("camp","锈剑营火"),item.get("kills",0),item.get("oaths",0)])
+	_manual_footer(panel)
+
+func _replay_story() -> void:
+	_close_settings(false)
+	current.play_cue("page_turn")
+	guide.open_story(true)
+
+func _close_settings(sound := true) -> void:
 	if is_instance_valid(settings):
 		settings.hide()
 		settings.queue_free()
-	var curtain := ColorRect.new()
-	curtain.color = Color("#08120fc9")
-	settings = curtain
-	world.hud.add_child(curtain)
-	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(0,0,660,516),Atlas.PANEL,Atlas.EDGE)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,"巡夜志 · 游玩历史记录",Rect2(30,18,600,46),28,Atlas.GOLD,true,true)
-	Atlas.label(panel,"共记录 %d 次远征  ·  当前已习得永久本领 %d 项" % [legacy.history.size(), legacy.learned],Rect2(30,68,600,24),14,Atlas.MUTED)
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(30,104)
-	scroll.size = Vector2(600,326)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation",10)
-	scroll.add_child(list)
-	if legacy.history.is_empty():
-		var empty := Atlas.label(list,"尚未留下远征记录。完成一轮通关或阵亡重开后将自动记入巡夜志。",Rect2(0,0,580,44),16,Atlas.MUTED)
-		empty.custom_minimum_size = Vector2(580,44)
-	else:
-		for item in legacy.history:
-			var mins := int(item.get("duration_sec",0)) / 60
-			var secs := int(item.get("duration_sec",0)) % 60
-			var line := "%s  ｜  第%d轮  ·  抵达 %s  ·  击杀 %d  ·  誓言 %d  ·  遗物 %d  ·  %d分%02d秒\n%s" % [
-				str(item.get("result","远征")), int(item.get("cycle",1)), str(item.get("camp","锈剑营火")),
-				int(item.get("kills",0)), int(item.get("oaths",0)), int(item.get("relics",0)), mins, secs,
-				str(item.get("time",""))]
-			var entry := Atlas.label(list,line,Rect2(0,0,576,0),15,Atlas.GOLD if str(item.get("result",""))=="凯旋" else Atlas.CREAM)
-			entry.custom_minimum_size = Vector2(576, 0)
-	Atlas.button(panel,"返回守夜手册",Rect2(152,448,356,44),func():
-		_close_settings()
-		_open_settings(),true).grab_focus()
-
-func _replay_story() -> void:
-	_close_settings()
-	guide.open_story(true)
-
-func _open_book() -> void:
-	_close_settings()
-	guide.open_book()
-
-func _close_settings() -> void:
-	settings.hide()
-	settings.queue_free()
 	settings = null
-	current.play_cue("wood")
+	manual_page = ""
+	_returning_manual = false
+	if sound: current.play_cue("ui_back")
+
+func aim_at_pointer(pointer: Vector2) -> void:
+	var ray: Vector3 = world.guide_camera.project_ray_normal(pointer)
+	if absf(ray.y) <= .001:
+		return
+	var foot: Vector3 = world.walker.global_position
+	var origin: Vector3 = world.guide_camera.project_ray_origin(pointer)
+	var target := origin + ray * ((foot.y+.60-origin.y)/ray.y)
+	var bearing := Vector2(target.x-foot.x,target.z-foot.z)
+	if bearing.length() > .20:
+		current.aim = bearing.normalized()
 
 func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.physical_keycode == KEY_E and not event.pressed:
+		_end_cooking()
 		work_site = -1
 		next_hud_tick = 0.
 		return false
@@ -690,7 +811,7 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if is_instance_valid(settings):
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-			_close_settings()
+			_manual_back()
 		return true
 	if modal_open():
 		if discoveries.overlay is ColorRect and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -701,16 +822,17 @@ func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		_open_settings()
 		return true
-	if dawn_left > 0. or (current.night and current.combat.player_sys.recovery_left > 0.):
+	if retreat_left > 0. or dawn_left > 0. or (current.night and current.combat.player_sys.recovery_left > 0.):
 		return true
 	if next_camp or failed or finished:
 		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
 			return false
+	if event is InputEventMouseMotion:
+		aim_at_pointer(event.position)
+		return false
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		aim_at_pointer(event.position)
 		if not current.night:
-			if event.pressed:
-				_daytime_sword_swing()
-				return true
 			return false
 		if event.pressed:
 			aim_locked = true
@@ -735,9 +857,7 @@ func handle(event: InputEvent) -> bool:
 			save_at_campfire()
 			return true
 		KEY_ENTER:
-			if finished:
-				continue_cycle()
-			elif failed:
+			if failed:
 				retry()
 			else:
 				begin_night()
@@ -747,9 +867,11 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_B:
 			if not current.night and not next_camp and not failed and not finished:
-				world.walker.place_at(current.manifest.fire)
+				world.walker.place_at_world(current.floor_at(Vector2.ZERO,.11))
 				current.player = current.field_point(world.walker.global_position)
 				world.focus = world.walker.position
+				world.update_camera(1.)
+				Checkpoint.write(self,"day")
 				current.play_cue("fuel")
 				announce("疾驰归火 · 已回到%s" % str(current.manifest.title))
 			return true
@@ -761,18 +883,8 @@ func handle(event: InputEvent) -> bool:
 					announce("提灯已点亮（可炙热战号/石灶、吸引灯蛾）" if current.lantern_on else "提灯已熄灭（慢步靠近可安抚白鹿）")
 			return true
 		KEY_Q:
-			if not failed and current.player.length()<HEARTH_REACH and (current.run.embers >= 9 or wood_carried>0):
-				if current.fire_hp<100. or current.oil<100.:
-					if wood_carried>0:
-						wood_carried -= 1
-						current.heal_fire(38.)
-					else:
-						run.embers -= 9
-						current.heal_fire(28.)
-						current.combat.ember_spent("fuel")
-					current.oil = minf(100.,current.oil+33.)
-					current.play_cue("fuel")
-					announce("添火 · 补充提灯油")
+			if not failed and current.player.length() < HEARTH_REACH:
+				_tend_fire(event.shift_pressed)
 			return true
 		KEY_R:
 			if current.operate_industry() or current.ring_jaw():
@@ -787,41 +899,62 @@ func handle(event: InputEvent) -> bool:
 		KEY_SPACE:
 			if current.night:
 				current.combat.slash()
-				_try_detonate_jar_by_slash()
 			else:
 				world.walker.request_jump()
 			return true
 		KEY_J:
 			if current.night:
 				current.combat.slash()
-				_try_detonate_jar_by_slash()
-			else:
-				_daytime_sword_swing()
-			return true
+				return true
 		KEY_C:
 			world.walker.request_jump()
 			return true
 		KEY_SHIFT:
 			if current.night and not next_camp and not failed and not finished:
+				var pointer_bearing := current.aim
 				if not world.walker.travel.is_zero_approx():
 					current.aim = world.walker.travel.normalized()
 				elif current.aim.is_zero_approx():
 					current.aim = Vector2(sin(world.walker.heading), cos(world.walker.heading))
 				current.combat.dash()
+				current.aim = pointer_bearing
 				return true
 	return false
+
+func _tend_fire(oil_only: bool) -> void:
+	# The HUD rounds up. A fractional tick of night drain must not spend a bundle while it still reads 100.
+	if oil_only and ceili(current.oil) >= 100:
+		notice("灯油已满", "", "", 1, "camp_fuel")
+		return
+	if not oil_only and ceili(current.fire_hp) >= 100:
+		var detail := "按 Shift + Q 单独补油（%s）。" % _fuel_price() if ceili(current.oil) < 100 else "灯油也已满。"
+		notice("营火已满", detail, "", 1, "camp_fuel")
+		return
+	var use_wood := wood_carried > 0
+	if not use_wood and run.embers < 9:
+		notice("材料不足", "需要一捆干柴或 9 余烬。", "", 1, "camp_fuel")
+		return
+	if use_wood:
+		wood_carried -= 1
+	else:
+		run.embers -= 9
+	if not oil_only:
+		current.heal_fire(38. if use_wood else 28.)
+		if not use_wood: current.combat.ember_spent("fuel")
+	current.oil = minf(100., current.oil + 33.)
+	current.play_cue("fuel")
+	notice("提灯已补油" if oil_only else "已添火", "火势 %d/100，灯油 %d/100。" % [ceili(current.fire_hp), ceili(current.oil)], "", 1, "camp_fuel")
+	next_hud_tick = 0.
+
+func _fuel_price() -> String:
+	return "1 捆干柴" if wood_carried > 0 else "9 余烬"
 
 func interact() -> void:
 	if failed or finished:
 		return
 	var side := _near_side()
 	if side>=0:
-		side_spent.append(side)
-		resumed_night = night_number
-		resume_preparation = preparation
-		night_number = 1
-		next_camp = false
-		select_site(side)
+		unlock_side_clue(side)
 		return
 	if next_camp:
 		if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
@@ -862,6 +995,27 @@ func _work_cost(index: int) -> Vector2i:
 	var level := 1 if slot.health <= 0. else mini(3,slot.level+1)
 	return current.combat.tower_sys.cost(current.support_kind[index],level,index)
 
+func _leaves_first_repair_material(index: int, price: Vector2i) -> bool:
+	if current.night or price.y == 0 or not needs_first_watch_lesson() or current.combat.towers[index].level == 0:
+		return true
+	var required := 0
+	var missing_work := ""
+	for core in 2:
+		if current.combat.towers[core].level > 0: continue
+		required += current.combat.tower_sys.cost(current.support_kind[core], 1, core).y
+		missing_work = current.support_name[core]
+	var recoverable: int = run.bone - price.y
+	if recoverable >= required: return true
+	var nearby := wild_supplies.duplicate()
+	nearby.append_array(works[active].caches)
+	for supply: Dictionary in nearby:
+		if not supply.available or supply.bone <= 0: continue
+		var at: Vector3 = supply.node.global_position
+		if world.trail_guide.point_unlocked(Vector2(at.x,at.z)): recoverable += int(supply.bone)
+		if recoverable >= required: return true
+	_show_missing_callout(index, "先留 %d 骨材修%s" % [required, missing_work])
+	return false
+
 func _start_work(index: int) -> void:
 	var slot = current.combat.towers[index]
 	var site: Array = current.manifest.sites[index]
@@ -886,6 +1040,7 @@ func _start_work(index: int) -> void:
 		_show_missing_callout(index, "缺 %s · 地图已标%s" % [" / ".join(need_parts), icon_hint])
 		_track_missing_material(kind, "", price)
 		return
+	if not _leaves_first_repair_material(index,price): return
 	world.walker.face_point(works[active].sites[index].anchor.global_position)
 	work_site = index
 	callout_time = 0.0
@@ -913,19 +1068,15 @@ func _step_work(delta: float,reading: bool) -> void:
 	elif floori(work_elapsed/.54) > last_beat:
 		current.play_cue("hammer")
 
-func begin_night(automatic := false) -> bool:
-	if modal_open() or current.night or next_camp or failed or finished or current.ended:
+func begin_night(_from_trial := false) -> bool:
+	if modal_open() or next_camp or current.night or failed or current.ended or world.in_overview:
 		return false
-	if not automatic and current.player.length()>HEARTH_REACH:
+	current.player = current.field_point(world.walker.global_position)
+	if current.player.length() > HEARTH_REACH or not first_night_ready():
 		return false
+	gained_oath = ""
+	watch_serial = int(completed_watches.get(current.manifest.id, 0)) + 1
 	Checkpoint.write(self,"dusk")
-	prologue_left = 0.0
-	var pulled_back := false
-	if automatic and current.player.length() > 35.0 * Field.UNITS:
-		world.walker.place_at(current.manifest.fire)
-		current.player = current.field_point(world.walker.global_position)
-		world.focus = world.walker.position
-		pulled_back = true
 	world.set_atlas_open(false)
 	if discoveries.pending_wood:
 		current.heal_fire(40.)
@@ -948,34 +1099,45 @@ func begin_night(automatic := false) -> bool:
 		pending_cauldron_regen = false
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
-	if pulled_back:
-		announce("夜幕降临 · 闻警驰援，已疾驰赶回%s迎敌！" % str(current.manifest.title))
 	guide.night_started()
 	return true
 
 func _finish_night(success: bool,field: Field) -> void:
-	if field!=current:
-		return
+	if field != current: return
+	cancel_pointer_charge()
 	if not success:
 		failed = true
-		_record_history("失守")
-		legacy.checkpoint.clear()
-		legacy.new_seed()
-		legacy.save()
-		announce("营火暂熄 · 后继守夜人已拾起提灯与本领，按 Enter 再度启程")
+		notice("营火失守", "按 Enter 回到本关点火前的营火", "lost")
 		return
-	cancel_pointer_charge()
+	_begin_retreat()
+
+func _begin_retreat() -> void:
+	retreat_left = RETREAT_SECONDS
+	Checkpoint.write(self, "retreat")
+	notice("守住了", "父亲守过的这团火，今夜你守住了。" if active == 0 and not cleared_sites.has(current.manifest.id) else "敌潮退去，营火仍亮。", "")
+
+func _finish_retreat() -> void:
+	var reward := forced_oath()
+	if not reward.is_empty() and reward not in run.oaths:
+		Checkpoint.write(self, "forge")
+		_open_forge(reward)
+	else:
+		_begin_dawn()
+
+func _begin_dawn() -> void:
 	dawn_left = DAWN_SECONDS
+	Checkpoint.write(self,"dawn")
+	current.play_cue("dawn")
 	announce("天边泛白，守住了")
 
-func _reward_night(field: Field) -> void:
-	var receipt := night_key()
+func _grant_night_supplies(field: Field, receipt := "", full_watch := true) -> void:
+	if receipt.is_empty(): receipt = night_key()
 	if rewarded.has(receipt): return
 	rewarded[receipt] = true
 	if field.herald_slain and field.manifest.id=="obsidian_wall" and "北墙誓物" not in run.relics:
 		run.relics.append("北墙誓物")
 		announce("斩杀永夜先驱 · 获得北墙誓物，后续守夜耗油降低 15%")
-	if field.elite and night_number == field.manifest.nights and field.manifest.id != "snow_stele":
+	if full_watch and field.elite and not field.optional and not hard_mode and not cleared_sites.has(field.manifest.id):
 		run.grant_next_relic()
 	run.ally = false
 	run.speed_bonus = 0.
@@ -986,63 +1148,130 @@ func _reward_night(field: Field) -> void:
 	run.bone += (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0)
 	if "守火铜环" in run.relics:
 		field.heal_fire(12.)
-	if field.optional:
-		if field.manifest.id=="wreck":
-			run.blueprints["barricade"] = maxi(2,run.blueprints.get("barricade",1))
-		elif field.manifest.id=="snow_stele":
-			Checkpoint.write(self,"forge")
-			_open_forge.call_deferred("")
-			return
-		elif not "巡夜油芯" in run.relics:
-			run.relics.append("巡夜油芯")
-		night_number = resumed_night
-		select_site(chapter,true)
-		return
-	if night_number<field.manifest.nights:
-		night_number += 1
-		field.ended = false
-		field.heal_fire(58.)
-		field.oil = minf(100.,field.oil+50.)
-		preparation = day_budget_for(active)
-		_dusk_warned = false
-		field.prepare_sign(night_number)
-		Checkpoint.write(self,"day")
-		announce("黎明 · 工事保留，下一夜会有敌人从侧路来")
-		return
-	Checkpoint.write(self,"forge")
-	_open_forge.call_deferred(forced_oath())
+
+func _reward_night(field: Field) -> void:
+	if not field.ended: return
+	var id: String = field.manifest.id
+	var first_clear := not hard_mode and not cleared_sites.has(id)
+	var march_on := first_clear and not field.optional and active == chapter and active + 1 < Sites.MAIN_COUNT
+	var surviving_fire := field.fire_hp
+	var previous_supplies := Vector2i(run.embers,run.bone)
+	var previous_relics: Array = run.relics.duplicate()
+	var learned_plan := first_clear and id == "wreck" and int(run.blueprints.get("barricade",1)) < 2
+	var met_goal := hard_goal_met()
+	_grant_night_supplies(field)
+	completed_watches[id] = watch_serial
+	if not hard_mode:
+		cleared_sites[id] = int(cleared_sites.get(id,0)) + 1
+	var best: Dictionary = legacy.challenges.get(id, {})
+	if hard_mode and met_goal:
+		best["fire"] = maxf(float(best.get("fire", 0.)), surviving_fire)
+		var wins: Dictionary = best.get("wins", {})
+		var victory := "%d/%s" % [legacy.seed_value, night_key()]
+		if not wins.has(victory):
+			wins[victory] = true
+			best["wins"] = wins
+			best["clears"] = int(best.get("clears", 0)) + 1
+	legacy.challenges[id] = best
+	if first_clear:
+		if id == "wreck": run.blueprints["barricade"] = maxi(2,run.blueprints.get("barricade",1))
+		if id == "wood_outpost" and "巡夜油芯" not in run.relics: run.relics.append("巡夜油芯")
+
+	field.ended = false
+	field.heal_fire(48.)
+	field.oil = minf(100.,field.oil+48.)
+	field.combat.player_hp = field.combat.player_hp_max
+	field.lantern_on = true
+	if not march_on:
+		world.walker.place_at_world(field.floor_at(Vector2.ZERO,.11))
+		field.player = field.field_point(world.walker.global_position)
+		world.focus = world.walker.position
+		world.update_camera(1.)
+	_apply_camp_state(active)
+	_refresh_map_access()
+	var bullets := PackedStringArray(["守成火势 %d" % ceili(surviving_fire)])
+	var supplies := Vector2i(run.embers,run.bone) - previous_supplies
+	if supplies != Vector2i.ZERO:
+		bullets.append("余烬 +%d" % supplies.x)
+		bullets.append("骨材 +%d" % supplies.y)
+	else:
+		bullets.append("守成补给已领取")
+	if learned_plan: bullets.append("取得二阶围栏图纸")
+	for relic: String in run.relics:
+		if relic not in previous_relics: bullets.append("取得" + relic)
+	var summary := "　·　".join(bullets) + "。"
+	if hard_mode:
+		if id == "ossuary_hunt":
+			summary += "双巨尸 %d/2，%s。" % [mini(field.hard_giants_slain,2),"挑战达成" if met_goal else "目标未达成，可再次挑战"]
+		else:
+			summary += "增援敌潮挑战达成。"
+		if best.has("fire"): summary += "最佳火势 %d。" % ceili(best.fire)
+	rewarded[night_key()] = {"summary":summary,"oath":gained_oath}
+	var result := summary
+	if march_on:
+		result += "沿路前往" + str(Sites.CAMPS[active + 1].title) + "。"
+	elif first_clear and id == "obsidian_wall":
+		result += "河谷仍可探索，也可从手册开启新周目。"
+	for index: int in Sites.SIDE_CLUES:
+		if first_clear and Sites.SIDE_CLUES[index][0] == active:
+			result += "%s有支线线索。" % Sites.SIDE_CLUES[index][2]
+	notice("黎明 · " + str(field.manifest.title),result,"dawn",4,"camp_settlement")
+	if not gained_oath.is_empty():
+		var teaching := OathDatabase.usage(gained_oath) + " 誓言在本次远征持续生效。"
+		if gained_oath == "SWORE" and not legacy.journal.has("first_oath_settlement"):
+			teaching += "远征结束后，碑文仍可在手记中重读。"
+			legacy.journal["first_oath_settlement"] = true
+		notice(str(OathDatabase.OATHS[gained_oath].title),teaching,"",4,"oath_settlement")
+	if march_on:
+		select_site(active + 1, true)
+	else:
+		Checkpoint.write(self, "day")
+	if first_clear and id == "obsidian_wall": _record_history("凯旋")
 
 func _open_forge(forced: String) -> void:
 	forge = Forge.instantiate()
-	world.hud.add_child(forge)
-	forge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mount_forge(forge)
 	forge.chosen.connect(_receive_oath,CONNECT_ONE_SHOT)
 	forge.configure(run,forced,legacy.credits>0,self,night_key())
 
+func mount_forge(panel: Control) -> void:
+	var overlay := CanvasLayer.new()
+	overlay.layer = world.hud.layer + 1
+	# Keep the real camp in the back buffer, including the fire and moving light.
+	# The minimap and location labels belong to ordinary gameplay.
+	world.add_child(overlay)
+	world.hud.hide()
+	overlay.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.tree_exiting.connect(func():
+		if is_instance_valid(world.hud):
+			world.hud.show()
+		overlay.queue_free(), CONNECT_ONE_SHOT)
+	forge_opened.emit(panel)
+
 func _receive_oath(id: String) -> void:
-	if id!="":
-		run.add_oath(id)
+	if not is_instance_valid(forge) or id != forced_oath():
+		return
+	gained_oath = id
+	record_oath(id, str(current.manifest.title) + (" · " + Sites.challenge_title(active) if hard_mode else " · 首次守成"))
 	forge.queue_free()
 	forge = null
-	if current.optional:
-		night_number = resumed_night
-		select_site(chapter,true)
-		return
-	if chapter==Sites.MAIN_COUNT-1:
-		finished = true
-		_record_history("凯旋")
-		Checkpoint.write(self,"finished")
-		announce("北墙主烽火重燃，已向西路亮灯回应 · 按 Enter 开启下一轮永夜巡守")
-		return
-	chapter += 1
-	night_number = 1
-	select_site(chapter,true)
+	_begin_dawn()
+
+func record_oath(id: String, source: String) -> void:
+	if not OathDatabase.OATHS.has(id): return
+	run.add_oath(id)
+	legacy.oath_archive[id] = source
 
 func night_key() -> String:
-	return "%d/%s/%d"%[run.cycle,current.manifest.id,night_number]
+	return "%d/%s/watch-%d"%[run.cycle,current.manifest.id,watch_serial]
+
+func hard_goal_met() -> bool:
+	return current.manifest.id != "ossuary_hunt" or current.hard_giants_slain >= 2
 
 func forced_oath() -> String:
-	return "SWORE" if current.manifest.id=="fallen_king" and run.cycle==1 else ""
+	if hard_mode and not hard_goal_met(): return ""
+	return Sites.oath_for(active, hard_mode)
 
 func open_training() -> void:
 	if is_instance_valid(training) or not current.night or legacy.pending <= 0: return
@@ -1052,51 +1281,56 @@ func open_training() -> void:
 	training.open(self)
 
 func retry() -> void:
-	if not failed: return
-	run.start_new()
-	run.bone = 7
-	run.embers = 9
-	reset_land()
+	if not failed or legacy.checkpoint.is_empty(): return
+	Checkpoint.restore(self, true)
+	announce("已回到点火前，整备后可再次守夜。")
 
 func restart_run() -> void:
-	if is_instance_valid(settings):
-		_close_settings()
+	_new_expedition(false)
+
+func continue_cycle() -> void:
+	if cycle_complete():
+		_new_expedition(true)
+
+func _new_expedition(next_cycle: bool) -> void:
+	if is_instance_valid(settings): _close_settings()
 	if is_instance_valid(training):
 		training.queue_free()
 		training = null
 	if is_instance_valid(forge):
 		forge.queue_free()
 		forge = null
-	if is_instance_valid(discoveries.overlay):
-		discoveries.close()
-	dawn_left = 0.0
-	work_site = -1
-	_clear_tracked_material()
-	if next_camp:
-		escort.stop(world.walker)
-	if not failed and not finished:
-		_record_history("重开")
-	run.start_new()
-	run.bone = 7
-	run.embers = 9
+	if is_instance_valid(discoveries.overlay): discoveries.close()
+	if not cycle_complete(): _record_history("重开")
+	legacy.remember_blueprints(run.blueprints)
+	var cycle: int = run.cycle + 1 if next_cycle else 1
+	run.start_valley_expedition(cycle, legacy.blueprint_archive)
+	legacy.start_expedition()
 	reset_land()
-	announce("已重新开始本局 · 从锈剑营火出发（永久本领保留）")
-
-func continue_cycle() -> void:
-	dawn_left = 0.
-	if next_camp:
-		escort.stop(world.walker)
-	run.start_next_cycle()
-	reset_land()
+	announce("新远征从锈剑营火出发。")
 
 func reset_land() -> void:
+	if next_camp: escort.stop(world.walker)
+	notice_queue.clear()
+	notice_left = 0.
+	notice_key = ""
+	retreat_left = 0.
+	dawn_left = 0.
+	work_site = -1
+	watch_serial = 1
+	gained_oath = ""
+	hard_mode = false
+	cleared_sites.clear()
+	completed_watches.clear()
+	_clear_tracked_material()
+	lesson_beat_left = 0.0
+	skill_debuts.clear()
 	rewarded.clear()
 	pending_shield_rivet = false
 	pending_horn_dread = false
 	pending_wine_flame = false
 	pending_cauldron_regen = false
 	run_millstone_stacks = 0
-	prologue_left = 9.5 if run.cycle == 1 else 0.0
 	if world.giant_relics:
 		world.giant_relics.reset_all_pois()
 		var markers: Array[Dictionary] = world.giant_relics.poi_markers()
@@ -1112,9 +1346,6 @@ func reset_land() -> void:
 		if is_instance_valid(world.trail_guide):
 			world.trail_guide.set_living_pois(l_markers)
 	_tracked_pickups.clear()
-	_soft_mist_warned_biome = -1
-	_dusk_warned = false
-	_onboarding_had_marks = false
 	forge_refresh.clear()
 	for item in encounters:
 		item.queue_free()
@@ -1145,29 +1376,153 @@ func reset_land() -> void:
 	_install_land()
 	select_site(0)
 
-func notice(title: String,body: String,cue: String) -> void:
-	chronicle.set_notice(title,body)
-	notice_left = 6.
-	if not cue.is_empty(): current.play_cue(cue)
+func notice(title: String, body: String, cue: String, priority := 2, category := "") -> void:
+	if title in ["守住了","营火失守","危急警钟","营火将熄"]: priority = 4
+	var key := category if not category.is_empty() else title
+	var item := {"title":title,"body":body,"cue":cue,"priority":priority,"key":key}
+	if notice_left > 0. and key == notice_key:
+		if chronicle.headline.text != title or chronicle.dispatch.text != body:
+			chronicle.set_notice(title,body)
+			notice_left = _reading_seconds(title, body, priority)
+		return
+	for i in notice_queue.size():
+		if notice_queue[i].key == key:
+			notice_queue.remove_at(i)
+			break
+	if notice_left <= 0. or priority > notice_priority:
+		# A crucial warning can interrupt without losing a queued wave instruction.
+		if notice_left > 0. and notice_priority >= 1 and notice_priority < 4:
+			_queue_notice({"title":chronicle.headline.text,"body":chronicle.dispatch.text,"cue":"","priority":notice_priority,"key":notice_key},true)
+		_display_notice(item)
+	else:
+		_queue_notice(item)
+
+func _queue_notice(item: Dictionary, interrupted := false) -> void:
+	var i := 0
+	while i < notice_queue.size():
+		var priority: int = notice_queue[i].priority
+		if priority < item.priority or (interrupted and priority == item.priority): break
+		i += 1
+	notice_queue.insert(i,item)
+	if notice_queue.size() > 8: notice_queue.pop_back()
+
+func _display_notice(item: Dictionary) -> void:
+	chronicle.set_notice(item.title,item.body)
+	notice_key = item.key
+	notice_priority = item.priority
+	notice_left = _reading_seconds(item.title, item.body, notice_priority)
+	chronicle.bulletin.show()
+	if current and not str(item.cue).is_empty(): current.play_cue(item.cue)
+
+func _reading_seconds(title: String, body: String, priority: int) -> float:
+	if priority == 0: return 2.8
+	return maxf(6.0, 1.8 + (title.length() + body.length()) / 5.0)
 
 func announce(message: String) -> void:
-	if message.begins_with("苔沼迷雾") or message.begins_with("沙暴抵达") or message.begins_with("裂隙脉冲"):
-		var parts := message.split(" · ",true,1)
-		notice(parts[0],parts[1] if parts.size()>1 else "", "weather")
 	notification = message
 	notification_time = 3.
+	var bits := message.split(" · ",false,1)
+	if bits.is_empty(): return
+	var title := str(bits[0]).strip_edges()
+	var body := str(bits[1]).strip_edges() if bits.size() > 1 else ""
+	var priority := 1
+	var category := title
+	var cue := ""
+	if "危急" in title or "火势偏低" in title or "挽回了你" in title:
+		priority = 4
+		category = "fire"
+		cue = "wave" if "偏低" in title else ""
+	elif "雾" in title or "沙暴" in title or "裂隙脉冲" in title:
+		priority = 2
+		category = "weather"
+		cue = "weather"
+	elif "首领" in title or "来敌" in title or "有暗影" in title:
+		priority = 2
+		category = "enemy"
+		cue = "wave"
+	elif "震鸣" in title or "洪流" in message or "桥升起" in title or "回拖" in title or "热浪" in title:
+		priority = 2
+		category = "machine"
+		cue = "ui_confirm"
+	elif title.begins_with("拾取"):
+		priority = 0
+		category = "pickup"
+	if title.length() > 23:
+		body = message
+		title = "巡夜记录"
+	notice(title,body,cue,priority,category)
+
+func needs_first_watch_lesson() -> bool:
+	return not survey and active == 0 and run.cycle == 1 and not legacy.journal.has("fire") and not cleared_sites.has(Sites.CAMPS[0].id)
+
+func first_night_ready() -> bool:
+	return not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0)
+
+func nearest_open_bones() -> Vector3:
+	var nearest := Vector3.INF
+	var best := INF
+	var pool := wild_supplies.duplicate()
+	pool.append_array(works[active].caches)
+	for pickup: Dictionary in pool:
+		if not pickup.available or pickup.bone <= 0: continue
+		var point: Vector3 = pickup.node.global_position
+		if not world.trail_guide.point_unlocked(Vector2(point.x,point.z)): continue
+		var dist := point.distance_squared_to(world.walker.global_position)
+		if dist < best:
+			best = dist
+			nearest = point
+	return nearest
+
+func _refresh_map_access() -> void:
+	if survey or not world or works.size() != Sites.CAMPS.size(): return
+	var open: Array[int] = []
+	var history: Array[int] = []
+	var hard: Array[int] = []
+	var cleared: Array[int] = []
+	for i in Sites.CAMPS.size():
+		if cleared_sites.has(Sites.CAMPS[i].id): cleared.append(i)
+		if is_site_unlocked(i): open.append(i)
+		if legacy.explored.has(Sites.CAMPS[i].id): history.append(i)
+		if hard_available(i): hard.append(i)
+	var trail = world.trail_guide
+	trail.cleared = cleared
+	trail.travel_available = not next_camp and not current.night and not current.ended and not failed
+	trail.set_camp_access(open,history,hard)
+	trail.update_camp_preview(active)
+	trail.apply_map_access(world.minimap.illustration)
+	world.minimap.set_open_camps(open)
+	var marks: Array[Dictionary] = []
+	for i in open:
+		for fixture: Dictionary in works[i].sites:
+			var pos: Vector3 = fixture.anchor.global_position
+			marks.append({"layer":"fixtures","world":Vector2(pos.x,pos.z)})
+		for pickup: Dictionary in works[i].caches:
+			if not pickup.available or pickup.get("watch",1) != 1: continue
+			var pos: Vector3 = pickup.node.global_position
+			var part := false
+			for spec: Array in Sites.CAMPS[i].sites:
+				if spec[6] == pickup.name:
+					part = true
+					break
+			marks.append({"layer":"parts" if part else "supplies","world":Vector2(pos.x,pos.z)})
+	for pickup: Dictionary in wild_supplies:
+		if not pickup.available: continue
+		var pos: Vector3 = pickup.node.global_position
+		var xz := Vector2(pos.x,pos.z)
+		if trail.point_unlocked(xz): marks.append({"layer":"supplies","world":xz})
+	trail.local_markers = marks
+	trail._redraw_maps()
 
 func _refresh_hud() -> void:
 	chronicle.bulletin.visible = notice_left > 0.
 	var action := PackedStringArray()
 	var detail := ""
-	var seconds := ceili(preparation)
-	var phase := "距入夜 %d:%02d" % [floori(seconds / 60.),seconds % 60]
+	var phase := "白天"
 	var side := _near_side()
 	var discovery := discoveries.nearest()
 	if failed:
 		phase = "失守"
-		action.append("Enter  后继者接灯重发 · 永久本领保留")
+		action.append("Enter  回到点火前重试")
 	elif dawn_left > 0.:
 		phase = "破晓"
 	elif finished:
@@ -1175,17 +1530,7 @@ func _refresh_hud() -> void:
 		action.append("Enter  开启下一轮永夜巡守")
 	elif next_camp:
 		phase = "白天 · 行军"
-		if world.giant_relics != null:
-			var poi_idx2: int = world.giant_relics.nearest_poi(world.walker.global_position)
-			if poi_idx2 >= 0:
-				var gp2: Dictionary = world.giant_relics.pois[poi_idx2]
-				action.append(str(gp2.action))
-				detail = str(gp2.lore)
-			else:
-				var climb2: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
-				if not climb2.is_empty():
-					action.append("Space / C  跳跃攀爬巨盾与焦油瓮（登顶按 E 开遗匣）")
-					detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
+		detail = "正沿路前往" + str(current.manifest.title)
 	else:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
@@ -1196,7 +1541,7 @@ func _refresh_hud() -> void:
 			action.append("修缮中 · "+str(current.support_name[work_site]))
 			detail = "松开 E 取消"
 		elif side >= 0:
-			action.append("E  接受精英守夜 · "+str(encounters[side].manifest.title))
+			action.append("E  调查"+str(Sites.SIDE_CLUES[side][2]))
 		elif supply >= 0:
 			action.append("E  拾取 "+str(_supply_at(supply).name))
 			if active == 0 and supply == 1 and run.cycle == 1 and current.combat.towers[0].level == 0:
@@ -1221,12 +1566,19 @@ func _refresh_hud() -> void:
 		if work_site < 0:
 			if current.player.length() < HEARTH_REACH:
 				if not current.night:
-					action.append("Enter  提前入夜")
+					if first_night_ready(): action.append("Enter  开始困难守夜" if hard_mode else "Enter  开始守夜")
 					if not legacy.fresh_start:
 						action.append("H  营火存档")
-					if not current.teaching_watch(): detail = current.sign_text()
-				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
-					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
+					if hard_mode:
+						var reward := Sites.oath_for(active,true)
+						detail = Sites.challenge_title(active) + ("　·　" + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
+					elif active == 0 and not cleared_sites.has(current.manifest.id):
+						detail = "初次守住西路烽火，可在旧碑上立下第一道誓言。"
+					elif not current.teaching_watch(): detail = current.sign_text()
+				if ceili(current.fire_hp) < 100:
+					action.append("Q  添火（%s）" % _fuel_price())
+				elif ceili(current.oil) < 100:
+					action.append("Shift + Q  只补灯油（%s）" % _fuel_price())
 			if current.near_machine():
 				action.append(current.machine_hint())
 			if current.can_ring_jaw():
@@ -1240,18 +1592,23 @@ func _refresh_hud() -> void:
 				if poi_idx >= 0:
 					var gp: Dictionary = world.giant_relics.pois[poi_idx]
 					var verb := str(gp.get("verb", "search"))
-					if verb == "slash" and int(gp.get("hits", 0)) > 0:
-						action.append("左键挥剑继续敲击%s（%d/%d）" % [str(gp.title).split("·")[0], int(gp.hits), int(gp.hits_need)])
+					if verb == "salvage" and current.night:
+						if detail.is_empty():
+							detail = "白天可以回来取材。"
+					elif verb == "salvage" and int(gp.get("hits", 0)) > 0:
+						action.append("E  继续处理%s（%d/%d）" % [str(gp.title).split("·")[0], int(gp.hits), int(gp.hits_need)])
+					elif gp.kind == "cauldron":
+						action.append("正在引火，继续按住 E" if cooking_poi == poi_idx else "举灯，长按 E 生火")
+						detail = "热汤补满生命和灯油，下次守夜时持续回血。"
 					elif verb == "lantern" and not current.lantern_on:
 						action.append("按 F 开启提灯 · 贴近%s炙热 1.5 秒" % str(gp.title).split("·")[0])
 					else:
 						action.append(str(gp.action))
-					if detail.is_empty():
-						detail = str(gp.lore)
+
 				elif current.night:
 					var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
 					if jar_idx >= 0:
-						action.append("E / 挥剑  引爆裂纹青铜油瓮（范围灼烧）")
+						action.append("E / 挥剑  引爆裂纹油罐")
 				else:
 					var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
 					if not climb_hint.is_empty():
@@ -1264,14 +1621,9 @@ func _refresh_hud() -> void:
 					action.append(str(l_prompt.action))
 					if detail.is_empty():
 						detail = str(l_prompt.detail)
-			if not current.night and action.is_empty() and current.player.length() > 30.0 * Field.UNITS:
-				action.append("B  疾驰返回当前营火")
-				if detail.is_empty():
-					detail = "探索走远时可随时按 B 回到「%s」，或等待夜幕自动驰援" % str(current.manifest.title)
 	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
 	_check_first_tips(discovery)
-	var p_alpha := clampf(prologue_left / 1.5, 0.0, 1.0)
-	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,notification if notification_time > 0. else "",progress,_onboarding_step(),p_alpha)
+	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,"",progress,_onboarding_step())
 
 var tips_shown: Dictionary = {}
 var run_elapsed := 0.0
@@ -1280,53 +1632,34 @@ var pending_horn_dread := false
 var pending_wine_flame := false
 var pending_cauldron_regen := false
 var run_millstone_stacks := 0
+var cooking_poi := -1
 
-func _daytime_sword_swing() -> void:
-	if _day_swing_cd > 0.0 or current.night or next_camp or failed or finished or modal_open():
-		return
-	_day_swing_cd = 0.28
-	world.walker.figure.day_swing_left = 0.36
-	world.walker.figure.day_swing_combo += 1
-	if not current.aim.is_zero_approx():
-		world.walker.heading = atan2(current.aim.x, current.aim.y)
-		world.walker.figure.rotation.y = world.walker.heading
-	current.play_cue("shear")
-	if world.living_world != null and world.living_world.try_sword_slash(world.walker.global_position, self):
-		return
-	if world.giant_relics == null:
-		return
-	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
-	if idx < 0:
-		return
-	var gp: Dictionary = world.giant_relics.pois[idx]
-	if str(gp.get("verb", "")) != "slash":
-		return
-	gp.hits = int(gp.get("hits", 0)) + 1
-	var need: int = maxi(1, int(gp.get("hits_need", 1)))
-	current.play_cue("hammer" if str(gp.kind) in ["shield", "millstone"] else "wood")
-	if int(gp.hits) >= need:
-		_resolve_giant_poi(idx)
-	else:
-		var short_name := str(gp.title).split("·")[0]
-		if gp.has("badge") and is_instance_valid(gp.badge):
-			(gp.badge as Label3D).text = "%s\n【再挥剑 %d 下】" % [short_name, need - int(gp.hits)]
-		announce("剑锋击中%s（%d/%d）· 再劈 %d 下！" % [short_name, int(gp.hits), need, need - int(gp.hits)])
+func _end_cooking() -> void:
+	if cooking_poi >= 0 and is_instance_valid(world.giant_relics):
+		world.giant_relics.pois[cooking_poi].heat = 0.
+	cooking_poi = -1
 
 func _step_giant_lantern_pois(delta: float) -> void:
 	if world.giant_relics == null or not current.lantern_on or current.oil <= 0.0:
+		_end_cooking()
 		return
 	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	if idx != cooking_poi:
+		_end_cooking()
 	if idx < 0:
 		return
 	var gp: Dictionary = world.giant_relics.pois[idx]
+	if gp.kind == "cauldron" and cooking_poi != idx:
+		return
 	if str(gp.get("verb", "")) != "lantern":
 		return
 	gp.heat = float(gp.get("heat", 0.0)) + delta
 	var need: float = maxf(0.5, float(gp.get("heat_need", 1.5)))
 	var pct := mini(100, roundi(float(gp.heat) / need * 100.0))
-	if gp.has("badge") and is_instance_valid(gp.badge):
+	if gp.kind != "cauldron" and gp.has("badge") and is_instance_valid(gp.badge):
 		(gp.badge as Label3D).text = "%s\n【提灯炙热 %d%%】" % [str(gp.title).split("·")[0], pct]
 	if float(gp.heat) >= need:
+		_end_cooking()
 		_resolve_giant_poi(idx)
 
 func _try_collect_giant_stash() -> bool:
@@ -1337,9 +1670,24 @@ func _try_collect_giant_stash() -> bool:
 		return false
 	var gp: Dictionary = world.giant_relics.pois[idx]
 	var verb := str(gp.get("verb", "search"))
-	if verb == "slash":
-		current.play_cue("refused")
-		announce("%s需用鼠标左键挥剑敲开（按左键或 J 挥剑）" % str(gp.title).split("·")[0])
+	if verb == "salvage":
+		if current.night:
+			return false
+		gp.hits = int(gp.get("hits", 0)) + 1
+		var remaining := int(gp.hits_need) - int(gp.hits)
+		if remaining <= 0:
+			return _resolve_giant_poi(idx)
+		current.play_cue("hammer" if str(gp.kind) in ["shield", "millstone"] else "wood")
+		var title := str(gp.title).split("·")[0]
+		if is_instance_valid(gp.get("badge")):
+			(gp.badge as Label3D).text = "%s\n【E  再敲 %d 下】" % [title, remaining]
+		announce("%s · 再敲 %d 下" % [title, remaining])
+		return true
+	if gp.kind == "cauldron":
+		if current.night or not current.lantern_on or current.oil <= 0.0:
+			announce("白天举起提灯，再长按 E 生火。")
+		else:
+			cooking_poi = idx
 		return true
 	if verb == "lantern":
 		current.play_cue("refused")
@@ -1353,6 +1701,8 @@ func _resolve_giant_poi(idx: int) -> bool:
 		return false
 	var kind := str(gp.kind)
 	var title := str(gp.title)
+	legacy.journal["relic/"+str(gp.id)] = true
+	legacy.save()
 	match kind:
 		"oil_jar":
 			run.embers += int(gp.embers)
@@ -1363,7 +1713,7 @@ func _resolve_giant_poi(idx: int) -> bool:
 			run.bone += int(gp.bone)
 			pending_shield_rivet = true
 			current.play_cue("wall")
-			announce("挥剑撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
+			announce("撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
 		"war_horn":
 			pending_horn_dread = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
@@ -1373,23 +1723,23 @@ func _resolve_giant_poi(idx: int) -> bool:
 			var xp_amt := 16 if str(gp.id) == "wall_helm" else 12
 			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), xp_amt)
 			current.play_cue("fuel")
-			announce("探查%s · 传承经验 +%d · %s" % [title, xp_amt, current.sign_text()])
+			announce("探查%s · 远征经验 +%d · %s" % [title, xp_amt, current.sign_text()])
 		"cauldron":
 			var spent: bool = run.spend_embers(4)
 			current.combat.player_hp = current.combat.player_hp_max
 			current.oil = 100.0
 			pending_cauldron_regen = true
-			current.play_cue("fuel")
-			announce("提灯复燃%s%s · 生命与灯油全满，下夜获「热汤回春」（每秒恢复 1.5 生命）" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
+			current.play_cue("simmer")
+			announce("%s冒起了热气%s。生命和灯油已回满，下一夜每秒恢复 1.5 点生命。" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
 		"wine_jar":
 			run.embers += int(gp.embers)
 			pending_wine_flame = true
 			current.play_cue("burn")
-			announce("挥剑斩封%s「HOME」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
+			announce("启封%s「HOME」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
 		"oar":
 			wood_carried += 1
 			current.play_cue("wood")
-			announce("挥剑劈取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
+			announce("拆取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
@@ -1437,7 +1787,7 @@ func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
 			continue
 		var p3: Vector3 = item.node.global_position
 		var p2 := Vector2(p3.x, p3.z)
-		if p2.distance_to(origin_xz) <= 75.0:
+		if p2.distance_to(origin_xz) <= 75.0 and world.trail_guide.point_unlocked(p2):
 			var r_kind := "embers" if item.embers > 0 else "bone"
 			marks.append({"world": p2, "label": str(item.name), "kind": r_kind})
 			_tracked_pickups.append({"pickup": item, "world": p2, "label": str(item.name), "kind": r_kind})
@@ -1448,11 +1798,21 @@ func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
 		world.minimap.set_tracked_materials(marks)
 		world.trail_guide.set_tracked_materials(marks)
 
-func _try_detonate_jar_by_slash() -> void:
-	if world.giant_relics == null or not current.night:
+func _on_relic_cut(field: Node2D) -> void:
+	if field != current or not current.night or world.giant_relics == null:
 		return
-	var idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position, 3.6)
-	if idx >= 0:
+	var reach: float = (132. if current.combat.strike_heavy else 102.) * (1.46 if current.skill("blade") >= 1 else 1.)
+	var cone: float = (-.12 if current.combat.strike_heavy else .24) - (.48 if current.skill("blade") >= 2 else 0.)
+	var idx: int = world.giant_relics.nearest_cracked_jar(current.floor_at(current.player), reach / current.UNITS + 1.24)
+	if idx < 0:
+		return
+	var center: Vector2 = current.field_point(world.giant_relics.cracked_jars[idx].position)
+	var offset: Vector2 = center - current.player
+	var direction := offset.normalized()
+	if direction.dot(current.combat.strike_facing) < cone and offset.length() > current.UNITS:
+		return
+	var surface := center - direction * minf(1.28 * current.UNITS, offset.length())
+	if not current.light_manager.is_blocked(current.player,surface):
 		_detonate_jar_index(idx)
 
 func _try_detonate_giant_jar() -> bool:
@@ -1481,11 +1841,13 @@ func _detonate_jar_index(idx: int) -> void:
 			current.combat.damage_enemy(foe, 48.0, true)
 			hits += 1
 	current.oil = minf(100.0, current.oil + 14.0)
-	current.play_cue("burn")
-	announce("巨型青铜油瓮炸裂 · 焦油火海灼烧 %d 名来敌，灯油 +14" % hits if hits > 0 else "巨型青铜油瓮炸裂 · 焦油火海封路，灯油 +14")
+	current.play_cue("jar_burst")
+	if is_instance_valid(lighting.impact):
+		lighting.impact.kick_on_kill(blast_2d.direction_to(current.player),4.5)
+	announce("裂纹油罐炸开，%d 名敌人着火。灯油 +14" % hits if hits > 0 else "裂纹油罐炸开。灯油 +14")
 
 func can_manual_save() -> bool:
-	return not legacy.fresh_start and not survey and not failed and not finished and not next_camp and current != null and not current.night and current.player.length() < HEARTH_REACH
+	return not legacy.fresh_start and not survey and not failed and not finished and not next_camp and current != null and not current.night and not current.ended and current.field_point(world.walker.global_position).length() <= HEARTH_REACH
 
 func save_at_campfire() -> bool:
 	if not can_manual_save():
@@ -1502,8 +1864,9 @@ func load_manual_save() -> bool:
 		return false
 	failed = false
 	finished = false
-	next_camp = false
 	if Checkpoint.restore_manual(self):
+		skill_debuts.clear()
+		lesson_beat_left = 0.
 		current.play_cue("fuel")
 		announce("已读取手动存档 · %s" % str(legacy.manual_save.get("camp_title","营火")))
 		return true
@@ -1557,7 +1920,7 @@ func _update_local_callout() -> void:
 	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos):
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
-	chronicle.update_local_callout(world.camera.unproject_position(show_pos), show_text, true)
+	chronicle.update_local_callout(world.guide_camera.unproject_position(show_pos), show_text, true)
 
 func _track_missing_material(kind: String, part_name: String, price: Vector2i) -> void:
 	tracked_kind = kind
@@ -1567,6 +1930,8 @@ func _track_missing_material(kind: String, part_name: String, price: Vector2i) -
 	_refresh_tracked_markers()
 
 func _clear_tracked_material() -> void:
+	# The action marker can resume as soon as the temporary shortage clears.
+	guide.route_kind = ""
 	tracked_kind = ""
 	tracked_name = ""
 	tracked_price = Vector2i.ZERO
@@ -1616,23 +1981,12 @@ func _refresh_tracked_markers() -> void:
 			tag = "余烬" if item_kind == "embers" else "骨材"
 		if matched and is_instance_valid(pickup.node):
 			var p: Vector3 = pickup.node.global_position
-			markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind})
+			if world.trail_guide.point_unlocked(Vector2(p.x,p.z)):
+				markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind})
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
 		if is_instance_valid(world.minimap.guide):
 			world.minimap.guide.set_tracked_materials(markers)
-
-func _bearing_hint(target_px: Vector2) -> String:
-	var target_w := Layout.pixels_to_world(target_px)
-	var here := Vector2(world.walker.global_position.x, world.walker.global_position.z)
-	var delta := target_w - here
-	var dist := roundi(delta.length())
-	if dist <= 3:
-		return "就在脚边"
-	var ang := rad_to_deg(atan2(delta.y, delta.x))
-	var dirs := ["东", "东南", "南", "西南", "西", "西北", "北", "东北"]
-	var idx := posmod(roundi(ang / 45.0), 8)
-	return "向%s %d 米" % [dirs[idx], dist]
 
 func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 	if not tracked_kind.is_empty() or tracked_time > 0.0:
@@ -1642,67 +1996,14 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 	var marks: Array[Dictionary] = []
 	if is_finite(target_px.x):
 		marks.append({"world": Layout.pixels_to_world(target_px), "label": label, "kind": "guide"})
-	_onboarding_had_marks = not marks.is_empty()
 	world.minimap.set_tracked_materials(marks)
 	if is_instance_valid(world.minimap.guide):
 		world.minimap.guide.set_tracked_materials(marks)
 
-func _sync_onboarding_wild_bones() -> Vector2:
-	if not tracked_kind.is_empty() or tracked_time > 0.0:
-		return Vector2(INF, INF)
-	var here := Vector2(world.walker.global_position.x, world.walker.global_position.z)
-	var marks: Array[Dictionary] = []
-	var best_px := Vector2(INF, INF)
-	var best_d := INF
-	for pickup in wild_supplies:
-		if not pickup.available or pickup.bone <= 0 or not is_instance_valid(pickup.node):
-			continue
-		var p3: Vector3 = pickup.node.global_position
-		var p2 := Vector2(p3.x, p3.z)
-		var d := here.distance_to(p2)
-		if d < best_d:
-			best_d = d
-			best_px = Layout.world_to_pixels(p2)
-		if d <= 90.0 and marks.size() < 5:
-			marks.append({"world": p2, "label": "骨材", "kind": "bone"})
-	if is_instance_valid(world) and is_instance_valid(world.minimap):
-		world.minimap.set_tracked_materials(marks)
-		if is_instance_valid(world.minimap.guide):
-			world.minimap.guide.set_tracked_materials(marks)
-	return best_px
-
 func _onboarding_step() -> String:
-	if survey or failed or finished or next_camp or active != 0 or run.cycle != 1 or night_number != 1:
-		if _onboarding_had_marks and tracked_kind.is_empty() and tracked_time <= 0.0:
-			_sync_onboarding_beacon(Vector2(INF, INF), "")
-		return ""
-	if current.night:
-		_sync_onboarding_beacon(Vector2(INF, INF), "")
-		return "首夜指引 · 按 F 举灯照出暗影 · 左键挥剑 · 击杀 3 只爬尸解锁首个本领" if legacy.learned == 0 else ""
-	if current.combat.towers[0].level == 0:
-		if run.bone < 8:
-			var bone_px: Vector2 = current.manifest.cache[1][0]
-			_sync_onboarding_beacon(bone_px, "散骨")
-			return "新手引导（0/3）· %s按 E 拾取白标散骨（小地图青色菱形已标出）" % _bearing_hint(bone_px)
-		var fence_px: Vector2 = current.manifest.sites[0][1]
-		_sync_onboarding_beacon(fence_px, "骨围栏")
-		return "新手引导（1/3）· %s在金标断桩长按 E（2.5 秒）修好骨围栏" % _bearing_hint(fence_px)
-	if current.combat.towers[1].level == 0:
-		if not has_part("弩机零件"):
-			var part_px: Vector2 = current.manifest.cache[0][0]
-			_sync_onboarding_beacon(part_px, "弩机零件")
-			return "新手引导（2/3）· %s拾取「弩机零件」修旧弩床，或回营火按 Enter 入夜" % _bearing_hint(part_px)
-		var bow_need: int = current.combat.tower_sys.cost("ballista", 1, 1).y
-		if run.bone < bow_need:
-			var near_bone_px := _sync_onboarding_wild_bones()
-			var hint := (_bearing_hint(near_bone_px) + "拾取野外骨材") if is_finite(near_bone_px.x) else "沿青色菱形拾取野外骨材"
-			return "新手引导（2/3）· 已得零件，还差 %d 骨材（%s，或回营火按 Enter 入夜）" % [bow_need - run.bone, hint]
-		var bow_px: Vector2 = current.manifest.sites[1][1]
-		_sync_onboarding_beacon(bow_px, "旧弩床")
-		return "新手引导（2/3）· 零件与骨材齐备！%s长按 E 修好旧弩床" % _bearing_hint(bow_px)
-	var fire_px: Vector2 = current.manifest.fire
-	_sync_onboarding_beacon(fire_px, "锈剑营火")
-	return "新手引导（3/3 完成）· %s回营火按 Enter 开启首夜守卫（Shift 奔跑 · Space 跳爬巨瓮）" % _bearing_hint(fire_px)
+	if guide.campaign == null: return ""
+	guide.update_route()
+	return world.trail_guide.lesson_title
 
 func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished:
@@ -1713,9 +2014,3 @@ func _check_first_tips(discovery: int) -> void:
 	elif current.night and current.fire_hp < 40. and not tips_shown.has("low_fire"):
 		tips_shown["low_fire"] = true
 		announce("营火火势偏低 · 回到营火旁按 Q 添火补油")
-	elif current.night and not tips_shown.has("shade"):
-		for foe in current.combat.enemies:
-			if not foe.removed and foe.kind == current.combat.Enemy.SHADE and not foe.lit:
-				tips_shown["shade"] = true
-				announce("影潜者藏在暗处 · 按 F 举灯照出它才能攻击")
-				break

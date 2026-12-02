@@ -1,6 +1,8 @@
 extends SceneTree
 ## Drive nighttime card input, existing profiles and the combat effects advertised on the cards.
 const Legacy := preload("res://scripts/valley/VigilLegacy.gd")
+const LessonGlyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 var failures := 0
 
 func _initialize() -> void:
@@ -80,6 +82,65 @@ func verify_pool() -> void:
 		families[str(book.lesson_offers())]=true
 	check(families.size()>3,"Different expeditions offer different opening hands")
 
+func verify_card_type(menu) -> void:
+	var effect: Label = menu.cards[menu.order[0]].get_node("Effect")
+	var original_text := effect.text
+	for gear: String in Lessons.FORMS:
+		var ids: Array = [gear, gear+"_temper"]
+		ids.append_array(Lessons.SIDES[gear])
+		for id: String in ids:
+			for rank in range(1,4):
+				effect.text = Lessons.choice_effect(id,rank)
+				check(effect.get_line_count() == 1, "%s rank %d includes its punctuation on one line" % [id,rank])
+	effect.text = original_text
+	var full_size: Vector2 = menu.size
+	for canvas: Vector2 in [Vector2(1280,800),Vector2(960,600),Vector2(680,430)]:
+		menu.size = canvas
+		menu.fit_spread()
+		var safe := Rect2(Vector2(10,8),canvas - Vector2(20,16))
+		var spread: Rect2 = menu.panel.get_transform() * Rect2(Vector2.ZERO,menu.panel.size)
+		check(safe.encloses(spread), "All three cards fit the logical canvas at "+str(canvas))
+		var y := effect.global_position.y
+		for b: Button in menu.cards.values():
+			var other: Label = b.get_node("Effect")
+			check(is_equal_approx(other.global_position.y,y) and other.vertical_alignment == VERTICAL_ALIGNMENT_TOP,"Card descriptions share a first-line baseline")
+	menu.size = full_size
+	menu.fit_spread()
+
+func verify_rehearsal_type() -> void:
+	var trial = load("res://tools/valley/feedback_trial.gd").new()
+	root.add_child(trial)
+	var prior_canvas := root.content_scale_size
+	var prior_size := root.size
+	for canvas: Vector2i in [Vector2i(1280,800),Vector2i(680,430)]:
+		root.content_scale_size = canvas
+		root.size = canvas
+		for idx in trial.CASES.size():
+			trial.scenario = idx
+			trial.update_controls()
+			await process_frame
+			await process_frame
+			var hint: Label = trial.hint
+			var panel := hint.get_parent().get_parent() as PanelContainer
+			check(hint.get_line_count() == 2, "Trial instructions have two intentional lines in scenario "+str(idx+1))
+			var bottom_gap := panel.get_global_rect().end.y - hint.get_global_rect().end.y
+			check(bottom_gap >= 12. and bottom_gap <= 15., "Trial panel follows both lines with consistent bottom padding")
+			for b: Button in panel.find_children("*","Button",true,false):
+				var face := b.get_theme_font("font")
+				var available := b.size.x-b.get_theme_stylebox("normal").get_minimum_size().x
+				var measured := face.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x
+				check(measured<=available,"Trial shortcut fits without an ellipsis: "+b.text)
+	root.content_scale_size = prior_canvas
+	root.size = prior_size
+	var campaign = trial.world.campaign
+	campaign._open_forge("SWORE")
+	check(not trial.controls_layer.visible, "The rehearsal legend gives the stone the whole screen")
+	var stone = campaign.forge
+	campaign.forge = null
+	stone.free()
+	check(trial.controls_layer.visible, "Rehearsal shortcuts return after engraving closes")
+	trial.free()
+
 func run() -> void:
 	var profile := OS.get_cache_dir().path_join("vigil-lessons-%d-%d.save" % [OS.get_process_id(), Time.get_ticks_usec()])
 	OS.set_environment("NIGHTWATCH_PROFILE", profile)
@@ -92,6 +153,9 @@ func run() -> void:
 	check(c.training==null and not c.modal_open(),"First launch starts at the hearth")
 	send_key(KEY_B)
 	check(c.training==null,"No daytime equipment selection")
+	c.current.combat.towers[0].install("barricade",1,160.)
+	c.current.combat.towers[1].install("ballista",1,160.)
+	world.walker.place_at(c.current.manifest.fire)
 	check(c.begin_night(true),"Begin watch")
 	var f=c.current
 	if DisplayServer.get_name() == "headless":
@@ -101,24 +165,39 @@ func run() -> void:
 	c.audio.last_played_ms.erase("dash")
 	send_key(KEY_SHIFT)
 	check(not c.audio.last_played_ms.has("dash"), "A dash on cooldown stays silent")
-	for i in 3:
+	var opening_kills := 0
+	for i in f.spawner.schedule.size():
 		f.spawner.release(f.spawner.schedule[i][0], f.scheduled_spawn)
 		f.combat.damage_enemy(f.combat.enemies.back(),1000.)
+		opening_kills += 1
+		if c.legacy.pending > 0: break
+	check(opening_kills >= 18 and opening_kills <= 28, "First draft follows several full packs")
 	c.step(.01)
+	check(c.training == null, "The last kill has a short readable beat before the draft")
+	c.step(.12)
 	var menu=c.training
-	check(menu!=null,"Three west-road kills open the first draft")
+	check(menu!=null,"Banked opening kills earn the first draft")
 	if menu == null:
 		world.free()
 		DirAccess.remove_absolute(profile)
 		quit(1)
 		return
+	check(menu.presenting and menu.panel.modulate.a == 0.0, "Combat stops before the cards appear")
+	send_key(KEY_1)
+	check(c.legacy.pending == 1, "An attack key during the transition cannot spend the upgrade")
+	while menu.presenting: await process_frame
 	check(c.audio.resolve_stream("level_up") != null and c.audio.last_played_ms.has("level_up"), "Opening the draft sounds its own cue")
 	var age: float = f.night_age
 	c.step(1.)
 	check(is_equal_approx(age,f.night_age),"Selection pauses the watch")
 	var buttons: Array = menu.panel.find_children("*","Button",true,false)
-	for b: Button in buttons:
-		check(b.accessibility_name.length()>8 and b.get_child(0) is Node2D,"Card has its own icon and a spoken effect")
+	for i in buttons.size():
+		var b: Button = buttons[i]
+		var glyph := b.get_child(0) as LessonGlyph
+		var id: String = menu.order[i]
+		check(glyph != null and glyph.technique == id and glyph.rank == c.legacy.strength(id) + 1 and not glyph.small,
+			"Every rendered emblem receives its actual technique and next rank")
+		check(b.accessibility_name.length()>8,"Card has a spoken effect")
 		for line: Label in b.find_children("*","Label",true,false):
 			check(Rect2(Vector2.ZERO,b.size).encloses(line.get_rect()),"Full caption fits inside the card")
 			var face: FontVariation=line.get_theme_font("font")
@@ -137,22 +216,54 @@ func run() -> void:
 	check(c.training == menu and c.legacy.pending == 1, "Releasing a guarded press after the delay cannot choose a card")
 	world.set_foreground(false)
 	click(buttons[1])
-	check(c.training==null and c.legacy.strength(chosen)==1,"First activating click learns the pictured effect")
+	check(c.training==menu and menu.locked and c.legacy.strength(chosen)==1,"The activating click learns immediately and stamps the chosen card")
+	send_key(KEY_1)
+	menu.choose(chosen)
+	await create_timer(.28).timeout
+	check(c.training==null and c.legacy.learned==1, "Extra input during the stamp cannot grant another lesson")
 	world.set_foreground(true)
 	var saved:=Legacy.new()
 	saved.setup()
 	check(saved.strength(chosen)==1 and saved.pending==0,"Choice survives a real file reload")
 	c.legacy.levels={"lamp":3}
 	c.legacy.last_family="lamp"
-	c.legacy.award("fork-test", c.legacy.threshold())
+	c.legacy.award("fork-test", c.legacy.threshold() * 2 + 8)
 	c.step(.01)
 	check("lamp_brand" in c.training.order and "lamp_frost" in c.training.order,"Both lamp branches offered together")
+	while c.training.presenting: await process_frame
+	var kit = c.training.panel.get_node("Equipment/lamp")
+	check(kit.tooltip_text.contains("3") and kit.get_child_count() == 2, "Learned equipment occupies its slot")
+	var compact := kit.get_child(0) as LessonGlyph
+	check(compact != null and compact.equipment == "lamp" and compact.small, "Rack uses the compact silhouette")
 	var branch_index: int=c.training.order.find("lamp_brand")
+	verify_card_type(c.training)
 	send_key(KEY_1+branch_index)
-	check(c.training==null and c.legacy.strength("lamp_brand")==1,"Keyboard grants the selected branch")
+	check(c.training != null and c.training.locked and c.legacy.strength("lamp_brand")==1,"Keyboard grants the selected branch at confirmation")
+	await create_timer(.28).timeout
+	check(c.training != null and not c.training.locked and c.legacy.pending == 1, "Next queued choice starts with its own input guard")
+	while c.training.presenting: await process_frame
+	send_key(KEY_1)
+	await create_timer(.28).timeout
+	check(c.training == null and c.legacy.pending == 0, "Two consecutive rewards consume exactly two choices")
 	verify_combat(f,c)
+	verify_debuts(f, c)
+	Engine.set_meta("vigil_original_feedback", true)
+	c.legacy.award("original-draft", c.legacy.threshold())
+	c.step(.02)
+	if c.training:
+		var old_choice: String = c.training.order[0]
+		c.training.choose(old_choice)
+		check(c.training == null and c.skill_debuts.is_empty(), "Original feedback confirms immediately without debut accents")
+	else:
+		check(false, "Original feedback still offers lessons")
+	Engine.remove_meta("vigil_original_feedback")
 	world.free()
-	if DisplayServer.get_name()!="headless": await create_timer(.18).timeout
+	await verify_rehearsal_type()
+	# The dummy audio driver releases queued WAV playbacks in wall time, even with --fixed-fps.
+	var audio_drained_at := Time.get_ticks_msec() + 180
+	while Time.get_ticks_msec() < audio_drained_at:
+		OS.delay_msec(10)
+		await process_frame
 	DirAccess.remove_absolute(profile)
 	OS.unset_environment("NIGHTWATCH_PROFILE")
 	print("Night upgrade card checks finished with %d errors" % failures)
@@ -178,7 +289,9 @@ func verify_combat(f,c) -> void:
 	var third=f.combat.spawn(3,0)
 	target.position=foe.position+Vector2(18,2)
 	third.position=target.position+Vector2(22,3)
-	check(f.shoot_spark() and third.health<third.max_health and target.health<target.max_health,"A spark chains to a third target and bursts")
+	check(f.shoot_spark(),"Emitter acquires a target and visibly primes")
+	for tick in 95: f.advance_spark(1./60.)
+	check(third.health<third.max_health and target.health<target.max_health,"A spark chains to a third target and bursts")
 	c.legacy.levels={"step":3,"step_edge":2,"step_oil":2}
 	f.oil=10.
 	f.dash_hits.clear()
@@ -188,3 +301,23 @@ func verify_combat(f,c) -> void:
 	var after: float=foe.health
 	f.dash_sweep(f.player,f.player+Vector2.RIGHT*50.)
 	check(before>after and is_equal_approx(foe.health,after) and is_equal_approx(f.oil,14.),"One sweep hit and one oil refund per dash")
+
+func verify_debuts(f, c) -> void:
+	f.combat.clear_enemies()
+	c.legacy.levels = {"blade":3, "blade_heavy":1, "lamp":3, "lamp_frost":1, "spark":1}
+	c.skill_debuts.assign({"blade":"blade_heavy", "lamp":"lamp_frost", "spark":"spark"})
+	f.combat.blade_cuts.emit(f.player, Vector2.RIGHT, false)
+	check(c.skill_debuts.has("blade"), "A light cut keeps a new heavy-strike accent in reserve")
+	f.combat.blade_cuts.emit(f.player, Vector2.RIGHT, true)
+	check(not c.skill_debuts.has("blade"), "The first heavy swing consumes its accent")
+	f.lantern_on = true
+	f.oil = 90.
+	f._advance_skills(.01)
+	check(c.skill_debuts.has("lamp") and c.skill_debuts.has("spark"), "A cold wick and a spark wait for a real target")
+	var foe = f.combat.spawn(0, 0)
+	foe.health = 600.
+	foe.position = f.player + Vector2.RIGHT*50.
+	f.spark_wait = 0.
+	f._advance_skills(.01)
+	for i in 45: f.advance_spark(1./60.)
+	check(foe.chill_left > 0. and not c.skill_debuts.has("lamp") and not c.skill_debuts.has("spark"), "Cold lamp and spark accent a real use exactly once")

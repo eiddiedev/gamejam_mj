@@ -2,10 +2,12 @@ extends Control
 
 signal close_requested
 signal filters_changed
+signal travel_requested(index: int, hard: bool)
 
 ## Field bearings and the atlas ink follow the same surveyed, walkable roads.
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
+const Oaths := preload("res://scripts/autoload/OathDatabase.gd")
 const Water = preload("res://scripts/valley/ValleyWater.gd")
 const INK := Color("#242a24")
 const GOLD := Color("#e7c875")
@@ -38,7 +40,31 @@ var tracked_materials: Array[Dictionary] = []
 var giant_pois: Array[Dictionary] = []
 var living_pois: Array[Dictionary] = []
 var loop_trails: Array[PackedVector3Array] = []
-var map_filters: Dictionary = {"tracked": true, "camps": true, "npc": true, "giants": true, "creatures": true, "actions": true}
+var map_filters: Dictionary = {}
+var camp_pixels := PackedVector2Array()
+var unlocked: Array[int] = []
+var explored: Array[int] = []
+var challenges: Array[int] = []
+var cleared: Array[int] = []
+var campaign_map := false
+var region_samples := PackedVector2Array()
+var region_owners := PackedInt32Array()
+var region_grid := PackedByteArray()
+var access_mask: ImageTexture
+const REGION_GRID := Vector2i(96,72)
+var local_markers: Array[Dictionary] = []
+var lesson_stops := PackedVector3Array()
+var atlas_zoom := 1.0
+var atlas_center := Vector2(.5,.5)
+var atlas_ink := Control.new()
+var challenge_button: Button
+var difficulty_hint := Label.new()
+var camp_preview := Label.new()
+var preview_index := 0
+var travel_available := true
+var zoom_label := Label.new()
+var dragging := false
+var drag_distance := 0.0
 var atlas_sidebar: Panel
 var _sidebar_buttons: Dictionary = {}
 var atlas_backdrop := ColorRect.new()
@@ -48,16 +74,19 @@ var atlas_style := ShaderMaterial.new()
 const SIDEBAR_W := 268.0
 const BOSS_CAMP_INDICES := [1, 3, 5, 7]
 const FILTER_ROWS := [
-	{"key":"tracked","label":"追踪目标 / 缺料","color":Color("#ff8b38"),"glyph":"◆"},
-	{"key":"camps","label":"T1/T2 营地烽火（大标）","color":Color("#e7c875"),"glyph":"◎"},
-	{"key":"npc","label":"T3 友善 NPC（中标）","color":Color("#f08eb6"),"glyph":"●"},
-	{"key":"giants","label":"T3 巨裔遗物（中标）","color":Color("#6ed4bc"),"glyph":"▲"},
-	{"key":"creatures","label":"T4 友善生灵（小标）","color":Color("#6fe07c"),"glyph":"●"},
-	{"key":"actions","label":"T4 可劈/跳台（小标）","color":Color("#68d8f0"),"glyph":"■"}
+	{"key":"tracked","label":"目标与物资","color":Color("#ff8b38"),"glyph":"◆"},
+	{"key":"camps","label":"营地与设施","color":Color("#e7c875"),"glyph":"◎"},
+	{"key":"npc","label":"可交谈的人","color":Color("#f08eb6"),"glyph":"●"},
+	{"key":"giants","label":"巨人遗物","color":Color("#6ed4bc"),"glyph":"▲"},
+	{"key":"creatures","label":"野生动物","color":Color("#6fe07c"),"glyph":"●"},
+	{"key":"actions","label":"路障与跳台","color":Color("#68d8f0"),"glyph":"■"}
 ]
 
 func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []) -> void:
 	camera = field_camera
+	camp_pixels = PackedVector2Array(starts)
+	for row: Dictionary in FILTER_ROWS:
+		map_filters[row.key] = true
 	atlas_font = font
 	destinations = Layout.CAMP_NAMES if titles.is_empty() else titles
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -73,6 +102,12 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	atlas_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	atlas_backdrop.add_child(preload("res://scripts/campaign/FolioSurface.gd").new())
 	atlas_backdrop.add_child(atlas_face)
+	add_child(atlas_ink)
+	atlas_ink.clip_contents = true
+	atlas_ink.mouse_filter = Control.MOUSE_FILTER_STOP
+	atlas_ink.draw.connect(_draw_atlas)
+	atlas_ink.gui_input.connect(_atlas_input)
+	atlas_ink.hide()
 	build_network(starts)
 	bearing.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bearing.position = Vector2(52,62)
@@ -96,7 +131,9 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 		button.add_theme_font_size_override("font_size", 19 if is_boss else 16)
 		button.add_theme_constant_override("outline_size", 5)
 		button.add_theme_color_override("font_outline_color", INK)
-		button.pressed.connect(set_destination.bind(i))
+		button.pressed.connect(_choose_camp.bind(i))
+		button.mouse_entered.connect(update_camp_preview.bind(i))
+		button.focus_entered.connect(update_camp_preview.bind(i))
 		add_child(button)
 		button.hide()
 		camp_buttons.append(button)
@@ -122,25 +159,25 @@ func _build_atlas_sidebar() -> void:
 	add_child(atlas_sidebar)
 	atlas_sidebar.hide()
 
+	var scroll := ScrollContainer.new()
+	atlas_sidebar.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = 12.
+	scroll.offset_top = 10.
+	scroll.offset_right = -12.
+	scroll.offset_bottom = -10.
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var box := VBoxContainer.new()
-	box.position = Vector2(12, 10)
-	box.size = Vector2(SIDEBAR_W - 24.0, 580.0)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 6)
-	atlas_sidebar.add_child(box)
+	scroll.add_child(box)
 
 	var head := Label.new()
-	head.text = "图例与图标筛选"
+	head.text = "地图图例"
 	head.add_theme_font_override("font", atlas_font)
 	head.add_theme_font_size_override("font_size", 16)
 	head.add_theme_color_override("font_color", GOLD)
 	box.add_child(head)
-
-	var sub := Label.new()
-	sub.text = "点击可开关显示 · 已完成自动隐去"
-	sub.add_theme_font_override("font", atlas_font)
-	sub.add_theme_font_size_override("font_size", 12)
-	sub.add_theme_color_override("font_color", Color("#b8c2b5"))
-	box.add_child(sub)
 
 	var preset_row := HBoxContainer.new()
 	preset_row.add_theme_constant_override("separation", 6)
@@ -148,7 +185,7 @@ func _build_atlas_sidebar() -> void:
 	var btn_all := _make_sidebar_btn("全部显示", Color("#e7c875"), func(): set_all_filters(true))
 	btn_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preset_row.add_child(btn_all)
-	var btn_focus := _make_sidebar_btn("仅看目标/营地", Color("#ff9c54"), func(): set_focus_filters())
+	var btn_focus := _make_sidebar_btn("只看目标和营地", Color("#ff9c54"), func(): set_focus_filters())
 	btn_focus.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preset_row.add_child(btn_focus)
 
@@ -163,28 +200,48 @@ func _build_atlas_sidebar() -> void:
 	var sep := HSeparator.new()
 	box.add_child(sep)
 
-	var res_head := Label.new()
-	res_head.text = "缺料追踪色码（一眼区分）"
-	res_head.add_theme_font_override("font", atlas_font)
-	res_head.add_theme_font_size_override("font_size", 14)
-	res_head.add_theme_color_override("font_color", GOLD)
-	box.add_child(res_head)
-
+	var zoom_row := HBoxContainer.new()
+	box.add_child(zoom_row)
+	for factor: float in [1.5, 1.0 / 1.5]:
+		var zoom_btn := _make_sidebar_btn("放大" if factor > 1. else "缩小", CAMP, func(): zoom_at(atlas_rect().get_center(),factor))
+		zoom_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		zoom_row.add_child(zoom_btn)
+	zoom_label.add_theme_font_override("font", atlas_font)
+	zoom_label.text = "100%"
+	zoom_row.add_child(zoom_label)
+	challenge_button = _make_sidebar_btn("", GOLD, func():
+		_refresh_sidebar_buttons()
+		filters_changed.emit())
+	challenge_button.toggle_mode = true
+	box.add_child(challenge_button)
+	challenge_button.hide()
+	difficulty_hint.text = "守过的营地可以再打。选困难，夜里会来更多敌人。"
+	difficulty_hint.add_theme_font_override("font", atlas_font)
+	difficulty_hint.add_theme_font_size_override("font_size", 13)
+	difficulty_hint.add_theme_color_override("font_color", CAMP)
+	difficulty_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(difficulty_hint)
+	difficulty_hint.hide()
+	camp_preview.add_theme_font_override("font",atlas_font)
+	camp_preview.add_theme_font_size_override("font_size",14)
+	camp_preview.add_theme_color_override("font_color",CAMP)
+	camp_preview.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	camp_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(camp_preview)
 	for spec in [
-		["◆ 橙「焰」  余烬（火盆/添火）", Color("#ff9c54")],
-		["◆ 白「骨」  骨材（围栏/弩床）", Color("#f7f4e9")],
-		["◆ 金「件」  专属零件 / 委托目标", Color("#ffe066")],
-		["◆ 青菱形    新手引导目标", Color("#7bf2da")],
-		["── 金实线   一级主路（5角色宽）", Color("#e7c875")],
-		["── 青实线   二级支路回环（3角色宽）", Color("#8fd0e0")],
-		["▲ 白箭头    你的位置与朝向", Color("#ffffff")]
+		["◆ 焰　余烬", tracked_style("embers").text],
+		["◆ 骨　骨材", tracked_style("bone").text],
+		["◆ 件　修缮零件", tracked_style("part").text],
+		["◆　　当前引导目标", tracked_style("guide").text],
+		["──　 主路", GOLD], ["──　 支路", Color("#8fd0e0")],
+		["▲　　你的位置和朝向", Color.WHITE]
 	]:
-		var lbl := Label.new()
-		lbl.text = str(spec[0])
-		lbl.add_theme_font_override("font", atlas_font)
-		lbl.add_theme_font_size_override("font_size", 12)
-		lbl.add_theme_color_override("font_color", spec[1])
-		box.add_child(lbl)
+		var entry := Label.new()
+		entry.text = spec[0]
+		entry.add_theme_font_override("font", atlas_font)
+		entry.add_theme_font_size_override("font_size", 12)
+		entry.add_theme_color_override("font_color", spec[1])
+		box.add_child(entry)
 	_refresh_sidebar_buttons()
 
 func _make_sidebar_btn(txt: String, col: Color, cb: Callable) -> Button:
@@ -212,6 +269,9 @@ func _make_sidebar_btn(txt: String, col: Color, cb: Callable) -> Button:
 	return btn
 
 func _refresh_sidebar_buttons() -> void:
+	if challenge_button:
+		challenge_button.text = "守夜难度　" + ("困难" if challenge_button.button_pressed else "普通")
+		challenge_button.tooltip_text = "切换到普通守夜" if challenge_button.button_pressed else "切换到困难守夜"
 	for row: Dictionary in FILTER_ROWS:
 		var k := str(row.key)
 		var btn: Button = _sidebar_buttons.get(k)
@@ -221,30 +281,191 @@ func _refresh_sidebar_buttons() -> void:
 		btn.text = "%s %s  %s" % ["[开]" if on else "[关]", str(row.glyph), str(row.label)]
 		btn.add_theme_color_override("font_color", row.color if on else Color("#6e7a74"))
 	for i in camp_buttons.size():
-		camp_buttons[i].visible = map_open and bool(map_filters.get("camps", true))
+		_position_button(i)
+	update_camp_preview(preview_index)
+
+func set_camp_access(open: Array[int], history: Array[int], hard: Array[int]) -> void:
+	if campaign_map and open == unlocked and history == explored and hard == challenges: return
+	campaign_map = true
+	unlocked.assign(open)
+	explored.assign(history)
+	challenges.assign(hard)
+	challenge_button.visible = not hard.is_empty()
+	difficulty_hint.visible = challenge_button.visible
+	if hard.is_empty(): challenge_button.button_pressed = false
+	_update_access_mask()
+	apply_map_access(atlas_style)
+	_refresh_sidebar_buttons()
+	route_revision += 1
+	_redraw_maps()
+
+func _bake_regions() -> void:
+	var sites: Array = preload("res://scripts/valley/ValleyVigilSites.gd").CAMPS
+	for i in sites.size():
+		region_samples.append(sites[i].fire)
+		region_owners.append(i)
+		for row: Array in sites[i].sites:
+			region_samples.append(row[1])
+			region_owners.append(i)
+		for row: Array in sites[i].cache:
+			region_samples.append(row[0])
+			region_owners.append(i)
+	for y in REGION_GRID.y:
+		for x in REGION_GRID.x:
+			var at := (Vector2(x,y)+Vector2(.5,.5))/Vector2(REGION_GRID)*Layout.MAP_SIZE
+			region_grid.append(_owner_at_pixel(at))
+
+func _owner_at_pixel(px: Vector2) -> int:
+	var nearest := 0
+	var best := INF
+	for i in region_samples.size():
+		var dist := px.distance_squared_to(region_samples[i])
+		if dist < best:
+			best = dist
+			nearest = region_owners[i]
+	return nearest
+
+func apply_map_access(material: ShaderMaterial) -> void:
+	material.set_shader_parameter("has_regions",campaign_map)
+	if campaign_map: material.set_shader_parameter("access_mask",access_mask)
+
+func _update_access_mask() -> void:
+	if region_grid.is_empty(): _bake_regions()
+	var data := PackedByteArray()
+	data.resize(region_grid.size())
+	for i in region_grid.size(): data[i] = 255 if region_grid[i] in unlocked else 0
+	var image := Image.create_from_data(REGION_GRID.x,REGION_GRID.y,false,Image.FORMAT_R8,data)
+	if access_mask == null: access_mask = ImageTexture.create_from_image(image)
+	else: access_mask.update(image)
+
+func point_unlocked(at: Vector2) -> bool:
+	return not campaign_map or _owner_at_pixel(Layout.world_to_pixels(at)) in unlocked
+
+func update_camp_preview(i: int) -> void:
+	if not campaign_map or i < 0 or i >= camp_pixels.size(): return
+	preview_index = i
+	var sites = preload("res://scripts/valley/ValleyVigilSites.gd")
+	var hard := challenge_button.button_pressed
+	var id: String = sites.oath_for(i,hard)
+	var line := str(destinations[i])
+	if i not in unlocked:
+		line += "　·　曾经到访" if i in explored else "　·　尚未点亮"
+	elif not travel_available:
+		line += "　·　天亮后可前往"
+	elif hard and i not in challenges:
+		line += "　·　先在普通难度守住这座营火"
+	elif hard:
+		line += "　·　" + sites.challenge_title(i)
+	var reward := ""
+	if hard and i in challenges and not id.is_empty():
+		reward = "达成目标可铸誓言「" + str(Oaths.OATHS[id].title) + "」"
+	elif not hard and i not in cleared:
+		reward = "初次守住西路烽火，可在旧碑上立下第一道誓言。" if i == 0 else ("首通誓言　" + str(Oaths.OATHS[id].title) if not id.is_empty() else "")
+	elif not hard and i in cleared:
+		reward = "再守一夜可得余烬和骨材"
+	camp_preview.text = line + ("\n" + reward if not reward.is_empty() else "")
+
+func _position_button(i: int) -> void:
+	var button := camp_buttons[i]
+	var pin := map_pin(i)
+	var frame := atlas_rect()
+	button.visible = map_open and is_layer_visible("camps") and frame.grow(-8.).has_point(pin)
+	if not button.visible: return
+	if campaign_map and i >= destinations.size()-3 and i not in unlocked and i not in explored:
+		button.hide()
+		return
+	var x := pin.x + 11.
+	if x + button.size.x > frame.end.x or (destinations.size() >= 9 and i == 1):
+		x = pin.x - button.size.x - 11.
+	button.position = Vector2(clampf(x,frame.position.x,frame.end.x-button.size.x),clampf(pin.y-button.size.y*.5,frame.position.y,frame.end.y-button.size.y))
+	button.disabled = campaign_map and (not travel_available or i not in unlocked or (challenge_button.button_pressed and i not in challenges))
+	button.tooltip_text = "天亮后可前往" if not travel_available else (("曾到访 · 本次远征尚未点亮" if i in explored else "沿主路守成后点亮") if button.disabled else ("前往营火" if campaign_map else "标记路线"))
+	if campaign_map and travel_available and i in unlocked and challenge_button.button_pressed:
+		button.tooltip_text = "前往营火，按 Enter 挑战困难守夜" if i in challenges else "先在普通难度守住这座营火"
+	button.add_theme_color_override("font_disabled_color", Color("#c5c0b4") if i in explored else Color("#928e84"))
+
+func _choose_camp(i: int) -> void:
+	if not campaign_map:
+		set_destination(i)
+	elif i in unlocked and (not challenge_button.button_pressed or i in challenges):
+		travel_requested.emit(i,challenge_button.button_pressed)
+
+func _redraw_maps() -> void:
+	queue_redraw()
+	atlas_ink.queue_redraw()
+
+func _atlas_input(event: InputEvent) -> void:
+	var frame := atlas_rect()
+	if event is InputEventMouseButton:
+		var at: Vector2 = frame.position + event.position
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			zoom_at(at, pow(1.35 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1./1.35,maxf(0.15,event.factor)))
+		elif event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
+			if event.pressed:
+				dragging = true
+				drag_distance = 0.
+			else:
+				if dragging and drag_distance < 4. and event.button_index == MOUSE_BUTTON_LEFT and is_layer_visible("camps"):
+					for i in camp_ids.size():
+						if camp_buttons[i].visible and not camp_buttons[i].disabled and (at.distance_to(map_pin(i)) < 14. or camp_buttons[i].get_rect().has_point(at)):
+							_choose_camp(i)
+							break
+				dragging = false
+		atlas_ink.accept_event()
+	elif event is InputEventMouseMotion and dragging:
+		drag_distance += event.relative.length()
+		atlas_center -= event.relative / frame.size / atlas_zoom
+		_update_atlas_window()
+		atlas_ink.accept_event()
+
+func zoom_at(at: Vector2, factor: float) -> void:
+	var frame := atlas_rect()
+	var offset := (at-frame.get_center()) / frame.size
+	var fixed_uv := atlas_center + offset / atlas_zoom
+	atlas_zoom = clampf(atlas_zoom*factor,1.,8.)
+	atlas_center = fixed_uv - offset / atlas_zoom
+	_update_atlas_window()
+
+func _update_atlas_window() -> void:
+	var half := Vector2.ONE * .5 / atlas_zoom
+	atlas_center = atlas_center.clamp(half,Vector2.ONE-half)
+	atlas_style.set_shader_parameter("map_center",atlas_center)
+	atlas_style.set_shader_parameter("map_span",Vector2.ONE/atlas_zoom)
+	zoom_label.text = "%d%%" % roundi(atlas_zoom*100.)
+	last_size = Vector2.ZERO
+	update_position(feet,map_open,player_heading)
+	_redraw_maps()
 
 func toggle_filter(key: String) -> void:
+	key = _filter_group(key)
+	if not map_filters.has(key): return
 	map_filters[key] = not bool(map_filters.get(key, true))
 	_refresh_sidebar_buttons()
-	queue_redraw()
+	_redraw_maps()
 	filters_changed.emit()
 
 func set_all_filters(on: bool) -> void:
 	for k in map_filters.keys():
 		map_filters[k] = on
 	_refresh_sidebar_buttons()
-	queue_redraw()
+	_redraw_maps()
 	filters_changed.emit()
 
 func set_focus_filters() -> void:
 	for k in map_filters.keys():
 		map_filters[k] = k in ["tracked", "camps"]
 	_refresh_sidebar_buttons()
-	queue_redraw()
+	_redraw_maps()
 	filters_changed.emit()
 
+static func _filter_group(key: String) -> String:
+	match key:
+		"guide", "parts", "supplies": return "tracked"
+		"fixtures": return "camps"
+	return key
+
 func is_layer_visible(key: String) -> bool:
-	return bool(map_filters.get(key, true))
+	return bool(map_filters.get(_filter_group(key), true))
 
 static func tracked_style(kind: String) -> Dictionary:
 	match kind:
@@ -263,15 +484,15 @@ func set_map_texture(terrain: Texture2D) -> void:
 
 func set_tracked_materials(points: Array[Dictionary]) -> void:
 	tracked_materials = points
-	queue_redraw()
+	_redraw_maps()
 
 func set_giant_pois(items: Array[Dictionary]) -> void:
 	giant_pois = items
-	queue_redraw()
+	_redraw_maps()
 
 func set_living_pois(items: Array[Dictionary]) -> void:
 	living_pois = items
-	queue_redraw()
+	_redraw_maps()
 
 func build_network(starts: Array) -> void:
 	var routes := Layout.routes().duplicate()
@@ -404,6 +625,8 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 	map_open = overview
 	if view_changed:
 		atlas_backdrop.visible = map_open
+		atlas_ink.visible = map_open
+		dragging = false
 		for button in camp_buttons:
 			button.visible = map_open and is_layer_visible("camps")
 		bearing.visible = not map_open
@@ -437,30 +660,29 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 		else:
 			bearing.text = "%s  ·  %d 米" % [destinations[destination],ceili(distance)]
 	if lesson_target.is_finite():
-		bearing.text = lesson_title
+		bearing.text = "脚边" if feet.distance_to(lesson_target) < 2.5 else "前方 %d 米" % roundi(feet.distance_to(lesson_target))
 	if map_open:
 		var frame := atlas_rect()
 		atlas_face.position = frame.position
 		atlas_face.size = frame.size
+		atlas_ink.position = frame.position
+		atlas_ink.size = frame.size
 		close_button.position = Vector2(size.x-92.,13.)
 		if is_instance_valid(atlas_sidebar):
 			atlas_sidebar.position = Vector2(frame.end.x + 18.0, frame.position.y)
-			atlas_sidebar.size = Vector2(SIDEBAR_W, maxf(470.0, frame.size.y))
+			atlas_sidebar.size = Vector2(SIDEBAR_W, frame.size.y)
 		atlas_line.clear()
 		if lesson_target.is_finite(): atlas_line.append(project_atlas(here))
 		for point in itinerary:
 			atlas_line.append(project_atlas(point))
 		for i in camp_ids.size():
 			var button := camp_buttons[i]
-			var offset := Vector2(11,-button.size.y*.50)
-			if destinations.size()>=9 and i==1:
-				offset.x = -button.size.x-11.
-			button.position = map_pin(i) + offset
+			_position_button(i)
 			var camp_tint := Color("#a8d0c4") if destinations.size()>=9 and i>=destinations.size()-3 else CAMP
 			button.add_theme_color_override("font_color", GOLD if i == destination else camp_tint)
 	elif not approach_blocked:
 		pointer_angle = (camera.unproject_position(next_turn)-camera.unproject_position(here)).angle()
-	queue_redraw()
+	_redraw_maps()
 
 func crosses_deep_water(here: Vector3, entry: Vector3) -> bool:
 	var foot := Vector2(here.x,here.z)
@@ -502,25 +724,22 @@ func update_itinerary(here: Vector3) -> void:
 # Project a short series of boot marks onto the terrain, following the same route as the atlas.
 func draw_lesson_marks() -> void:
 	var start := feet
-	var distance := .65
-	var remaining := 16.
-	for end in itinerary:
-		var length := start.distance_to(end)
-		while distance < length and remaining > 0.:
-			var ground := start.lerp(end,distance/length)
-			ground.y = maxf(ground.y,Relief.height_at(Vector2(ground.x,ground.z))) + .05
-			if not camera.is_position_behind(ground):
-				var dot := camera.unproject_position(ground)
-				draw_circle(dot,3.7,INK,true,-1,true)
-				draw_circle(dot,2.25,GOLD,true,-1,true)
-			distance += .85
-			remaining -= .85
-		if remaining <= 0.: break
-		distance -= length
-		start = end
+	for stage in lesson_stops.size():
+		var finish := lesson_stops[stage]
+		var steps := clampi(ceili(start.distance_to(finish)/.85),1,200)
+		for j in steps:
+			var ground := start.lerp(finish,(j+.5)/steps)
+			if ground.distance_squared_to(feet) > 40.*40.: continue
+			ground.y = Relief.height_at(Vector2(ground.x,ground.z)) + .10
+			if camera.is_position_behind(ground): continue
+			var dot := camera.unproject_position(ground)
+			draw_circle(dot,3.2 if stage == 0 else 2.3,INK,true,-1,true)
+			draw_circle(dot,2.1 if stage == 0 else 1.35,GOLD if stage == 0 else Color("#cbbd9caa"),true,-1,true)
+		start = finish
 
 func map_pin(i: int) -> Vector2:
-	return project_atlas(network.get_point_position(camp_ids[i]))
+	var xz := Layout.pixels_to_world(camp_pixels[i])
+	return project_atlas(Vector3(xz.x,0.,xz.y))
 
 func atlas_rect() -> Rect2:
 	# Reserve clean space on the right for the outside legend/filter sidebar so it NEVER covers any map content!
@@ -535,149 +754,18 @@ func atlas_rect() -> Rect2:
 func project_atlas(world: Vector3) -> Vector2:
 	var uv := (Layout.world_to_pixels(Vector2(world.x,world.z))/Layout.MAP_SIZE).clamp(Vector2.ZERO,Vector2.ONE)
 	var frame := atlas_rect()
-	return frame.position + uv*frame.size
+	return frame.get_center() + (uv-atlas_center)*atlas_zoom*frame.size
 
 func _draw() -> void:
 	if not camera:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
-		draw_string(atlas_font,Vector2(142,33),"可在右侧面板自由勾选显示图标 · 点击营地名规划路线",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
+		draw_string(atlas_font,Vector2(142,33),"滚轮缩放地图 · 拖动平移 · 点击已点亮的营火前往" if campaign_map else "滚轮缩放地图 · 拖动平移 · 点击营地规划路线",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
-		for loop_poly: PackedVector3Array in loop_trails:
-			var pts := PackedVector2Array()
-			for k in loop_poly.size():
-				pts.append(project_atlas(loop_poly[k]))
-			if pts.size() > 1:
-				draw_polyline(pts, INK, 4.0, true)
-				draw_polyline(pts, Color("#66a6b8e6"), 2.0, true)
-		if atlas_line.size() > 1:
-			draw_polyline(atlas_line, INK,4.5,true)
-			draw_polyline(atlas_line, GOLD,2.,true)
-		if is_layer_visible("giants"):
-			for item: Dictionary in giant_pois:
-				if bool(item.get("visited", false)):
-					continue
-				var wp: Vector2 = item.get("world", Vector2.ZERO)
-				var gp := project_atlas(Vector3(wp.x, 0.0, wp.y))
-				var is_war: bool = str(item.get("cat", "war")) == "war"
-				var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
-				if is_war:
-					var tri := PackedVector2Array([gp + Vector2(0, -5.2), gp + Vector2(4.9, 3.8), gp + Vector2(-4.9, 3.8)])
-					draw_colored_polygon(tri, col)
-					tri.append(tri[0])
-					draw_polyline(tri, INK, 1.2, true)
-				else:
-					draw_circle(gp, 4.3, col, true, -1, true)
-					draw_arc(gp, 4.5, 0.0, TAU, 16, INK, 1.2, true)
-		for item: Dictionary in living_pois:
-			if bool(item.get("done", false)):
-				continue
-			var kind := str(item.get("kind", "creature"))
-			if kind == "npc" and not is_layer_visible("npc"):
-				continue
-			if kind == "npc_target" and not (is_layer_visible("npc") or is_layer_visible("tracked")):
-				continue
-			if kind == "creature" and not is_layer_visible("creatures"):
-				continue
-			if kind == "action" and not is_layer_visible("actions"):
-				continue
-			var wp: Vector2 = item.get("world", Vector2.ZERO)
-			var lp := project_atlas(Vector3(wp.x, 0.0, wp.y))
-			if kind == "npc":
-				draw_circle(lp, 5.4, Color("#f08eb6"), true, -1, true)
-				draw_arc(lp, 5.6, 0.0, TAU, 16, INK, 1.3, true)
-				draw_circle(lp, 2.1, Color("#fff2da"), true, -1, true)
-			elif kind == "npc_target":
-				var dia2 := PackedVector2Array([lp + Vector2(0, -6.2), lp + Vector2(6.2, 0), lp + Vector2(0, 6.2), lp + Vector2(-6.2, 0)])
-				draw_colored_polygon(dia2, Color("#ffe066"))
-				dia2.append(dia2[0])
-				draw_polyline(dia2, INK, 1.3, true)
-			elif kind == "creature":
-				draw_circle(lp, 3.1, Color("#6fe07c"), true, -1, true)
-				draw_arc(lp, 3.3, 0.0, TAU, 14, INK, 1.0, true)
-			else:
-				var sq := Rect2(lp - Vector2(2.8, 2.8), Vector2(5.6, 5.6))
-				draw_rect(sq, Color("#68d8f0"), true)
-				draw_rect(sq, INK, false, 1.0)
-		if lesson_target.is_finite(): draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
-		var occupied_rects: Array[Rect2] = []
-		if is_layer_visible("camps"):
-			for i in camp_ids.size():
-				var at := map_pin(i)
-				var is_boss := destinations.size() >= 9 and i in BOSS_CAMP_INDICES
-				var is_side := destinations.size() >= 9 and i >= destinations.size() - 3
-				var ring_col := GOLD if i == destination else (Color("#ffcf70") if is_boss else (Color("#9ad6c8") if is_side else CAMP))
-				if is_boss:
-					draw_circle(at, 13.0, Color("#ffb94a36"), true, -1, true)
-					draw_circle(at, 9.6, INK, true, -1, true)
-					draw_arc(at, 9.2, 0., TAU, 28, ring_col, 2.2, true)
-					draw_arc(at, 6.0, 0., TAU, 20, ring_col, 1.3, true)
-					draw_circle(at, 3.2, ring_col, true, -1, true)
-					for k in 4:
-						var dir := Vector2.from_angle(float(k) * PI * 0.5)
-						draw_line(at + dir * 9.5, at + dir * 13.2, ring_col, 1.5, true)
-				else:
-					draw_circle(at, 7.2, INK, true, -1, true)
-					draw_arc(at, 6.8, 0., TAU, 24, ring_col, 1.8, true)
-					draw_circle(at, 2.8 if i == destination else 2.2, ring_col, true, -1, true)
-				if i < camp_buttons.size() and camp_buttons[i].visible:
-					var b := camp_buttons[i]
-					occupied_rects.append(Rect2(b.position - Vector2(4, 2), b.size + Vector2(8, 4)))
-		if is_layer_visible("tracked"):
-			for item: Dictionary in tracked_materials:
-				var wp: Vector2 = item.get("world", Vector2.ZERO)
-				var mp := project_atlas(Vector3(wp.x, 0.0, wp.y))
-				var st := tracked_style(str(item.get("kind", "guide")))
-				draw_circle(mp, 10.5, st.halo, true, -1, true)
-				var dia := PackedVector2Array([mp + Vector2(0, -7.2), mp + Vector2(7.2, 0), mp + Vector2(0, 7.2), mp + Vector2(-7.2, 0)])
-				draw_colored_polygon(dia, st.color)
-				dia.append(dia[0])
-				draw_polyline(dia, INK, 1.5, true)
-				var short_g := str(st.short)
-				if not short_g.is_empty():
-					draw_string(atlas_font, mp + Vector2(-4.5, 3.2), short_g, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, INK)
-				var tag := str(item.get("label", ""))
-				if not tag.is_empty():
-					var tw := atlas_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
-					var th := 18.0
-					var cands := [
-						Vector2(mp.x + 10.0, mp.y - th * 0.5),
-						Vector2(mp.x - tw - 10.0, mp.y - th * 0.5),
-						Vector2(mp.x - tw * 0.5, mp.y + 10.0),
-						Vector2(mp.x - tw * 0.5, mp.y - th - 10.0)
-					]
-					var chosen := Vector2(INF, INF)
-					for pos: Vector2 in cands:
-						var r := Rect2(pos, Vector2(tw, th))
-						if not frame.encloses(r):
-							continue
-						var collides := false
-						for occ: Rect2 in occupied_rects:
-							if occ.intersects(r):
-								collides = true
-								break
-						if not collides:
-							chosen = pos
-							occupied_rects.append(r)
-							break
-					if is_finite(chosen.x):
-						draw_rect(Rect2(chosen - Vector2(2, 1), Vector2(tw, th)), Color("#0f1917cc"), true)
-						draw_string(atlas_font, chosen + Vector2(2, 13), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, st.text)
-		# Bold unmistakable Player Arrow + Halo + "你" badge on Full Atlas
-		var me := project_atlas(feet)
-		draw_circle(me, 14.0, Color("#fff3c244"), true, -1, true)
-		draw_arc(me, 12.5, 0.0, TAU, 28, Color("#ffe392"), 1.8, true)
-		var p_arrow := PackedVector2Array()
-		for pt: Vector2 in [Vector2(0, -10.5), Vector2(7.5, 7.0), Vector2(0, 3.2), Vector2(-7.5, 7.0)]:
-			p_arrow.append(me + pt.rotated(PI - player_heading))
-		draw_colored_polygon(p_arrow, Color("#ffffff"))
-		p_arrow.append(p_arrow[0])
-		draw_polyline(p_arrow, INK, 1.8, true)
-		draw_string(atlas_font, me + Vector2(-7, -15), "你", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffffff"))
 		return
-	if lesson_target.is_finite():
+	if lesson_target.is_finite() and is_layer_visible("guide"):
 		draw_lesson_marks()
 	var center := Vector2(35,75)
 	draw_circle(center,10.5,Color("#23312cd9"),true,-1,true)
@@ -693,3 +781,183 @@ func _draw() -> void:
 		for local: Vector2 in [Vector2(7.2,0),Vector2(-4.7,-4.1),Vector2(-2.4,0),Vector2(-4.7,4.1)]:
 			arrow.append(center + local.rotated(pointer_angle))
 		draw_colored_polygon(arrow,GOLD)
+
+func _draw_atlas() -> void:
+	if not map_open: return
+	var frame := atlas_rect()
+	atlas_ink.draw_set_transform(-frame.position)
+	for loop_poly: PackedVector3Array in loop_trails:
+		var pts := PackedVector2Array()
+		for k in loop_poly.size():
+			pts.append(project_atlas(loop_poly[k]))
+		if pts.size() > 1:
+			atlas_ink.draw_polyline(pts, INK, 4.0, true)
+			atlas_ink.draw_polyline(pts, Color("#66a6b8e6") if point_unlocked(Vector2(loop_poly[0].x,loop_poly[0].z)) else Color("#a6a69c88"), 2.0, true)
+	if atlas_line.size() > 1 and not lesson_target.is_finite():
+		atlas_ink.draw_polyline(atlas_line, INK,4.5,true)
+		atlas_ink.draw_polyline(atlas_line, GOLD,2.,true)
+	if is_layer_visible("giants"):
+		for item: Dictionary in giant_pois:
+			if bool(item.get("visited", false)):
+				continue
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			if not point_unlocked(wp): continue
+			var gp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			var is_war: bool = str(item.get("cat", "war")) == "war"
+			var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
+			if is_war:
+				var tri := PackedVector2Array([gp + Vector2(0, -5.2), gp + Vector2(4.9, 3.8), gp + Vector2(-4.9, 3.8)])
+				atlas_ink.draw_colored_polygon(tri, col)
+				tri.append(tri[0])
+				atlas_ink.draw_polyline(tri, INK, 1.2, true)
+			else:
+				atlas_ink.draw_circle(gp, 4.3, col, true, -1, true)
+				atlas_ink.draw_arc(gp, 4.5, 0.0, TAU, 16, INK, 1.2, true)
+	for item: Dictionary in living_pois:
+		if bool(item.get("done", false)):
+			continue
+		var kind := str(item.get("kind", "creature"))
+		if kind == "npc" and not is_layer_visible("npc"):
+			continue
+		if kind == "npc_target" and not (is_layer_visible("npc") or is_layer_visible("tracked")):
+			continue
+		if kind == "creature" and not is_layer_visible("creatures"):
+			continue
+		if kind == "action" and not is_layer_visible("actions"):
+			continue
+		var wp: Vector2 = item.get("world", Vector2.ZERO)
+		if not point_unlocked(wp): continue
+		var lp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+		if kind == "npc":
+			atlas_ink.draw_circle(lp, 5.4, Color("#f08eb6"), true, -1, true)
+			atlas_ink.draw_arc(lp, 5.6, 0.0, TAU, 16, INK, 1.3, true)
+			atlas_ink.draw_circle(lp, 2.1, Color("#fff2da"), true, -1, true)
+		elif kind == "npc_target":
+			var dia2 := PackedVector2Array([lp + Vector2(0, -6.2), lp + Vector2(6.2, 0), lp + Vector2(0, 6.2), lp + Vector2(-6.2, 0)])
+			atlas_ink.draw_colored_polygon(dia2, Color("#ffe066"))
+			dia2.append(dia2[0])
+			atlas_ink.draw_polyline(dia2, INK, 1.3, true)
+		elif kind == "creature":
+			atlas_ink.draw_circle(lp, 3.1, Color("#6fe07c"), true, -1, true)
+			atlas_ink.draw_arc(lp, 3.3, 0.0, TAU, 14, INK, 1.0, true)
+		else:
+			var sq := Rect2(lp - Vector2(2.8, 2.8), Vector2(5.6, 5.6))
+			atlas_ink.draw_rect(sq, Color("#68d8f0"), true)
+			atlas_ink.draw_rect(sq, INK, false, 1.0)
+	if lesson_target.is_finite() and is_layer_visible("guide"): atlas_ink.draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
+	if is_layer_visible("guide"):
+		draw_lesson_map(atlas_ink,project_atlas)
+	if atlas_zoom >= 1.6:
+		for item: Dictionary in local_markers:
+			if not is_layer_visible(item.layer): continue
+			var p: Vector2 = item.world
+			var at := project_atlas(Vector3(p.x,0.,p.y))
+			draw_local_marker(atlas_ink,at,item.layer)
+	var occupied_rects: Array[Rect2] = []
+	if is_layer_visible("camps"):
+		for i in camp_ids.size():
+			if not camp_buttons[i].visible: continue
+			var at := map_pin(i)
+			var is_boss := destinations.size() >= 9 and i in BOSS_CAMP_INDICES
+			var is_side := destinations.size() >= 9 and i >= destinations.size() - 3
+			var ring_col := GOLD if i == destination else (Color("#ffcf70") if is_boss else (Color("#9ad6c8") if is_side else CAMP))
+			if campaign_map and i not in unlocked: ring_col = Color("#9e9a90")
+			if is_boss:
+				atlas_ink.draw_circle(at, 13.0, Color("#ffb94a36"), true, -1, true)
+				atlas_ink.draw_circle(at, 9.6, INK, true, -1, true)
+				atlas_ink.draw_arc(at, 9.2, 0., TAU, 28, ring_col, 2.2, true)
+				atlas_ink.draw_arc(at, 6.0, 0., TAU, 20, ring_col, 1.3, true)
+				atlas_ink.draw_circle(at, 3.2, ring_col, true, -1, true)
+				for k in 4:
+					var dir := Vector2.from_angle(float(k) * PI * 0.5)
+					atlas_ink.draw_line(at + dir * 9.5, at + dir * 13.2, ring_col, 1.5, true)
+			else:
+				atlas_ink.draw_circle(at, 7.2, INK, true, -1, true)
+				atlas_ink.draw_arc(at, 6.8, 0., TAU, 24, ring_col, 1.8, true)
+				atlas_ink.draw_circle(at, 2.8 if i == destination else 2.2, ring_col, true, -1, true)
+			if i < camp_buttons.size() and camp_buttons[i].visible:
+				var b := camp_buttons[i]
+				occupied_rects.append(Rect2(b.position - Vector2(4, 2), b.size + Vector2(8, 4)))
+	if is_layer_visible("tracked") or is_layer_visible("guide"):
+		for item: Dictionary in tracked_materials:
+			var wp: Vector2 = item.get("world", Vector2.ZERO)
+			if not marker_visible(item): continue
+			var mp := project_atlas(Vector3(wp.x, 0.0, wp.y))
+			var st := tracked_style(str(item.get("kind", "guide")))
+			atlas_ink.draw_circle(mp, 10.5, st.halo, true, -1, true)
+			var dia := PackedVector2Array([mp + Vector2(0, -7.2), mp + Vector2(7.2, 0), mp + Vector2(0, 7.2), mp + Vector2(-7.2, 0)])
+			atlas_ink.draw_colored_polygon(dia, st.color)
+			dia.append(dia[0])
+			atlas_ink.draw_polyline(dia, INK, 1.5, true)
+			var short_g := str(st.short)
+			if not short_g.is_empty():
+				atlas_ink.draw_string(atlas_font, mp + Vector2(-4.5, 3.2), short_g, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, INK)
+			var tag := str(item.get("label", ""))
+			if not tag.is_empty():
+				var tw := atlas_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
+				var th := 18.0
+				var cands := [
+					Vector2(mp.x + 10.0, mp.y - th * 0.5),
+					Vector2(mp.x - tw - 10.0, mp.y - th * 0.5),
+					Vector2(mp.x - tw * 0.5, mp.y + 10.0),
+					Vector2(mp.x - tw * 0.5, mp.y - th - 10.0)
+				]
+				var chosen := Vector2(INF, INF)
+				for pos: Vector2 in cands:
+					var r := Rect2(pos, Vector2(tw, th))
+					if not frame.encloses(r):
+						continue
+					var collides := false
+					for occ: Rect2 in occupied_rects:
+						if occ.intersects(r):
+							collides = true
+							break
+					if not collides:
+						chosen = pos
+						occupied_rects.append(r)
+						break
+				if is_finite(chosen.x):
+					atlas_ink.draw_rect(Rect2(chosen - Vector2(2, 1), Vector2(tw, th)), Color("#0f1917cc"), true)
+					atlas_ink.draw_string(atlas_font, chosen + Vector2(2, 13), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, st.text)
+	# Bold unmistakable Player Arrow + Halo + "你" badge on Full Atlas
+	var me := project_atlas(feet)
+	atlas_ink.draw_circle(me, 14.0, Color("#fff3c244"), true, -1, true)
+	atlas_ink.draw_arc(me, 12.5, 0.0, TAU, 28, Color("#ffe392"), 1.8, true)
+	var p_arrow := PackedVector2Array()
+	for pt: Vector2 in [Vector2(0, -10.5), Vector2(7.5, 7.0), Vector2(0, 3.2), Vector2(-7.5, 7.0)]:
+		p_arrow.append(me + pt.rotated(PI - player_heading))
+	atlas_ink.draw_colored_polygon(p_arrow, Color("#ffffff"))
+	p_arrow.append(p_arrow[0])
+	atlas_ink.draw_polyline(p_arrow, INK, 1.8, true)
+	atlas_ink.draw_string(atlas_font, me + Vector2(-7, -15), "你", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffffff"))
+
+
+func marker_visible(item: Dictionary) -> bool:
+	return is_layer_visible("guide" if item.kind == "guide" else "tracked") and point_unlocked(item.world)
+
+static func draw_local_marker(canvas: Control, at: Vector2, layer: String) -> void:
+	var col := GOLD if layer == "fixtures" else Color("#fff6e2")
+	canvas.draw_circle(at,4.5,INK,true,-1,true)
+	if layer == "supplies":
+		canvas.draw_circle(at,2.6,col,true,-1,true)
+	else:
+		var diamond := PackedVector2Array([at+Vector2.UP*4.,at+Vector2.RIGHT*4.,at+Vector2.DOWN*4.,at+Vector2.LEFT*4.,at+Vector2.UP*4.])
+		if layer == "fixtures": canvas.draw_colored_polygon(diamond.slice(0,4),col)
+		else: canvas.draw_polyline(diamond,col,1.5,true)
+
+func draw_lesson_map(canvas: Control, project: Callable, circle_center := Vector2.INF, radius := 0.) -> void:
+	if lesson_stops.is_empty(): return
+	var start := feet
+	for stage in lesson_stops.size():
+		var finish := lesson_stops[stage]
+		var a: Vector2 = project.call(start)
+		var b: Vector2 = project.call(finish)
+		var count := maxi(1,ceili(a.distance_to(b)/7.))
+		var ink := Color("#ffdc94") if stage == 0 else Color("#e0d4ae95")
+		for j in count:
+			var x := a.lerp(b,float(j)/count)
+			var y := a.lerp(b,(j+.50)/count)
+			if circle_center.is_finite() and (x.distance_to(circle_center)>radius or y.distance_to(circle_center)>radius): continue
+			canvas.draw_line(x,y,INK,3.3 if stage == 0 else 2.2,true)
+			canvas.draw_line(x,y,ink,2.0 if stage == 0 else 1.2,true)
+		start = finish

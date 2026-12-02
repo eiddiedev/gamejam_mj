@@ -111,6 +111,8 @@ func _detour(walker: CharacterBody3D, feet: Vector2) -> void:
 
 func stop(walker: CharacterBody3D) -> void:
 	walker.travel = Vector2.ZERO
+	walker.velocity.x = 0.
+	walker.velocity.z = 0.
 	walker.input_enabled = previous_input
 	walker.speed_multiplier = 1.
 	walker.allow_sprint = true

@@ -8,6 +8,7 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
+const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const TRIPO_DIR := "res://assets/maps/valley/giants/"
 const CONTACTS: MeshLibrary = preload("res://assets/maps/valley/giants/RelicContacts.tres")
 const LABEL_FONT: Font = preload("res://heading.tres")
@@ -15,56 +16,56 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 # 16 Western dark-fantasy Giant Relic POIs distributed along main road shoulders & 2nd-tier trails.
 const GIANT_POIS := [
 	# --- BIOME 0: 陨王遗谷（南河谷林地） ---
-	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"断剑北侧焦油巨瓮·上篇","pixel":Vector2(390,775),"yaw":0.35,"embers":8,"bone":3,
-	 "action":"Space / C 跳上最高瓮顶 · 按 E 开启遗匣（+8 余烬 / +3 骨材）",
+	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(390,775),"yaw":0.35,"embers":8,"bone":3,
+	 "action":"登上罐顶，按 E 打开补给匣",
 	 "lore":"追随百米陨王南迁的十五米巨裔工兵曾背负这些铁箍油瓮攻城，守军斩断吊索将其截留，如今反成南谷巡夜跳台。"},
-	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"南谷巨裔行军铁釜·上篇","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,
-	 "action":"开提灯(F)贴近釜底 1.5 秒复燃熬汤（回满血油 · 下夜每秒回血 1.5）",
+	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,
+	 "action":"举灯，长按 E 生火熬汤",
 	 "lore":"十五米巨裔部族的随军铁釜，釜底粘着焦黑麦壳与细鱼骨——他们带着老幼翻越冰岭抵达南谷时，早已断粮数日。"},
-	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"猎场东野倾覆鸢盾·上篇","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
-	 "action":"左键挥剑连劈 2 下撬下青铜铆钉（+6 骨材 · 下座围栏耐久 +25%）",
+	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
+	 "action":"按 E 撬取铆钉，加固下一座围栏",
 	 "lore":"巨裔重步兵护卫百米陨王时遗落的铁铆鸢盾，正面满是石堡重弩凿痕，撬下青铜铆钉仍可加固我们的围栏。"},
-	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"窑坡巨裔蜡封酒桶·上篇","pixel":Vector2(296,632),"yaw":0.82,"embers":10,"bone":0,
-	 "action":"左键挥剑斩破红蜡封口淬剑（+10 余烬 · 下夜前 35 秒剑锋灼烧 +25% 伤）",
+	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(296,632),"yaw":0.82,"embers":10,"bone":0,
+	 "action":"按 E 启封酒桶，备下淬剑烈酒",
 	 "lore":"巨裔随军木匠箍制的橡木烈酒桶，封蜡烙着古巨文军印；烈酒浇上剑锋，入夜仍能燃起炽烈战火。"},
 	# --- BIOME 1: 蚀沙古台（风口石堡） ---
-	{"id":"sand_millstone","kind":"millstone","cat":"life","title":"沙道巨裔石磨盘·上篇","pixel":Vector2(376,568),"yaw":0.22,"embers":0,"bone":0,
-	 "action":"左键挥剑在磨盘连砺 3 次取火石粉（本轮剑伤永久 +12% · 灯油回满）",
+	{"id":"sand_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(376,568),"yaw":0.22,"embers":0,"bone":0,
+	 "action":"按 E 磨剑，增强本次远征的剑击",
 	 "lore":"巨裔迁徙车队遗落的粗砂石磨，磨盘边缘留着河城孩童战后画下的粉笔跳格——昔日战具曾伴随两代凡人安居。"},
-	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"风口西坡巨裔战号·上篇","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
-	 "action":"开提灯(F)炙热号腔 1.5 秒吹响低鸣（标出周边补给 · 下夜敌速 -25%）",
+	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
+	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"十五米号角手在沙暴中遗落的青铜曲号；举灯炙热号腔吹响低鸣，仍能震慑踏夜而来的流亡残兵。"},
-	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"风口东丘先锋铁盔·上篇","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
-	 "action":"E  探入盔檐搜寻旧阵笔记（+12 传承经验 · 预告下夜主攻方向）",
+	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
+	 "action":"按 E 搜寻斥候留下的笔记",
 	 "lore":"半埋沙丘的巨裔先锋铁盔，眉庇被守城巨石砸裂；探入盔内仍能拾得旧日战阵留下的守夜历练。"},
-	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"河谷中滩焦油巨瓮阵·下篇","pixel":Vector2(586,522),"yaw":0.44,"embers":12,"bone":6,
-	 "action":"Space / C 跳上最高瓮顶 · 按 E 开启遗匣（+12 余烬 / +6 骨材）",
+	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(586,522),"yaw":0.44,"embers":12,"bone":6,
+	 "action":"登上罐顶，按 E 打开补给匣",
 	 "lore":"巨裔撤往中滩时遗弃的备用油瓮，瓮壁暗格封着干燥火绒；登顶可纵览两岸铸铁灯柱与河湾暗路。"},
 	# --- BIOME 2: 枯木环堡（运河内城） ---
-	{"id":"mill_oar","kind":"oar","cat":"life","title":"水磨岸边巨裔断桨·上篇","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
-	 "action":"左键挥剑连劈 2 下斩取防水柏木（获 1 捆干柴 · 营火按 Q 免费添柴补油）",
+	{"id":"mill_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
+	 "action":"按 E 拆下桨木，留作营火柴薪",
 	 "lore":"巨裔渡河长船折断的浸油柏木巨桨；运河木匠曾锯下桨叶修补水门闸板，劈下的干木至今仍是最耐烧的营火柴薪。"},
-	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"东滩巨裔行军铁釜·下篇","pixel":Vector2(952,578),"yaw":-0.25,"embers":4,"bone":0,
-	 "action":"开提灯(F)贴近釜底 1.5 秒复燃熬汤（回满血油 · 下夜每秒回血 1.5）",
+	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(952,578),"yaw":-0.25,"embers":4,"bone":0,
+	 "action":"举灯，长按 E 生火熬汤",
 	 "lore":"铁釜耳环留着城防重链勒痕；当年河城守军击退巨裔后并未熔毁它，而是借这口巨釜替战后灾民熬过三个寒冬。"},
-	{"id":"keep_shield","kind":"shield","cat":"war","title":"水门外环倾覆鸢盾·下篇","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":10,
-	 "action":"左键挥剑连劈 2 下撬下青铜铆钉（+10 骨材 · 下座围栏耐久 +25%）",
+	{"id":"keep_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":10,
+	 "action":"按 E 撬取铆钉，加固下一座围栏",
 	 "lore":"盾背内侧刻着北境连年冻灾的记事刻痕——原来驱使巨裔举盾南下的并非贪婪，而是整片冰原熄灭后的求生本能。"},
-	{"id":"keep_oar","kind":"oar","cat":"life","title":"水门北湾渡津巨桨·下篇","pixel":Vector2(1158,492),"yaw":0.52,"embers":0,"bone":0,
-	 "action":"左键挥剑连劈 2 下斩取防水柏木（获 1 捆干柴 · 营火按 Q 免费添柴补油）",
+	{"id":"keep_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(1158,492),"yaw":0.52,"embers":0,"bone":0,
+	 "action":"按 E 拆下桨木，留作营火柴薪",
 	 "lore":"这支巨桨被历代守夜人斜搭在护城河泥湾充当便桥——昔日渡河攻城的船桨，终成今日守护万家灯火的津梁。"},
 	# --- BIOME 3: 黑曜长墙（极北终局） ---
-	{"id":"north_horn","kind":"war_horn","cat":"war","title":"北坡冰原收兵长号·下篇","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
-	 "action":"开提灯(F)炙热号腔 1.5 秒吹响低鸣（标出周边补给 · 下夜敌速 -25%）",
+	{"id":"north_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
+	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"号身上的铭文记载着三百年前迷雾之夜的真相——原初陨王倒下前吹响此号，只为呼唤走散的巨裔子民撤回北山。"},
-	{"id":"north_millstone","kind":"millstone","cat":"life","title":"冰坂守夜磨剑石·下篇","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
-	 "action":"左键挥剑在磨盘连砺 3 次取火石粉（本轮剑伤永久 +12% · 灯油回满）",
+	{"id":"north_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
+	 "action":"按 E 磨剑，增强本次远征的剑击",
 	 "lore":"父亲北上查探长墙途中曾借这面巨裔石磨砥砺长剑，石沿刻着他常念的守夜箴言：「HOLD UNTIL DAWN」。"},
-	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"北墙南麓思乡酒桶·下篇","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,
-	 "action":"左键挥剑斩破红蜡封口淬剑（+16 余烬 · 下夜前 35 秒剑锋灼烧 +25% 伤）",
+	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,
+	 "action":"按 E 启封酒桶，备下淬剑烈酒",
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},
-	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"雪岭统领封存铁盔·下篇","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
-	 "action":"E  探入盔檐搜寻旧阵笔记（+16 传承经验 · 预告下夜主攻方向）",
+	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
+	 "action":"按 E 搜寻斥候留下的笔记",
 	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"}
 ]
 
@@ -237,7 +238,7 @@ func _build_poi(spec: Dictionary) -> void:
 		"shield":
 			interact_pos = _spawn_giant_shield(group, center, yaw)
 			reach = 4.8
-			verb = "slash"
+			verb = "salvage"
 			hits_need = 2
 		"war_horn":
 			interact_pos = _spawn_giant_war_horn(group, center, yaw)
@@ -254,17 +255,17 @@ func _build_poi(spec: Dictionary) -> void:
 		"wine_jar":
 			interact_pos = _spawn_giant_wine_jar(group, center, yaw)
 			reach = 4.8
-			verb = "slash"
+			verb = "salvage"
 			hits_need = 1
 		"oar":
 			interact_pos = _spawn_giant_oar(group, center, yaw)
 			reach = 5.4
-			verb = "slash"
+			verb = "salvage"
 			hits_need = 2
 		"millstone":
 			interact_pos = _spawn_giant_millstone(group, center, yaw)
 			reach = 4.8
-			verb = "slash"
+			verb = "salvage"
 			hits_need = 3
 
 	# Glowing interactive shrine/marker crystal + ground beacon ring + floating nameplate
@@ -274,61 +275,64 @@ func _build_poi(spec: Dictionary) -> void:
 	group.add_child(marker)
 
 	var is_war: bool = spec.cat == "war"
-	var gem := MeshInstance3D.new()
-	var g_mesh := BoxMesh.new()
-	g_mesh.size = Vector3(0.54, 0.36, 0.42) if spec.kind == "oil_jar" else Vector3(0.34, 0.54, 0.34)
-	gem.mesh = g_mesh
-	gem.material_override = _mat_war_glow if is_war else _mat_life_glow
-	gem.position.y = 0.34
-	if spec.kind != "oil_jar":
-		gem.rotation = Vector3(0.35, yaw, 0.35)
-	marker.add_child(gem)
+	if spec.kind != "cauldron":
+		var gem := MeshInstance3D.new()
+		var g_mesh := BoxMesh.new()
+		g_mesh.size = Vector3(0.54, 0.36, 0.42) if spec.kind == "oil_jar" else Vector3(0.34, 0.54, 0.34)
+		gem.mesh = g_mesh
+		gem.material_override = _mat_war_glow if is_war else _mat_life_glow
+		gem.position.y = 0.34
+		if spec.kind != "oil_jar":
+			gem.rotation = Vector3(0.35, yaw, 0.35)
+		marker.add_child(gem)
 
-	var ring := MeshInstance3D.new()
-	var t_mesh := TorusMesh.new()
-	t_mesh.inner_radius = 2.00 if spec.kind != "oil_jar" else 0.72
-	t_mesh.outer_radius = 2.22 if spec.kind != "oil_jar" else 0.86
-	t_mesh.rings = 24
-	t_mesh.ring_segments = 8
-	ring.mesh = t_mesh
-	ring.material_override = _mat_war_glow if is_war else _mat_life_glow
-	var ground_y := Relief.height_at(Vector2(interact_pos.x, interact_pos.z))
-	ring.position.y = (0.04 if spec.kind == "oil_jar" else (ground_y + 0.14 - interact_pos.y))
-	marker.add_child(ring)
+		var ring := MeshInstance3D.new()
+		var t_mesh := TorusMesh.new()
+		t_mesh.inner_radius = 2.00 if spec.kind != "oil_jar" else 0.72
+		t_mesh.outer_radius = 2.22 if spec.kind != "oil_jar" else 0.86
+		t_mesh.rings = 24
+		t_mesh.ring_segments = 8
+		ring.mesh = t_mesh
+		ring.material_override = _mat_war_glow if is_war else _mat_life_glow
+		var ground_y := Relief.height_at(Vector2(interact_pos.x, interact_pos.z))
+		ring.position.y = (0.04 if spec.kind == "oil_jar" else (ground_y + 0.14 - interact_pos.y))
+		marker.add_child(ring)
 
-	# Tier-B Giant Relic secondary outer aura ring + subtle skyward shimmer pillar
-	if spec.kind != "oil_jar":
-		var outer_r := MeshInstance3D.new()
-		var tm2 := TorusMesh.new()
-		tm2.inner_radius = 2.52
-		tm2.outer_radius = 2.62
-		tm2.rings = 28
-		tm2.ring_segments = 8
-		outer_r.mesh = tm2
-		outer_r.material_override = _mat_war_glow if is_war else _mat_life_glow
-		outer_r.position.y = ground_y + 0.09 - interact_pos.y
-		marker.add_child(outer_r)
-	var beam := MeshInstance3D.new()
-	var b_cyl := CylinderMesh.new()
-	b_cyl.top_radius = 0.08
-	b_cyl.bottom_radius = 0.42
-	b_cyl.height = 5.6
-	b_cyl.radial_segments = 10
-	beam.mesh = b_cyl
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.albedo_color = Color("#ffca7424") if is_war else Color("#80e6cf22")
-	beam_mat.emission_enabled = true
-	beam_mat.emission = Color("#ffca74") if is_war else Color("#80e6cf")
-	beam_mat.emission_energy_multiplier = 1.15
-	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	beam.material_override = beam_mat
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.position.y = 2.85
-	marker.add_child(beam)
+		# Tier-B Giant Relic secondary outer aura ring + subtle skyward shimmer pillar
+		if spec.kind != "oil_jar":
+			var outer_r := MeshInstance3D.new()
+			var tm2 := TorusMesh.new()
+			tm2.inner_radius = 2.52
+			tm2.outer_radius = 2.62
+			tm2.rings = 28
+			tm2.ring_segments = 8
+			outer_r.mesh = tm2
+			outer_r.material_override = _mat_war_glow if is_war else _mat_life_glow
+			outer_r.position.y = ground_y + 0.09 - interact_pos.y
+			marker.add_child(outer_r)
+		var beam := MeshInstance3D.new()
+		var b_cyl := CylinderMesh.new()
+		b_cyl.top_radius = 0.08
+		b_cyl.bottom_radius = 0.42
+		b_cyl.height = 5.6
+		b_cyl.radial_segments = 10
+		beam.mesh = b_cyl
+		var beam_mat := StandardMaterial3D.new()
+		beam_mat.albedo_color = Color("#ffca7424") if is_war else Color("#80e6cf22")
+		beam_mat.emission_enabled = true
+		beam_mat.emission = Color("#ffca74") if is_war else Color("#80e6cf")
+		beam_mat.emission_energy_multiplier = 1.15
+		beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		beam.material_override = beam_mat
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.position.y = 2.85
+		marker.add_child(beam)
 
-	var verb_tag := "【左键挥剑】" if verb == "slash" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【按 E 探查】"))
+	var verb_tag := "【E  采集】" if verb == "salvage" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【按 E 探查】"))
+	if spec.kind == "cauldron":
+		verb_tag = "举灯，长按 E 生火"
 	var badge := Label3D.new()
 	badge.font = LABEL_FONT
 	badge.text = str(spec.title).split("·")[0] + "\n" + verb_tag
@@ -336,19 +340,22 @@ func _build_poi(spec: Dictionary) -> void:
 	badge.pixel_size = 0.0085
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	badge.no_depth_test = true
-	badge.visibility_range_end = 0.0
+	badge.visibility_range_end = 9.0 if spec.kind == "cauldron" else 21.0
 	badge.modulate = Color("#ffe5a6") if is_war else Color("#aaf2df")
+	if spec.kind == "cauldron":
+		badge.modulate = Color("#e3d4ba")
 	badge.outline_modulate = Color("#131c1a")
 	badge.outline_size = 10
 	badge.position.y = 2.35
 	marker.add_child(badge)
 
-	var light := OmniLight3D.new()
-	light.light_color = Color("#ffca74") if is_war else Color("#80e6cf")
-	light.light_energy = 1.65
-	light.omni_range = 6.8
-	light.position.y = 1.15
-	marker.add_child(light)
+	if spec.kind != "cauldron":
+		var light := OmniLight3D.new()
+		light.light_color = Color("#ffca74") if is_war else Color("#80e6cf")
+		light.light_energy = 1.65
+		light.omni_range = 6.8
+		light.position.y = 1.15
+		marker.add_child(light)
 
 	var exact_xz := Vector2(interact_pos.x, interact_pos.z)
 	var record := {
@@ -572,7 +579,7 @@ func _spawn_giant_cauldron(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 		for side in [-1.0, 1.0]:
 			_add_box(body, Vector3(0.32, 0.55, 0.38), Vector3(side * 1.68, 1.78, 0.0), Vector3.ZERO, _mat_bronze)
 		# Warm ember bed underneath cauldron
-		_add_cyl(body, 0.72, 0.85, 0.18, Vector3(0.0, 0.14, 0.0), _mat_oil_glow)
+		_add_cyl(body, 0.72, 0.85, 0.18, Vector3(0.0, 0.14, 0.0), _mat_wood)
 	return Vector3(xz.x, ground_y + 1.85, xz.y)
 
 func _spawn_giant_wine_jar(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
@@ -707,13 +714,16 @@ func near_climb_hint(world_pos: Vector3, max_dist := 6.8) -> Dictionary:
 			return item
 	return {}
 
-func consume_poi(index: int) -> Dictionary:
+func consume_poi(index: int, _animate := true) -> Dictionary:
 	if index < 0 or index >= pois.size() or pois[index].collected:
 		return {}
 	pois[index].collected = true
 	var node: Node3D = pois[index].marker
 	if is_instance_valid(node):
 		node.hide()
+	if pois[index].kind == "cauldron":
+		var ground: Vector2 = pois[index].world_xz
+		pois[index]["stove"] = Fire.soup(self,Vector3(ground.x,Relief.height_at(ground),ground.y))
 	return pois[index]
 
 func nearest_stash(world_pos: Vector3, max_dist := 2.65) -> int:
@@ -738,7 +748,7 @@ func nearest_cracked_jar(world_pos: Vector3, max_dist := 4.4) -> int:
 			best = i
 	return best
 
-func detonate_jar(index: int) -> Dictionary:
+func detonate_jar(index: int, animate := true) -> Dictionary:
 	if index < 0 or index >= cracked_jars.size() or cracked_jars[index].detonated:
 		return {}
 	cracked_jars[index].detonated = true
@@ -747,6 +757,8 @@ func detonate_jar(index: int) -> Dictionary:
 		node.hide()
 		for body in node.find_children("*", "CollisionShape3D", true, false):
 			(body as CollisionShape3D).set_deferred("disabled", true)
+	if animate:
+		Fire.blast(self,cracked_jars[index].position)
 	return cracked_jars[index]
 
 func reset_cracked_jars() -> void:
@@ -760,6 +772,10 @@ func reset_cracked_jars() -> void:
 
 func reset_all_pois() -> void:
 	for item in pois:
+		if is_instance_valid(item.get("stove")):
+			item.stove.hide()
+			item.stove.queue_free()
+			item.erase("stove")
 		item.collected = false
 		item.hits = 0
 		item.heat = 0.0

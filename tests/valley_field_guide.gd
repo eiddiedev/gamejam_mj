@@ -38,6 +38,70 @@ func click(button: Control) -> void:
 		e.pressed = down
 		root.push_input(e,true)
 
+func mouse_button(at: Vector2, button: MouseButton, pressed: bool) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	root.push_input(move,true)
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.button_index = button
+	event.pressed = pressed
+	root.push_input(event,true)
+
+func check_map_input() -> void:
+	var mini = world.minimap
+	var wheel_at: Vector2 = mini.get_global_transform_with_canvas() * mini.MID
+	var camera_zoom: float = world.target_zoom
+	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,true)
+	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,false)
+	check(mini.view_meters < mini.VIEW_METERS and is_equal_approx(world.target_zoom,camera_zoom),"Minimap wheel changes only its own view")
+	world.set_atlas_open(true)
+	var trail = world.trail_guide
+	var center: Vector2 = trail.get_global_transform_with_canvas()*trail.atlas_rect().get_center()
+	mouse_button(center,MOUSE_BUTTON_WHEEL_UP,true)
+	mouse_button(center,MOUSE_BUTTON_WHEEL_UP,false)
+	check(trail.atlas_zoom > 1. and is_equal_approx(world.target_zoom,camera_zoom),"Atlas wheel magnifies the atlas")
+	mouse_button(center,MOUSE_BUTTON_MIDDLE,true)
+	var old: Vector2 = trail.atlas_center
+	var move := InputEventMouseMotion.new()
+	move.position = center + Vector2(40.,25.)
+	move.relative = Vector2(40.,25.)
+	move.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	root.push_input(move,true)
+	mouse_button(move.position,MOUSE_BUTTON_MIDDLE,false)
+	check(trail.atlas_center.distance_to(old) > .001,"Dragging pans the zoomed atlas")
+	trail.zoom_at(trail.atlas_rect().get_center(),.01)
+	click(trail.camp_buttons[1])
+	check(world.in_overview and c.active==0,"Clicking a locked destination cannot travel")
+	click(trail.camp_buttons[0])
+	check(not world.in_overview and c.current.field_point(world.walker.global_position).length() < .1 and not c.current.night,"A real click on an unlocked node arrives at its fire in daylight")
+
+func check_bulletins() -> void:
+	c.notice_left=0.
+	c.notice_queue.clear()
+	c.announce("拾取  骨材 +2")
+	c.notice("西路敌潮","举灯守住入口。","wave",2,"wave")
+	c.announce("拾取  余烬 +1")
+	c.announce("拾取  余烬 +2")
+	check(c.chronicle.headline.text=="西路敌潮" and c.notice_queue.size()==1,"A pickup cannot displace the wave warning; repeated pickups merge")
+	c.announce("危急警钟 · 回营添火")
+	check(c.chronicle.headline.text=="危急警钟" and c.notice_queue.front().title=="西路敌潮","An urgent fire warning interrupts and preserves the tactical instruction")
+	c.notice_queue.clear()
+	c.notice_left=0.
+	c.notice("营地汤锅","需要举灯。","",1,"pot")
+	var short_read: float = c.notice_left
+	c.notice_left = .1
+	var description := "锅底已经生火，汤冒起了热气。生命和灯油已经回满，下一夜守在河谷时还会缓慢恢复生命。"
+	c.notice("营地汤锅",description,"",1,"pot")
+	check(short_read >= 6. and c.notice_left > short_read,"Changed interaction text receives a fresh reading time based on its length")
+	c.notice_left = 1.
+	c.notice("营地汤锅",description,"",1,"pot")
+	check(c.notice_left == 1.,"Repeated identical text does not block the bulletin queue")
+	c.announce("危急警钟 · 回营添火")
+	check(c.notice_queue.size() == 1 and c.notice_queue.front().body == description,"Interrupted interaction text returns after an urgent warning")
+	c.notice_queue.clear()
+	c.notice_left=0.
+
 func load_world() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
@@ -57,6 +121,60 @@ func check_layout(card) -> void:
 		for caption: Label in card.text_scroll.find_children("*","Label",true,false):
 			check(caption.size.x <= card.text_scroll.size.x+1.,"Text stays in reading column at %d px"%view.x)
 
+func check_boss_plates() -> void:
+	c.bestiary_seen_only = false
+	c._open_bestiary()
+	var thumbnails: Array = c.settings.find_children("*","TextureButton",true,false)
+	check(thumbnails.size() == 10, "Archive includes all seven species and three regional champions")
+	for button: TextureButton in thumbnails:
+		if button.accessibility_name.contains("骸将"):
+			button.pressed.emit()
+			break
+	check(guide.kind == guide.RegionalPage.BROKEN_SWORD and not guide.seen("boss/ossuary_hunt"),
+		"Browsing a portrait does not fabricate an encounter")
+	if guide.overlay: guide.close_entry()
+	check(is_instance_valid(c.settings), "Leaving a full-page archive plate returns to the list")
+	c._close_settings()
+	var regions := []
+	for page: int in guide.REGIONAL_PAGES:
+		var data: Dictionary = guide.REGIONAL_PAGES[page]
+		world.walker.place_at(c.Sites.CAMPS[c.Sites.index_of(data.site)].fire)
+		world.focus = world.walker.position
+		world.update_camera(1.)
+		c.select_site(c.Sites.index_of(data.site), false)
+		var field = c.current
+		c.night_number = field.manifest.nights
+		field.night = true
+		field.ended = false
+		guide.night_started()
+		field.spawner.schedule = [[1.0,data.kind,0,true]]
+		field.spawner.cursor = 0
+		field.scheduled_spawn(data.kind,0)
+		var foe = field.combat.enemies.back()
+		check(foe.boss_title.contains(data.title), "Champion matches the real encounter: " + data.title)
+		foe.age = 1.
+		foe.position = field.field_point(world.walker.position)
+		guide.night_seen[data.kind] = true
+		if foe.kind == guide.Enemy.SHADE:
+			foe.lit = false
+			guide.check_field()
+			check(not guide.seen("boss/" + data.site), "An unlit distant wraith has no field note")
+		foe.lit = true
+		guide.check_field()
+		check(c.modal_open() and guide.kind == page and page in guide.known_pages(), "A new regional champion gets its own first-meeting card even when the base species is familiar")
+		var plate = guide.overlay.portrait.texture
+		check(plate.atlas == guide.overlay.REGIONAL_PLATES and plate.region not in regions, "Each champion has distinct artwork")
+		regions.append(plate.region)
+		await check_layout(guide.overlay)
+		guide.close_entry()
+		guide.check_field()
+		check(not c.modal_open(), "A known champion does not interrupt the same wave twice")
+		field.night = false
+	var saved := Legacy.new()
+	saved.setup()
+	check(saved.journal.has("boss/ossuary_hunt") and saved.journal.has("boss/sandstone") and saved.journal.has("boss/root_keep"),
+		"All three regional sightings survive a real save reload")
+
 func test() -> void:
 	var profile := OS.get_cache_dir().path_join("field-guide-%d.save"%OS.get_process_id())
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
@@ -68,7 +186,7 @@ func test() -> void:
 		quit(1)
 		return
 	c.step(10.)
-	check(c.preparation == c.day_budget_for(0),"Reading does not spend daylight")
+	check(not c.current.night,"Reading keeps the campaign in daylight")
 	var story = guide.overlay
 	check(world.get_viewport().disable_3d, "The full-screen movie suspends the hidden 3D pass")
 	check(story.player.stream != null and story.layers["c1-en"].material.get_shader_parameter("timing") != null and story.layers["gold-face"].texture != null,"The clean picture, ink timing and original gold lettering load")
@@ -98,15 +216,27 @@ func test() -> void:
 	await process_frame
 	c.step(15.)
 	check(story.phase == story.Phase.TITLE and story.title_plate.visible and story.has_live_frame and story.prompt.visible,"The last plate holds until input")
-	check(c.preparation == c.day_budget_for(0),"Waiting on the title does not spend daylight")
+	check(not c.current.night,"Waiting on the title cannot start the watch")
 	click(story)
 	check(not c.modal_open() and guide.route_kind == "bone","A click on the title immediately starts the first watch")
 	check(not world.get_viewport().disable_3d, "The live valley is rendered again on release")
 	var trail = world.trail_guide
 	check(trail.lesson_target.distance_to(c.works[0].caches[1].node.global_position)<.01,"Trail targets actual pickup")
 	world.set_atlas_open(true)
-	check(trail.atlas_line.size()>=2 and world.in_overview,"Expanded atlas projects the lesson")
+	check(trail.lesson_stops.size()==3 and world.in_overview,"Opening work shows three stages ending at the bow part until it is collected")
+	check(trail.camp_buttons[0].visible and trail.camp_buttons[1].disabled and not trail.camp_buttons[8].visible,"Map shows a lit first fire, muted northern fires, and no undiscovered side")
+	check(trail.atlas_style.get_shader_parameter("access_mask") == world.minimap.illustration.get_shader_parameter("access_mask"),"Both maps use the same access mask")
+	check(trail.point_unlocked(c.Layout.pixels_to_world(c.Sites.CAMPS[0].cache[0][0])) and not trail.point_unlocked(c.Layout.pixels_to_world(c.Sites.CAMPS[2].cache[0][0])),"Ownership covers the local part without exposing the kiln cache")
+	var pin: Vector2 = trail.map_pin(0)
+	trail.zoom_at(pin,2.)
+	check(trail.atlas_zoom == 2. and pin.distance_to(trail.map_pin(0)) < 1.,"Atlas zoom retains the cursor's ground position")
+	check(trail._sidebar_buttons.keys() == ["tracked", "camps", "npc", "giants", "creatures", "actions"] and world.minimap._filter_checks.keys() == trail._sidebar_buttons.keys(), "Both maps show the same six map symbols in reading order")
+	trail.toggle_filter("tracked")
+	check(not trail.is_layer_visible("guide") and not trail.is_layer_visible("supplies") and not trail.is_layer_visible("parts") and world.minimap._filter_checks.tracked.text.contains("关"),"Targets, routes and supplies share one switch on both maps")
+	trail.toggle_filter("tracked")
 	world.set_atlas_open(false)
+	check_map_input()
+	check_bulletins()
 	world.walker.global_position = c.works[0].caches[1].node.global_position
 	c.interact()
 	check(c.run.bone==8 and guide.route_kind=="fence","Pickup changes the route")
@@ -115,10 +245,31 @@ func test() -> void:
 	f.player = f.slot_points[0]
 	c.interact()
 	c._step_work(2.6,false)
-	check(f.combat.towers[0].level==1 and not trail.lesson_target.is_finite(),"Holding repair ends the guided trail")
-	check(c.begin_night(true) and c.notice_left>0,"First watch teaches fire")
+	check(f.combat.towers[0].level==1 and guide.route_kind=="part","Holding repair now points to the bow part")
+	world.walker.place_at(f.manifest.fire)
+	check(not c.begin_night(),"First night stays locked before the old bow is repaired")
+	world.walker.global_position = c.works[0].caches[0].node.global_position
+	c.collect(0)
+	check(guide.route_kind=="bow_bone","After getting the part the guide tracks available local bones")
+	for attempt in 10:
+		if guide.route_kind != "bow_bone": break
+		world.walker.global_position = trail.lesson_target
+		var id: int = c._near_supply()
+		if id < 0 or not c.collect(id): break
+	check(guide.route_kind=="bow","Enough bones redirect the trail to the actual bow")
+	world.walker.global_position = f.floor_at(f.slot_points[1])
+	f.player = f.slot_points[1]
+	c.interact()
+	c._step_work(2.6,false)
+	check(guide.route_kind=="hearth" and c.first_night_ready(),"Both repairs unlock the fire")
+	world.walker.place_at(f.manifest.fire)
+	c._refresh_hud()
+	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
 	c._refresh_hud()
 	check(c.chronicle.bulletin.visible and c.chronicle.headline.text.contains("西路") and c.chronicle.dispatch.text.contains("被拦住"),"The visible dusk bulletin names the approach and the repaired fence")
+	world.focus = world.walker.position
+	world.update_camera(1.)
+	f.combat.clear_enemies()
 	var shade = f.combat.spawn(1,1)
 	shade.position = f.player
 	shade.age = 1.
@@ -153,13 +304,16 @@ func test() -> void:
 	f.combat.player_hp -= 5.
 	guide.check_field()
 	check(guide.seen("health"),"First wound explains life")
+	c.notice_left = 0.
 	c.announce("苔沼迷雾升起 · 所有光照半径缩小 30%")
 	check(c.chronicle.headline.text=="苔沼迷雾升起" and c.audio.resolve_stream("weather")!=null,"Fog bulletin and audio resolve")
 	world.free()
 	load_world()
 	check(guide.overlay == null and guide.seen("foe/1"),"Reload keeps acknowledged pages")
 	c._open_settings()
-	c._open_book()
+	c._open_journal()
+	c._open_bestiary()
+	c._read_archive_plate(0)
 	check(guide.browsing and guide.kind == 0,"Book can be reopened at camp")
 	guide.turn(5)
 	check(guide.kind==5,"Browse unlocked boss")
@@ -175,6 +329,10 @@ func test() -> void:
 	c._replay_story()
 	replay = guide.overlay
 	press(KEY_ESCAPE)
+	check(c.manual_page == "journal" and guide.overlay == null,"Esc exits a replay directly to the journal")
+	c._replay_story()
+	replay = guide.overlay
+	press(KEY_J)
 	check(replay.skip_hint.visible and replay.phase == replay.Phase.OPENING,"A key reveals the skip hint")
 	key_event(KEY_ENTER, true)
 	replay._process(.7)
@@ -188,6 +346,7 @@ func test() -> void:
 	check(guide.overlay == replay and replay.phase == replay.Phase.TITLE and replay.prompt.visible,"Holding Enter stops at the title after release")
 	click(replay)
 	check(c.settings != null and guide.overlay == null,"A separate confirmation returns to the manual")
+	await check_boss_plates()
 	world.free()
 	var file := FileAccess.open(profile,FileAccess.WRITE)
 	file.store_var({"version":2,"seed_value":444,"learned":2,"levels":{"lamp":2},"checkpoint":{"phase":"day"}})

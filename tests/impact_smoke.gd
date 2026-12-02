@@ -212,7 +212,11 @@ func finish() -> void:
 	level.scenery.impact.air.stop()
 	level.scenery.impact.contact.stop()
 	level.queue_free()
-	await create_timer(0.45).timeout
+	# Even in fixed-fps tests the audio driver releases voices on a real clock.
+	var settle := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < settle:
+		await process_frame
+		OS.delay_msec(8)
 	quit(1 if failures > 0 else 0)
 
 func expect(ok: bool, description: String) -> void:

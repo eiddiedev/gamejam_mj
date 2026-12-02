@@ -11,69 +11,178 @@ var campaign
 var panel: Panel
 var order: Array[String] = []
 var locked := false
+var cards: Dictionary[String, Button] = {}
+
+const SHADE := Color("#07100edb")
+const CARD_W := 248.
+const CARD_H := 302.
+const INTRO_HOLD := .067
+const DARKEN := .14
+var presenting := false
+var entrance_zoom := 1.0:
+	set(value):
+		entrance_zoom = value
+		fit_spread()
 
 func open(owner_campaign) -> void:
 	campaign = owner_campaign
-	color = Color("#16120e70")
+	color = Color(SHADE, 0)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	refresh()
+	resized.connect(fit_spread)
+	refresh(true)
 
-func refresh() -> void:
-	accept_click_at = Time.get_ticks_msec() + CLICK_GUARD_MS
+func fit_spread() -> void:
+	if not is_instance_valid(panel) or size.x <= 0. or size.y <= 0.:
+		return
+	var available := (size - Vector2(28, 24)).max(Vector2.ONE)
+	var fit := minf(1., minf(available.x / panel.size.x, available.y / panel.size.y))
+	panel.scale = Vector2.ONE * fit * entrance_zoom
+
+func refresh(first := false) -> void:
 	fresh_press = false
-	campaign.current.play_cue("level_up")
+	locked = false
+	cards.clear()
 	if panel:
 		remove_child(panel)
 		panel.queue_free()
-	panel = Atlas.panel(self, Rect2(0, 0, 832, 418), Atlas.PANEL, Atlas.EDGE)
+	# Anchor the whole spread at its centre so the cards move together on resize.
+	panel = Panel.new()
+	panel.size = Vector2(828, 466)
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel, "夜战升阶", Rect2(26, 18, 242, 48), 28, Atlas.GOLD, true, true)
-	var hint := "选一项本领，继续守夜"
-	if not campaign.legacy.journal.has("upgrade"):
-		hint = "击敌积累经验。三选一，习得的本领在失守后也会保留。"
-	Atlas.label(panel, hint, Rect2(241, 25, 563, 45), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	panel.pivot_offset = panel.size * .5
+	entrance_zoom = 1.
+	var header := Atlas.label(panel, "选择本领", Rect2(190, 0, 448, 45), 33, Atlas.CREAM, true, true)
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for x: float in [114., 507.]:
+		Atlas.fill(panel, Rect2(x, 26, 207, 1), Color("#a1875966"))
+	draw_slots()
 	order = campaign.legacy.lesson_offers()
 	for i in order.size():
 		add_offer(order[i], i)
-	locked = false
+	if not campaign.legacy.journal.has("upgrade"):
+		var tip := Atlas.label(panel, "习得的本领会保留到下次远征。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var original := bool(Engine.get_meta("vigil_original_feedback", false))
+	presenting = not original
+	accept_click_at = Time.get_ticks_msec() + CLICK_GUARD_MS
+	if original:
+		color = SHADE
+		reveal_cards()
+		return
+	panel.modulate.a = 0.0
+	entrance_zoom = .974
+	var reveal := create_tween()
+	if first:
+		reveal.tween_interval(INTRO_HOLD)
+		reveal.tween_property(self, "color", SHADE, DARKEN)
+	reveal.tween_callback(reveal_cards)
+	reveal.tween_property(panel, "modulate:a", 1.0, .13)
+	reveal.parallel().tween_property(self, "entrance_zoom", 1., .13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	reveal.tween_callback(func(): presenting = false)
+
+func reveal_cards() -> void:
+	campaign.current.play_cue("level_up")
+	cards[order[0]].grab_focus()
+
+func draw_slots() -> void:
+	var book = campaign.legacy
+	var rack := Atlas.panel(panel, Rect2(234, 56, 360, 48), Color("#18201c"), Color("#71674d"))
+	rack.name = "Equipment"
+	var title := Atlas.label(rack, "已习得", Rect2(11, 6, 70, 36), 16, Atlas.MUTED, true)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var index := 0
+	for gear: String in Lessons.NAMES:
+		var total := 0
+		for id: String in book.levels:
+			if Lessons.family(id) == gear:
+				total += book.strength(id)
+		var slot := Atlas.panel(rack, Rect2(88 + 52 * index, 5, 46, 38), Color("#111714"), Color("#514c3c"))
+		slot.name = gear
+		if total > 0:
+			slot.mouse_filter = Control.MOUSE_FILTER_PASS
+			slot.tooltip_text = "%s · %d 级" % [Lessons.NAMES[gear], total]
+			var icon := Glyph.new()
+			icon.equipment = gear
+			icon.small = true
+			icon.position = Vector2(22, 18)
+			slot.add_child(icon)
+			var level := Atlas.label(slot, str(total), Rect2(29, 21, 14, 14), 11, Atlas.CREAM, true)
+			level.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		index += 1
 
 func add_offer(id: String, index: int) -> void:
 	var family := Lessons.family(id)
 	var rank: int = campaign.legacy.strength(id) + 1
-	var lesson := Lessons.card(id, rank)
-	var b := Atlas.button(panel, "", Rect2(24 + 264 * index, 83, 254, 308), choose.bind(id))
-	b.accessibility_name = "%s，%s。%s" % [Lessons.NAMES[family], lesson[0], lesson[1]]
+	var title: String = Lessons.card(id, rank)[0]
+	var effect := Lessons.choice_effect(id, rank)
+	var b := Atlas.button(panel, "", Rect2(22 + 268 * index, 118, CARD_W, CARD_H), choose.bind(id))
+	cards[id] = b
+	b.accessibility_name = "%d，%s。%s，第 %d 级" % [index + 1, title, effect, rank]
+	for state in ["normal", "hover", "pressed"]:
+		var ink := Atlas.plate(false, state, 8, false)
+		ink.fill = Color("#192320") if state == "normal" else Color("#31372b")
+		b.add_theme_stylebox_override(state, ink)
 	var glyph := Glyph.new()
 	glyph.equipment = family
 	glyph.technique = id
-	glyph.position = Vector2(127, 48)
+	glyph.rank = rank
+	glyph.position = Vector2(CARD_W * .5, 122)
 	b.add_child(glyph)
-	Atlas.label(b, str(index+1), Rect2(15, 10, 25, 24), 16, Atlas.GOLD, true)
-	centered(b, Lessons.NAMES[family] + "  ·  " + ("第 %d 阶" % rank if id == family else "第 %d 级" % rank), 86, 22, 15, Atlas.MUTED)
-	centered(b, str(Lessons.LORE.get(family, "")), 109, 20, 12, Color("#b5a587"))
-	centered(b, lesson[0], 132, 40, 24, Atlas.CREAM, true)
-	centered(b, lesson[1], 175, 116, 15, Atlas.CREAM)
-	if index == 0:
-		b.grab_focus()
+	centered(b, title, 13, 35, 25, Atlas.CREAM, true)
+	var description := centered(b, effect, 216, 39, 17, Atlas.CREAM)
+	description.name = "Effect"
+	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	Atlas.fill(b, Rect2(32, 259, CARD_W-64, 1), Color("#8f805955"))
+	var rank_text := "第 %d 级" % rank
+	var rank_line := centered(b, rank_text, 263, 29, 16, Atlas.GOLD, true)
+	rank_line.name = "Rank"
 
-func centered(parent: Control, caption: String, y: int, height: int, points: int, ink: Color, heading := false) -> void:
-	var line := Atlas.label(parent, caption, Rect2(16, y, 222, height), points, ink, heading)
-	# Atlas sets text before wrapping. Fit long CJK captions to the card after shaping.
-	line.size = Vector2(222, height)
+func centered(parent: Control, caption: String, y: int, height: int, points: int, ink: Color, heading := false) -> Label:
+	var line := Atlas.label(parent, caption, Rect2(17, y, CARD_W-34, height), points, ink, heading)
+	line.language = "zh_CN"
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return line
 
 func choose(id: String) -> void:
-	if locked or id not in order:
+	if presenting or locked or id not in order:
 		return
 	locked = true
 	var book = campaign.legacy
 	if not book.learn(id):
 		locked = false
 		return
-	campaign.guide.remember("upgrade")
-	campaign.current.play_cue("rite")
+	var original := bool(Engine.get_meta("vigil_original_feedback", false))
+	campaign.current.play_cue("rite" if original else "skill_confirm")
 	campaign.announce("已习得 · " + str(Lessons.card(id, book.strength(id))[0]))
-	if book.pending > 0:
+	if original:
+		finish_choice()
+		return
+	campaign.skill_debuts[Lessons.family(id)] = id
+	var picked := cards[id]
+	var rank_line := picked.get_node("Rank") as Label
+	rank_line.text = "已习得 · 第 %d 级" % book.strength(id)
+	rank_line.add_theme_color_override("font_color", Atlas.GOLD)
+	var glyph := picked.get_child(0) as Node2D
+	var stamp := create_tween()
+	# The inked emblem lands on the card while the receipt is already on disk.
+	glyph.scale = Vector2(1.34, 1.34)
+	stamp.tween_property(glyph, "scale", Vector2(.90, .90), .075).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	for other: Button in cards.values():
+		other.focus_mode = Control.FOCUS_NONE
+		if other != picked:
+			stamp.parallel().tween_property(other, "modulate", Color("#8b8881"), .10)
+	stamp.tween_property(glyph, "scale", Vector2.ONE, .12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	stamp.tween_callback(finish_choice)
+
+func finish_choice() -> void:
+	if is_queued_for_deletion() or campaign.training != self:
+		return
+	if campaign.legacy.pending > 0:
 		refresh()
 	else:
 		campaign.training = null
@@ -82,6 +191,10 @@ func choose(id: String) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
+		return
+	if locked or presenting:
+		if event is InputEventMouseButton or event is InputEventKey or event is InputEventJoypadButton:
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:

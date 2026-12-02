@@ -9,7 +9,6 @@ var aim := Vector2.RIGHT
 var moving := false
 var lantern_on := true
 var swing := 0.0
-var dash := 0.0
 var clock := 0.0
 var charge := 0.0
 var injury := 0.0

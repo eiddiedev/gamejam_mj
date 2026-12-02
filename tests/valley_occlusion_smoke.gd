@@ -50,13 +50,20 @@ func check_solid_bone_contact() -> void:
 	var approach := (elbow-shoulder).normalized().orthogonal()
 	walker.set_physics_process(false)
 	walker.place_at(shoulder.lerp(elbow,.18)-approach*10.)
+	var start := Vector2(walker.position.x, walker.position.z)
+	var touched_arm := false
 	for tick in 90:
 		await physics_frame
 		walker.travel = approach
 		walker._physics_process(1./60.)
+		for slide in walker.get_slide_collision_count():
+			var body := walker.get_slide_collision(slide).get_collider()
+			if String(body.get_path()).contains("CervicalShoulderAndHipJoints/Fossilised bone"):
+				touched_arm = true
 	walker.travel = Vector2.ZERO
-	var contact := walker.get_last_slide_collision()
-	check(contact != null and String(contact.get_collider().get_path()).contains("Fossilised bone"),
+	# A contact with the sloping ground can follow the bone during the same step.
+	var advance := (Vector2(walker.position.x, walker.position.z) - start).dot(approach)
+	check(touched_arm and advance < 10. * game.Layout.METERS_PER_PIXEL,
 		"The standing capsule should stop against the solid upper arm")
 	game.focus = walker.position
 	game.update_camera(1.)

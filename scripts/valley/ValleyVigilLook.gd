@@ -8,6 +8,10 @@ const Haze := Color("#8d9c9a")
 var valley: Node3D
 var field: Node2D
 const Impact := preload("res://scripts/model/BattleImpact.gd")
+const Orbit := preload("res://scripts/valley/look/VigilOrbit.gd")
+const Marks := preload("res://scripts/valley/look/VigilSkillMarks.gd")
+var marks: Marks
+var orbit: Orbit
 var impact: Impact
 var camera: Camera3D
 var figures: Node3D
@@ -27,11 +31,10 @@ var squall: CPUParticles3D
 var flake := StandardMaterial3D.new()
 var weather_kind := -1
 var last_stars := -1.0
-var last_daylight_biome := -1
+var last_terrain := Vector2(-1., -1.)
 var echo_surfaces: Array[Node] = []
 var echo_drawn := false
 var last_mist := -1.
-var last_soft_ahead := -1.
 
 func setup(world: Node3D) -> void:
 	valley = world
@@ -108,12 +111,25 @@ func bind(attached: Node2D) -> void:
 		figures.hide()
 		figures.queue_free()
 	if impact:
+		impact.clear_impulse()
 		impact.hide()
 		impact.queue_free()
 	if echo_drawn:
 		_paint_echo(-1.)
 	echo_surfaces.clear()
 	field = attached
+	if orbit:
+		orbit.hide()
+		orbit.queue_free()
+	orbit = Orbit.new()
+	add_child(orbit)
+	orbit.setup(self,field)
+	if marks:
+		marks.hide()
+		marks.queue_free()
+	marks = Marks.new()
+	add_child(marks)
+	marks.setup(self,field)
 	if field.manifest.has("echo_origin"):
 		var king := valley.find_child("TheBuriedKing",true,false)
 		for part_name in ["TripoCrownedCranium","TripoRibCageAndSpine","CervicalShoulderAndHipJoints","TripoForearms"]:
@@ -140,22 +156,31 @@ func paint_textured_prop(prop: Node3D) -> void:
 func step(delta: float) -> void:
 	if not is_instance_valid(field):
 		return
-	stars = move_toward(stars,float(field.night),delta/2.8)
+	var at_forge := is_instance_valid(valley.campaign.forge)
+	if at_forge:
+		stars = 1.0
+	elif valley.campaign.retreat_left > 0.0:
+		stars = 1.0
+	elif valley.campaign.dawn_left > 0.0:
+		stars = smoothstep(0.0, valley.campaign.DAWN_SECONDS, valley.campaign.dawn_left)
+	else:
+		stars = move_toward(stars,float(field.night),delta/2.8)
 	var flash: float = field.weather_left
 	var is_night: bool = field.night
-	var daylight_biome: int = clampi(valley.nearest,0,3)
+	var night_sky := is_night or at_forge
+	var foot: Vector3 = valley.walker.global_position
+	var ground := preload("res://scripts/valley/ValleyRelief.gd").surface_weights_at(Vector2(foot.x, foot.z))
+	var terrain := Vector2(smoothstep(.08,.9,ground.r), smoothstep(.06,.93,ground.b))
 	var mist: float = field.mist_strength()*stars
-	var soft_ahead: float = 0.0044 if (not is_night and valley.campaign != null and not valley.campaign.survey and daylight_biome > field.biome) else 0.0
-	if stars != last_stars or daylight_biome != last_daylight_biome or mist != last_mist or soft_ahead != last_soft_ahead:
+	if stars != last_stars or not terrain.is_equal_approx(last_terrain) or mist != last_mist:
 		last_stars = stars
-		last_daylight_biome = daylight_biome
+		last_terrain = terrain
 		last_mist = mist
-		last_soft_ahead = soft_ahead
-		var palette: Color = [Color("#dee5a0"),Color("#ffe0a9"),Color("#e6e2af"),Color("#e1edfa")][daylight_biome]
-		base_environment.ambient_light_color = Day.lerp(Moon,stars)
+		var palette := Color("#dee5a0").lerp(Color("#ffe0a9"), terrain.x).lerp(Color("#e1edfa"),terrain.y)
+		base_environment.ambient_light_color = Day.lerp(Color("#cfd7df"),terrain.y).lerp(Moon,stars)
 		base_environment.ambient_light_energy = lerpf(.73,.29,stars)
-		base_environment.fog_light_color = (Color("#a8c2cf") if soft_ahead > 0.0 else Haze).lerp(Color("#293955"),stars)
-		base_environment.fog_density = lerpf(.0014,.0052,stars) + .007*mist + soft_ahead
+		base_environment.fog_light_color = Haze.lerp(Color("#bdc9cf"),terrain.y).lerp(Color("#293955"),stars)
+		base_environment.fog_density = lerpf(.0014 + terrain.y * .0007,.0052,stars) + .007*mist
 		primary.light_color = palette.lerp(Color("#94b5e2"),stars)
 		primary.light_energy = lerpf(1.73,.23,stars)
 		fill.light_energy = lerpf(.44,.057,stars)
@@ -164,7 +189,7 @@ func step(delta: float) -> void:
 		hearth.global_position = field.floor_at(Vector2.ZERO,1.25)
 		hearth.light_energy = 5.1*(.20+.80*field.fire_hp/100.)*stars*(1.+.10*sin(field.clock*13.)+.042*sin(field.clock*23.))
 	var feet: Vector3 = valley.walker.render_feet()
-	var weather: int = field.biome if is_night and (field.biome==3 or field.biome==1 and flash>0.) else -1
+	var weather: int = field.biome if night_sky and (field.biome==3 or field.biome==1 and flash>0.) else -1
 	if weather >= 0:
 		squall.global_position = feet+Vector3.UP*5.
 	if weather != weather_kind:
@@ -173,7 +198,7 @@ func step(delta: float) -> void:
 		squall.initial_velocity_min = 3.2 if weather==1 else .85
 		squall.initial_velocity_max = 6.3 if weather==1 else 2.0
 		flake.albedo_color = Color("#c4a47778") if weather==1 else Color("#d0e8fba3")
-	var lantern_lit: bool = is_night and field.lantern_on and field.oil>0.
+	var lantern_lit: bool = night_sky and field.lantern_on and field.oil>0.
 	var icy: bool = field.skill("lamp_frost") > 0
 	var fiery: bool = field.skill("lamp_brand") > 0
 	var tint := Color("#e5b3a6") if icy and fiery else (Color("#a5d9dc") if icy else (Color("#ff995b") if fiery else Color("#ffbc73")))
@@ -208,6 +233,7 @@ func step(delta: float) -> void:
 	valley.walker.figure.global_position = feet
 	valley.walker.figure.work_time = valley.campaign.work_elapsed if valley.campaign.work_site >= 0 else -1.0
 	valley.walker.figure.set_battle_pose(is_night,field.combat)
+	valley.walker.present_facing()
 	valley.walker.figure.present_pose(delta)
 	if is_night: valley.walker.figure.sword.scale.y = 1.46 if field.skill("blade")>0 else 1.
 	valley.occlusion_view.actor = valley.walker.figure
@@ -223,23 +249,38 @@ func step(delta: float) -> void:
 		impact.hide()
 	if field.echo_age >= 0. or echo_drawn:
 		_paint_echo(field.echo_age)
-	draw_effects()
+	draw_effects(delta)
+
+func strike_jaw() -> void:
+	var center: Vector3 = field.floor_at(field.echo_center)
+	preload("res://scripts/valley/look/RelicFire.gd").bone_dust(self,center)
+	impact.kick_on_kill(Vector2(.32,.95),12.)
 
 func _paint_echo(age: float) -> void:
 	echo_drawn = age >= 0.
 	var center: Vector3 = field.floor_at(field.echo_center)
-	var radius: float = age/field.ECHO_DURATION*field.ECHO_REACH if echo_drawn else -3.
+	var radius: float = field.echo_fraction(age)*field.ECHO_REACH if echo_drawn else -3.
 	for mesh in echo_surfaces:
 		mesh.set_instance_shader_parameter("bone_echo",Vector3(center.x,center.z,radius))
 
-func draw_effects() -> void:
+func draw_effects(delta: float = 0.0) -> void:
 	if effects.get_surface_count() > 0:
 		effects.clear_surfaces()
 	var active: Array = field.combat.effects_layer.effects
-	if not field.night or (field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
+	var lift := marks.place_emitter()
+	if not field.night:
+		orbit.clear_transients()
+		return
+	var original: bool = Engine.get_meta("vigil_original_feedback", false)
+	if original:
+		orbit.clear_transients()
+	if (field.bone_drops.is_empty() and field.skill("spark") == 0 and field.combat.enemies.is_empty() and not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
 		return
 	writing_strokes = false
-	for i in field.ring_count():
+	marks.draw(lift)
+	if not original:
+		orbit.draw(delta)
+	for i in (field.ring_count() if original else 0):
 		var tip: Vector2 = field.ring_tip(i,field.night_age)
 		var center := screen_floor(tip,.68)
 		for k in 16:
@@ -247,7 +288,7 @@ func draw_effects() -> void:
 			var b := Vector2.from_angle((k+1)*TAU/16.)*.33
 			stroke(center+Vector3(a.x,a.y*.6,a.y),center+Vector3(b.x,b.y*.6,b.y),.045,Color("#ffcc77"))
 		stroke(screen_floor(field.ring_tip(i,field.night_age-.17),.66),center,.06,Color("#d6924b95"))
-	if field.skill("blade")>0 and field.combat.blade_is_released():
+	if original and field.skill("blade")>0 and field.combat.blade_is_released():
 		var heavy: bool = field.combat.strike_heavy
 		var arc := acos((-.12 if heavy else .24)-(.48 if field.skill("blade")>=2 else 0.))
 		var dir: Vector2 = field.combat.strike_facing*(132. if heavy else 102.)*1.46
@@ -256,7 +297,7 @@ func draw_effects() -> void:
 			var q: Vector2 = field.player+dir.rotated(lerpf(-arc,arc,(i+1)/18.))
 			stroke(screen_floor(p,.75),screen_floor(q,.75),.026,Color("#f6d39796"))
 	if field.echo_age >= 0.:
-		var fraction: float = field.echo_age/field.ECHO_DURATION
+		var fraction: float = field.echo_fraction(field.echo_age)
 		var radius: float = maxf(.08,fraction*field.ECHO_REACH)
 		var color := Color("#cfb98a")
 		color.a = .53*(1.-smoothstep(.69,1.,fraction))
@@ -265,7 +306,7 @@ func draw_effects() -> void:
 			var offset := Vector2.from_angle(TAU*i/48.)*radius*float(field.UNITS)
 			var next: Vector3 = field.floor_at(field.echo_center+offset,.13)
 			if i%6 != 0:
-				stroke(previous,next,.04,color)
+				stroke(previous,next,.12*(1.-.58*fraction),color)
 			previous = next
 	for entry: Dictionary in active:
 		var paint: Color = entry.tint

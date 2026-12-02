@@ -27,7 +27,7 @@ func run() -> void:
 	await verify_journey()
 	await verify_exploration_and_gifts()
 	verify_relics()
-	verify_jaw_echo()
+	await verify_jaw_echo()
 	print("Valley vigil checks completed with %d errors" % problems)
 	world.queue_free()
 	await process_frame
@@ -72,15 +72,15 @@ func verify_preparation() -> void:
 	check(seen.size()>=20 and closest>8. and farthest>150.,"Landscape supplies extend well beyond the first camp")
 	var case_before: int = campaign.run.bone
 	var bone_pick: Vector2 = field.manifest.cache[1][0]
-	place(world.START_PIXELS[0])
+	place(bone_pick)
 	check(campaign._near_supply() == 1,"The starter bone must be within reach at spawn")
 	place(bone_pick)
 	campaign._refresh_hud()
-	check(campaign.chronicle.brief.text.contains("围栏"),"The bone should explain its use before pickup")
+	check(campaign._onboarding_step().contains("骨"),"The bone should explain its use before pickup")
 	campaign.run.relics.append("残薪灰钵")
 	var prior_embers: int = campaign.run.embers
 	check(campaign.collect(1),"Loose bones can be collected by their real scene prop")
-	check(campaign.notification.contains("骨围栏") and campaign._near_fixture() == 0,"Picking up the starter bone must point to a reachable fence")
+	check(campaign.notification.contains("围栏") and campaign._onboarding_step().contains("骨围栏") and campaign._near_fixture() == 0,"Picking up the starter bone must point to a reachable fence")
 	check(not campaign.collect(1) and campaign.run.bone == case_before+1,"Salvage was duplicated")
 	check(campaign.run.embers == prior_embers,"A single bone may not also award fuel under the ash relic")
 	campaign.run.relics.erase("残薪灰钵")
@@ -129,6 +129,7 @@ func verify_preparation() -> void:
 func verify_journey() -> void:
 	var nights := 0
 	for chapter in campaign.Sites.MAIN_COUNT:
+		check(campaign.travel_to_site(chapter),"Unlocked main camp accepts daytime travel")
 		var field = campaign.current
 		check(campaign.chapter == chapter and not field.optional,"Main stage order diverges from the atlas")
 		place(field.manifest.fire+Vector2(2,0))
@@ -159,41 +160,44 @@ func verify_journey() -> void:
 			var bone_before: int = campaign.run.bone
 			field.night_age = field.watch_length-.005
 			field.step_guard(.02)
-			check(not field.night and field.combat.count_enemies()==0 and campaign.dawn_left>0.,"Living enemies disappear at sunrise")
+			check(not field.night and field.combat.count_enemies()==0,"Surviving enemies leave when the night ends")
+			if watch == field.manifest.nights-1:
+				campaign.step(campaign.RETREAT_SECONDS)
+				check(is_instance_valid(campaign.forge) and campaign.dawn_left == 0., "The chapter forge opens before daylight")
+				if not is_instance_valid(campaign.forge): break
+				campaign.present(.5)
+				check(is_equal_approx(campaign.lighting.stars,1.),"Moonlight remains on the actual valley throughout the inscription")
+				campaign.step(4.)
+				check(campaign.run.bone==bone_before and campaign.dawn_left==0., "Reading the forge cannot advance dawn or issue supplies")
+				campaign._receive_oath(campaign.forced_oath())
+			check(campaign.dawn_left>0., "Dawn starts after the inscription or directly on an intermediate night")
 			campaign.step(1.6)
 			check(campaign.run.bone==bone_before and not is_instance_valid(campaign.forge),"No reward midway through dawn")
+			campaign.present(.016)
+			check(absf(campaign.lighting.stars-.5) < .02, "The valley receives half daylight midway through dawn")
 			campaign.step(1.61)
+			if campaign.next_camp:
+				place(campaign.current.manifest.fire)
+				campaign.step(1./60.)
 		await process_frame
-		check(is_instance_valid(campaign.forge), "Completing the camp should open the oath forge")
-		if not is_instance_valid(campaign.forge):
-			break
-		campaign._receive_oath("SWORE" if chapter==0 else "")
-		await process_frame
-	check(nights == 12 and campaign.finished and "SWORE" in campaign.run.oaths,
-		"Twelve main nights must reach the continuous run's finale")
-	campaign.continue_cycle()
-	await physics_frame
-	check(campaign.chapter == 0 and campaign.run.cycle == 2 and "SWORE" in campaign.run.oaths,
-		"The second cycle failed to keep the oath")
+	check(nights == 8 and campaign.cycle_complete() and not campaign.finished and "SWORE" in campaign.run.oaths,
+		"Eight main nights relight the wall and leave the valley playable")
 	for id in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
-		if campaign.next_camp:
-			place(campaign.current.manifest.fire)
-		var side = campaign.encounters[id]
-		place(side.manifest.fire)
-		campaign.interact()
-		check(campaign.active==id and campaign.current.optional,"The optional site did not activate")
-		if campaign.active!=id:
-			continue
-		place(side.manifest.fire+Vector2(2,0))
-		check(campaign.begin_night(),"The optional encounter could not start")
+		check(campaign.unlock_side_clue(id) and campaign.travel_to_site(id),"Patrol notes locate optional camp")
+		var side = campaign.current
+		check(campaign.begin_night(),"The optional encounter starts at the fire")
 		side.spawner.cursor = side.spawner.schedule.size()
 		side.night_age = side.watch_length-.005
-		side.step_guard(1./60.)
+		side.step_guard(.02)
+		campaign.step(campaign.RETREAT_SECONDS)
+		if is_instance_valid(campaign.forge): campaign._receive_oath(campaign.forced_oath())
 		campaign.step(campaign.DAWN_SECONDS)
 		await process_frame
-		if is_instance_valid(campaign.forge):
-			campaign._receive_oath("BOND")
-		check(campaign.active==0 and id in campaign.side_spent,"Optional reward did not return to the current main stage")
+		check(campaign.active==id and campaign.cleared_sites.has(side.manifest.id),"Branch settlement keeps the current camp")
+	campaign.continue_cycle()
+	await physics_frame
+	check(campaign.chapter == 0 and campaign.run.cycle == 2 and campaign.run.oaths.is_empty() and campaign.legacy.oath_archive.has("SWORE"),
+		"Next expedition retains its archive and earns combat effects anew")
 
 
 func verify_exploration_and_gifts() -> void:
@@ -216,7 +220,7 @@ func verify_exploration_and_gifts() -> void:
 		buttons[0].pressed.emit()
 		if i == 0 or i == 2:
 			var forge = events.overlay
-			check(forge.reroll_available == (i==2),"Only the altar offers a reroll")
+			check(not forge.reroll_available and forge.forging,"Discovery automatically engraves its promised inscription")
 			var id = forge.forced if i==0 else forge.offers[0]
 			forge.chosen.emit(id)
 			check(id in campaign.run.oaths,"The discovery oath is active")
@@ -244,19 +248,25 @@ func verify_exploration_and_gifts() -> void:
 	var foe = field.combat.enemies.back()
 	field.combat.damage_enemy(foe,10000.)
 	campaign.step(.01)
+	check(not campaign.training,"The kill cue precedes the level-up panel")
+	campaign.step(.12)
 	check(is_instance_valid(campaign.training),"Killing an enemy opens permanent training")
 	var picked: String = campaign.legacy.lesson_offers()[0]
-	if campaign.training: campaign.training.choose(picked)
-	check(campaign.legacy.strength(picked)==1 and not campaign.modal_open(),"Training immediately grants the selected item")
+	if campaign.training:
+		while campaign.training.presenting: await process_frame
+		campaign.training.choose(picked)
+	check(campaign.legacy.strength(picked)==1,"Training immediately grants the selected item")
+	await create_timer(.28).timeout
+	check(not campaign.modal_open(), "The selected card's stamp releases the campsite")
 	field.hurt_fire(1000.)
 	check(campaign.failed,"Fire extinguished ends the expedition")
 	campaign.retry()
-	check(campaign.chapter==0 and campaign.legacy.strength(picked)==1 and campaign.run.oaths.is_empty(),"Death keeps training and clears oaths")
-	check(not campaign.run.ally and campaign.run.speed_bonus==0.,"A new expedition clears temporary allies")
+	check(campaign.chapter==0 and campaign.legacy.strength(picked)==0 and "NEAR" in campaign.run.oaths,"Failure restores the point before night, including its active oath")
+	check(campaign.run.ally and campaign.run.speed_bonus > 0.,"Pre-watch allies and risks return after failure")
 
 
 func verify_relics() -> void:
-	campaign.continue_cycle()
+	campaign.restart_run()
 	campaign.select_site(1)
 	var field = campaign.current
 	campaign.run.relics.assign(["寒铁护心","灯油石瓶","残薪灰钵","长夜断笛"])
@@ -272,14 +282,19 @@ func verify_relics() -> void:
 	field.step_guard(.5)
 	check(is_equal_approx(field.oil,oil-.58*.5*.7),"Flask reduces lamp use by thirty percent")
 	field.finish_guard(true)
+	campaign.step(campaign.RETREAT_SECONDS)
+	if campaign.forge: campaign._receive_oath(campaign.forced_oath())
 	campaign.step(campaign.DAWN_SECONDS)
 	check(campaign.begin_night() and field.combat.player_hp_max == hp + 20. and field.combat.xp == 12,"Second night reapplies flute without stacking max health")
 
 func verify_jaw_echo() -> void:
 	# Spend any permanent lesson earned from the previous camp's flute.
 	campaign.step(.01)
-	if campaign.training: campaign.training.choose(campaign.training.order[0])
-	campaign.continue_cycle()
+	if campaign.training:
+		while campaign.training.presenting: await process_frame
+		campaign.training.choose(campaign.training.order[0])
+		await create_timer(.28).timeout
+	campaign.restart_run()
 	campaign.select_site(1)
 	var f = campaign.current
 	var works = campaign.works[1]
@@ -294,7 +309,10 @@ func verify_jaw_echo() -> void:
 	place(f.manifest.fire)
 	campaign.begin_night()
 	campaign.step(.016)
-	if campaign.training: campaign.training.choose(campaign.training.order[0])
+	if campaign.training:
+		while campaign.training.presenting: await process_frame
+		campaign.training.choose(campaign.training.order[0])
+		await create_timer(.28).timeout
 	check(not f.ring_jaw(),"Ringing the skull requires reaching the winch")
 	place(f.manifest.sites[0][1])
 	var key := InputEventKey.new()

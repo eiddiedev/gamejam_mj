@@ -25,6 +25,7 @@ var crystal_meshes: Array[Node3D] = []
 var lever: Node3D
 var crossing_door: StaticBody3D
 var fire: Node3D
+var mandible: MeshInstance3D
 var jaw_line: MeshInstance3D
 var camp_flame: MeshInstance3D
 var camp_lit_nodes: Array[Node3D] = []
@@ -104,8 +105,9 @@ func populate() -> void:
 		equipment.material_override = paint
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
-		var collider := _blocker(station,Vector3(2.85,1.32,.44),Vector3.UP*.66) if spec[4]=="gate" else null
+		var collider := _blocker(station,Vector3(3.38,1.32,.44),Vector3.UP*.66) if spec[4]=="gate" else null
 		if collider:
+			collider.add_to_group(field.SWORD_THROUGH_RAIL)
 			collider.collision_layer = 0
 		var light := OmniLight3D.new()
 		light.light_color = Color("#ff9c55")
@@ -328,6 +330,22 @@ func _rig_jaw_line() -> void:
 	jaw_line.name = "颌骨鸣索与骨槌"
 	jaw_line.hide()
 
+	# The scanned skull ends at its upper jaw. Seat a separate hinged jaw at the rope pin.
+	var bone := Brush.new()
+	for side: float in [-1.,1.]:
+		var points := PackedVector3Array([Vector3(side*.88,.10,-.18),Vector3(side*.91,-.20,.44),
+			Vector3(side*.81,-.38,1.18),Vector3(side*.58,-.42,1.67),Vector3(0.,-.37,1.86)])
+		bone.smooth_tube(points,PackedFloat32Array([.24,.19,.17,.21,.18]),BONE.darkened(.13),9,.18)
+		for tooth in 4:
+			var t := tooth/4.
+			var base := Vector3(side*lerpf(.81,.49,t),-.29,lerpf(.73,1.70,t))
+			bone.tube(PackedVector3Array([base,base+Vector3.UP*(.25-.06*t)]),
+				PackedFloat32Array([.105,.046]),BONE.lightened(.12),6)
+	mandible = _mesh(post,bone,paint)
+	mandible.name = "HingedLowerJaw"
+	mandible.position = pin - Vector3.UP * .46
+	mandible.rotation.y = atan2(-pin.x,-pin.z)
+
 func _set_dressing() -> void:
 	var bone_camp: bool = field.manifest.id == "fallen_king"
 	var waypoints: Array = [
@@ -463,6 +481,13 @@ func sync(shadowed_lamps := true) -> void:
 		var rank: int = slot.level if working else 0
 		if i == 0 and jaw_line:
 			jaw_line.visible = working
+			var echo: float = field.echo_age
+			var tremor := sin(echo * 42.) * exp(-echo * 8.) if echo >= 0. else 0.
+			jaw_line.rotation.x = tremor * .065
+			jaw_line.position.y = tremor * .28
+			if mandible:
+				var lift := smoothstep(0.,.075,echo) * (1.-smoothstep(.075,.13,echo)) if echo >= 0. else 0.
+				mandible.rotation.x = -.28*lift + .045*tremor
 		if placement.model != rank:
 			placement.model = rank
 			var mesh := Brush.new()
@@ -478,9 +503,8 @@ func sync(shadowed_lamps := true) -> void:
 						"barricade": _rail(mesh,rank)
 						"oil": fittings.oil_bed(mesh,rank)
 			placement.equipment.mesh = _solid_mesh(mesh)
-		if placement.collider:
-			var occupied: bool = field.player.distance_squared_to(slot.position) < 29. ** 2
-			placement.collider.collision_layer = 1 if working and not occupied else 0
+			if placement.collider:
+				placement.collider.collision_layer = 1 if working else 0
 		var lit: bool = working and ((slot.kind=="brazier" and slot.lit and slot.site_trait!="alarm") or slot.burn>0. or slot.signal_glow>0.)
 		placement.lamp.visible = lit
 		placement.flame.visible = lit

@@ -1,6 +1,8 @@
 class_name PlayerCombat
 extends RefCounted
 
+signal cut_resolving
+signal cut_resolved
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
 const FIELD_GOLD := Color("#e8b578")
@@ -15,7 +17,7 @@ const DASH_TIME := 0.134
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
 const ACTION_FIELDS := [
-	&"player_hp_max", &"player_hp", &"injury", &"safety_grace", &"dash_grace", &"dash_left", &"recovery_left",
+	&"player_hp_max", &"player_hp", &"injury", &"safety_grace", &"dash_left", &"recovery_left",
 	&"dash_travel", &"dash_direction", &"dash_extent", &"dash_origin", &"charge_started",
 	&"charge_seconds", &"combo", &"combo_left", &"slash_left", &"strike_heavy", &"strike_facing",
 	&"strike_clock", &"strike_timing", &"strike_total", &"hit_pause", &"queued_strike", &"last_player",
@@ -32,7 +34,6 @@ var player_hp_max := 100.0
 var player_hp := 100.0
 var injury := 0.0
 var recovery_left := 0.0
-var dash_grace := 0.0
 var safety_grace := 0.0
 var charge_started := false
 var charge_seconds := 0.0
@@ -70,7 +71,7 @@ func transfer_to(destination: PlayerCombat, shift: Vector2) -> void:
 
 
 func capture_action_state() -> Dictionary:
-	var state := {&"dash_pose": watcher.dash}
+	var state := {}
 	for field: StringName in ACTION_FIELDS:
 		state[field] = get(field)
 	return state
@@ -82,7 +83,6 @@ func restore_action_state(state: Dictionary) -> void:
 			set(field, state[field])
 		elif field == &"recovery_left":
 			recovery_left = 0.0
-	watcher.dash = state[&"dash_pose"]
 	watcher.strike_direction = strike_facing
 	watcher.strike_duration = strike_total
 
@@ -94,13 +94,15 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	dash_left = maxf(0.0, dash_left - delta)
 	injury = maxf(0.0, injury - delta)
 	recovery_left = maxf(0.0, recovery_left - delta)
-	dash_grace = maxf(0.0, dash_grace - delta)
 	safety_grace = maxf(0.0, safety_grace - delta)
 	combo_left = maxf(0.0, combo_left - delta)
 	if combo_left == 0.0:
 		combo = 0
 	if charge_started:
+		var was_ready := charge_seconds >= 0.42
 		charge_seconds = minf(1.25, charge_seconds + weighted)
+		if not was_ready and charge_seconds >= 0.42 and not Engine.get_meta("vigil_original_feedback", false):
+			battle.play_cue("charge_ready")
 	advance_dash(delta)
 	advance_strike(weighted, enemies)
 	if injury <= 0.0 and (not battle.night or (battle.player as Vector2).distance_squared_to(battle.fire_point) <= 42.0 ** 2):
@@ -233,6 +235,7 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	if wine_active:
 		damage *= 1.25
 	var connected := false
+	cut_resolving.emit()
 	for foe: Enemy in enemies.duplicate():
 		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):
 			continue
@@ -240,13 +243,14 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		var distance := offset.length_squared()
 		if distance > reach ** 2 or (distance > 21.0 ** 2 and offset.normalized().dot(aim) < cone):
 			continue
-		if combat.move_in_world(origin, offset, 1.5).distance_squared_to(foe.position) > 14.0 ** 2:
+		if not combat.sword_reaches(origin, foe.position):
 			continue
 		var push := offset.normalized()
 		if push.is_zero_approx():
 			push = aim
 		var armored := foe.kind in [Enemy.COLOSSUS, Enemy.HERALD] or foe.armor > 0.18
 		var flank: bool = foe.kind == Enemy.COLOSSUS and foe.facing.dot(foe.position.direction_to(origin)) < -0.25
+		foe.velocity_hit = push
 		combat.damage_enemy(foe, damage * (1.35 if flank else 1.0), false, flank, true)
 		if wine_active:
 			foe.burned = maxf(foe.burned, 3.0)
@@ -258,12 +262,12 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		foe.tell = 0.0
 		foe.attack_pose = 0.0
 		foe.attack_target = Enemy.TARGET_NONE
-		foe.velocity_hit = push
 		combat.melee_contact.emit(foe.position - push * 8.0, push, 1.0 if armored else 0.67, armored, strike_heavy)
 		if foe.kind in [Enemy.HEXER,Enemy.BELL]:
 			foe.charge = 0.0
 			foe.special = 2.4
 		connected = true
+	cut_resolved.emit()
 	battle.damage_crystals_at(origin, aim, reach, damage)
 	if connected:
 		var moment: Dictionary = oath_book.on_player_slash(combat.owned_oaths())
@@ -297,10 +301,12 @@ func dash(enemies: Array[Enemy]) -> bool:
 	dash_travel = DASH_TIME
 	var perk: int = battle.perks.get("step", 0)
 	dash_left = (1.5 if boot_rank > 0 else 1.9) / (1.0 + 0.17 * perk)
-	dash_grace = 0.26
-	watcher.dash = DASH_TIME + 0.10
 	battle.play_cue("dash")
-	combat.add_shot(start, destination, Color("#94b1bf"), 0.13)
+	var first_use: bool = battle.has_method("consume_skill_debut") and battle.consume_skill_debut("step")
+	if battle.has_method("dash_sweep") and not Engine.get_meta("vigil_original_feedback", false):
+		combat.dash_started.emit(start, direction, first_use)
+	else:
+		combat.add_shot(start, destination, Color("#94b1bf"), 0.13)
 	var rule: Dictionary = oath_book.on_dash(combat.owned_oaths())
 	if not rule.is_empty():
 		combat.add_ring(start, rule.radius, Color("#c6a9cc"), 0.74)
@@ -321,6 +327,13 @@ func advance_dash(delta: float) -> void:
 	battle.player = battle.move_watcher_in_world(before, wanted - before, 12.0)
 	if battle.has_method("dash_sweep"):
 		battle.dash_sweep(before, battle.player)
+		# Finish the dash at the solid surface rather than continuing to draw through it.
+		if wanted.distance_to(battle.player) > 2.0:
+			dash_travel = 0.0
+		if not Engine.get_meta("vigil_original_feedback", false):
+			combat.dash_path.emit(before, battle.player)
+			if dash_travel == 0.0:
+				combat.dash_landed.emit(battle.player, dash_direction)
 
 
 func begin_recovery() -> void:
@@ -328,14 +341,13 @@ func begin_recovery() -> void:
 	strike_clock = -1.0
 	queued_strike = -1
 	dash_travel = 0.0
-	watcher.dash = 0.0
 	combo = 0
 	combo_left = 0.0
 	recovery_left = RECOVERY_TIME
 
 
 func hurt_player(amount: float, attacker: Vector2) -> bool:
-	if not battle.has_local_watcher() or not battle.night or dash_grace > 0.0 or safety_grace > 0.0:
+	if not battle.has_local_watcher() or not battle.night or safety_grace > 0.0:
 		return false
 	player_hp = maxf(0.0, player_hp - amount)
 	injury = INJURY_TIME
@@ -398,6 +410,5 @@ func sync_art(delta: float) -> void:
 	watcher.charge = charge_seconds if charge_started else 0.0
 	watcher.injury = injury
 	watcher.swing = maxf(0.0, strike_total - strike_clock) if strike_clock >= 0.0 else 0.0
-	watcher.dash = maxf(0.0, watcher.dash - delta)
 	watcher.queue_redraw()
 	last_player = battle.player

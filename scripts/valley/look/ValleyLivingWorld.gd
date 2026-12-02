@@ -27,14 +27,14 @@ const NPC_SPECS := [
 	 "bone":4,"embers":8,"xp":8},
 	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(438,298),"biome":1,"quest":"crystals",
 	 "cloak":Color("#536f57"),"target_off":Vector2(4.6, 2.0),
-	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快用左键挥剑帮我劈碎挡住棚口的两簇寒晶！」",
-	 "hint":"左键挥剑劈碎挡在学徒身旁的 2 簇发光寒晶",
+	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快帮我敲碎挡住棚口的两簇寒晶！」",
+	 "hint":"按 E 敲碎挡在学徒身旁的 2 簇发光寒晶",
 	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。」（+18 传承经验 / +10 骨材）",
 	 "bone":10,"embers":4,"xp":18},
 	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(630,316),"biome":2,"quest":"pilings",
 	 "cloak":Color("#786b52"),"target_off":Vector2(6.5, -2.5),
-	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，用剑脊帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
-	 "hint":"左键挥剑依次敲紧老石匠附近的 3 根松动石桩",
+	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
+	 "hint":"靠近后按 E 敲紧老石匠附近的 3 根松动石桩",
 	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / +12 骨材 / +8 余烬）",
 	 "bone":12,"embers":8,"xp":12},
 	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(898,680),"biome":2,"quest":"mud_tags",
@@ -62,7 +62,7 @@ const CREATURE_SPECS := [
 ]
 
 const ACTION_SPECS := [
-	# 6 Sword-Breakable Obstacles (Left-Click daytime sword slash -> shatter for loot & lore!)
+	# 6 Breakable Obstacles (Daytime salvage)
 	{"id":"brk_frost_1","kind":"frost","title":"西坡寒晶簇","pixel":Vector2(342,308),"biome":1,"lore":"晶壁封着旧斥候留下的干燥火绒与兽骨。"},
 	{"id":"brk_frost_2","kind":"frost","title":"东坡寒晶簇","pixel":Vector2(779,298),"biome":2,"lore":"寒潮前锋凝成的冰簇，劈碎后露出守夜余烬。"},
 	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1036,130),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
@@ -354,7 +354,7 @@ func _build_npc(spec: Dictionary) -> void:
 			if cm != null:
 				cn.add_child(cm)
 			cn.add_child(_make_ring(1.05, _mat_cyan, 0.12))
-			cn.add_child(_make_badge("封路寒晶\n【左键挥剑劈碎】", Color("#9beeff"), 1.65))
+			cn.add_child(_make_badge("封路寒晶\n【按 E 敲碎】", Color("#9beeff"), 1.65))
 			sub_nodes.append({"node": cn, "xz": cx, "hits": 0, "done": false})
 	elif qkind == "pilings":
 		for k in 3:
@@ -375,7 +375,7 @@ func _build_npc(spec: Dictionary) -> void:
 			pn.add_child(post)
 			var p_ring := _make_ring(0.90, _mat_gold, 0.12)
 			pn.add_child(p_ring)
-			var p_badge := _make_badge("松动石桩\n【左键挥剑敲紧】", Color("#ffe48c"), 1.65)
+			var p_badge := _make_badge("松动石桩\n【按 E 敲紧】", Color("#ffe48c"), 1.65)
 			pn.add_child(p_badge)
 			sub_nodes.append({"node": pn, "post": post, "ring": p_ring, "badge": p_badge, "xz": px, "done": false})
 	elif qkind == "mud_tags":
@@ -624,7 +624,7 @@ func _build_action(spec: Dictionary) -> void:
 		var ring := _make_ring(0.92, _mat_cyan, 0.10)
 		body.add_child(ring)
 		_seat_ring(ring, xz)
-		var badge := _make_badge(str(spec.title) + "\n【左键挥剑劈碎】", Color("#a2ecff"), 2.05)
+		var badge := _make_badge(str(spec.title) + "\n【按 E 敲碎】", Color("#a2ecff"), 2.05)
 		body.add_child(badge)
 		actions.append({
 			"id": spec.id,
@@ -882,16 +882,16 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	campaign.run.bone += b_gain
 	campaign.run.embers += e_gain
 	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
-	var verb := "登顶开启" if act.kind == "platform" else "一剑劈碎"
+	var verb := "登顶开启" if act.kind == "platform" else "敲开"
 	campaign.announce("%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
 	_markers_dirty = true
 
 # ---------------------------------------------------------------------------
-# Daytime Sword Slash Handler (Breakables + Apprentice Crystals + Mason Pilings)
+# Daytime salvage, including crystals and bridge pilings
 # ---------------------------------------------------------------------------
-func try_sword_slash(player_pos: Vector3, campaign: Node) -> bool:
+func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 	var p2 := Vector2(player_pos.x, player_pos.z)
-	# 1) Active NPC sword quests (crystals & pilings)
+	# 1) Local work for NPCs (crystals & pilings)
 	for npc in npcs:
 		if npc.state == "done":
 			continue
@@ -925,7 +925,7 @@ func try_sword_slash(player_pos: Vector3, campaign: Node) -> bool:
 				_markers_dirty = true
 				return true
 
-	# 2) 6 Sword-Breakable Obstacles (Frost Crystals & Vine Crates)
+	# 2) 6 Breakable Obstacles (Frost Crystals & Vine Crates)
 	for act in actions:
 		if act.done or act.kind == "platform":
 			continue
@@ -935,8 +935,8 @@ func try_sword_slash(player_pos: Vector3, campaign: Node) -> bool:
 			if int(act.hits) >= int(act.hits_need):
 				_claim_action_reward(act, campaign)
 			else:
-				(act.badge as Label3D).text = "%s\n【再劈 %d 剑破碎】" % [str(act.title), int(act.hits_need) - int(act.hits)]
-				campaign.announce("剑锋震裂%s · 再挥 %d 剑劈碎！" % [str(act.title), int(act.hits_need) - int(act.hits)])
+				(act.badge as Label3D).text = "%s\n【按 E 再敲 %d 下】" % [str(act.title), int(act.hits_need) - int(act.hits)]
+				campaign.announce("%s 已松动 · 再敲 %d 下" % [str(act.title), int(act.hits_need) - int(act.hits)])
 			return true
 	return false
 
@@ -944,6 +944,8 @@ func try_sword_slash(player_pos: Vector3, campaign: Node) -> bool:
 # E-key Fallback / Pickup (Ferryman Bell, Raven Landed Cache, Platform Top Chest)
 # ---------------------------------------------------------------------------
 func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
+	if not campaign.current.night and _try_daytime_salvage(player_pos, campaign):
+		return true
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	# 1) Ferryman sunken bell
 	for npc in npcs:
@@ -1001,13 +1003,13 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 					elif qkind == "hearth":
 						return {"action": ("举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"), "detail": str(npc.hint)}
 					elif qkind == "crystals":
-						return {"action": "左键挥剑  劈碎封路寒晶（学徒委托）", "detail": str(npc.hint)}
+						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint)}
 					elif qkind == "pilings":
-						return {"action": "左键挥剑  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint)}
+						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint)}
 					elif qkind == "mud_tags":
 						return {"action": ("提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"), "detail": str(npc.hint)}
 		if p2.distance_to(npc.xz as Vector2) <= 5.2:
-			return {"action": "友善 NPC · " + str(npc.title), "detail": str(npc.hint)}
+			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint)}
 
 	for cr in creatures:
 		if cr.done:
@@ -1037,7 +1039,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
 				return {"action": "Space / C  跳攀%s（登顶取匣）" % str(act.title), "detail": str(act.lore)}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
-			return {"action": "左键挥剑  劈碎%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore)}
+			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore)}
 	return {}
 
 func consume_dirty() -> bool:
@@ -1088,7 +1090,7 @@ func reset_all() -> void:
 			elif qkind == "pilings":
 				(sub.post as Node3D).rotation.z = 0.24
 				(sub.ring as Node3D).show()
-				(sub.badge as Label3D).text = "松动石桩\n【左键挥剑敲紧】"
+				(sub.badge as Label3D).text = "松动石桩\n【按 E 敲紧】"
 	for cr in creatures:
 		cr.done = false
 		cr.state = "idle"
@@ -1121,5 +1123,69 @@ func reset_all() -> void:
 		if act.kind == "platform":
 			(act.badge as Label3D).text = str(act.title) + "\n【Space / C 跳上顶台取匣】"
 		else:
-			(act.badge as Label3D).text = str(act.title) + "\n【左键挥剑劈碎】"
+			(act.badge as Label3D).text = str(act.title) + "\n【按 E 敲碎】"
+	_markers_dirty = true
+
+func snapshot() -> Dictionary:
+	var result := {"npcs":{}, "creatures":{}, "actions":{}}
+	for npc in npcs:
+		var parts: Array = npc.subs.map(func(part): return part.done)
+		result.npcs[npc.id] = {"state":npc.state, "parts":parts}
+	for animal in creatures:
+		result.creatures[animal.id] = {"state":animal.state, "timer":animal.timer, "xz":animal.xz,
+			"home":animal.home_xz, "target":animal.target_xz}
+	for act in actions:
+		result.actions[act.id] = [act.done, act.hits]
+	return result
+
+func restore_snapshot(data: Dictionary) -> void:
+	if data.is_empty(): return
+	reset_all()
+	for npc in npcs:
+		var saved: Dictionary = data.npcs.get(npc.id, {})
+		if saved.is_empty() or saved.state == "idle": continue
+		npc.state = saved.state
+		npc.ring.visible = npc.state != "done"
+		npc.badge.text = ("✓ " + str(npc.title)) if npc.state == "done" else str(npc.title) + " · 委托进行中"
+		for i in mini(npc.subs.size(), saved.parts.size()):
+			var sub: Dictionary = npc.subs[i]
+			sub.done = saved.parts[i]
+			sub.node.visible = true
+			if not sub.done: continue
+			match npc.quest:
+				"hearth":
+					sub.flame.show()
+					sub.ring.hide()
+					sub.badge.text = "石灶已燃"
+				"pilings":
+					sub.post.rotation.z = 0.
+					sub.ring.hide()
+					sub.badge.text = "石桩已稳"
+				_: sub.node.hide()
+	for animal in creatures:
+		var saved: Dictionary = data.creatures.get(animal.id, {})
+		if saved.is_empty(): continue
+		animal.state = saved.state
+		animal.done = saved.state == "done"
+		animal.timer = saved.timer
+		animal.home_xz = saved.home
+		animal.xz = saved.xz
+		animal.target_xz = saved.target
+		animal.node.position = Vector3(saved.xz.x, Relief.height_at(saved.xz), saved.xz.y)
+		animal.node.visible = not animal.done
+		animal.ring.visible = animal.state == "idle"
+		if animal.kind == "raven" and is_instance_valid(animal.extra_node):
+			animal.extra_node.visible = animal.state == "landed"
+			if animal.state == "landed": animal.badge.text = "暗匣已现 · E 拾取"
+		if animal.kind == "wisp" and animal.done:
+			animal.shrine_light.show()
+			animal.shrine_badge.text = "灯龛已亮"
+	for act in actions:
+		var saved: Array = data.actions.get(act.id, [])
+		if saved.is_empty(): continue
+		act.done = saved[0]
+		act.hits = saved[1]
+		act.visual.visible = not act.done
+		if act.has("col") and is_instance_valid(act.col):
+			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true

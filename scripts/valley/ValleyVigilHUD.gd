@@ -23,16 +23,12 @@ var boss_label: Label
 var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
-var prologue_plate: Panel
-var prologue_title: Label
-var prologue_body: Label
 var epilogue_plate: Panel
 var epilogue_title: Label
 var epilogue_body: Label
 var epilogue_meta: Label
 var epilogue_btn: Button
 var epilogue_mode := ""
-var feedback: Label
 var work_bar: ProgressBar
 var brief: Label
 var prompt: Label
@@ -72,14 +68,6 @@ func _ready() -> void:
 	rank.offset_bottom = -58
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	outline(rank)
-	feedback = Atlas.label(self,"",Rect2(),15,PAPER,true)
-	feedback.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	feedback.offset_left = -460
-	feedback.offset_right = 460
-	feedback.offset_top = 93
-	feedback.offset_bottom = 142
-	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	outline(feedback)
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,14 +97,6 @@ func _ready() -> void:
 	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	local_callout.hide()
-	prologue_plate = plate(Control.PRESET_CENTER_TOP, Rect2(-330, 184, 660, 122))
-	prologue_plate.hide()
-	prologue_title = Atlas.label(prologue_plate, "THE LONG WATCH · 西路接火", Rect2(22, 10, 616, 26), 17, GOLD, true)
-	prologue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prologue_body = Atlas.label(prologue_plate,
-		"巨人战争结束三百年后，长夜逼近北方山口，河谷里的烽火一座接一座熄灭。\n父亲守了西路很多年——往常每晚他点起烽火，山脊上的北墙就会亮灯回应。\n今夜你接替父亲点起烽火，北墙却一片漆黑。提灯北上重燃八座烽台，直到北墙再度回应。",
-		Rect2(22, 40, 616, 74), 14, PAPER)
-	prologue_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
 	epilogue_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	epilogue_plate.hide()
@@ -140,6 +120,13 @@ func _ready() -> void:
 func set_notice(title: String, body: String) -> void:
 	headline.text = title
 	dispatch.text = body
+	dispatch.visible = not body.is_empty()
+	headline.size.y = maxf(36., headline.get_minimum_size().y)
+	dispatch.position.y = headline.position.y + headline.size.y + 4.
+	dispatch.size.y = dispatch.get_minimum_size().y
+	var content_bottom := dispatch.position.y + dispatch.size.y if dispatch.visible else headline.position.y + headline.size.y
+	bulletin.offset_bottom = bulletin.offset_top + content_bottom + 9.
+	headline.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 func outline(label: Label) -> void:
 	label.add_theme_color_override("font_outline_color",Color("#17201f"))
@@ -220,12 +207,12 @@ func _on_epilogue_pressed() -> void:
 		elif camp.failed:
 			camp.retry()
 
-func refresh(field: Node2D,mode: String,status: String,action: String,night_number: int,marching: bool,opened: bool,notice: String,progress: float,guide_text := "",prologue_alpha := 0.0) -> void:
+func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
 	phase_text.text = mode
-	chapter.text = "第%d夜  ·  营火 %d/100" % [night_number,ceili(field.fire_hp)]
+	chapter.text = "%s  ·  火势 %d" % [field.manifest.title,ceili(field.fire_hp)]
 	if marching:
 		chapter.text = "返回营地" if opened else "前方营火未燃"
 	hearth.visible = not marching
@@ -238,14 +225,15 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
-	feedback.text = notice
-	feedback.visible = not notice.is_empty() and not bulletin.visible
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
-		var tall_guide := guide_text.length() > 42
-		guide_plate.offset_bottom = 200 if tall_guide else 184
-		guide_label.size = Vector2(648, 44 if tall_guide else 28)
+		var span := clampf(Atlas.HEADER.get_string_size(guide_text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x + 44.,224.,620.)
+		guide_plate.offset_left = -span*.5
+		guide_plate.offset_right = span*.5
+		guide_plate.offset_top = 102.
+		guide_plate.offset_bottom = 140.
+		guide_label.size = Vector2(span-32.,28.)
 	var active_boss = null
 	if field.night and field.combat != null:
 		for foe in field.combat.enemies:
@@ -261,12 +249,6 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	else:
 		boss_plate.hide()
 	var camp = field.stage.campaign
-	prologue_plate.visible = prologue_alpha > 0.01 and not field.night and not camp.failed and not camp.finished and not marching
-	if prologue_plate.visible:
-		prologue_plate.modulate.a = clampf(prologue_alpha, 0.0, 1.0)
-		prologue_plate.offset_top = (guide_plate.offset_bottom + 10.0) if guide_plate.visible else 142.0
-		prologue_plate.offset_bottom = prologue_plate.offset_top + 122.0
-		feedback.hide()
 	if camp.finished or camp.failed:
 		var target_mode: String = "victory" if camp.finished else "defeat"
 		if epilogue_mode != target_mode:
@@ -277,9 +259,9 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 				epilogue_btn.text = "开启下一轮永夜巡守（Enter）"
 			else:
 				epilogue_title.text = "烽火暂熄 · 后继者接灯"
-				epilogue_body.text = "寒雾吞没了这座烽台最后的余温，但父辈与你刻在石堡与提灯上的剑路并未断绝。\n后继守夜人已在西路十字路口拾起那盏黄铜提灯与全部传承本领，再度向北墙启程。"
-				epilogue_btn.text = "后继者接灯重发（Enter）"
-		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  已习得永久本领 %d 项" % [
+				epilogue_body.text = "寒雾吞没了这座烽台最后的余温。\n回到本关点火前的营火，调整工事和补给，再试一次。"
+				epilogue_btn.text = "重试本关（Enter）"
+		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本趟习得本领 %d 项" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
 		epilogue_plate.show()
 	else:

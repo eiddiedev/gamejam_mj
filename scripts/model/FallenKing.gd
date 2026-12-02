@@ -76,6 +76,10 @@ static func ridge(world) -> void:
 	for index in range(12):
 		var center := Vector2(index * 64.0 - 24.0, world.random.randf_range(-3.0,36.0))
 		var height: float = world.random.randf_range(0.9,2.8)
+		# The continuous march leaves two low saddles in the north ridge:
+		# one for the western plateau and one for the eastern keep.
+		if world.march_passes and index in [2, 3, 8, 9]:
+			height = 0.10
 		world.ellipsoid(world.from_floor(center,height*0.36),
 			Vector3(world.random.randf_range(1.1,2.6),height,world.random.randf_range(0.60,1.90)),
 			world.weathered(Color("#4a6663"),0.11), 7,5)

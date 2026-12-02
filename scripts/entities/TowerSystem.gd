@@ -387,11 +387,16 @@ func operate_works(slot: Slot, enemies: Array[Enemy]) -> void:
 				combat.add_ring(slot.position, 24.0, FIELD_GOLD, 0.4)
 		"alarm":
 			var radius := 150.0 + slot.level * 14.0
+			var incoming: Enemy
 			for foe in enemies:
 				if not foe.removed and foe.position.distance_to(slot.position) <= radius:
 					foe.marked = maxf(foe.marked, 2.5)
+					if incoming == null or foe.position.distance_squared_to(slot.position) < incoming.position.distance_squared_to(slot.position):
+						incoming = foe
 					slot.signal_glow = 2.5
 			if slot.signal_glow > 0.0:
+				if incoming != null and battle.has_method("sound_bridge_alarm"):
+					battle.sound_bridge_alarm(incoming.lane)
 				slot.cooldown = 6.0
 				combat.add_ring(slot.position, radius, Color("#cbb780"), 0.60)
 		"capstan":
@@ -418,6 +423,10 @@ func release_sluice(slot: Slot, enemies: Array[Enemy]) -> bool:
 		foe.knock += downstream * (52.0 + 12.0 * slot.level)
 		foe.stagger = maxf(foe.stagger, 0.65)
 		foe.burned = 0.0
+		foe.lamp_brand_left = 0.
+		if foe.kind == Enemy.SHADE:
+			foe.revealed_left = maxf(foe.revealed_left,3.)
+			foe.lit = true
 	slot.cooldown = 9.0
 	battle.play_cue("wall")
 	combat.add_ring(slot.position, reach, Color("#a3c5c1"), 0.62)

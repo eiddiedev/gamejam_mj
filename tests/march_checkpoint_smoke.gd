@@ -34,12 +34,14 @@ func run() -> void:
 	if not test_fieldworks(run_state):
 		expect(false, "fieldworks test reached its end")
 	for battle in regions:
-		battle.ambience.stop()
-		battle.cue.stop()
 		battle.scenery.impact.clear_night_effects()
 		battle.queue_free()
 	regions.clear()
-	await create_timer(0.4).timeout
+	# The audio mixer releases stopped playbacks on its own real-time thread.
+	var settle := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < settle:
+		await process_frame
+		OS.delay_msec(8)
 	print("March tile lifecycle and checkpoint: %d checks, %d failed" % [checks, failures])
 	quit(1 if failures > 0 else 0)
 

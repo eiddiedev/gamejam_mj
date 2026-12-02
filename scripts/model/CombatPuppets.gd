@@ -46,11 +46,20 @@ func setup(model: Node3D, level: Node2D, include_watcher := true) -> void:
 	var combat = battle.combat
 	combat.watcher.draw_body = false
 	combat.moth_contact.connect(release_moth_on_contact)
+	combat.enemy_felled.connect(_remember_fall)
 	for support in combat.towers:
 		support.hide()
 	if combat.ally != null:
 		combat.ally.draw_body = false
 	sync(0.0)
+
+func _remember_fall(foe: Node2D) -> void:
+	if not actors.has(foe) or Engine.get_meta("vigil_original_feedback", false):
+		return
+	var heading: Vector2 = foe.velocity_hit if foe.stagger > 0.0 or battle.combat.player_sys.strike_clock >= 0.0 else Vector2.ZERO
+	if heading.is_zero_approx():
+		heading = battle.player.direction_to(foe.position)
+	actors[foe].fall_direction = Vector3(heading.x, 0.0, heading.y)
 
 func sync(delta: float) -> void:
 	var combat = battle.combat
@@ -118,6 +127,15 @@ func step_fallen(delta: float) -> void:
 		root.rotation = Vector3(-0.79 * slip, pose.turn, 0.43 * slip)
 		root.scale = size * (1.0 - sink * 0.80)
 		flash(rig, (1.0 - slip) * 0.77)
+		if rig.has("fall_direction"):
+			var travel: Vector3 = rig.fall_direction
+			var side := travel.dot(Vector3(cos(pose.turn), 0, -sin(pose.turn)))
+			root.position = begin + travel * slip * 0.35 - Vector3.UP * sink * 0.25
+			root.rotation = Vector3(0.84 * direction.dot(travel) * slip, pose.turn, -0.73 * side * slip)
+			var chalk := 1.0 - smoothstep(0.045, 0.14, pose.time)
+			var paint: StandardMaterial3D = rig.material
+			paint.emission = paint.emission.lerp(Color("#c8c6b9"), chalk)
+			paint.emission_energy_multiplier += 0.7 * chalk
 
 func use_actor(source: Node2D, kind: int) -> Dictionary:
 	if actors.has(source):
@@ -128,6 +146,7 @@ func use_actor(source: Node2D, kind: int) -> Dictionary:
 
 func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	rig["boss_crowned"] = true
+	_equip_regional_champion(enemy,rig)
 	var root: Node3D = rig.root
 	var boost := 1.56 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else 1.42)
 	root.scale *= boost
@@ -168,6 +187,43 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	glow.position = Vector3(0.0, 0.68, 0.0)
 	aura.add_child(glow)
 	rig["boss_aura"] = aura
+
+func _equip_regional_champion(enemy: Enemy, rig: Dictionary) -> void:
+	var paint: StandardMaterial3D = rig.material
+	var hand: Node3D = rig.palms[0]
+	match enemy.kind:
+		Enemy.COLOSSUS:
+			(rig.sword as Node3D).hide()
+			var sword := joint(rig.palms[1],"Broken campaign sword",Vector3.ZERO)
+			rig.sword = sword
+			var blade := Builder.new()
+			blade.block(Vector3.UP*.1,.24,.05,.065,0.,BRASS,.012,0.,false)
+			bone_segment(blade,Vector3.DOWN*.11,Vector3.UP*.1,.035,.03,COAL)
+			blade.quad(Vector3(-.07,.12,.008),Vector3(.07,.12,.008),Vector3(.049,.42,.008),Vector3(-.052,.51,.008),STEEL)
+			part(sword,"Fractured iron",blade,paint)
+			var shield := Builder.new()
+			var corners := PackedVector3Array([Vector3(-.21,.17,.085),Vector3(.12,.22,.085),Vector3(.2,.06,.085),Vector3(.12,-.19,.085),Vector3(-.05,-.32,.085),Vector3(-.21,-.09,.085)])
+			for i in corners.size():
+				var next := corners[(i+1)%corners.size()]
+				shield.triangle(corners[i],next,Vector3(0.,0.,.16),Color("#586765"))
+				shield.tube(PackedVector3Array([corners[i],next]),PackedFloat32Array([.012,.012]),BRASS,5,0.,false)
+			part(hand,"Broken watch shield",shield,paint)
+		Enemy.BELL:
+			var bell := rig.palms[1].get_node_or_null("Cracked march bell") as MeshInstance3D
+			if bell: bell.scale *= 1.65
+		Enemy.SHADE:
+			var chain := Builder.new()
+			for i in 6:
+				var link := PackedVector3Array()
+				for j in 9:
+					var angle := TAU*j/8.
+					var x := sin(angle)*(.034 if i%2 == 0 else .016)
+					link.append(Vector3(x+i*.010,-.057*i+cos(angle)*.049,.03))
+				var gauges := PackedFloat32Array()
+				gauges.resize(link.size())
+				gauges.fill(.008)
+				chain.tube(link,gauges,Color("#74817a"),5,0.,false)
+			part(hand,"Watergate chain",chain,paint)
 
 func puppet_root(label: String, factor: float) -> Dictionary:
 	var root := Node3D.new()
@@ -598,31 +654,30 @@ func pose_watcher(watcher: Watcher, rig: Dictionary, point: Vector2, delta: floa
 	var weight := 0.0 if ally else 1.0 if heavy else 0.37
 	var pelvis := Vector3(side * (0.032 * load - 0.037 * thrust) * weight, 0.0,
 		(-0.058 * load + 0.082 * thrust) * weight)
-	var settle := float(watcher.dash > 0.0) * clampf(watcher.dash / 0.20, 0.0, 1.0)
 	var tired := smoothstep(1.67,1.85,watcher.injury)
-	var hips := 0.501 - gait * 0.048 - settle*0.064 - thrust*0.018 - weight * (0.053 * load + 0.075 * thrust)
+	var hips := 0.501 - gait * 0.048 - thrust*0.018 - weight * (0.053 * load + 0.075 * thrust)
 	var torso: Node3D = rig.chest
 	torso.position.x = pelvis.x
 	torso.position.y = hips + 0.08 + gait * absf(sin(stride)) * 0.021 - tired*0.026
-	torso.position.z = pelvis.z + 0.07*thrust - 0.038*load + settle*0.092
-	torso.rotation = Vector3(0.10*gait - load*(0.18 + 0.14*weight) + thrust*(0.38 + 0.24*weight) + settle*0.23 - tired*0.23,
+	torso.position.z = pelvis.z + 0.07*thrust - 0.038*load
+	torso.rotation = Vector3(0.10*gait - load*(0.18 + 0.14*weight) + thrust*(0.38 + 0.24*weight) - tired*0.23,
 		side * (thrust*(0.43 + 0.18*weight) - load*(0.37 + 0.24*weight)) + sin(stride)*gait*0.09,
 		sin(stride)*gait*0.085 + tired*0.17 + side * (load*0.09 + thrust*0.13)*weight)
 	var head: Node3D = rig.head
 	head.rotation.x = -torso.rotation.x*0.47 + (sin(watcher.clock*2.7)*0.025)*(1.0-gait)
 	head.rotation.y = -torso.rotation.y*0.54
 	var cloth: Node3D = rig.capes
-	var slack := gait * (0.20 + 0.09*sin(stride-0.5)) + settle*0.48
+	var slack := gait * (0.20 + 0.09*sin(stride-0.5))
 	cloth.rotation.x = 0.06 + slack - load*0.10*weight + thrust*(0.16 + 0.21*weight)
 	cloth.rotation.z = sin(stride+0.9)*0.14*gait + side*thrust*(0.27 + 0.16*weight)
 	plant_legs(rig, hips, speed, delta if not frozen else 0.0, pelvis)
 	var arms: Array = rig.arms
 	var elbows: Array = rig.elbows
-	arms[0].rotation = Vector3(-0.50 + sin(stride)*0.14*gait - load*0.18 + settle*0.24 + thrust*weight*0.25,
+	arms[0].rotation = Vector3(-0.50 + sin(stride)*0.14*gait - load*0.18 + thrust*weight*0.25,
 		-0.06 - load*weight*0.16, -0.29-thrust*(0.13 + 0.16*weight))
 	elbows[0].rotation.x = -0.51 - 0.13*load
 	var lamp: Node3D = rig.lantern
-	lamp.rotation = Vector3(0.80 - sin(stride-0.38)*0.18*gait+settle*0.11,0.0,sin(stride+0.4)*gait*0.15)
+	lamp.rotation = Vector3(0.80 - sin(stride-0.38)*0.18*gait,0.0,sin(stride+0.4)*gait*0.15)
 	pose_sword_arm(rig, chambered, sweep, recovery, side, heavy, gait, stride)
 	flash(rig,tired)
 
@@ -674,6 +729,9 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 			rig.reset_feet = true
 	if not root.visible:
 		return
+	if enemy.frozen_left > 0.:
+		root.position = floor_model.screen_floor(enemy.position, .014)
+		return
 	if rig.has("boss_aura"):
 		(rig.boss_aura as Node3D).rotation.y = fposmod((rig.boss_aura as Node3D).rotation.y + delta * 0.95, TAU)
 	if enemy.kind == Enemy.MOTH:
@@ -707,6 +765,10 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	chest.position.z = thrust*0.12 - withdrawal*0.085 - recoil*0.09
 	chest.rotation = Vector3(0.075 + 0.22*gait - 0.47*withdrawal + 0.58*thrust - 0.42*recoil,
 		sin(stride)*0.21*gait+withdrawal*0.23-thrust*0.34,sin(stride)*0.10*gait+recoil*0.18)
+	if enemy.stagger > 0.0 and not Engine.get_meta("vigil_original_feedback", false):
+		var local_hit := root.basis.inverse() * Vector3(enemy.velocity_hit.x, 0, enemy.velocity_hit.y)
+		chest.rotation.z -= local_hit.x * recoil * 0.48
+		chest.rotation.x += local_hit.z * recoil * 0.24
 	var head: Node3D = rig.head
 	head.rotation.x = -0.085-0.37*chest.rotation.x- recoil*0.24
 	head.rotation.z = -sin(stride+0.72)*0.11*gait
@@ -719,7 +781,8 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	for i in range(2):
 		var side := -1.0 if i == 0 else 1.0
 		var hand := side * sin(stride) * 0.48 * gait * weight
-		var windup := -1.72 if i == 1 and enemy.kind in [Enemy.COLOSSUS,Enemy.HERALD,Enemy.BELL] else 0.78
+		var lift_bell := enemy.kind == Enemy.BELL and not enemy.boss_title.is_empty()
+		var windup := -1.72 if lift_bell or (i == 1 and enemy.kind in [Enemy.COLOSSUS,Enemy.HERALD,Enemy.BELL]) else 0.78
 		arms[i].rotation = Vector3(-0.28 + hand + windup*withdrawal - 1.42*thrust + recoil*0.33,
 			side*(0.16+0.37*withdrawal-0.24*thrust), side*(0.25+withdrawal*0.31+recoil*0.12))
 		elbows[i].rotation.x = -0.46 - 0.70*withdrawal + 0.39*thrust - recoil*0.14
