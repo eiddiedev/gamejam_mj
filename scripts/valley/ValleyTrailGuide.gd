@@ -45,14 +45,15 @@ var atlas_backdrop := ColorRect.new()
 var atlas_face := ColorRect.new()
 var atlas_style := ShaderMaterial.new()
 
-const SIDEBAR_W := 262.0
+const SIDEBAR_W := 268.0
+const BOSS_CAMP_INDICES := [1, 3, 5, 7]
 const FILTER_ROWS := [
 	{"key":"tracked","label":"追踪目标 / 缺料","color":Color("#ff8b38"),"glyph":"◆"},
-	{"key":"camps","label":"营地烽火 (1–8 / A–C)","color":Color("#e7c875"),"glyph":"◎"},
-	{"key":"npc","label":"友善 NPC（支线委托）","color":Color("#f08eb6"),"glyph":"●"},
-	{"key":"giants","label":"巨裔遗物（战争/生活）","color":Color("#6ed4bc"),"glyph":"▲"},
-	{"key":"creatures","label":"友善生灵（渡鸦/白鹿/灯蛾）","color":Color("#6fe07c"),"glyph":"●"},
-	{"key":"actions","label":"可劈障碍 / 礁石跳台","color":Color("#68d8f0"),"glyph":"■"}
+	{"key":"camps","label":"T1/T2 营地烽火（大标）","color":Color("#e7c875"),"glyph":"◎"},
+	{"key":"npc","label":"T3 友善 NPC（中标）","color":Color("#f08eb6"),"glyph":"●"},
+	{"key":"giants","label":"T3 巨裔遗物（中标）","color":Color("#6ed4bc"),"glyph":"▲"},
+	{"key":"creatures","label":"T4 友善生灵（小标）","color":Color("#6fe07c"),"glyph":"●"},
+	{"key":"actions","label":"T4 可劈/跳台（小标）","color":Color("#68d8f0"),"glyph":"■"}
 ]
 
 func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []) -> void:
@@ -83,13 +84,17 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	add_child(bearing)
 	for i in camp_ids.size():
 		var button := Button.new()
-		button.text = destinations[i] if destinations.size()<9 else "%s  %s" % [
-			str(i+1) if i<destinations.size()-3 else ["A","B","C"][i-(destinations.size()-3)],destinations[i]]
+		var is_boss := destinations.size() >= 9 and i in BOSS_CAMP_INDICES
+		if destinations.size() < 9:
+			button.text = destinations[i]
+		else:
+			var prefix: String = ("★" + str(i+1)) if is_boss else (str(i+1) if i < destinations.size()-3 else str(["A","B","C"][i-(destinations.size()-3)]))
+			button.text = "%s %s" % [prefix, destinations[i]]
 		button.flat = true
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		button.add_theme_font_override("font", font)
-		button.add_theme_font_size_override("font_size",18)
-		button.add_theme_constant_override("outline_size",5)
+		button.add_theme_font_size_override("font_size", 19 if is_boss else 16)
+		button.add_theme_constant_override("outline_size", 5)
 		button.add_theme_color_override("font_outline_color", INK)
 		button.pressed.connect(set_destination.bind(i))
 		add_child(button)
@@ -559,13 +564,13 @@ func _draw() -> void:
 				var is_war: bool = str(item.get("cat", "war")) == "war"
 				var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
 				if is_war:
-					var tri := PackedVector2Array([gp + Vector2(0, -5.5), gp + Vector2(5.2, 4.0), gp + Vector2(-5.2, 4.0)])
+					var tri := PackedVector2Array([gp + Vector2(0, -5.2), gp + Vector2(4.9, 3.8), gp + Vector2(-4.9, 3.8)])
 					draw_colored_polygon(tri, col)
 					tri.append(tri[0])
 					draw_polyline(tri, INK, 1.2, true)
 				else:
-					draw_circle(gp, 4.4, col, true, -1, true)
-					draw_arc(gp, 4.6, 0.0, TAU, 16, INK, 1.2, true)
+					draw_circle(gp, 4.3, col, true, -1, true)
+					draw_arc(gp, 4.5, 0.0, TAU, 16, INK, 1.2, true)
 		for item: Dictionary in living_pois:
 			if bool(item.get("done", false)):
 				continue
@@ -581,42 +586,85 @@ func _draw() -> void:
 			var wp: Vector2 = item.get("world", Vector2.ZERO)
 			var lp := project_atlas(Vector3(wp.x, 0.0, wp.y))
 			if kind == "npc":
-				draw_circle(lp, 5.2, Color("#f08eb6"), true, -1, true)
-				draw_arc(lp, 5.4, 0.0, TAU, 16, INK, 1.25, true)
-				draw_circle(lp, 2.0, Color("#fff2da"), true, -1, true)
+				draw_circle(lp, 5.4, Color("#f08eb6"), true, -1, true)
+				draw_arc(lp, 5.6, 0.0, TAU, 16, INK, 1.3, true)
+				draw_circle(lp, 2.1, Color("#fff2da"), true, -1, true)
 			elif kind == "npc_target":
 				var dia2 := PackedVector2Array([lp + Vector2(0, -6.2), lp + Vector2(6.2, 0), lp + Vector2(0, 6.2), lp + Vector2(-6.2, 0)])
 				draw_colored_polygon(dia2, Color("#ffe066"))
 				dia2.append(dia2[0])
 				draw_polyline(dia2, INK, 1.3, true)
 			elif kind == "creature":
-				draw_circle(lp, 4.0, Color("#6fe07c"), true, -1, true)
-				draw_arc(lp, 4.2, 0.0, TAU, 14, INK, 1.15, true)
+				draw_circle(lp, 3.1, Color("#6fe07c"), true, -1, true)
+				draw_arc(lp, 3.3, 0.0, TAU, 14, INK, 1.0, true)
 			else:
-				var sq := Rect2(lp - Vector2(3.8, 3.8), Vector2(7.6, 7.6))
+				var sq := Rect2(lp - Vector2(2.8, 2.8), Vector2(5.6, 5.6))
 				draw_rect(sq, Color("#68d8f0"), true)
-				draw_rect(sq, INK, false, 1.15)
+				draw_rect(sq, INK, false, 1.0)
 		if lesson_target.is_finite(): draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
+		var occupied_rects: Array[Rect2] = []
 		if is_layer_visible("camps"):
 			for i in camp_ids.size():
 				var at := map_pin(i)
-				draw_circle(at,6.5,INK,true,-1,true)
-				draw_arc(at,6.,0.,TAU,24,GOLD if i == destination else CAMP,1.6,true)
-				if i == destination:
-					draw_circle(at,2.6,GOLD,true,-1,true)
+				var is_boss := destinations.size() >= 9 and i in BOSS_CAMP_INDICES
+				var is_side := destinations.size() >= 9 and i >= destinations.size() - 3
+				var ring_col := GOLD if i == destination else (Color("#ffcf70") if is_boss else (Color("#9ad6c8") if is_side else CAMP))
+				if is_boss:
+					draw_circle(at, 13.0, Color("#ffb94a36"), true, -1, true)
+					draw_circle(at, 9.6, INK, true, -1, true)
+					draw_arc(at, 9.2, 0., TAU, 28, ring_col, 2.2, true)
+					draw_arc(at, 6.0, 0., TAU, 20, ring_col, 1.3, true)
+					draw_circle(at, 3.2, ring_col, true, -1, true)
+					for k in 4:
+						var dir := Vector2.from_angle(float(k) * PI * 0.5)
+						draw_line(at + dir * 9.5, at + dir * 13.2, ring_col, 1.5, true)
+				else:
+					draw_circle(at, 7.2, INK, true, -1, true)
+					draw_arc(at, 6.8, 0., TAU, 24, ring_col, 1.8, true)
+					draw_circle(at, 2.8 if i == destination else 2.2, ring_col, true, -1, true)
+				if i < camp_buttons.size() and camp_buttons[i].visible:
+					var b := camp_buttons[i]
+					occupied_rects.append(Rect2(b.position - Vector2(4, 2), b.size + Vector2(8, 4)))
 		if is_layer_visible("tracked"):
 			for item: Dictionary in tracked_materials:
 				var wp: Vector2 = item.get("world", Vector2.ZERO)
 				var mp := project_atlas(Vector3(wp.x, 0.0, wp.y))
 				var st := tracked_style(str(item.get("kind", "guide")))
-				draw_circle(mp, 11.5, st.halo, true, -1, true)
-				var dia := PackedVector2Array([mp + Vector2(0, -7.0), mp + Vector2(7.0, 0), mp + Vector2(0, 7.0), mp + Vector2(-7.0, 0)])
+				draw_circle(mp, 10.5, st.halo, true, -1, true)
+				var dia := PackedVector2Array([mp + Vector2(0, -7.2), mp + Vector2(7.2, 0), mp + Vector2(0, 7.2), mp + Vector2(-7.2, 0)])
 				draw_colored_polygon(dia, st.color)
 				dia.append(dia[0])
 				draw_polyline(dia, INK, 1.5, true)
+				var short_g := str(st.short)
+				if not short_g.is_empty():
+					draw_string(atlas_font, mp + Vector2(-4.5, 3.2), short_g, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, INK)
 				var tag := str(item.get("label", ""))
 				if not tag.is_empty():
-					draw_string(atlas_font, mp + Vector2(10, 5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, st.text)
+					var tw := atlas_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
+					var th := 18.0
+					var cands := [
+						Vector2(mp.x + 10.0, mp.y - th * 0.5),
+						Vector2(mp.x - tw - 10.0, mp.y - th * 0.5),
+						Vector2(mp.x - tw * 0.5, mp.y + 10.0),
+						Vector2(mp.x - tw * 0.5, mp.y - th - 10.0)
+					]
+					var chosen := Vector2(INF, INF)
+					for pos: Vector2 in cands:
+						var r := Rect2(pos, Vector2(tw, th))
+						if not frame.encloses(r):
+							continue
+						var collides := false
+						for occ: Rect2 in occupied_rects:
+							if occ.intersects(r):
+								collides = true
+								break
+						if not collides:
+							chosen = pos
+							occupied_rects.append(r)
+							break
+					if is_finite(chosen.x):
+						draw_rect(Rect2(chosen - Vector2(2, 1), Vector2(tw, th)), Color("#0f1917cc"), true)
+						draw_string(atlas_font, chosen + Vector2(2, 13), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, st.text)
 		# Bold unmistakable Player Arrow + Halo + "你" badge on Full Atlas
 		var me := project_atlas(feet)
 		draw_circle(me, 14.0, Color("#fff3c244"), true, -1, true)

@@ -14,6 +14,7 @@ const LIMESTONE := Color("#7d7a62")
 const TIMBER := Color("#63513d")
 const BONE := Color("#c2af8f")
 const HEMP := Color("#806752")
+const LABEL_FONT: Font = preload("res://heading.tres")
 const CAMP_TINT := [Color("#707867"),Color("#ae7e51"),Color("#788878"),Color("#929da5")]
 var industry := preload("res://scripts/valley/look/VigilIndustry.gd").new()
 var field: Node2D
@@ -26,6 +27,7 @@ var crossing_door: StaticBody3D
 var fire: Node3D
 var jaw_line: MeshInstance3D
 var camp_flame: MeshInstance3D
+var camp_lit_nodes: Array[Node3D] = []
 var opened := false
 var usable := false
 var winch_mark: Mark
@@ -79,9 +81,10 @@ func populate() -> void:
 				if spec[4]=="capstan":
 					Devices.build_ruin(scores,"capstan",field.biome,i)
 				else:
-					for x in [-.8,.8]:
-						scores.block(Vector3(x,0,0),.29,.25,.37,.09,LIMESTONE,.06,.08,false)
-						scores.block(Vector3(x,.16,0),.098,.46,.12,-.08,TIMBER,.023,.10,false)
+					for x in [-1.55,1.55]:
+						scores.block(Vector3(x,0,0),.52,.44,.58,.08,LIMESTONE,.07,.08,false)
+						scores.block(Vector3(x,.28,0),.20,.78,.22,-.06,TIMBER,.03,.08,false)
+					scores.block(Vector3(0,.05,.04),3.0,.14,.22,.02,TIMBER.darkened(.18),.03,.04,false)
 				_mesh(station,scores,paint)
 			"oil":
 				for x in [-.46,.46]:
@@ -101,7 +104,7 @@ func populate() -> void:
 		equipment.material_override = paint
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
-		var collider := _blocker(station,Vector3(1.60,.91,.25),Vector3.UP*.455) if spec[4]=="gate" else null
+		var collider := _blocker(station,Vector3(2.85,1.32,.44),Vector3.UP*.66) if spec[4]=="gate" else null
 		if collider:
 			collider.collision_layer = 0
 		var light := OmniLight3D.new()
@@ -158,15 +161,10 @@ func populate() -> void:
 		bridgehead.hide()
 	if field.optional or field.manifest.has("industry") or field.manifest.id in ["ossuary_hunt","high_bridge"]:
 		fire = _anchor("Night camp",Vector2.ZERO,0.)
-		var hearth := Brush.new()
-		for i in 9:
-			var angle := i*TAU/9.
-			hearth.block(Vector3(cos(angle)*.55,0,sin(angle)*.55),.31,.18,.24,angle,LIMESTONE,.05,.1,false)
-		_mesh(fire,hearth,_stone(LIMESTONE))
-		camp_flame = _flame(fire,1.25,1.23)
+		_build_grand_camp_shrine(fire)
 		if field.optional:
 			side_mark = Mark.new()
-			side_mark.attach(fire,1.05)
+			side_mark.attach(fire,1.45)
 		if field.manifest.id == "wreck":
 			_ship()
 	industry.build_signs(self)
@@ -432,7 +430,11 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 	usable = can_interact
 	industry.show_sign(self,usable and not field.night)
 	if camp_flame:
-		camp_flame.visible = opened and field.fire_hp > 0.
+		var lit_now: bool = opened and field.fire_hp > 0.
+		camp_flame.visible = lit_now
+		for n: Node3D in camp_lit_nodes:
+			if is_instance_valid(n):
+				n.visible = lit_now
 	for pickup in caches:
 		var available: bool = usable and not field.night and pickup.available and pickup.get("watch",field.stage.campaign.night_number)==field.stage.campaign.night_number
 		pickup.node.visible = available
@@ -498,18 +500,191 @@ func sync(shadowed_lamps := true) -> void:
 		crossing_door.collision_layer = int(field.detour_open)
 
 func _rail(brush: RefCounted,rank: int) -> void:
-	var main := BONE if field.biome==0 else TIMBER.lightened(.16)
-	for j in 7:
-		var x := (float(j)-3.)*.23
-		var top := .61+float(rank)*.12+.12*sin(j*4.4)
-		brush.smooth_tube(PackedVector3Array([Vector3(x,.03,0),Vector3(x,.36,.013*sin(j)),Vector3(x+.06*sin(j),top,-.10)]),
-			PackedFloat32Array([.065,.061,.023]),main.darkened(.04*(j%4)),7,.44,false)
+	# Full-road fortified timber & giant-bone palisade (~3.35m wide, 1.25m-1.70m tall)
+	var main := BONE if field.biome==0 else TIMBER.lightened(.18)
+	var iron := Color("#3d4245")
+	var brass := Color("#c69d52")
+	# Flanking heavy timber/stone anchor gateposts
+	for side in [-1.56, 1.56]:
+		brush.block(Vector3(side, 0.0, 0.0), 0.46, 0.36, 0.50, 0.0, LIMESTONE, 0.05, 0.06, false)
+		var post_h := 1.38 + float(rank) * 0.14
+		brush.block(Vector3(side, 0.16, 0.0), 0.26, post_h, 0.26, 0.0, TIMBER.darkened(0.08), 0.03, 0.04, false)
+		brush.block(Vector3(side, 0.52, 0.0), 0.30, 0.10, 0.30, 0.0, iron, 0.015, 0.0, false)
+		brush.block(Vector3(side, 1.02, 0.0), 0.30, 0.10, 0.30, 0.0, iron, 0.015, 0.0, false)
+		if rank >= 3:
+			brush.block(Vector3(side, post_h + 0.18, 0.0), 0.28, 0.22, 0.28, 0.0, brass, 0.02, 0.0, false)
+	# 11 thick sharpened giant-bone / oak palisade logs spanning -1.40m to +1.40m
+	for j in 11:
+		var x := (float(j) - 5.0) * 0.275
+		var top := 1.18 + float(rank) * 0.18 + 0.14 * sin(j * 3.7)
+		brush.smooth_tube(PackedVector3Array([Vector3(x, .04, 0.0), Vector3(x, top * 0.56, .02 * sin(j)), Vector3(x + .05 * sin(j), top, -.12)]),
+			PackedFloat32Array([.095, .086, .026]), main.darkened(.035 * (j % 4)), 7, .35, false)
+	# Heavy twin full-width cross-beams + iron straps
 	for level in range(2):
-		brush.block(Vector3(0,.32+.26*level,.056),1.76,.077,.11,.0,HEMP,.023,0,false)
-	if rank>1:
-		for edge in [-.72,.72]:
-			brush.tube(PackedVector3Array([Vector3(edge,.05,.47),Vector3(edge,.66,.048)]),
-				PackedFloat32Array([.057,.044]),TIMBER,6,.12,false)
+		brush.block(Vector3(0.0, 0.42 + 0.46 * level, 0.09), 3.32, 0.15, 0.16, 0.0, TIMBER, 0.03, 0.02, false)
+		brush.block(Vector3(0.0, 0.42 + 0.46 * level, -0.09), 3.24, 0.13, 0.12, 0.0, HEMP, 0.025, 0.0, false)
+	# 3 rear diagonal timber buttresses braced into the earth
+	for edge in [-1.18, 0.0, 1.18]:
+		brush.tube(PackedVector3Array([Vector3(edge, .06, .88), Vector3(edge, .96, .08)]),
+			PackedFloat32Array([.085, .072]), TIMBER.darkened(.12), 6, .10, false)
+	# Lv2+: Forward-angled anti-charge chevaux-de-frise bone/iron pikes
+	if rank >= 2:
+		for k in 6:
+			var px := -1.25 + float(k) * 0.50
+			brush.tube(PackedVector3Array([Vector3(px, .46, .02), Vector3(px, 1.05, -.74)]),
+				PackedFloat32Array([.072, .016]), iron if k % 2 == 0 else main, 6, .08, false)
+	# Lv3: Bolted wrought-iron battle plates across the barricade face
+	if rank >= 3:
+		for sx in [-0.92, 0.0, 0.92]:
+			brush.block(Vector3(sx, 0.66, -0.17), 0.72, 0.66, 0.08, 0.0, iron.lightened(0.10), 0.02, 0.0, false)
+			brush.block(Vector3(sx, 0.66, -0.22), 0.56, 0.09, 0.04, 0.0, brass, 0.01, 0.0, false)
+
+func _build_grand_camp_shrine(parent: Node3D) -> void:
+	# Tier-S (Boss camp: ossuary_hunt) > Tier-A (Main camps) > Tier-A- (Father's side camps)
+	var is_boss: bool = field.manifest.id == "ossuary_hunt"
+	var is_side: bool = field.optional
+	var plinth_r := 2.45 if is_boss else (1.98 if not is_side else 1.72)
+	var pillars := 6 if is_boss else (4 if not is_side else 3)
+	var pillar_h := 3.15 if is_boss else (2.55 if not is_side else 2.10)
+	var flame_w := 3.15 if is_boss else (2.55 if not is_side else 2.15)
+	var flame_h := 3.85 if is_boss else (3.10 if not is_side else 2.55)
+	var rune_col := Color("#ffd070") if is_boss else (Color("#f5b96a") if not is_side else Color("#7ce0cc"))
+	var banner_col := Color("#8a2f2a") if is_boss else (Color("#274954") if not is_side else Color("#3c6e78"))
+
+	var stone_mat := _stone(CAMP_TINT[field.biome])
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color("#34393c")
+	iron_mat.metallic = 0.52
+	iron_mat.roughness = 0.56
+	var banner_mat := StandardMaterial3D.new()
+	banner_mat.albedo_color = banner_col
+	banner_mat.roughness = 0.85
+	banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var gold_emit := StandardMaterial3D.new()
+	gold_emit.albedo_color = rune_col
+	gold_emit.emission_enabled = true
+	gold_emit.emission = rune_col
+	gold_emit.emission_energy_multiplier = 2.0 if is_boss else 1.65
+
+	# 1. Stepped octagonal stone altar plinth (visual only, open center sky!)
+	var plinth := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = plinth_r
+	pm.bottom_radius = plinth_r + 0.24
+	pm.height = 0.16
+	pm.radial_segments = 8
+	plinth.mesh = pm
+	plinth.material_override = stone_mat
+	plinth.position.y = 0.03
+	parent.add_child(plinth)
+
+	# 2. Heavy stone hearth curb ring + forged wrought-iron fire-basket cradling the flame
+	var hearth := Brush.new()
+	var ring_r := 1.12 if is_boss else (0.94 if not is_side else 0.82)
+	for i in 12:
+		var angle := i * TAU / 12.0
+		hearth.block(Vector3(cos(angle) * ring_r, 0.08, sin(angle) * ring_r), .44, .34, .36, angle, LIMESTONE, .06, .08, false)
+	_mesh(parent, hearth, stone_mat)
+
+	var basket := MeshInstance3D.new()
+	var bm := TorusMesh.new()
+	bm.inner_radius = ring_r * 0.72
+	bm.outer_radius = ring_r * 0.96
+	bm.rings = 16
+	bm.ring_segments = 8
+	basket.mesh = bm
+	basket.material_override = iron_mat
+	basket.position.y = 0.34
+	parent.add_child(basket)
+
+	# 3. Glowing inlaid floor oath-rune ring(s) (visible only when lit!)
+	var r1 := MeshInstance3D.new()
+	var tm1 := TorusMesh.new()
+	tm1.inner_radius = plinth_r - 0.36
+	tm1.outer_radius = plinth_r - 0.24
+	tm1.rings = 32
+	tm1.ring_segments = 8
+	r1.mesh = tm1
+	r1.material_override = gold_emit
+	r1.position.y = 0.12
+	parent.add_child(r1)
+	camp_lit_nodes.append(r1)
+	if is_boss:
+		var r2 := MeshInstance3D.new()
+		var tm2 := TorusMesh.new()
+		tm2.inner_radius = plinth_r + 0.18
+		tm2.outer_radius = plinth_r + 0.30
+		tm2.rings = 32
+		tm2.ring_segments = 8
+		r2.mesh = tm2
+		r2.material_override = gold_emit
+		r2.position.y = 0.08
+		parent.add_child(r2)
+		camp_lit_nodes.append(r2)
+
+	# 4. Perimeter tall wrought-iron Watchman lantern standards & pennants (strictly outer rim!)
+	for k in pillars:
+		var ang := float(k) * TAU / float(pillars) + 0.35
+		var px := cos(ang) * (plinth_r - 0.12)
+		var pz := sin(ang) * (plinth_r - 0.12)
+		var post := Node3D.new()
+		post.position = Vector3(px, 0.08, pz)
+		post.rotation.y = -ang
+		parent.add_child(post)
+		var pole := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.055
+		cm.bottom_radius = 0.085
+		cm.height = pillar_h
+		cm.radial_segments = 8
+		pole.mesh = cm
+		pole.material_override = iron_mat
+		pole.position.y = pillar_h * 0.5
+		post.add_child(pole)
+		# Ornate pennant banner hanging from top arm
+		var flag := MeshInstance3D.new()
+		var fm := QuadMesh.new()
+		fm.size = Vector2(0.56 if is_boss else 0.44, 1.05 if is_boss else 0.82)
+		flag.mesh = fm
+		flag.material_override = banner_mat
+		flag.position = Vector3(0.30, pillar_h - 0.62, 0.0)
+		post.add_child(flag)
+		# Top brazier lantern orb (lit only when camp active!)
+		var cup := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.17 if is_boss else 0.13
+		sm.height = sm.radius * 2.0
+		cup.mesh = sm
+		cup.material_override = gold_emit
+		cup.position.y = pillar_h + 0.12
+		post.add_child(cup)
+		camp_lit_nodes.append(cup)
+
+	# 5. Towering roaring campfire flame + warm ambient camp light + floating 3D landmark nameplate
+	camp_flame = _flame(parent, flame_w, flame_h)
+	camp_flame.position.y = 0.22
+	var glow := OmniLight3D.new()
+	glow.light_color = Color("#ff9d4c") if not is_side else Color("#9ae6d4")
+	glow.light_energy = 6.2 if is_boss else 4.6
+	glow.omni_range = 16.5 if is_boss else 13.0
+	glow.position.y = 1.65
+	parent.add_child(glow)
+	camp_lit_nodes.append(glow)
+
+	var tag := Label3D.new()
+	tag.font = LABEL_FONT
+	var tier_sub := "★ 境域主烽台" if is_boss else ("主线烽台" if not is_side else "父亲旧营 · 支线烽火")
+	tag.text = str(field.manifest.title) + "\n【" + tier_sub + "】"
+	tag.font_size = 42 if is_boss else 36
+	tag.pixel_size = 0.0095 if is_boss else 0.0085
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.modulate = rune_col
+	tag.outline_modulate = Color("#131c1a")
+	tag.outline_size = 11
+	tag.position.y = pillar_h + 1.15
+	parent.add_child(tag)
+	camp_lit_nodes.append(tag)
 
 func _round_tower(mesh: RefCounted,height: float,id: String) -> void:
 	var layers := ceili(height/.35)

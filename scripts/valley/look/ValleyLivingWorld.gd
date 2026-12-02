@@ -241,9 +241,43 @@ func _build_npc(spec: Dictionary) -> void:
 		root.add_child(cap)
 		model = cap
 
+	# Tier-B Wayside Camp Vignette for Friendly Quest NPCs (lantern post + luggage + double rose-gold ring)
 	var ring := _make_ring(1.25, _mat_pink, 0.12)
 	root.add_child(ring)
-	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.85)
+	var outer_ring := _make_ring(1.62, _mat_gold, -0.04)
+	ring.add_child(outer_ring)
+
+	var post_mat := StandardMaterial3D.new()
+	post_mat.albedo_color = Color("#3a3f42")
+	post_mat.metallic = 0.48
+	post_mat.roughness = 0.58
+	var lantern_pole := MeshInstance3D.new()
+	var lpm := CylinderMesh.new()
+	lpm.top_radius = 0.045
+	lpm.bottom_radius = 0.065
+	lpm.height = 2.15
+	lantern_pole.mesh = lpm
+	lantern_pole.material_override = post_mat
+	lantern_pole.position = Vector3(1.08, 1.07, -0.45)
+	root.add_child(lantern_pole)
+	var lamp_orb := MeshInstance3D.new()
+	var lom := SphereMesh.new()
+	lom.radius = 0.14
+	lom.height = 0.28
+	lamp_orb.mesh = lom
+	lamp_orb.material_override = _mat_gold
+	lamp_orb.position = Vector3(1.08, 2.22, -0.45)
+	root.add_child(lamp_orb)
+	var pack_box := MeshInstance3D.new()
+	var pbm := BoxMesh.new()
+	pbm.size = Vector3(0.62, 0.44, 0.48)
+	pack_box.mesh = pbm
+	pack_box.material_override = _mat_stone
+	pack_box.position = Vector3(-0.95, 0.22, -0.52)
+	pack_box.rotation.y = 0.42
+	root.add_child(pack_box)
+
+	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.95)
 	root.add_child(badge)
 
 	var light := OmniLight3D.new()
@@ -407,7 +441,8 @@ func _build_creature(spec: Dictionary) -> void:
 		root.add_child(fallback)
 		model = fallback
 
-	var ring := _make_ring(1.15, _mat_jade, 0.10)
+	# Tier-C compact subtle ring (does not visually compete with Tier-S/A Camps or Tier-B NPCs/Giants)
+	var ring := _make_ring(0.86, _mat_jade, 0.09)
 	root.add_child(ring)
 
 	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
@@ -573,7 +608,7 @@ func _build_action(spec: Dictionary) -> void:
 			mi.material_override = _mat_cyan
 			mi.position.y = 0.65
 			body.add_child(mi)
-		var ring := _make_ring(1.25, _mat_cyan, 0.12)
+		var ring := _make_ring(0.92, _mat_cyan, 0.10)
 		body.add_child(ring)
 		var badge := _make_badge(str(spec.title) + "\n【左键挥剑劈碎】", Color("#a2ecff"), 2.05)
 		body.add_child(badge)

@@ -290,14 +290,27 @@ func _draw() -> void:
 	if guide.is_layer_visible("camps"):
 		for i in campfires.size():
 			var radial := (campfires[i]-coordinates)*SCALE
-			if radial.length_squared() < (RADIUS-8.)**2:
+			if radial.length_squared() < (RADIUS-10.)**2:
 				var at := MID+radial
 				var lit := not show_progress or i in open_camps
-				var colour := (FIRE if i == guide.destination else PAPER.darkened(.16)) if lit else Color("#a49f87")
-				draw_circle(at,5.4,INK,true,-1,true)
-				draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
-				if lit:
-					draw_circle(at,1.8,colour,true,-1,true)
+				var is_boss := campfires.size() >= 9 and i in TrailGuide.BOSS_CAMP_INDICES
+				var is_side := campfires.size() >= 9 and i >= campfires.size() - 3
+				var colour := (FIRE if i == guide.destination else (Color("#ffcf70") if is_boss else (Color("#9ad6c8") if is_side else PAPER.darkened(.12)))) if lit else Color("#a49f87")
+				if is_boss:
+					if lit:
+						draw_circle(at, 10.5, Color("#ffb94a40"), true, -1, true)
+					draw_circle(at, 7.6, INK, true, -1, true)
+					draw_arc(at, 7.2, 0., TAU, 24, colour, 1.8, true)
+					draw_arc(at, 4.6, 0., TAU, 16, colour, 1.1, true)
+					if lit:
+						draw_circle(at, 2.5, colour, true, -1, true)
+				else:
+					if lit:
+						draw_circle(at, 8.0, Color("#f5b96a2e"), true, -1, true)
+					draw_circle(at, 6.0, INK, true, -1, true)
+					draw_arc(at, 5.4, 0., TAU, 20, colour, 1.45, true)
+					if lit:
+						draw_circle(at, 2.2, colour, true, -1, true)
 	_draw_giant_pois()
 	_draw_living_pois()
 	_draw_tracked_materials()
@@ -423,12 +436,12 @@ func _draw_living_pois() -> void:
 			dia.append(dia[0])
 			draw_polyline(dia, INK, 1.2, true)
 		elif kind == "creature":
-			draw_circle(at, 3.5, Color("#6fe07c", a), true, -1, true)
-			draw_arc(at, 3.7, 0.0, TAU, 14, ink_a, 1.1, true)
+			draw_circle(at, 2.7, Color("#6fe07c", a), true, -1, true)
+			draw_arc(at, 2.9, 0.0, TAU, 14, ink_a, 0.95, true)
 		else:
-			var sq := Rect2(at - Vector2(3.1, 3.1), Vector2(6.2, 6.2))
+			var sq := Rect2(at - Vector2(2.4, 2.4), Vector2(4.8, 4.8))
 			draw_rect(sq, Color("#68d8f0", a), true)
-			draw_rect(sq, ink_a, false, 1.1)
+			draw_rect(sq, ink_a, false, 0.95)
 
 func _draw_tracked_materials() -> void:
 	if tracked_materials.is_empty() or not guide.is_layer_visible("tracked"):

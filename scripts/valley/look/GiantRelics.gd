@@ -276,8 +276,8 @@ func _build_poi(spec: Dictionary) -> void:
 
 	var ring := MeshInstance3D.new()
 	var t_mesh := TorusMesh.new()
-	t_mesh.inner_radius = 1.95 if spec.kind != "oil_jar" else 0.72
-	t_mesh.outer_radius = 2.15 if spec.kind != "oil_jar" else 0.86
+	t_mesh.inner_radius = 2.00 if spec.kind != "oil_jar" else 0.72
+	t_mesh.outer_radius = 2.22 if spec.kind != "oil_jar" else 0.86
 	t_mesh.rings = 24
 	t_mesh.ring_segments = 8
 	ring.mesh = t_mesh
@@ -285,6 +285,38 @@ func _build_poi(spec: Dictionary) -> void:
 	var ground_y := Relief.height_at(Vector2(interact_pos.x, interact_pos.z))
 	ring.position.y = (0.04 if spec.kind == "oil_jar" else (ground_y + 0.14 - interact_pos.y))
 	marker.add_child(ring)
+
+	# Tier-B Giant Relic secondary outer aura ring + subtle skyward shimmer pillar
+	if spec.kind != "oil_jar":
+		var outer_r := MeshInstance3D.new()
+		var tm2 := TorusMesh.new()
+		tm2.inner_radius = 2.52
+		tm2.outer_radius = 2.62
+		tm2.rings = 28
+		tm2.ring_segments = 8
+		outer_r.mesh = tm2
+		outer_r.material_override = _mat_war_glow if is_war else _mat_life_glow
+		outer_r.position.y = ground_y + 0.09 - interact_pos.y
+		marker.add_child(outer_r)
+	var beam := MeshInstance3D.new()
+	var b_cyl := CylinderMesh.new()
+	b_cyl.top_radius = 0.08
+	b_cyl.bottom_radius = 0.42
+	b_cyl.height = 5.6
+	b_cyl.radial_segments = 10
+	beam.mesh = b_cyl
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = Color("#ffca7424") if is_war else Color("#80e6cf22")
+	beam_mat.emission_enabled = true
+	beam_mat.emission = Color("#ffca74") if is_war else Color("#80e6cf")
+	beam_mat.emission_energy_multiplier = 1.15
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = beam_mat
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position.y = 2.85
+	marker.add_child(beam)
 
 	var verb_tag := "【左键挥剑】" if verb == "slash" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【按 E 探查】"))
 	var badge := Label3D.new()

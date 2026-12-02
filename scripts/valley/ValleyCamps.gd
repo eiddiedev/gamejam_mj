@@ -5,10 +5,18 @@ const Relief = preload("res://scripts/valley/ValleyRelief.gd")
 const Flame = preload("res://scripts/valley/look/ember_fire.gdshader")
 const Survey = preload("res://scripts/valley/look/field/riverbank_surveys.glb")
 const HearthCourt = preload("res://scripts/valley/look/keep/HearthCourt.gd")
-const FIRE_ENERGY := 5.4
+const LABEL_FONT: Font = preload("res://heading.tres")
+const FIRE_ENERGY := 6.8
+const HEARTH_SPECS := [
+	{"title":"锈剑营火","tier":"主线烽台","boss":false,"plinth_r":2.12,"pillars":4,"pillar_h":2.65,"flame":Vector2(2.75,3.35)},
+	{"title":"风口驿营","tier":"★ 境域主烽台","boss":true,"plinth_r":2.58,"pillars":6,"pillar_h":3.20,"flame":Vector2(3.30,4.05)},
+	{"title":"水门营火","tier":"★ 境域主烽台","boss":true,"plinth_r":2.52,"pillars":6,"pillar_h":3.15,"flame":Vector2(3.25,3.95)},
+	{"title":"北墙烽台","tier":"★ 终局主烽台","boss":true,"plinth_r":2.75,"pillars":6,"pillar_h":3.45,"flame":Vector2(3.55,4.35)}
+]
 
 var fires: Array[OmniLight3D] = []
 var hearth_ratios := PackedFloat32Array()
+var shrine_lit_groups: Array[Array] = []
 var clock := 0.0
 var next_sample := 0.0
 
@@ -53,72 +61,197 @@ func _ready() -> void:
 
 	var flame := ShaderMaterial.new()
 	flame.shader = Flame
-	var flame_card := QuadMesh.new()
-	flame_card.size = Vector2(1.90,2.32)
-	flame_card.center_offset = Vector3.UP * flame_card.size.y * .5
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color("#34393c")
+	iron_mat.metallic = 0.52
+	iron_mat.roughness = 0.56
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31415
 	var camps := Layout.camps()
 	# Inside the keep the fire is tucked against the tree and broken inner curb.
 	var fire_sites := [camps[0]+Vector2(1,-1),camps[1]+Vector2(4,-2),HearthCourt.HEARTH_PIXEL,camps[3]+Vector2(-15,10)]
+	shrine_lit_groups.clear()
 	for i in fire_sites.size():
+		var spec: Dictionary = HEARTH_SPECS[i]
+		var is_boss: bool = bool(spec.boss)
+		var plinth_r: float = float(spec.plinth_r)
+		var pillars: int = int(spec.pillars)
+		var pillar_h: float = float(spec.pillar_h)
+		var flame_sz: Vector2 = spec.flame
+		var lit_group: Array[Node3D] = []
+
 		var hearth := Node3D.new()
 		hearth.name = "Hearth%d" % (i+1)
 		var xz := Layout.pixels_to_world(fire_sites[i])
 		hearth.position = Vector3(xz.x,Relief.height_at(xz),xz.y)
 		add_child(hearth)
 
-		var logs := _instances(hearth,"CharredSplitWood",log_mesh,bark,6)
+		# Stepped octagonal masonry beacon altar (pure visual, open center sky!)
+		var plinth := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = plinth_r
+		pm.bottom_radius = plinth_r + 0.25
+		pm.height = 0.16
+		pm.radial_segments = 8
+		plinth.mesh = pm
+		plinth.material_override = stone
+		plinth.position.y = 0.03
+		hearth.add_child(plinth)
+
+		var logs := _instances(hearth,"CharredSplitWood",log_mesh,bark,10)
 		for j in logs.instance_count:
-			var r := rng.randf_range(.081,.124)
-			var angle := j*2.38
-			var axis := Basis(Vector3.UP,angle) * Basis(Vector3.BACK,rng.randf_range(1.37,1.64))
-			var scale_factor := Vector3(r,rng.randf_range(.83,1.10),r*.82)
-			var p := Vector3(sin(angle)*.14,.12+j*.027,cos(angle)*.13)
+			var r := rng.randf_range(.11,.16)
+			var angle := j*2.15
+			var axis := Basis(Vector3.UP,angle) * Basis(Vector3.BACK,rng.randf_range(1.32,1.62))
+			var scale_factor := Vector3(r,rng.randf_range(1.15,1.52),r*.84)
+			var p := Vector3(sin(angle)*.26,.16+j*.025,cos(angle)*.24)
 			logs.set_instance_transform(j,Transform3D(axis.scaled_local(scale_factor),p))
-			logs.set_instance_color(j,Color.WHITE.darkened(rng.randf_range(.09,.47)))
+			logs.set_instance_color(j,Color.WHITE.darkened(rng.randf_range(.09,.45)))
 
-		var embers := _instances(hearth,"GlowingCoals",coal,clinker,14)
+		var embers := _instances(hearth,"GlowingCoals",coal,clinker,22)
 		for j in embers.instance_count:
-			var r := rng.randf_range(.10,.19)
-			var p := Vector3(rng.randf_range(-.32,.32),.08,rng.randf_range(-.3,.30))
-			embers.set_instance_transform(j,Transform3D(Basis.from_scale(Vector3(r,.39*r,r*.82)),p))
+			var r := rng.randf_range(.14,.26)
+			var p := Vector3(rng.randf_range(-.58,.58),.11,rng.randf_range(-.56,.56))
+			embers.set_instance_transform(j,Transform3D(Basis.from_scale(Vector3(r,.42*r,r*.85)),p))
 
-		var ring := _instances(hearth,"RiverStoneFireRing",shingle,stone,11)
+		var ring := _instances(hearth,"RiverStoneFireRing",shingle,stone,15)
 		for j in ring.instance_count:
-			var a := TAU*(j+rng.randf_range(-.10,.10))/ring.instance_count
-			var radial_distance := rng.randf_range(.62,.72)
+			var a := TAU*(j+rng.randf_range(-.08,.08))/ring.instance_count
+			var radial_distance := rng.randf_range(1.02,1.18) if is_boss else rng.randf_range(.88,1.02)
 			var p := Vector3(cos(a)*radial_distance,0,sin(a)*radial_distance)
-			p.y = Relief.height_at(xz+Vector2(p.x,p.z))-hearth.position.y-.035
-			var size_m := Vector3(rng.randf_range(.32,.40),rng.randf_range(.14,.26),rng.randf_range(.29,.40))
-			var rotation_axis := Basis(Vector3.UP,-a+rng.randf_range(-.25,.25))
+			p.y = Relief.height_at(xz+Vector2(p.x,p.z))-hearth.position.y-.02
+			var size_m := Vector3(rng.randf_range(.46,.56),rng.randf_range(.22,.34),rng.randf_range(.42,.54))
+			var rotation_axis := Basis(Vector3.UP,-a+rng.randf_range(-.20,.20))
 			var shape := rotation_axis.scaled_local(size_m/edges.size)
 			var contact := edges.get_center()
 			contact.y = edges.position.y
 			ring.set_instance_transform(j,Transform3D(shape,p-shape*contact))
-			ring.set_instance_color(j,Color.WHITE.darkened(rng.randf_range(.08,.30)))
+			ring.set_instance_color(j,Color.WHITE.darkened(rng.randf_range(.06,.26)))
 
+		# Forged iron fire-basket cradling the hearth
+		var basket := MeshInstance3D.new()
+		var bm := TorusMesh.new()
+		bm.inner_radius = 0.86 if is_boss else 0.72
+		bm.outer_radius = 1.08 if is_boss else 0.92
+		bm.rings = 16
+		bm.ring_segments = 8
+		basket.mesh = bm
+		basket.material_override = iron_mat
+		basket.position.y = 0.34
+		hearth.add_child(basket)
+
+		var rune_col := Color("#ffd070") if is_boss else Color("#f5b96a")
+		var gold_emit := StandardMaterial3D.new()
+		gold_emit.albedo_color = rune_col
+		gold_emit.emission_enabled = true
+		gold_emit.emission = rune_col
+		gold_emit.emission_energy_multiplier = 2.05 if is_boss else 1.65
+		var banner_mat := StandardMaterial3D.new()
+		banner_mat.albedo_color = Color("#8a2f2a") if is_boss else Color("#274954")
+		banner_mat.roughness = 0.85
+		banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+		# Glowing inlaid oath-rune floor ring(s)
+		var rune1 := MeshInstance3D.new()
+		var tm1 := TorusMesh.new()
+		tm1.inner_radius = plinth_r - 0.34
+		tm1.outer_radius = plinth_r - 0.22
+		tm1.rings = 32
+		tm1.ring_segments = 8
+		rune1.mesh = tm1
+		rune1.material_override = gold_emit
+		rune1.position.y = 0.12
+		hearth.add_child(rune1)
+		lit_group.append(rune1)
+		if is_boss:
+			var rune2 := MeshInstance3D.new()
+			var tm2 := TorusMesh.new()
+			tm2.inner_radius = plinth_r + 0.18
+			tm2.outer_radius = plinth_r + 0.30
+			tm2.rings = 32
+			tm2.ring_segments = 8
+			rune2.mesh = tm2
+			rune2.material_override = gold_emit
+			rune2.position.y = 0.08
+			hearth.add_child(rune2)
+			lit_group.append(rune2)
+
+		# Perimeter tall wrought-iron Watchman standards + war pennants + top lanterns
+		for k in pillars:
+			var ang := float(k) * TAU / float(pillars) + 0.42
+			var px := cos(ang) * (plinth_r - 0.10)
+			var pz := sin(ang) * (plinth_r - 0.10)
+			var post := Node3D.new()
+			post.position = Vector3(px, 0.08, pz)
+			post.rotation.y = -ang
+			hearth.add_child(post)
+			var pole := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.058
+			cm.bottom_radius = 0.090
+			cm.height = pillar_h
+			cm.radial_segments = 8
+			pole.mesh = cm
+			pole.material_override = iron_mat
+			pole.position.y = pillar_h * 0.5
+			post.add_child(pole)
+			var flag := MeshInstance3D.new()
+			var fm := QuadMesh.new()
+			fm.size = Vector2(0.58 if is_boss else 0.46, 1.08 if is_boss else 0.84)
+			flag.mesh = fm
+			flag.material_override = banner_mat
+			flag.position = Vector3(0.32, pillar_h - 0.64, 0.0)
+			post.add_child(flag)
+			var cup := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.18 if is_boss else 0.14
+			sm.height = sm.radius * 2.0
+			cup.mesh = sm
+			cup.material_override = gold_emit
+			cup.position.y = pillar_h + 0.12
+			post.add_child(cup)
+			lit_group.append(cup)
+
+		# Floating CJK Landmark Nameplate above the grand beacon
+		var tag := Label3D.new()
+		tag.font = LABEL_FONT
+		tag.text = str(spec.title) + "\n【" + str(spec.tier) + "】"
+		tag.font_size = 44 if is_boss else 38
+		tag.pixel_size = 0.0096 if is_boss else 0.0086
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.no_depth_test = true
+		tag.modulate = rune_col
+		tag.outline_modulate = Color("#131c1a")
+		tag.outline_size = 11
+		tag.position.y = pillar_h + 1.15
+		hearth.add_child(tag)
+		lit_group.append(tag)
+		shrine_lit_groups.append(lit_group)
+
+		var flame_card := QuadMesh.new()
+		flame_card.size = flame_sz
+		flame_card.center_offset = Vector3.UP * flame_card.size.y * .5
 		var tongues := MeshInstance3D.new()
 		tongues.name = "Flame"
 		tongues.mesh = flame_card
 		tongues.material_override = flame
 		tongues.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tongues.position.y = .16
+		tongues.position.y = .20
 		hearth.add_child(tongues)
 
 		var light := OmniLight3D.new()
 		light.name = "Firelight"
 		light.light_color = Color("#ff974b")
-		light.light_energy = FIRE_ENERGY
+		light.light_energy = FIRE_ENERGY * (1.2 if is_boss else 1.0)
 		light.light_specular = .15
-		light.omni_range = 10.5
-		light.omni_attenuation = 1.2
+		light.omni_range = 17.5 if is_boss else 14.0
+		light.omni_attenuation = 1.15
 		light.distance_fade_enabled = true
-		light.distance_fade_begin = 32.0
+		light.distance_fade_begin = 38.0
 		light.distance_fade_length = 16.0
 		# This fire sits one metre off the curtain. Move the effective light a little
 		# toward its open face so the broken wall catches a rim instead of a hotspot.
-		light.position = Vector3(-.38,.69,.51) if i == 2 else Vector3.UP*.75
+		light.position = Vector3(-.38,.95,.51) if i == 2 else Vector3.UP*1.15
 		hearth.add_child(light)
 		fires.append(light)
 		hearth_ratios.append(1.)
@@ -178,6 +311,10 @@ func set_fuel(index: int,ratio: float) -> void:
 	fires[index].visible = ratio > 0.
 	hearth.get_node("Flame").visible = ratio > 0.
 	hearth.get_node("GlowingCoals").visible = ratio > 0.
+	if index < shrine_lit_groups.size():
+		for n: Node3D in shrine_lit_groups[index]:
+			if is_instance_valid(n):
+				n.visible = ratio > 0.
 	var bounce := hearth.get_node_or_null("CourtReflectedFirelight") as SpotLight3D
 	if bounce:
 		bounce.visible = ratio > 0.
