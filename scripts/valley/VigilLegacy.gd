@@ -16,8 +16,12 @@ var manual_save := {}
 var history: Array = []
 var credits := 0
 var file_path := ""
+var fresh_start := "--fresh-start" in OS.get_cmdline_user_args()
 
 func setup() -> void:
+	if fresh_start:
+		new_seed()
+		return
 	file_path = OS.get_environment("NIGHTWATCH_PROFILE")
 	if file_path.is_empty() and DisplayServer.get_name() != "headless":
 		file_path = "user://river_vigil_v1.save"
