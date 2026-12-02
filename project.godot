@@ -38,6 +38,10 @@ window/stretch/mode="canvas_items"
 
 project/assembly_name="长夜守望者"
 
+[editor]
+
+run/main_run_args="-- --fresh-start"
+
 [gui]
 
 theme/custom_font="res://typeface.tres"

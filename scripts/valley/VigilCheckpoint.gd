@@ -24,7 +24,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 		"rewarded":c.rewarded,"forge_refresh":c.forge_refresh}.duplicate(true)
 
 static func write(c, phase: String) -> void:
-	if c.survey or c.restoring:
+	if c.survey or c.restoring or c.legacy.fresh_start:
 		return
 	c.legacy.checkpoint = build_snapshot(c, phase)
 	c.legacy.save()

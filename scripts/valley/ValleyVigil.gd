@@ -456,14 +456,22 @@ func _open_settings() -> void:
 	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,152.)
 	effects.drag_ended.connect(func(changed: bool):
 		if changed: current.play_cue("wood"))
-	Atlas.label(panel,"左键 / J  白昼破晶撬盾 · 夜间挥剑     E  拾取/修缮/捞钟     F  提灯(炙号/安抚白鹿)\nB  白天疾驰归火     G  调查遗迹     Q  添火     H  营火存档     Space / C  跳爬     M  地图",Rect2(30,196,580,54),14)
-	Atlas.label(panel,"每夜可耗 25 火势救人一次。抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。",Rect2(30,256,580,42),14,Atlas.MUTED)
+	var controls := "左键 / J  白昼破晶撬盾 · 夜间挥剑     E  拾取/修缮/捞钟     F  提灯(炙号/安抚白鹿)\nB  白天疾驰归火     G  调查遗迹     Q  添火"
+	if not legacy.fresh_start:
+		controls += "     H  营火存档"
+	controls += "     Space / C  跳爬     M  地图"
+	Atlas.label(panel,controls,Rect2(30,196,580,54),14)
+	var rules := "每夜可耗 25 火势救人一次。"
+	if not legacy.fresh_start:
+		rules += "抵达与黎明自动存档，白天在营火旁按 H 可刻录手动存档。"
+	Atlas.label(panel,rules,Rect2(30,256,580,42),14,Atlas.MUTED)
 	var can_save := can_manual_save()
 	var save_btn := Atlas.button(panel,"刻录营火存档",Rect2(30,310,282,40),func():
 		if save_at_campfire():
 			_close_settings(),false,15)
 	save_btn.disabled = not can_save
-	save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
+	if not legacy.fresh_start:
+		save_btn.tooltip_text = "在当前营火刻录手动存档" if can_save else "白天站回营火旁即可刻录手动存档"
 	var load_btn := Atlas.button(panel,"读取手动存档",Rect2(328,310,282,40),func():
 		if load_manual_save():
 			_close_settings(),false,15)
@@ -475,7 +483,9 @@ func _open_settings() -> void:
 	Atlas.button(panel,"巡夜志（远征历史）",Rect2(30,412,282,40),_open_history,false,15)
 	Atlas.button(panel,"怪物志（来历与弱点）",Rect2(328,412,282,40),_open_bestiary,false,15)
 	var save_hint := "暂无手动营火存档（抵达与黎明仍会自动存档）"
-	if legacy.has_manual_save():
+	if legacy.fresh_start:
+		save_hint = "本次试玩已关闭存档，下次将从开局开始。"
+	elif legacy.has_manual_save():
 		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
 	Atlas.label(panel,save_hint,Rect2(30,464,580,26),13,Atlas.GOLD)
 	Atlas.button(panel,"重温誓言",Rect2(30,492,282,32),_replay_story,false,15)
@@ -1212,7 +1222,8 @@ func _refresh_hud() -> void:
 			if current.player.length() < HEARTH_REACH:
 				if not current.night:
 					action.append("Enter  提前入夜")
-					action.append("H  营火存档")
+					if not legacy.fresh_start:
+						action.append("H  营火存档")
 					if not current.teaching_watch(): detail = current.sign_text()
 				if (current.fire_hp < 100. or current.oil < 100.) and (wood_carried > 0 or run.embers >= 9):
 					action.append("Q  添柴补油" if wood_carried > 0 else "Q  添火补油（9 余烬）")
@@ -1474,7 +1485,7 @@ func _detonate_jar_index(idx: int) -> void:
 	announce("巨型青铜油瓮炸裂 · 焦油火海灼烧 %d 名来敌，灯油 +14" % hits if hits > 0 else "巨型青铜油瓮炸裂 · 焦油火海封路，灯油 +14")
 
 func can_manual_save() -> bool:
-	return not survey and not failed and not finished and not next_camp and current != null and not current.night and current.player.length() < HEARTH_REACH
+	return not legacy.fresh_start and not survey and not failed and not finished and not next_camp and current != null and not current.night and current.player.length() < HEARTH_REACH
 
 func save_at_campfire() -> bool:
 	if not can_manual_save():
