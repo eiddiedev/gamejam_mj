@@ -120,6 +120,26 @@ func check_reversal_and_stop() -> void:
 	check(walker.figure._clip == &"Idle" and not walker.figure.footwork.active, "Both boots finish collecting after release")
 
 
+func check_daytime_turns() -> void:
+	for keys in [[KEY_A], [KEY_D], [KEY_W, KEY_D], [KEY_S]]:
+		for code in keys:
+			key(code, true)
+		var sprint: bool = keys.has(KEY_W)
+		key(KEY_SHIFT, sprint)
+		for tick in 45:
+			walker._physics_process(DT)
+			walker._process(DT)
+		var forward := Vector2(sin(walker.figure.rotation.y), cos(walker.figure.rotation.y))
+		check(forward.dot(walker.travel.normalized()) > .999, "Daytime model faces the pressed movement direction")
+		check(walker.figure._clip == (&"Run" if sprint else &"Walk"), "Daytime travel uses a forward stride")
+		for code in keys:
+			key(code, false)
+		key(KEY_SHIFT, false)
+	for tick in 60:
+		walker._physics_process(DT)
+	check(absf(angle_difference(walker.heading, FIELD_YAW)) < .01, "Standing still keeps the last daytime facing")
+
+
 func run() -> void:
 	var ground := StaticBody3D.new()
 	var box := BoxShape3D.new()
@@ -139,6 +159,11 @@ func run() -> void:
 		shoe.bone_name = "Foot." + side
 		shoes.append(shoe)
 	await physics_frame
+	check_daytime_turns()
+	# Hold the blade aim steady for the combat strafe and planted-foot checks.
+	walker.figure._fight = PlayerCombat.new()
+	walker.figure.in_combat = true
+	walker.figure.rotation.y = FIELD_YAW + PI
 	for sprint in [false, true]:
 		key(KEY_SHIFT, sprint)
 		for item in [[KEY_A, "Left", Vector2.LEFT], [KEY_D, "Right", Vector2.RIGHT], [KEY_S, "Back", Vector2.DOWN]]:
@@ -155,7 +180,7 @@ func run() -> void:
 			var delta_position := walker.position - start
 			var screen := Vector2(delta_position.x, delta_position.z).rotated(FIELD_YAW)
 			check(screen.dot(item[2]) > .9, "Body travels in the requested screen direction")
-			check(absf(angle_difference(walker.heading, FIELD_YAW + PI)) < .002, "Independent camera-relative facing")
+			check(absf(angle_difference(walker.heading, FIELD_YAW + PI)) < .002, "Combat facing stays on the aimed heading")
 			for i in 40:
 				walker._physics_process(DT)
 				walker.figure.present_pose(DT)

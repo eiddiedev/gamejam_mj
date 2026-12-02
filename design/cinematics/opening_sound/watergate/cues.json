@@ -1,0 +1,218 @@
+[
+  {
+    "time": 3.33333,
+    "frame": 80,
+    "event": "河谷持续风",
+    "bus": "place"
+  },
+  {
+    "time": 4.54,
+    "frame": 109,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 8.18,
+    "frame": 196,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 11.36,
+    "frame": 273,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 13.03,
+    "frame": 313,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 14.6,
+    "frame": 350,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 16.63,
+    "frame": 399,
+    "event": "闸下绞链受力",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 16.86,
+    "frame": 405,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 18.39,
+    "frame": 441,
+    "event": "水闸链条拉直",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 20.64,
+    "frame": 495,
+    "event": "巨王倒地，石面低沉接触",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 20.97,
+    "frame": 503,
+    "event": "闸边砂石与水回落",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 22.8,
+    "frame": 547,
+    "event": "刻线掠过石灰岩",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 24.61,
+    "frame": 591,
+    "event": "石刻倒下的胸廓接实景巨骨",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 30.15667,
+    "frame": 724,
+    "event": "巨剑刃侧风",
+    "bus": "place"
+  },
+  {
+    "time": 32.65333,
+    "frame": 784,
+    "event": "积雪地表风扫",
+    "bus": "place"
+  },
+  {
+    "time": 35.07,
+    "frame": 842,
+    "event": "字卡弓擦 c1",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 39.05,
+    "frame": 937,
+    "event": "交班图粗毛呢负像先显",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 41.3,
+    "frame": 991,
+    "event": "披肩与接班的两只手",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 41.72,
+    "frame": 1001,
+    "event": "手接提梁",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 43.06,
+    "frame": 1033,
+    "event": "画中灯芯，转入炉床",
+    "bus": "hearth"
+  },
+  {
+    "time": 45.74667,
+    "frame": 1098,
+    "event": "手送木柴",
+    "bus": "hearth"
+  },
+  {
+    "time": 46,
+    "frame": 1104,
+    "event": "河谷持续风",
+    "bus": "place"
+  },
+  {
+    "time": 47.08333,
+    "frame": 1130,
+    "event": "炉一 f40 柴落",
+    "bus": "hearth"
+  },
+  {
+    "time": 49.625,
+    "frame": 1191,
+    "event": "炉二 f21 拨灰向前",
+    "bus": "hearth"
+  },
+  {
+    "time": 50.16667,
+    "frame": 1204,
+    "event": "炉二 f34 拨灰回拉",
+    "bus": "hearth"
+  },
+  {
+    "time": 50.875,
+    "frame": 1221,
+    "event": "炉二 f51 清开余灰",
+    "bus": "hearth"
+  },
+  {
+    "time": 53.54167,
+    "frame": 1285,
+    "event": "炉三 f35 灯芯着火",
+    "bus": "hearth"
+  },
+  {
+    "time": 54.04167,
+    "frame": 1297,
+    "event": "炉三 f47 提灯环相碰",
+    "bus": "stone_iron"
+  },
+  {
+    "time": 55.23667,
+    "frame": 1326,
+    "event": "字卡弓擦 c2",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 55.23667,
+    "frame": 1326,
+    "event": "柴裂尾音跨回第二张字卡",
+    "bus": "hearth"
+  },
+  {
+    "time": 62.56,
+    "frame": 1501,
+    "event": "最后一烽熄灭",
+    "bus": "place"
+  },
+  {
+    "time": 64.35,
+    "frame": 1544,
+    "event": "北堡反相显影",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 66,
+    "frame": 1584,
+    "event": "河谷持续风",
+    "bus": "place"
+  },
+  {
+    "time": 72.06,
+    "frame": 1729,
+    "event": "北堡转南岗，风退",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 76.40333,
+    "frame": 1834,
+    "event": "字卡弓擦 c3",
+    "bus": "paper_cloth"
+  },
+  {
+    "time": 88.02,
+    "frame": 2112,
+    "event": "片名 watch 与很低的木质余音",
+    "bus": "score"
+  }
+]

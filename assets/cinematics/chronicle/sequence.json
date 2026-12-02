@@ -1,0 +1,37 @@
+{
+  "fps": 24,
+  "end": 1803,
+  "cuts": {
+    "coin": 0,
+    "coinout": 80,
+    "south": 112,
+    "flood": 335,
+    "king": 518,
+    "gate": 618,
+    "road": 766,
+    "c1": 888,
+    "c2": 1027,
+    "fallen": 1165,
+    "c3": 1303,
+    "c4": 1488,
+    "title": 1674
+  },
+  "voices": {
+    "w1": 106,
+    "w2": 342,
+    "world": 620,
+    "c1": 898,
+    "c2": 1039,
+    "c3": 1313,
+    "c4": 1497,
+    "tag": 1685
+  },
+  "title_start_frame": 1674,
+  "title_readable_frame": 1750,
+  "title_the_frame": 1688.12,
+  "prompt_frame": 1766,
+  "tail_title_transition": "Long 起音开始渐显，两秒半后显稳。",
+  "fallen_chinese": "北边各堡的守夜人战死在自己的岗位上。",
+  "title_voice_end_frame": 1718.12,
+  "title_ink_onset_frame": 1691
+}

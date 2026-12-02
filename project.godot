@@ -11,10 +11,12 @@ config_version=5
 [application]
 
 config/name="长夜守望者"
-run/main_scene="res://scenes/valley/ValleyVigil.tscn"
+boot_splash/bg_color=Color(0.008, 0.008, 0.008, 1)
+boot_splash/show_image=false
+run/main_scene="res://scenes/valley/VigilStartup.tscn"
 run/main_scene.legacy_main="res://scenes/main/Main.tscn"
 run/main_scene.valley_walk="res://scenes/valley/ValleyWalk.tscn"
-run/main_scene.valley_vigil="res://scenes/valley/ValleyVigil.tscn"
+run/main_scene.valley_vigil="res://scenes/valley/VigilStartup.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="NightWatcher"
 config/features=PackedStringArray("4.7", "GL Compatibility")

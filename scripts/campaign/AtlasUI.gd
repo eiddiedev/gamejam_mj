@@ -3,12 +3,13 @@ extends RefCounted
 const HEADER = preload("res://heading.tres")
 const DISPLAY = preload("res://display.tres")
 const BODY = preload("res://typeface.tres")
+const Folio := preload("res://scripts/campaign/FolioSurface.gd")
 const InkPlate = preload("res://scripts/campaign/InkPlate.gd")
 const GOLD := Color("#e4be82")
 const CREAM := Color("#f0e6cd")
-const MUTED := Color("#bdc4b5")
-const EDGE := Color("#5d6453")
-const PANEL := Color("#111c1b")
+const MUTED := Color("#c2b499")
+const EDGE := Color("#897352")
+const PANEL := Color("#211a14")
 const INK := Color("#1c150c")
 
 static var grabber_cache: Dictionary = {}
@@ -27,8 +28,10 @@ static func panel(parent: Control, rect: Rect2, color: Color, border: Color = ED
 	result.position = rect.position
 	result.size = rect.size
 	result.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	result.add_theme_stylebox_override("panel", box(color, border))
+	var folio := color == PANEL
+	result.add_theme_stylebox_override("panel", box(Color(color,.70) if folio else color, border))
 	parent.add_child(result)
+	if folio: result.add_child(Folio.new())
 	return result
 
 static func label(parent: Control, text: String, rect: Rect2, points: int,
@@ -69,9 +72,9 @@ static func button(parent: Control, text: String, rect: Rect2, callback: Callabl
 static func dress(node: Button, primary: bool, points: int) -> void:
 	node.add_theme_font_override("font", HEADER)
 	node.add_theme_font_size_override("font_size", points)
-	var ink := INK if primary else CREAM
+	var ink := Color("#fff0ce") if primary else CREAM
 	node.add_theme_color_override("font_color", ink)
-	node.add_theme_color_override("font_hover_color", Color("#120d07") if primary else Color.WHITE)
+	node.add_theme_color_override("font_hover_color", Color.WHITE)
 	node.add_theme_color_override("font_pressed_color", ink)
 	node.add_theme_color_override("font_hover_pressed_color", ink)
 	node.add_theme_color_override("font_focus_color", ink)
@@ -90,14 +93,14 @@ static func plate(primary: bool, state: String, cut := 9.0, marks := false) -> S
 	style.content_margin_top = 2.0
 	style.content_margin_bottom = 2.0
 	if primary:
-		style.fill = Color("#cf9e58")
+		style.fill = Color("#795b31c9")
 		style.accent = Color("#f7e2ae", 0.75)
 	match state:
 		"hover":
-			style.fill = Color("#deb06a") if primary else Color("#233634")
+			style.fill = Color("#8c693cdd") if primary else Color("#423425")
 			style.accent = Color("#fff1c9") if primary else Color("#d9b574")
 		"pressed":
-			style.fill = Color("#b8894a") if primary else Color("#142120")
+			style.fill = Color("#634927dd") if primary else Color("#30251b")
 			style.accent = Color("#f2d79c", 0.8) if primary else Color("#d9b574")
 			style.sink = 2.0
 		"disabled":

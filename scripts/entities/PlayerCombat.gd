@@ -299,6 +299,7 @@ func dash(enemies: Array[Enemy]) -> bool:
 	dash_left = (1.5 if boot_rank > 0 else 1.9) / (1.0 + 0.17 * perk)
 	dash_grace = 0.26
 	watcher.dash = DASH_TIME + 0.10
+	battle.play_cue("dash")
 	combat.add_shot(start, destination, Color("#94b1bf"), 0.13)
 	var rule: Dictionary = oath_book.on_dash(combat.owned_oaths())
 	if not rule.is_empty():

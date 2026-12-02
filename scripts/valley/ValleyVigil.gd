@@ -19,6 +19,8 @@ const BUILT_IN_HEARTHS := {"fallen_king":0,"sandstone":1,"root_keep":2,"obsidian
 const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
 const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
+var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
+var notice_left := 0.
 var training: Control
 var restoring := true
 var rewarded := {}
@@ -74,7 +76,7 @@ func day_budget_for(index: int) -> float:
 	var b: int = int(Sites.CAMPS[clampi(index, 0, Sites.CAMPS.size() - 1)].biome)
 	return 300.0 + float(b) * 25.0
 
-func setup(valley: Node3D) -> void:
+func setup(valley: Node3D, staged := false) -> void:
 	world = valley
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
@@ -94,7 +96,7 @@ func setup(valley: Node3D) -> void:
 	if skiff:
 		skiff.hide()
 	_repurpose_beacon()
-	_install_land()
+	await _install_land(staged)
 	select_site(0)
 	if not survey:
 		discoveries.setup(self)
@@ -103,10 +105,12 @@ func setup(valley: Node3D) -> void:
 			world.walker.place_at(CAMPAIGN_SPAWN_PX)
 			world.focus = world.walker.position
 			world.update_camera(1.0)
-			prologue_left = 9.5
+			prologue_left = 9.5 if legacy.journal.has("oath") else 0.0
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
+		if not staged:
+			guide.setup(self)
 	if survey:
 		world.update_hints()
 
@@ -118,7 +122,7 @@ func _repurpose_beacon() -> void:
 		elif object is MeshInstance3D and object.mesh is QuadMesh and object.position.x < -95.:
 			object.hide()
 
-func _install_land() -> void:
+func _install_land(staged := false) -> void:
 	for site: Dictionary in Sites.CAMPS:
 		var field := Field.new()
 		field.configure(world,site)
@@ -135,6 +139,8 @@ func _install_land() -> void:
 		works.append(scenery)
 		encounters.append(field)
 		_apply_camp_state(encounters.size()-1)
+		if staged:
+			await get_tree().process_frame
 
 	if not survey:
 		var occupied := {}
@@ -286,17 +292,21 @@ func step(delta: float) -> void:
 			if Vector2(world.walker.global_position.x, world.walker.global_position.z).distance_to(spawn_w) > 16.0:
 				prologue_left = minf(prologue_left, 1.2)
 	_step_work(delta,reading)
-	notification_time = maxf(0.,notification_time-delta)
-	callout_time = maxf(0.,callout_time-delta)
-	if tracked_time > 0.:
-		tracked_time = maxf(0.,tracked_time-delta)
-		if tracked_time <= 0.:
-			_clear_tracked_material()
+	if not reading:
+		notice_left = maxf(0.,notice_left-delta)
+		notification_time = maxf(0.,notification_time-delta)
+		callout_time = maxf(0.,callout_time-delta)
+		if tracked_time > 0.:
+			tracked_time = maxf(0.,tracked_time-delta)
+			if tracked_time <= 0.:
+				_clear_tracked_material()
 	_update_local_callout()
 	next_hud_tick -= delta
 	if next_hud_tick <= 0.:
 		next_hud_tick = .10
 		_prune_tracked_materials()
+		guide.update_route()
+		guide.check_field()
 		var near_site := current.closest(current.slot_points,2.5*Field.UNITS)
 		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
 			if near_site >= 0 and not next_camp else Vector3.INF)
@@ -348,10 +358,11 @@ func collect(index: int) -> bool:
 		receipt.append("余烬 +%d" % embers)
 	if first_fence and bone_before < fence_price and run.bone >= fence_price:
 		preparation = minf(day_budget_for(active) + 60.0, preparation + 25.)
-		receipt.append("够修断剑骨围栏了（备战 +25秒）")
+		receipt.append("够修断剑骨围栏了 · 靠近金色骨桩长按 E 修围栏（备战 +25秒）")
 	elif current.teaching_watch() and not pickup.loose and str(pickup.name) == "弩机零件":
 		preparation = minf(day_budget_for(active) + 60.0, preparation + 30.)
 		receipt.append("备战 +30秒")
+	guide.update_route()
 	announce("拾取  " + "  ·  ".join(receipt))
 	callout_time = 0.0
 	callout_text = ""
@@ -390,6 +401,7 @@ func repair_installation(index: int) -> bool:
 			pending_shield_rivet = false
 			announce("巨盾铆钉加固完成 · %s 耐久 +25%%" % str(spec[3]))
 		works[active].sync()
+		guide.repaired(index)
 	return made
 
 func has_part(part: String) -> bool:
@@ -427,12 +439,12 @@ func _near_side() -> int:
 	return -1
 
 func modal_open() -> bool:
-	return is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
+	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
 
 func _open_settings() -> void:
 	cancel_pointer_charge()
 	var curtain := ColorRect.new()
-	curtain.color = Color("#08120fc9")
+	curtain.color = Color("#1a140f69")
 	settings = curtain
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -466,6 +478,8 @@ func _open_settings() -> void:
 	if legacy.has_manual_save():
 		save_hint = "最近手动存档：%s  ·  %s" % [str(legacy.manual_save.get("camp_title","")), str(legacy.manual_save.get("saved_at",""))]
 	Atlas.label(panel,save_hint,Rect2(30,464,580,26),13,Atlas.GOLD)
+	Atlas.button(panel,"重温誓言",Rect2(30,492,282,32),_replay_story,false,15)
+	Atlas.button(panel,"异闻图鉴 · 已遇之敌",Rect2(328,492,282,32),_open_book,false,15)
 	var restart_btn := Atlas.button(panel,"退出本局重新开始",Rect2(30,534,282,46),restart_run,false,16)
 	restart_btn.tooltip_text = "放弃本局进度并从锈剑营火重新开始（永久本领保留）"
 	Atlas.button(panel,"继续行程",Rect2(328,534,282,46),_close_settings,true,16).grab_focus()
@@ -641,6 +655,14 @@ func _open_history() -> void:
 		_close_settings()
 		_open_settings(),true).grab_focus()
 
+func _replay_story() -> void:
+	_close_settings()
+	guide.open_story(true)
+
+func _open_book() -> void:
+	_close_settings()
+	guide.open_book()
+
 func _close_settings() -> void:
 	settings.hide()
 	settings.queue_free()
@@ -652,6 +674,10 @@ func handle(event: InputEvent) -> bool:
 		work_site = -1
 		next_hud_tick = 0.
 		return false
+	if is_instance_valid(guide.overlay):
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+			guide.escape()
+		return true
 	if is_instance_valid(settings):
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			_close_settings()
@@ -913,8 +939,7 @@ func begin_night(automatic := false) -> bool:
 	_apply_camp_state(active)
 	if pulled_back:
 		announce("夜幕降临 · 闻警驰援，已疾驰赶回%s迎敌！" % str(current.manifest.title))
-	else:
-		announce("西路有动静 · 去断剑围栏迎敌" if current.teaching_watch() else "入夜 · 守住营火直到天亮")
+	guide.night_started()
 	return true
 
 func _finish_night(success: bool,field: Field) -> void:
@@ -1109,11 +1134,20 @@ func reset_land() -> void:
 	_install_land()
 	select_site(0)
 
+func notice(title: String,body: String,cue: String) -> void:
+	chronicle.set_notice(title,body)
+	notice_left = 6.
+	if not cue.is_empty(): current.play_cue(cue)
+
 func announce(message: String) -> void:
+	if message.begins_with("苔沼迷雾") or message.begins_with("沙暴抵达") or message.begins_with("裂隙脉冲"):
+		var parts := message.split(" · ",true,1)
+		notice(parts[0],parts[1] if parts.size()>1 else "", "weather")
 	notification = message
 	notification_time = 3.
 
 func _refresh_hud() -> void:
+	chronicle.bulletin.visible = notice_left > 0.
 	var action := PackedStringArray()
 	var detail := ""
 	var seconds := ceili(preparation)

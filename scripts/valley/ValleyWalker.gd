@@ -233,16 +233,13 @@ func can_wade_to(point: Vector2) -> bool:
 	return not support.is_empty() and support.normal.y >= cos(floor_max_angle)
 
 func animate(step: Vector2, delta: float) -> void:
+	var local_step := Vector2.DOWN * step.length()
 	if figure.in_combat:
 		heading = figure.rotation.y
+		local_step = step.rotated(heading)
 	elif step.length_squared() > .000001:
-		# Manual movement uses the camera compass. An escorted walker turns
-		# toward the route so a bend in the road still plays a forward gait.
-		var target := camera_yaw + PI if input_enabled else atan2(step.x, step.y)
+		var target := atan2(step.x, step.y)
 		heading = lerp_angle(heading, target, 1.0 - exp(-15.0 * delta))
-	var local_step := step.rotated(heading)
-	if not input_enabled and not figure.in_combat:
-		local_step = Vector2.DOWN * step.length()
 	figure.animate_walk(step.length(), delta, wading_depth, local_step, travel.is_zero_approx())
 
 func face_point(point: Vector3) -> void:

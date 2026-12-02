@@ -13,6 +13,9 @@ var hearth: ProgressBar
 var inventory: Label
 var rank: Label
 var note: Panel
+var bulletin: Panel
+var headline: Label
+var dispatch: Label
 var guide_plate: Panel
 var guide_label: Label
 var boss_plate: Panel
@@ -77,6 +80,12 @@ func _ready() -> void:
 	feedback.offset_bottom = 142
 	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	outline(feedback)
+	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
+	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
+	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	dispatch = Atlas.label(bulletin,"",Rect2(25,46,538,43),16,PAPER)
+	dispatch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bulletin.hide()
 	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,148,680,36))
 	guide_plate.hide()
 	guide_label = Atlas.label(guide_plate,"",Rect2(16,4,648,28),14,GOLD,true)
@@ -128,6 +137,10 @@ func _ready() -> void:
 
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
+func set_notice(title: String, body: String) -> void:
+	headline.text = title
+	dispatch.text = body
+
 func outline(label: Label) -> void:
 	label.add_theme_color_override("font_outline_color",Color("#17201f"))
 	label.add_theme_constant_override("outline_size",4)
@@ -142,10 +155,11 @@ func plate(preset: Control.LayoutPreset, bounds: Rect2) -> Panel:
 	panel.offset_right = bounds.end.x
 	panel.offset_bottom = bounds.end.y
 	var ink := Atlas.InkPlate.new()
-	ink.fill = Color("#16201fed")
+	ink.fill = Color("#201810ab")
 	ink.accent = Color("#a99064")
 	ink.chamfer = 9
 	panel.add_theme_stylebox_override("panel",ink)
+	panel.add_child(Atlas.Folio.new())
 	return panel
 
 func gauge(panel: Control,title: String,bounds: Rect2,color: Color) -> ProgressBar:
@@ -225,9 +239,9 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
 	feedback.text = notice
-	feedback.visible = not notice.is_empty()
+	feedback.visible = not notice.is_empty() and not bulletin.visible
 	guide_label.text = guide_text
-	guide_plate.visible = not guide_text.is_empty()
+	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
 		var tall_guide := guide_text.length() > 42
 		guide_plate.offset_bottom = 200 if tall_guide else 184
@@ -239,7 +253,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,night_numb
 				active_boss = foe
 				break
 	if active_boss != null:
-		boss_plate.show()
+		boss_plate.visible = not bulletin.visible
 		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]
 		boss_bar.max_value = active_boss.max_health
 		boss_bar.value = active_boss.health

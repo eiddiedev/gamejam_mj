@@ -14,6 +14,8 @@ var network := AStar3D.new()
 var camp_ids := PackedInt64Array()
 var camp_buttons: Array[Button] = []
 var itinerary := PackedVector3Array()
+var lesson_target := Vector3.INF
+var lesson_title := ""
 var route_revision := 0
 var destination := 0
 var map_open := false
@@ -45,7 +47,7 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	destinations = Layout.CAMP_NAMES if titles.is_empty() else titles
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	atlas_backdrop.color = Color("#182522")
+	atlas_backdrop.color = Color("#201a15")
 	atlas_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	atlas_backdrop.show_behind_parent = true
 	atlas_backdrop.hide()
@@ -54,6 +56,7 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	atlas_style.shader = preload("res://scripts/valley/look/valley_minimap.gdshader")
 	atlas_face.material = atlas_style
 	atlas_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	atlas_backdrop.add_child(preload("res://scripts/campaign/FolioSurface.gd").new())
 	atlas_backdrop.add_child(atlas_face)
 	build_network(starts)
 	bearing.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -210,6 +213,13 @@ func fit_deck(ids: PackedInt64Array, first: int, last: int, south_px: Vector2, n
 		point.y = lerpf(h0,h1,t) + crown * sin(t*PI)
 		network.set_point_position(ids[j],point)
 
+func set_lesson(point: Vector3, title: String) -> void:
+	lesson_target = point
+	lesson_title = title
+	itinerary.clear()
+	last_survey = Vector3.INF
+	update_position(feet,map_open)
+
 func set_destination(index: int) -> void:
 	destination = index
 	arrived = false
@@ -248,7 +258,7 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 				next_turn = previous.lerp(point,clampf((5.0-distance)/maxf(.001,segment),0.,1.))
 			distance += segment
 			previous = point
-		arrived = distance < 3.5
+		arrived = distance < (1.2 if lesson_target.is_finite() else 3.5)
 		approach_blocked = crosses_deep_water(here,itinerary[0])
 		if approach_blocked:
 			next_turn = here
@@ -257,12 +267,15 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 			bearing.text = "已到达  " + destinations[destination]
 		else:
 			bearing.text = "%s  ·  %d 米" % [destinations[destination],ceili(distance)]
+	if lesson_target.is_finite():
+		bearing.text = lesson_title
 	if map_open:
 		var frame := atlas_rect()
 		atlas_face.position = frame.position
 		atlas_face.size = frame.size
 		close_button.position = Vector2(size.x-92.,13.)
 		atlas_line.clear()
+		if lesson_target.is_finite(): atlas_line.append(project_atlas(here))
 		for point in itinerary:
 			atlas_line.append(project_atlas(point))
 		for i in camp_ids.size():
@@ -294,6 +307,12 @@ func crosses_deep_water(here: Vector3, entry: Vector3) -> bool:
 	return false
 
 func update_itinerary(here: Vector3) -> void:
+	if lesson_target.is_finite():
+		itinerary.clear()
+		if here.distance_to(lesson_target) > 7.:
+			itinerary = network.get_point_path(network.get_closest_point(here),network.get_closest_point(lesson_target))
+		itinerary.append(lesson_target)
+		return
 	# Stay on the chosen fork while the walker is still on its tread. Both
 	# branches can be nearer than a stride beside the gallery approach.
 	var best := -1
@@ -307,6 +326,26 @@ func update_itinerary(here: Vector3) -> void:
 		itinerary = network.get_point_path(network.get_closest_point(here),camp_ids[destination])
 	elif best > 0:
 		itinerary = itinerary.slice(best)
+
+# Project a short series of boot marks onto the terrain, following the same route as the atlas.
+func draw_lesson_marks() -> void:
+	var start := feet
+	var distance := .65
+	var remaining := 16.
+	for end in itinerary:
+		var length := start.distance_to(end)
+		while distance < length and remaining > 0.:
+			var ground := start.lerp(end,distance/length)
+			ground.y = maxf(ground.y,Relief.height_at(Vector2(ground.x,ground.z))) + .05
+			if not camera.is_position_behind(ground):
+				var dot := camera.unproject_position(ground)
+				draw_circle(dot,3.7,INK,true,-1,true)
+				draw_circle(dot,2.25,GOLD,true,-1,true)
+			distance += .85
+			remaining -= .85
+		if remaining <= 0.: break
+		distance -= length
+		start = end
 
 func map_pin(i: int) -> Vector2:
 	return project_atlas(network.get_point_position(camp_ids[i]))
@@ -377,6 +416,7 @@ func _draw() -> void:
 				var sq := Rect2(lp - Vector2(3.8, 3.8), Vector2(7.6, 7.6))
 				draw_rect(sq, Color("#68d8f0"), true)
 				draw_rect(sq, INK, false, 1.15)
+		if lesson_target.is_finite(): draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
 		for i in camp_ids.size():
 			var at := map_pin(i)
 			draw_circle(at,6.5,INK,true,-1,true)
@@ -407,6 +447,8 @@ func _draw() -> void:
 		draw_string(atlas_font, me + Vector2(-7, -15), "你", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffffff"))
 		_draw_atlas_legend(frame)
 		return
+	if lesson_target.is_finite():
+		draw_lesson_marks()
 	var center := Vector2(35,75)
 	draw_circle(center,10.5,Color("#23312cd9"),true,-1,true)
 	draw_arc(center,9.5,0.,TAU,32,Color("#acaa8b"),1.0,true)

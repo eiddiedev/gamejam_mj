@@ -3,6 +3,10 @@ extends ColorRect
 const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
+const CLICK_GUARD_MS := 450
+
+var accept_click_at := 0
+var fresh_press := false
 var campaign
 var panel: Panel
 var order: Array[String] = []
@@ -10,18 +14,24 @@ var locked := false
 
 func open(owner_campaign) -> void:
 	campaign = owner_campaign
-	color = Color("#091513c9")
+	color = Color("#16120e70")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	refresh()
 
 func refresh() -> void:
+	accept_click_at = Time.get_ticks_msec() + CLICK_GUARD_MS
+	fresh_press = false
+	campaign.current.play_cue("level_up")
 	if panel:
 		remove_child(panel)
 		panel.queue_free()
 	panel = Atlas.panel(self, Rect2(0, 0, 832, 418), Atlas.PANEL, Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel, "夜战升阶", Rect2(26, 18, 242, 48), 28, Atlas.GOLD, true, true)
-	Atlas.label(panel, "选一项守夜团传承本领，继续守夜", Rect2(352, 28, 452, 31), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var hint := "选一项本领，继续守夜"
+	if not campaign.legacy.journal.has("upgrade"):
+		hint = "击敌积累经验。三选一，习得的本领在失守后也会保留。"
+	Atlas.label(panel, hint, Rect2(241, 25, 563, 45), 17, Atlas.MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	order = campaign.legacy.lesson_offers()
 	for i in order.size():
 		add_offer(order[i], i)
@@ -60,6 +70,7 @@ func choose(id: String) -> void:
 	if not book.learn(id):
 		locked = false
 		return
+	campaign.guide.remember("upgrade")
 	campaign.current.play_cue("rite")
 	campaign.announce("已习得 · " + str(Lessons.card(id, book.strength(id))[0]))
 	if book.pending > 0:
@@ -70,7 +81,17 @@ func choose(id: String) -> void:
 		queue_free()
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			fresh_press = Time.get_ticks_msec() >= accept_click_at
+		if not fresh_press:
+			get_viewport().set_input_as_handled()
+		if not event.pressed:
+			fresh_press = false
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var index: int = event.physical_keycode - KEY_1
 	if index >= 0 and index < order.size():
