@@ -860,7 +860,7 @@ func _start_work(index: int) -> void:
 	if slot.level == 0 and site[6] != "" and not has_part(site[6]):
 		current.play_cue("refused")
 		var part_name := str(site[6])
-		_show_missing_callout(index, "缺少 %s · 已在地图标记" % part_name)
+		_show_missing_callout(index, "缺少 %s · 地图标金色「件」菱形" % part_name)
 		_track_missing_material("part", part_name, Vector2i.ZERO)
 		return
 	var price := _work_cost(index)
@@ -871,8 +871,9 @@ func _start_work(index: int) -> void:
 			need_parts.append("余烬 ×%d" % (price.x - run.embers))
 		if price.y > run.bone:
 			need_parts.append("骨材 ×%d" % (price.y - run.bone))
-		_show_missing_callout(index, "缺 %s · 地图已标记" % " / ".join(need_parts))
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
+		var icon_hint := "橙「焰」/白「骨」" if kind == "both" else ("橙色「焰」菱形" if kind == "embers" else "白色「骨」菱形")
+		_show_missing_callout(index, "缺 %s · 地图已标%s" % [" / ".join(need_parts), icon_hint])
 		_track_missing_material(kind, "", price)
 		return
 	world.walker.face_point(works[active].sites[index].anchor.global_position)
@@ -1407,7 +1408,7 @@ func _prune_tracked_materials() -> void:
 			changed = true
 			continue
 		kept.append(entry)
-		marks.append({"world": entry.world, "label": entry.label})
+		marks.append({"world": entry.world, "label": entry.label, "kind": entry.get("kind", "guide")})
 	if changed:
 		_tracked_pickups = kept
 		if is_instance_valid(world) and is_instance_valid(world.minimap):
@@ -1426,8 +1427,9 @@ func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
 		var p3: Vector3 = item.node.global_position
 		var p2 := Vector2(p3.x, p3.z)
 		if p2.distance_to(origin_xz) <= 75.0:
-			marks.append({"world": p2, "label": str(item.name)})
-			_tracked_pickups.append({"pickup": item, "world": p2, "label": str(item.name)})
+			var r_kind := "embers" if item.embers > 0 else "bone"
+			marks.append({"world": p2, "label": str(item.name), "kind": r_kind})
+			_tracked_pickups.append({"pickup": item, "world": p2, "label": str(item.name), "kind": r_kind})
 		if marks.size() >= 6:
 			break
 	if not marks.is_empty():
@@ -1584,21 +1586,26 @@ func _refresh_tracked_markers() -> void:
 			continue
 		var matched := false
 		var tag := ""
+		var item_kind := "guide"
 		if tracked_kind == "part":
 			matched = not pickup.loose and str(pickup.name) == tracked_name
 			tag = tracked_name
+			item_kind = "part"
 		elif tracked_kind == "bone":
 			matched = pickup.bone > 0
 			tag = "骨材"
+			item_kind = "bone"
 		elif tracked_kind == "embers":
 			matched = pickup.embers > 0
 			tag = "余烬"
+			item_kind = "embers"
 		elif tracked_kind == "both":
 			matched = pickup.bone > 0 or pickup.embers > 0
-			tag = "骨材/余烬"
+			item_kind = "embers" if pickup.embers > 0 else "bone"
+			tag = "余烬" if item_kind == "embers" else "骨材"
 		if matched and is_instance_valid(pickup.node):
 			var p: Vector3 = pickup.node.global_position
-			markers.append({"world": Vector2(p.x, p.z), "label": tag})
+			markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind})
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
 		if is_instance_valid(world.minimap.guide):
@@ -1623,7 +1630,7 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 		return
 	var marks: Array[Dictionary] = []
 	if is_finite(target_px.x):
-		marks.append({"world": Layout.pixels_to_world(target_px), "label": label})
+		marks.append({"world": Layout.pixels_to_world(target_px), "label": label, "kind": "guide"})
 	_onboarding_had_marks = not marks.is_empty()
 	world.minimap.set_tracked_materials(marks)
 	if is_instance_valid(world.minimap.guide):
@@ -1646,7 +1653,7 @@ func _sync_onboarding_wild_bones() -> Vector2:
 			best_d = d
 			best_px = Layout.world_to_pixels(p2)
 		if d <= 90.0 and marks.size() < 5:
-			marks.append({"world": p2, "label": "骨材"})
+			marks.append({"world": p2, "label": "骨材", "kind": "bone"})
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(marks)
 		if is_instance_valid(world.minimap.guide):

@@ -29,6 +29,11 @@ var heading := 0.
 var illustration := ShaderMaterial.new()
 var font: Font
 var last_route_revision := -1
+var _filter_btn: Button
+var _filter_popup: Panel
+var _filter_checks: Dictionary = {}
+var _track_badge: Panel
+var _track_badge_lbl: Label
 
 func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	name = "ValleyMinimap"
@@ -55,13 +60,180 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	illustration.set_shader_parameter("map_span",Vector2.ONE*(VIEW_METERS/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
 	map_face.material = illustration
 	add_child(map_face)
+	_build_minimap_controls()
+	if not guide.filters_changed.is_connected(_on_filters_changed):
+		guide.filters_changed.connect(_on_filters_changed)
+
+func _build_minimap_controls() -> void:
+	# Compact quick-filter toggle button directly under the circular minimap
+	_filter_btn = Button.new()
+	_filter_btn.text = "图标筛选"
+	_filter_btn.position = Vector2(DIAMETER - 84.0, DIAMETER + 6.0)
+	_filter_btn.size = Vector2(84.0, 24.0)
+	_filter_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	_filter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_filter_btn.add_theme_font_override("font", font)
+	_filter_btn.add_theme_font_size_override("font_size", 12)
+	_filter_btn.add_theme_color_override("font_color", PAPER)
+	var b_style := StyleBoxFlat.new()
+	b_style.bg_color = Color("#121e1ce6")
+	b_style.border_color = BRASS
+	b_style.set_border_width_all(1)
+	b_style.set_corner_radius_all(3)
+	_filter_btn.add_theme_stylebox_override("normal", b_style)
+	var b_hov := b_style.duplicate() as StyleBoxFlat
+	b_hov.bg_color = Color("#203430f2")
+	b_hov.border_color = FIRE
+	_filter_btn.add_theme_stylebox_override("hover", b_hov)
+	_filter_btn.add_theme_stylebox_override("pressed", b_hov)
+	_filter_btn.pressed.connect(func():
+		_filter_popup.visible = not _filter_popup.visible
+		_filter_btn.text = "收起筛选" if _filter_popup.visible else "图标筛选")
+	add_child(_filter_btn)
+
+	# Live tracking micro-legend pill on left side under minimap (only visible when tracking!)
+	_track_badge = Panel.new()
+	_track_badge.position = Vector2(0.0, DIAMETER + 6.0)
+	_track_badge.size = Vector2(DIAMETER - 90.0, 24.0)
+	_track_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var t_style := StyleBoxFlat.new()
+	t_style.bg_color = Color("#1c1914ea")
+	t_style.border_color = Color("#ff9c54")
+	t_style.set_border_width_all(1)
+	t_style.set_corner_radius_all(3)
+	_track_badge.add_theme_stylebox_override("panel", t_style)
+	add_child(_track_badge)
+	_track_badge_lbl = Label.new()
+	_track_badge_lbl.position = Vector2(4, 2)
+	_track_badge_lbl.size = Vector2(DIAMETER - 98.0, 20.0)
+	_track_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_track_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_track_badge_lbl.add_theme_font_override("font", font)
+	_track_badge_lbl.add_theme_font_size_override("font_size", 11)
+	_track_badge.add_child(_track_badge_lbl)
+	_track_badge.hide()
+
+	# Collapsible dropdown panel with 6 layer toggles + 2 presets
+	_filter_popup = Panel.new()
+	_filter_popup.position = Vector2(-12.0, DIAMETER + 34.0)
+	_filter_popup.size = Vector2(DIAMETER + 12.0, 224.0)
+	_filter_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	var p_style := StyleBoxFlat.new()
+	p_style.bg_color = Color("#0f1a18f2")
+	p_style.border_color = BRASS
+	p_style.set_border_width_all(1)
+	p_style.set_corner_radius_all(4)
+	_filter_popup.add_theme_stylebox_override("panel", p_style)
+	add_child(_filter_popup)
+	_filter_popup.hide()
+
+	var box := VBoxContainer.new()
+	box.position = Vector2(8, 8)
+	box.size = Vector2(DIAMETER - 4.0, 208.0)
+	box.add_theme_constant_override("separation", 4)
+	_filter_popup.add_child(box)
+
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 4)
+	box.add_child(prow)
+	var b_all := _make_mini_btn("全显", PAPER, func(): guide.set_all_filters(true))
+	b_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prow.add_child(b_all)
+	var b_foc := _make_mini_btn("仅看目标/营地", Color("#ff9c54"), func(): guide.set_focus_filters())
+	b_foc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prow.add_child(b_foc)
+
+	_filter_checks.clear()
+	for row: Dictionary in TrailGuide.FILTER_ROWS:
+		var k := str(row.key)
+		var cb := _make_mini_btn("", row.color, func(): guide.toggle_filter(k))
+		cb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		box.add_child(cb)
+		_filter_checks[k] = cb
+	_refresh_filter_popup()
+
+func _make_mini_btn(txt: String, col: Color, cb: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = txt
+	btn.custom_minimum_size = Vector2(0, 24)
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", font)
+	btn.add_theme_font_size_override("font_size", 11)
+	btn.add_theme_color_override("font_color", col)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#182825")
+	bg.border_color = Color("#4d5d55")
+	bg.set_border_width_all(1)
+	bg.set_corner_radius_all(3)
+	bg.content_margin_left = 6
+	bg.content_margin_right = 6
+	btn.add_theme_stylebox_override("normal", bg)
+	var hov := bg.duplicate() as StyleBoxFlat
+	hov.bg_color = Color("#243b36")
+	hov.border_color = FIRE
+	btn.add_theme_stylebox_override("hover", hov)
+	btn.add_theme_stylebox_override("pressed", hov)
+	btn.pressed.connect(cb)
+	return btn
+
+func _refresh_filter_popup() -> void:
+	if not guide:
+		return
+	for row: Dictionary in TrailGuide.FILTER_ROWS:
+		var k := str(row.key)
+		var btn: Button = _filter_checks.get(k)
+		if btn == null:
+			continue
+		var on: bool = guide.is_layer_visible(k)
+		btn.text = "%s %s %s" % ["[开]" if on else "[关]", str(row.glyph), str(row.label)]
+		btn.add_theme_color_override("font_color", row.color if on else Color("#6e7a74"))
+
+func _on_filters_changed() -> void:
+	_refresh_filter_popup()
+	queue_redraw()
+
+func _update_track_badge() -> void:
+	if not is_instance_valid(_track_badge):
+		return
+	if tracked_materials.is_empty():
+		_track_badge.hide()
+		return
+	var kinds := {}
+	for item: Dictionary in tracked_materials:
+		kinds[str(item.get("kind", "guide"))] = true
+	var text := "◆ 青:引导目标"
+	var col := Color("#7bf2da")
+	if kinds.has("embers") and kinds.has("bone"):
+		text = "◆橙焰余烬/白骨"
+		col = Color("#ff9c54")
+	elif kinds.has("embers"):
+		text = "◆ 橙「焰」余烬"
+		col = Color("#ff9c54")
+	elif kinds.has("bone"):
+		text = "◆ 白「骨」骨材"
+		col = Color("#f7f4e9")
+	elif kinds.has("part"):
+		text = "◆ 金「件」零件"
+		col = Color("#ffe066")
+	_track_badge_lbl.text = text
+	_track_badge_lbl.add_theme_color_override("font_color", col)
+	var st := _track_badge.get_theme_stylebox("panel") as StyleBoxFlat
+	if st != null:
+		st.border_color = col
+	_track_badge.show()
 
 func set_map_texture(terrain: Texture2D) -> void:
 	illustration.set_shader_parameter("atlas",terrain)
 	illustration.set_shader_parameter("map_ready",true)
 
 func _has_point(at: Vector2) -> bool:
-	return at.distance_squared_to(MID) <= (DIAMETER*.5)**2
+	if at.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:
+		return true
+	if is_instance_valid(_filter_btn) and _filter_btn.get_rect().has_point(at):
+		return true
+	if is_instance_valid(_filter_popup) and _filter_popup.visible and _filter_popup.get_rect().has_point(at):
+		return true
+	return false
 
 func add_camp(at: Vector2) -> void:
 	campfires.append(at)
@@ -73,6 +245,7 @@ func set_open_camps(indices: Array[int]) -> void:
 
 func set_tracked_materials(points: Array[Dictionary]) -> void:
 	tracked_materials = points
+	_update_track_badge()
 	queue_redraw()
 
 func set_giant_pois(items: Array[Dictionary]) -> void:
@@ -85,8 +258,12 @@ func set_living_pois(items: Array[Dictionary]) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		accept_event()
-		atlas_requested.emit()
+		if event.position.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:
+			if is_instance_valid(_filter_popup):
+				_filter_popup.hide()
+				_filter_btn.text = "图标筛选"
+			accept_event()
+			atlas_requested.emit()
 
 func update_view(feet: Vector3, facing: float) -> void:
 	var next := Vector2(feet.x,feet.z)
@@ -110,16 +287,17 @@ func _draw() -> void:
 		if goal.length() < RADIUS-5.:
 			draw_circle(MID+goal,4.5,PAPER,true,-1,true)
 			draw_circle(MID+goal,2.,INK,true,-1,true)
-	for i in campfires.size():
-		var radial := (campfires[i]-coordinates)*SCALE
-		if radial.length_squared() < (RADIUS-8.)**2:
-			var at := MID+radial
-			var lit := not show_progress or i in open_camps
-			var colour := (FIRE if i == guide.destination else PAPER.darkened(.16)) if lit else Color("#a49f87")
-			draw_circle(at,5.4,INK,true,-1,true)
-			draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
-			if lit:
-				draw_circle(at,1.8,colour,true,-1,true)
+	if guide.is_layer_visible("camps"):
+		for i in campfires.size():
+			var radial := (campfires[i]-coordinates)*SCALE
+			if radial.length_squared() < (RADIUS-8.)**2:
+				var at := MID+radial
+				var lit := not show_progress or i in open_camps
+				var colour := (FIRE if i == guide.destination else PAPER.darkened(.16)) if lit else Color("#a49f87")
+				draw_circle(at,5.4,INK,true,-1,true)
+				draw_arc(at,4.5,0.,TAU,20,colour,1.15,true)
+				if lit:
+					draw_circle(at,1.8,colour,true,-1,true)
 	_draw_giant_pois()
 	_draw_living_pois()
 	_draw_tracked_materials()
@@ -183,7 +361,18 @@ func _stroke_route() -> void:
 		draw_polyline(steps,Color("#273025bd"),3.6,true)
 		draw_polyline(steps,Color("#f4ca84df"),1.45,true)
 
+func _ambient_alpha() -> float:
+	# When actively tracking missing materials/parts, gently dim ambient POI dots so tracked resources pop immediately!
+	for item: Dictionary in tracked_materials:
+		if str(item.get("kind", "guide")) in ["embers", "bone", "part"]:
+			return 0.36
+	return 1.0
+
 func _draw_giant_pois() -> void:
+	if not guide.is_layer_visible("giants"):
+		return
+	var a := _ambient_alpha()
+	var ink_a := Color(INK.r, INK.g, INK.b, INK.a * a)
 	for item: Dictionary in giant_pois:
 		if bool(item.get("visited", false)):
 			continue
@@ -194,71 +383,88 @@ func _draw_giant_pois() -> void:
 		var at := MID + radial
 		var is_war: bool = str(item.get("cat", "war")) == "war"
 		var col := Color("#f2b65a") if is_war else Color("#6ed4bc")
+		col.a *= a
 		if is_war:
 			var tri := PackedVector2Array([at + Vector2(0, -4.4), at + Vector2(4.2, 3.2), at + Vector2(-4.2, 3.2)])
 			draw_colored_polygon(tri, col)
 			tri.append(tri[0])
-			draw_polyline(tri, INK, 1.1, true)
+			draw_polyline(tri, ink_a, 1.1, true)
 		else:
 			draw_circle(at, 3.6, col, true, -1, true)
-			draw_arc(at, 3.8, 0.0, TAU, 16, INK, 1.1, true)
+			draw_arc(at, 3.8, 0.0, TAU, 16, ink_a, 1.1, true)
 
 func _draw_living_pois() -> void:
+	var a := _ambient_alpha()
+	var ink_a := Color(INK.r, INK.g, INK.b, INK.a * a)
 	for item: Dictionary in living_pois:
 		if bool(item.get("done", false)):
+			continue
+		var kind := str(item.get("kind", "creature"))
+		if kind == "npc" and not guide.is_layer_visible("npc"):
+			continue
+		if kind == "npc_target" and not (guide.is_layer_visible("npc") or guide.is_layer_visible("tracked")):
+			continue
+		if kind == "creature" and not guide.is_layer_visible("creatures"):
+			continue
+		if kind == "action" and not guide.is_layer_visible("actions"):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
 		var radial := (wp - coordinates) * SCALE
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			continue
 		var at := MID + radial
-		var kind := str(item.get("kind", "creature"))
 		if kind == "npc":
-			draw_circle(at, 4.3, Color("#f08eb6"), true, -1, true)
-			draw_arc(at, 4.5, 0.0, TAU, 16, INK, 1.15, true)
-			draw_circle(at, 1.6, Color("#fff2da"), true, -1, true)
+			draw_circle(at, 4.3, Color("#f08eb6", a), true, -1, true)
+			draw_arc(at, 4.5, 0.0, TAU, 16, ink_a, 1.15, true)
+			draw_circle(at, 1.6, Color("#fff2da", a), true, -1, true)
 		elif kind == "npc_target":
 			var dia := PackedVector2Array([at + Vector2(0, -5.2), at + Vector2(5.2, 0), at + Vector2(0, 5.2), at + Vector2(-5.2, 0)])
 			draw_colored_polygon(dia, Color("#ffe066"))
 			dia.append(dia[0])
 			draw_polyline(dia, INK, 1.2, true)
 		elif kind == "creature":
-			draw_circle(at, 3.5, Color("#6fe07c"), true, -1, true)
-			draw_arc(at, 3.7, 0.0, TAU, 14, INK, 1.1, true)
+			draw_circle(at, 3.5, Color("#6fe07c", a), true, -1, true)
+			draw_arc(at, 3.7, 0.0, TAU, 14, ink_a, 1.1, true)
 		else:
 			var sq := Rect2(at - Vector2(3.1, 3.1), Vector2(6.2, 6.2))
-			draw_rect(sq, Color("#68d8f0"), true)
-			draw_rect(sq, INK, false, 1.1)
+			draw_rect(sq, Color("#68d8f0", a), true)
+			draw_rect(sq, ink_a, false, 1.1)
 
 func _draw_tracked_materials() -> void:
-	if tracked_materials.is_empty():
+	if tracked_materials.is_empty() or not guide.is_layer_visible("tracked"):
 		return
-	var beacon := Color("#6ef2d6")
-	var halo := Color("#6ef2d666")
 	var nearest_outside := Vector2.ZERO
+	var nearest_outside_col := Color("#6ef2d6")
 	var best_sq := INF
 	for item: Dictionary in tracked_materials:
 		var world_pt: Vector2 = item.get("world", Vector2.ZERO)
 		var radial := (world_pt - coordinates) * SCALE
-		var lim := RADIUS - 9.0
+		var st := TrailGuide.tracked_style(str(item.get("kind", "guide")))
+		var beacon: Color = st.color
+		var halo: Color = st.halo
+		var short_glyph := str(st.short)
+		var lim := RADIUS - 10.0
 		if radial.length_squared() <= lim * lim:
 			var at := MID + radial
-			draw_circle(at, 8.2, halo, true, -1, true)
-			var diamond := PackedVector2Array([at + Vector2(0, -5.5), at + Vector2(5.5, 0), at + Vector2(0, 5.5), at + Vector2(-5.5, 0)])
+			draw_circle(at, 9.6, halo, true, -1, true)
+			var diamond := PackedVector2Array([at + Vector2(0, -7.2), at + Vector2(7.2, 0), at + Vector2(0, 7.2), at + Vector2(-7.2, 0)])
 			draw_colored_polygon(diamond, beacon)
 			diamond.append(diamond[0])
-			draw_polyline(diamond, INK, 1.3, true)
+			draw_polyline(diamond, INK, 1.5, true)
+			if not short_glyph.is_empty():
+				draw_string(font, at + Vector2(-4.5, 3.2), short_glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, INK)
 		else:
 			var d_sq := radial.length_squared()
 			if d_sq < best_sq:
 				best_sq = d_sq
 				nearest_outside = radial.normalized()
+				nearest_outside_col = beacon
 	if best_sq < INF:
 		var rim := MID + nearest_outside * (RADIUS - 6.0)
 		var ang := nearest_outside.angle()
 		var arrow := PackedVector2Array()
-		for p: Vector2 in [Vector2(6.5, 0), Vector2(-4.5, -4.5), Vector2(-2.2, 0), Vector2(-4.5, 4.5)]:
+		for p: Vector2 in [Vector2(7.2, 0), Vector2(-4.8, -4.8), Vector2(-2.2, 0), Vector2(-4.8, 4.8)]:
 			arrow.append(rim + p.rotated(ang))
-		draw_colored_polygon(arrow, beacon)
+		draw_colored_polygon(arrow, nearest_outside_col)
 		arrow.append(arrow[0])
-		draw_polyline(arrow, INK, 1.2, true)
+		draw_polyline(arrow, INK, 1.3, true)
