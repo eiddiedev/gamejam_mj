@@ -28,8 +28,7 @@ func check(ok: bool, message: String) -> void:
 
 
 func shoe_positions() -> PackedVector3Array:
-	var yaw := lerp_angle(walker.previous_heading, walker.heading, Engine.get_physics_interpolation_fraction())
-	var root_pose := Transform3D(Basis(Vector3.UP, yaw), walker.render_feet())
+	var root_pose := Transform3D(walker.figure.basis, walker.render_feet())
 	return PackedVector3Array([root_pose * shoes[0].position, root_pose * shoes[1].position])
 
 
@@ -61,6 +60,7 @@ func contact_drift(ticks: int, reverse_at := -1, stepper := Callable()) -> float
 			stepper.call()
 		else:
 			walker._physics_process(DT)
+		walker.present_facing()
 		walker.figure.present_pose(DT)
 		var feet := shoe_positions()
 		var mask := support_mask()
@@ -81,11 +81,12 @@ func contact_drift(ticks: int, reverse_at := -1, stepper := Callable()) -> float
 
 
 func shallow_step() -> void:
-	# Replay the measured shallow-water pace at an angle between back/right
-	# clips, as when a player moves while aiming diagonally at an enemy.
+	# Walk diagonally through shallow water while looking across the bank.
 	var local_step := Vector2.UP.rotated(deg_to_rad(-19.0)) * 2.02 * DT
-	var world_step := local_step.rotated(-walker.heading)
+	var world_step := local_step.rotated(-FIELD_YAW)
+	walker.figure.look_direction = world_step.normalized().rotated(.63)
 	walker.previous_feet = walker.position
+	walker.previous_heading = walker.heading
 	walker.position += Vector3(world_step.x, 0, world_step.y)
 	walker.wading_depth = .30
 	walker.animate(world_step, DT)
@@ -95,16 +96,26 @@ func check_reversal_and_stop() -> void:
 	key(KEY_A, true)
 	for tick in 45:
 		walker._physics_process(DT)
+		walker.present_facing()
 		walker.figure.present_pose(DT)
-	var drift := contact_drift(84, 22)
-	check(drift < .004, "Support foot drifted %.1f mm during A to D" % (drift * 1000))
+	key(KEY_A, false)
+	key(KEY_D, true)
+	for tick in 32:
+		walker._physics_process(DT)
+		walker.present_facing()
+		walker.figure.present_pose(DT)
+	check(Vector2(sin(walker.heading), cos(walker.heading)).dot(walker.travel.normalized()) > .999, "The hips finish pivoting on a full reversal")
+	var drift := contact_drift(64)
+	check(drift < .004, "Support foot drifted %.1f mm after the turn" % (drift * 1000))
 	key(KEY_D, false)
+	walker.figure.look_direction = Vector2(sin(walker.heading), cos(walker.heading))
 	var planted := PackedVector3Array()
 	var match_left := true
 	var match_right := true
 	var settling_frames := 0
 	for tick in 42:
 		walker._physics_process(DT)
+		walker.present_facing()
 		walker.figure.present_pose(DT)
 		if walker.figure.footwork.active:
 			var feet := shoe_positions()
@@ -131,7 +142,7 @@ func check_daytime_turns() -> void:
 			walker._process(DT)
 		var forward := Vector2(sin(walker.figure.rotation.y), cos(walker.figure.rotation.y))
 		check(forward.dot(walker.travel.normalized()) > .999, "Daytime model faces the pressed movement direction")
-		check(walker.figure._clip == (&"Run" if sprint else &"Walk"), "Daytime travel uses a forward stride")
+		check(walker.figure._clip == (&"Strides/RunForward" if sprint else &"Strides/WalkForward"), "Daytime travel uses a forward stride")
 		for code in keys:
 			key(code, false)
 		key(KEY_SHIFT, false)
@@ -160,17 +171,26 @@ func run() -> void:
 		shoes.append(shoe)
 	await physics_frame
 	check_daytime_turns()
-	# Hold the blade aim steady for the combat strafe and planted-foot checks.
+	for night in [false, true]:
+		walker.figure.in_combat = night
+		walker.figure.look_direction = Vector2.RIGHT
+		for i in 45:
+			walker._physics_process(DT)
+			walker._process(DT)
+		check(Vector2(sin(walker.figure.rotation.y), cos(walker.figure.rotation.y)).dot(Vector2.RIGHT) > .999, "Day and night turn towards the cursor when stopped")
+	# Hold the upper-body aim across the route during the planted-foot checks.
 	walker.figure._fight = PlayerCombat.new()
 	walker.figure.in_combat = true
+	walker.figure.look_direction = Vector2.LEFT
 	walker.figure.rotation.y = FIELD_YAW + PI
 	for sprint in [false, true]:
 		key(KEY_SHIFT, sprint)
-		for item in [[KEY_A, "Left", Vector2.LEFT], [KEY_D, "Right", Vector2.RIGHT], [KEY_S, "Back", Vector2.DOWN]]:
+		for item in [[KEY_A, "Forward", Vector2.LEFT], [KEY_D, "Back", Vector2.RIGHT], [KEY_S, "Forward", Vector2.DOWN]]:
 			var start := walker.position
 			key(item[0], true)
 			for i in 40:
 				walker._physics_process(DT)
+				walker.present_facing()
 				walker.figure.present_pose(DT)
 			var drift := contact_drift(70)
 			key(item[0], false)
@@ -180,23 +200,25 @@ func run() -> void:
 			var delta_position := walker.position - start
 			var screen := Vector2(delta_position.x, delta_position.z).rotated(FIELD_YAW)
 			check(screen.dot(item[2]) > .9, "Body travels in the requested screen direction")
-			check(absf(angle_difference(walker.heading, FIELD_YAW + PI)) < .002, "Combat facing stays on the aimed heading")
+			check(Vector2(sin(walker.heading), cos(walker.heading)).dot(walker.travel.normalized()) > .998, "Hips follow the real movement key while aiming sideways")
 			for i in 40:
 				walker._physics_process(DT)
+				walker.present_facing()
 				walker.figure.present_pose(DT)
 	key(KEY_SHIFT, false)
 	check_reversal_and_stop()
+	walker.figure.look_direction = Vector2(-1, 1).normalized().rotated(-FIELD_YAW + .7)
 	key(KEY_A, true)
 	key(KEY_S, true)
 	for i in 35: walker._physics_process(DT)
-	check(walker.figure._clip == &"Strides/WalkBackLeft", "Simultaneous A and S select a diagonal retreat")
+	check(walker.figure._clip == &"Strides/WalkForward", "Diagonal movement strides into the direction of travel")
 	key(KEY_A, false)
 	key(KEY_S, false)
 
 	for tick in 55:
 		shallow_step()
 		walker.figure.present_pose(DT)
-	check(walker.figure._clip == &"Strides/WadeBack", "Off-axis retreat uses the wading gait")
+	check(walker.figure._clip == &"Strides/WadeForward", "Crossing the shallows faces the direction of travel")
 	var wade_drift := contact_drift(95, -1, shallow_step)
 	check(wade_drift < .002, "Oblique wading support moved %.1f mm" % (wade_drift * 1000))
 	var figure := walker.figure
@@ -204,7 +226,7 @@ func run() -> void:
 	var foot := rig.find_bone("Foot.L")
 	var right_foot := rig.find_bone("Foot.R")
 	for gait: String in ["Walk", "Run", "Wade"]:
-		for data in [["Left", Vector2.RIGHT], ["Right", Vector2.LEFT], ["Back", Vector2.UP]]:
+		for data in [["Forward", Vector2.DOWN], ["Left", Vector2.RIGHT], ["Right", Vector2.LEFT], ["Back", Vector2.UP]]:
 			var clip := StringName("Strides/" + gait + str(data[0]))
 			figure._player.play(clip, 0.0)
 			figure._player.seek(0, true)

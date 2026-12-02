@@ -1,17 +1,16 @@
 extends SceneTree
 
 var world
-var campaign
+var c
 var errors := 0
-var roadblock: StaticBody3D
 
 func _initialize() -> void:
 	run.call_deferred()
 
-func check(condition: bool, description: String) -> void:
-	if not condition:
+func check(ok: bool, why: String) -> void:
+	if not ok:
 		errors += 1
-		push_error(description)
+		push_error(why)
 
 func run() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
@@ -19,119 +18,183 @@ func run() -> void:
 	world.set_process(false)
 	world.set_physics_process(false)
 	world.walker.set_physics_process(false)
-	campaign = world.campaign
-	if campaign == null or campaign.works.is_empty():
-		quit(1)
-		return
+	c = world.campaign
 	await physics_frame
-	await physics_frame
-	for i in range(1,campaign.encounters.size()):
-		assert_dark(i)
-	var supplies = campaign.works[0].caches[0]
-	world.walker.place_at(campaign.current.manifest.cache[0][0])
-	campaign.step(.1)
-	check(supplies.node.is_visible_in_tree() and supplies.mark.glyph.is_visible_in_tree() and supplies.mark.highlighted,"Available salvage must have a white mark")
-	world.walker.place_at(campaign.encounters[2].manifest.fire)
-	campaign.step(.1)
-	campaign.interact()
-	assert_dark(2)
-	check(campaign.DAY_BUDGET == 120.,"Preparation must last two minutes")
-	campaign.preparation = campaign.DAY_BUDGET
-	world.set_atlas_open(true)
-	campaign.step(2.)
-	check(campaign.preparation == 120.,"Consulting the atlas consumes preparation")
-	world.set_atlas_open(false)
-	for frame in 7199:
-		campaign.step(1./60.)
-	check(not campaign.current.night and campaign.preparation < .02,"Night started before two minutes")
-	campaign.step(1./60.)
-	check(campaign.current.night,"Two full minutes away from the hearth did not start the night")
-	check(not supplies.node.is_visible_in_tree(),"Night salvage remained visible")
-	world.walker.place_at(campaign.current.manifest.cache[0][0])
-	for i in range(1,campaign.Sites.MAIN_COUNT):
-		if not await travel(i):
-			break
-	if errors == 0:
-		for i in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
-			var side = campaign.encounters[i]
-			world.walker.place_at(side.manifest.fire)
-			campaign.step(.01)
-			campaign.interact()
-			check(campaign.active == i and campaign.works[i].camp_flame.visible, "Optional hearth must ignite on acceptance")
-			if not await travel(campaign.Sites.MAIN_COUNT-1):
-				break
+	var spawn: Vector3 = world.walker.position
+	c.step(3600.)
+	check(not c.current.night and world.walker.position.is_equal_approx(spawn), "Daylight has no time limit or recall")
+	check(not c.travel_to_site(1) and not c.unlock_side_clue(8), "The second camp and first side clue are initially locked")
+	check(not c.begin_night(), "Cannot light the night while exploring")
+	for i in range(1, c.works.size()):
+		check(not c.works[i].opened and not c.works[i].caches[0].node.visible, "Unvisited camp exposes salvage")
+	check(c.travel_to_site(0), "Unlocked node reaches the campfire")
+	check(not c.begin_night(), "First visit requires both repairs")
+	c.current.combat.towers[0].install("barricade",1,160.)
+	for pickup in c.wild_supplies: pickup.available = false
+	for pickup in c.works[0].caches: pickup.available = false
+	world.walker.place_at(c.current.manifest.sites[0][1])
+	c.current.player = c.current.field_point(world.walker.position)
+	var upgrade: Vector2i = c._work_cost(0)
+	c.run.bone = upgrade.y
+	check(not c.repair_installation(0) and c.run.bone == upgrade.y, "An optional upgrade cannot consume the last bones required to light the first watch")
+	c.run.bone += 6
+	check(c.repair_installation(0) and c.run.bone == 6, "Extra local bones may be spent before the first watch")
+	c.current.combat.towers[1].install("ballista",1,140.)
+	for index in c.Sites.MAIN_COUNT:
+		check(c.travel_to_site(index), "Main camp %d is accessible" % index)
+		if index == 1:
+			c.run.bone = 37
+			c.legacy.xp = 11
+			c.current.combat.towers[0].install("barricade",1,134.)
+			check(c.begin_night(), "Begin the hunt from its campfire")
+			c.run.bone += 55
+			c.legacy.award("failed-attempt", 55)
+			c.current.combat.towers[0].health = 2.
+			c.current.hurt_fire(10000.)
+			check(c.failed, "The hunt can fail")
+			var retry_key := InputEventKey.new()
+			retry_key.physical_keycode = KEY_ENTER
+			retry_key.keycode = KEY_ENTER
+			retry_key.pressed = true
+			root.push_input(retry_key, true)
+			check(c.active == 1 and c.run.bone == 37 and c.legacy.xp == 11 and c.legacy.pending == 0 and c.current.combat.towers[0].health == 134., "Retry uses the current camp's pre-watch snapshot, including in a temporary editor session")
+		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
+		if index == 0:
+			check(c.current.watch_length == 180., "Three-minute opening watch")
+		else:
+			check(c.current.watch_length >= 300. and c.current.watch_length <= 420., "Five to seven minute later watch")
+		var before := Vector2i(c.run.embers,c.run.bone)
+		var surviving_fire := ceili(c.current.fire_hp)
+		var key: String = c.night_key()
+		if index == 0:
+			world.walker.input_enabled = false
+			world.walker.travel = Vector2.LEFT
+			for tick in 48:
+				world.walker._physics_process(1./60.)
+				if tick % 8 == 0: await physics_frame
+			world.walker.input_enabled = true
+			world.walker.travel = Vector2.ZERO
+			check(world.walker.position.distance_to(c.current.floor_at(Vector2.ZERO))>2., "First victory is tested away from the old campfire")
+		var origin: Vector3 = world.walker.position
+		check(await clear_watch() and not c.current.night, "Dawn settles the defeated watch")
+		var supplies := Vector2i(c.run.embers,c.run.bone) - before
+		var receipt: Dictionary = c.rewarded[key]
+		check("守成火势 %d" % surviving_fire in receipt.summary and "余烬 +%d" % supplies.x in receipt.summary and "骨材 +%d" % supplies.y in receipt.summary, "The record names the unreplenished fire and actual material grants")
+		check(receipt.oath == c.Sites.oath_for(index), "The current watch records its newly forged inscription")
+		if index == 0:
+			check("碑文仍可在手记中重读" in notice_text("oath_settlement"), "The first oath distinguishes lasting archives from expedition effects")
+		if index + 1 < c.Sites.MAIN_COUNT:
+			verify_repair_budget(index + 1, Vector2i(c.run.embers,c.run.bone) - before)
+			check(c.next_camp and c.active == index+1 and origin.distance_to(world.walker.position)<.02 and not c.works[index+1].opened, "First clear starts a walk at the player's feet while the next fire is dark")
+			if not await walk_to_next_fire():
+				quit(1)
+				return
+			check(c.is_site_unlocked(index+1) and c.works[index+1].opened and not c.current.night and world.walker.input_enabled, "Arrival lights the fire and returns control in daylight")
+		else:
+			check(not c.next_camp and c.active == index, "The last main camp stays playable after sunrise")
+		check(c.Sites.oath_for(index) in c.run.oaths and c.hard_available(index), "First clear grants its promised oath and challenge")
+		for side: int in c.Sites.SIDE_CLUES:
+			if c.Sites.SIDE_CLUES[side][0] != index: continue
+			check(not c.is_site_unlocked(side), "A lead does not automatically reveal the branch")
+			if side == 8:
+				world.walker.place_at_world(c.side_clue_target(side))
+				check(c._near_side() == side, "The reef has an investigable wreck clue")
+				c.interact()
+			else:
+				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
+			check(c.travel_to_site(side), "Discovered side camp can be visited")
+			check(c.begin_night() and await clear_watch(), "Side watch grants its own first-clear reward")
+			var side_receipt: Dictionary = c.rewarded[c.night_key()]
+			if side == 8: check("二阶围栏图纸" in side_receipt.summary, "Wreck receipt names the newly acquired blueprint")
+			if side == 9: check("巡夜油芯" in side_receipt.summary, "Outpost receipt names the acquired relic")
+			check(c.active == side and c.chapter == mini(index+1,7), "Completing a branch keeps the main itinerary")
+			check(c.travel_to_site(index), "Return to prepared main camp")
+	check(c.cycle_complete() and not c.finished, "The north wall opens a new cycle while the expedition remains playable")
+	check(c.run.blueprints.get("barricade",0) == 2 and "巡夜油芯" in c.run.relics, "Side branches grant their unique equipment")
+	var materials: int = c.run.bone
+	var owned: int = c.run.oaths.size()
+	check(c.travel_to_site(0) and c.begin_night(), "Won camp accepts a normal replay")
+	c.current.finish_guard(true)
+	c.step(c.RETREAT_SECONDS)
+	check(not c.forge and c.dawn_left > 0., "No repeated normal engraving")
+	c.step(c.DAWN_SECONDS)
+	check(c.run.bone > materials and c.run.oaths.size() == owned, "A replay pays materials once")
+	check(str(c.rewarded[c.night_key()].oath).is_empty() and "骨材 +" in c.rewarded[c.night_key()].summary, "A normal replay reports supplies without a new oath")
+	for index: int in c.Sites.HARD_OATHS:
+		check(c.travel_to_site(index,true) and c.begin_night(), "Start unlocked high difficulty")
+		if index == 1:
+			c.current.finish_guard(true)
+			c.step(c.RETREAT_SECONDS)
+			check(not c.forge, "Survival alone does not satisfy the dual giant goal")
+			c.step(c.DAWN_SECONDS)
+			check("双巨尸 0/2" in c.rewarded[c.night_key()].summary and "目标未达成" in c.rewarded[c.night_key()].summary and str(c.rewarded[c.night_key()].oath).is_empty(), "An incomplete dual-giant watch reports the shortfall and its supplies")
+			check(c.begin_night(), "Retry the hard goal")
+			for n in 2:
+				var giant = c.current.combat.spawn(c.current.combat.Enemy.COLOSSUS,0)
+				c.current.combat.damage_enemy(giant, 10000.)
+		check(await clear_watch(), "A hard watch can be cleared")
+		check("挑战达成" in c.rewarded[c.night_key()].summary and "最佳火势" in c.rewarded[c.night_key()].summary, "A completed challenge reports its result and best surviving fire")
+		check(c.Sites.oath_for(index,true) in c.run.oaths, "Successful named hard watch grants its specific oath")
+	check(c.run.oaths.size() == 16 and c.legacy.oath_archive.size() == 16, "All sixteen inscriptions have reachable sources")
+	c.legacy.levels = {"ring":3}
+	c.legacy.xp = 12
+	c.continue_cycle()
+	check(c.run.cycle == 2 and c.run.oaths.is_empty() and c.run.relics.is_empty() and c.legacy.levels.is_empty() and c.legacy.xp == 0, "An explicit next cycle resets all combat growth")
+	check(c.run.bone == 7 and c.run.embers == 9 and c.run.blueprints.barricade == 2 and not c.is_site_unlocked(1) and c.hard_available(0), "New run resets supplies and relights camps while retaining blueprints and hard watches")
+	check(c.legacy.explored.size() == 11 and c.legacy.oath_archive.size() == 16, "The historical map and collected inscriptions survive")
 	print("Camp progression finished with %d errors" % errors)
 	world.queue_free()
 	await process_frame
 	quit(1 if errors else 0)
 
-func assert_dark(i: int) -> void:
-	var props = campaign.works[i]
-	check(not props.opened and not props.caches[0].node.is_visible_in_tree(),"Unopened camp exposed salvage %d" % i)
-	if props.camp_flame:
-		check(not props.camp_flame.is_visible_in_tree(),"Unopened camp exposed flame %d" % i)
-	else:
-		var index: int = campaign.BUILT_IN_HEARTHS[campaign.encounters[i].manifest.id]
-		var hearth = world.scenery.get_node("CampHearths").fires[index].get_parent()
-		for ember in ["Flame","Firelight","GlowingCoals"]:
-			check(not hearth.get_node(ember).is_visible_in_tree(),"%s at unopened camp %d" % [ember,i])
+func verify_repair_budget(index: int, sunrise: Vector2i) -> void:
+	var field = c.encounters[index]
+	var core_fixtures := [[],[0,1],[0,1],[0,1,2],[0,1],[0,4,6],[0,1,2],[0,2,3]]
+	var required := Vector2i.ZERO
+	var supply := sunrise
+	var local_parts: Array[String] = []
+	for row: Array in field.manifest.cache:
+		supply += Vector2i(row[3],row[2])
+		local_parts.append(row[1])
+	for slot: int in core_fixtures[index]:
+		var row: Array = field.manifest.sites[slot]
+		required += field.combat.tower_sys.cost(row[2],1,slot)
+		check(row[6] == "" or row[6] in local_parts, "Core fixture part is present at %s" % field.manifest.title)
+	check(supply.x >= required.x and supply.y >= required.y, "The previous normal victory and local caches fund the next core works at %s" % field.manifest.title)
 
-func travel(i: int) -> bool:
-	var already_open: bool = i in campaign.visited_camps
-	var field = campaign.current
-	for watch in range(campaign.night_number,field.manifest.nights+1):
-		if not field.night:
-			check(campaign.begin_night(),"Could not begin the watch before transfer")
-		field.finish_guard(true)
-		campaign.step(campaign.DAWN_SECONDS)
+func notice_text(category: String) -> String:
+	if c.notice_key == category: return c.chronicle.dispatch.text
+	for item: Dictionary in c.notice_queue:
+		if item.key == category: return item.body
+	return ""
+
+func clear_watch() -> bool:
+	c.current.finish_guard(true)
+	if c.retreat_left <= 0.: return false
+	c.step(c.RETREAT_SECONDS)
+	if is_instance_valid(c.forge):
+		c.forge.chosen.emit(c.forced_oath())
+	if c.dawn_left <= 0.: return false
+	c.step(c.DAWN_SECONDS)
 	await process_frame
-	if is_instance_valid(campaign.forge):
-		campaign.forge.chosen.emit("SWORE" if campaign.chapter == 0 else "")
-	check(campaign.next_camp and campaign.active == i,"Victory must start the correct march")
-	if not already_open:
-		assert_dark(i)
-	check(not world.walker.input_enabled,"Automatic travel did not take control")
-	if i == 1:
-		var trail: PackedVector3Array = campaign.escort.path
-		var at := trail[0]
-		for point in trail:
-			if point.distance_to(trail[0]) > 5.:
-				at = point
-				break
-		roadblock = StaticBody3D.new()
-		roadblock.position = at
-		var wall := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = Vector3(1.6,2.,1.6)
-		wall.shape = box
-		wall.position.y = .95
-		roadblock.add_child(wall)
-		world.add_child(roadblock)
-	var last: Vector3 = world.walker.position
-	for frame in 11000:
-		await physics_frame
-		if i == 1 and frame == 15:
-			world.set_atlas_open(true)
-			var left: float = campaign.preparation
-			var here: Vector3 = world.walker.position
-			campaign.step(.8)
-			world.walker._physics_process(1./60.)
-			check(campaign.preparation == left and here.distance_to(world.walker.position)<.13,"Atlas interrupted marching time or position")
-			world.trail_guide.set_destination(8)
-			world.set_atlas_open(false)
-		campaign.step(1./60.)
+	return not c.current.ended
+
+func walk_to_next_fire() -> bool:
+	var goal: Vector3 = c.current.floor_at(Vector2.ZERO)
+	var origin: Vector3 = world.walker.global_position
+	var last := origin
+	for tick in 7200:
+		c.step(1./60.)
 		world.walker._physics_process(1./60.)
-		if not campaign.next_camp:
-			check(world.walker.input_enabled and not campaign.current.night,"Travel failed to hand control back")
-			check(campaign.works[i].usable and campaign.works[i].caches[0].node.is_visible_in_tree(),"No salvage on arrival")
-			check(campaign.current.field_point(world.walker.position).length() <= 73.,"Walker didn't stop at the hearth")
-			if i == 1:
-				roadblock.queue_free()
-			print("Walked to ",campaign.current.manifest.title," in ",frame," ticks")
-			return true
-		if frame % 150 == 149:
-			if last.distance_to(world.walker.position)<.2:
-				break
-			last = world.walker.position
-	check(false,"March stalled to %d at %s, waypoint %d/%d target %s" % [i,world.walker.position,campaign.escort.cursor,campaign.escort.path.size(),campaign.escort.path[campaign.escort.cursor]])
+		var feet: Vector3 = world.walker.global_position
+		if Vector2(feet.x-last.x,feet.z-last.z).length() > .5:
+			check(false,"Auto-walk jumped instead of walking at %s on tick %d, from %s to %s" % [c.current.manifest.id,tick,last,feet])
+			return false
+		last = feet
+		if not c.next_camp:
+			if c.active == 1:
+				print("First camp road: %.2f simulated seconds, from %s to %s" % [float(tick+1)/60., origin, feet])
+			return feet.distance_to(goal) < 2.
+		if tick % 20 == 0: await physics_frame
+	check(false,"Auto-walk stalled before %s at %s heading to %s" % [c.current.manifest.id,last,c.escort.path[c.escort.cursor]])
 	return false

@@ -29,7 +29,11 @@ func run_test() -> void:
 	await test_campaign()
 	await test_environments()
 	campaign.queue_free()
-	await create_timer(0.12).timeout
+	# Let the mixer consume queued stops even when fixed-fps frames run unlocked.
+	var settle := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < settle:
+		await process_frame
+		OS.delay_msec(8)
 	print("Night Watcher campaign: %d checks, %d failed" % [checks, failures])
 	quit(int(failures > 0))
 
@@ -156,20 +160,43 @@ func test_campaign() -> void:
 	await press_button(proceed)
 	await process_frame
 	var forge = campaign.screen
-	if not expect(forge.name == &"OathForgeUI" and forge.offers.size() == 3 and forge.offers[0] == "SWORE",
-			"First victory presents the three-stone forge with guaranteed SWORE"):
+	if not expect(forge.name == &"OathForgeUI" and forge.forging and forge.ceremony.visible,
+			"The first victory starts the oath without a selection"):
 		return
-	expect(forge.stone_buttons[0].has_focus(), "The available oath can be selected immediately by keyboard")
-	await press_button(forge.runes[0])
-	expect(forge.selected == 0 and forge.runes[0].text == "D", "Clicking the glowing D selects the SWORD engraving")
+	expect(forge.stone_buttons.is_empty() and not forge.frame.visible, "The single oath has no choice controls")
+	var carving = forge.ceremony.get_child(0)
+	expect(carving.letters.size() == 5 and carving.intact_letter == carving.letters[4] and carving.intact_letter.visible
+		and is_equal_approx(carving.insert.position.x,carving.letters[4].position.x), "The D slot holds the buried E")
+	var socket: Transform3D = carving.insert.transform
+	var caption: Label = forge.ceremony.get_node("InscriptionCaption")
+	expect(not carving.visible and "立下自己的誓言" in caption.text, "The custom of changing the old inscription precedes the carving")
+	await wait_for_ceremony(func(): return carving.visible)
+	expect(caption.text == "剑", "The old word reveals its Chinese meaning")
+	expect(forge.forge_sound.stream == forge.PRESSURE and carving.old_cut != carving.cut
+		and carving.old_cut.next_pass == carving.gilding, "Pressure and the old carving share the lead-in")
+	await wait_for_ceremony(func(): return forge.ceremony_time >= forge.Inscription.IMPACT*.84)
+	expect(carving.insert.transform.is_equal_approx(socket) and not carving.crust.visible and not carving.insert.visible
+		and carving.intact_letter.material_override == carving.old_cut,
+		"Only the old cut is visible on the unbroken face during the gold buildup")
+	expect(carving.gilding.get_shader_parameter("heat") > .75 and carving.insert.material_override == carving.cut,
+		"The old letter is already bright gold before the stone breaks")
+	await wait_for_ceremony(func(): return forge.ceremony_time >= forge.Inscription.IMPACT+.14)
+	expect(caption.text == "立下了誓言" and forge.forge_sound.stream == forge.RUPTURE, "The fracture reveals the new Chinese meaning with its sound")
+	expect(carving.crust.visible and carving.insert.visible and not carving.intact_letter.visible
+		and carving.gilding.get_shader_parameter("heat") > 0. and carving.insert.material_overlay == null,
+		"Light stays on the fragments even as the ordinary new rune is uncovered")
+	await wait_for_ceremony(func(): return forge.ceremony_time >= forge.Inscription.IMPACT+.55)
+	expect(carving.insert.transform.is_equal_approx(socket) and carving.tablet.position.is_zero_approx(),
+		"After fracture only the stone moves away from the rune")
+	expect(is_zero_approx(carving.gilding.get_shader_parameter("heat")) and carving.insert.material_overlay == null
+		and carving.insert.material_override == carving.letters[0].material_override,
+		"The finished inscription has the same stone as the other letters")
 	await capture("04-sword-oath")
-	send_key(KEY_E, 69)
-	if not expect(forge.forging and forge.runes[0].text == "E", "Typing E replaces D and forges SWORE"):
+	await wait_for_ceremony(func(): return caption.text == "我以此剑，守住下一盏火。")
+	expect(caption.text == "我以此剑，守住下一盏火。", "The first vow remains visible after the final rune")
+	await wait_for_ceremony(func(): return state.oaths.has("SWORE"))
+	if not expect(state.oaths.count("SWORE") == 1, "SWORE is granted once without input"):
 		return
-	if not capture_folder.is_empty():
-		await create_timer(0.25).timeout
-		await capture("05-swore")
-	await create_timer(0.90).timeout
 	await process_frame
 	expect(state.oaths == ["SWORE"] and state.visited == [first.id] and state.active_node == -1,
 		"The campaign saves SWORE, marks the valley visited and releases the next routes")
@@ -184,6 +211,11 @@ func test_campaign() -> void:
 	expect(state.oaths.has("SWORE") and state.blueprints.get("ballista") == 2 and state.relics.has("守火铜环"),
 		"Endless cycle preserves the oath, upgraded blueprint and relic")
 	await capture("06-endless-route")
+
+func wait_for_ceremony(reached: Callable) -> void:
+	var deadline := create_timer(5.5)
+	while not reached.call() and deadline.time_left > 0.:
+		await process_frame
 
 func check_records_focus(map: Node) -> void:
 	var records := find_button(map, "誓言与行囊")

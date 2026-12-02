@@ -7,6 +7,11 @@ const BLEND_TIME := 0.075
 
 var action: StringName
 var sample_time := 0.0
+var arm_recoil := 0.0
+var torso_yaw := 0.0
+var _spine := -1
+var _chest := -1
+var _sword_arm := -1
 var _clip: Animation
 var _bones := PackedInt32Array()
 var _blend_age := BLEND_TIME
@@ -18,6 +23,12 @@ var _last_height := Vector3.ZERO
 var _from_height := Vector3.ZERO
 var _had_height := false
 var _blend_height := false
+
+
+func _ready() -> void:
+	var rig := get_skeleton()
+	_spine = rig.find_bone("Spine")
+	_chest = rig.find_bone("Chest")
 
 
 func sample(next: StringName, time: float) -> void:
@@ -34,6 +45,7 @@ func sample(next: StringName, time: float) -> void:
 	_height_track = -1
 	if _clip:
 		var rig := get_skeleton()
+		_sword_arm = rig.find_bone("Arm.R")
 		for track in _clip.get_track_count():
 			var bone := rig.find_bone(_clip.track_get_path(track).get_subname(0))
 			_bones.append(bone)
@@ -56,6 +68,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			if mix_weight < 1.0:
 				var prior: Quaternion = _from_rotations.get(bone, rig.get_bone_pose_rotation(bone))
 				rotation = prior.slerp(rotation, mix_weight)
+			if bone == _sword_arm and arm_recoil > 0.0:
+				rotation = rotation * Quaternion(Vector3.FORWARD, arm_recoil)
 			rig.set_bone_pose_rotation(bone, rotation)
 			_last_rotations[bone] = rotation
 	# Bones absent from the incoming clip return to their moving base pose.
@@ -71,3 +85,7 @@ func _process_modification_with_delta(delta: float) -> void:
 		var next := _clip.position_track_interpolate(_height_track, sample_time) if _height_track >= 0 else base
 		_last_height = (_from_height if _blend_height else base).lerp(next, mix_weight)
 		rig.set_bone_pose_position(_hips, _last_height)
+	# Apply after the weapon and locomotion tracks, above the travelling hips.
+	if absf(torso_yaw) > 0.0001:
+		rig.set_bone_pose_rotation(_spine, Quaternion(Vector3.UP, torso_yaw * .6) * rig.get_bone_pose_rotation(_spine))
+		rig.set_bone_pose_rotation(_chest, Quaternion(Vector3.UP, torso_yaw * .4) * rig.get_bone_pose_rotation(_chest))

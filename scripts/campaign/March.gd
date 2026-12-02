@@ -212,18 +212,10 @@ func resolve_night(won: bool, camp: int) -> void:
 		Atlas.button(panel, "重试本夜", Rect2(72,246,405,46), retry_night, true)
 		Atlas.button(panel, "重开行程", Rect2(72,310,405,44), confirm_restart)
 		return
-	for region in regions:
-		region.march_end_night()
-	daylight.color = Color("#ececdb")
-	var earned: String = RunState.settle_battle(regions[stage].fire_hp, stage == 2)
-	if not earned.is_empty():
-		var panel := make_modal(CAMPS[stage], earned, RunState.RELICS[earned])
-		Atlas.button(panel, "收下遗物，前往铸誓", Rect2(72,259,405,47), forge_after_night, true)
+	if RunState.oaths.size() == OathDatabase.OATHS.size():
+		dawn()
 	else:
-		forge_after_night()
-
-func forge_after_night() -> void:
-	open_forge("SWORE" if stage == 0 and RunState.cycle == 1 else "", false, dawn)
+		open_forge("SWORE" if stage == 0 and RunState.cycle == 1 else "", false, dawn)
 
 func open_forge(force_id: String, reroll: bool, after: Callable) -> void:
 	close_modal(false)
@@ -244,6 +236,23 @@ func finish_forge(id: String, after: Callable) -> void:
 	after.call_deferred()
 
 func dawn() -> void:
+	regions[stage].play_cue("dawn")
+	var sunlight := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	sunlight.tween_property(daylight, "color", Color("#ececdb"), 3.2)
+	sunlight.tween_callback(_finish_dawn)
+
+func _finish_dawn() -> void:
+	for region in regions:
+		region.march_end_night()
+	var earned := RunState.settle_battle(regions[stage].fire_hp, stage == 2)
+	if not earned.is_empty():
+		var panel := make_modal(CAMPS[stage], earned, RunState.RELICS[earned])
+		Atlas.button(panel, "收下遗物", Rect2(72,259,405,47), _advance_march, true)
+	else:
+		_advance_march()
+
+func _advance_march() -> void:
+	close_modal(false)
 	if stage == 3:
 		var panel := make_modal("黑曜长墙", "四境烽火已连", "永夜先驱倒下了。可带着誓言、蓝图、遗物和余下的材料，开始下一轮巡夜。")
 		Atlas.button(panel, "进入永夜轮回 %d" % (RunState.cycle+1), Rect2(72,250,405,47), next_cycle, true)

@@ -7,7 +7,15 @@ const DRONE_SECONDS := 8.0
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
 	"skip_hint": -13.0,
-	"dash": -7.0,
+	"map_open": -13., "map_close": -14., "map_filter": -17., "map_travel": -12.,
+	"page_turn": -15., "ui_back": -17., "ui_confirm": -14.,
+	"jaw_strike": -3., "jar_burst": -6., "simmer": -12.,
+	"dash": -8.5,
+	"charge_ready": -11.5,
+	"ring_contact": -14.0,
+	"skill_confirm": -8.0,
+	"kill": -10.0,
+	"elite_kill": -7.5,
 	"level_up": -4.5,
 	"hammer": -6.5,
 	"bowstring": -10.0,
@@ -33,6 +41,12 @@ const CUE_GAIN_DB := {
 }
 const PITCHED_CUES := ["wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
 const CUE_COOLDOWN_MS := 45
+const VOICE_PRIORITY := {
+	"jaw_strike": 5, "jar_burst": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,
+	"kill": 4, "charge_ready": 4, "dash": 4, "swish": 3, "shear": 3,
+	"iron": 3, "bone": 3, "thud": 3, "hammer": 2, "rite": 2,
+}
+const CROWD_REPEAT_MS := {"ring_contact": 85, "kill": 85, "elite_kill": 100, "bowstring": 75, "moth": 75}
 
 static var vigil_drone: AudioStreamWAV
 var ambience: AudioStreamPlayer
@@ -43,10 +57,15 @@ var stream_cache: Dictionary[String, AudioStream] = {}
 var last_played_ms: Dictionary[String, int] = {}
 var pool_cursor := 0
 var pitch_cursor := 0
+# Set only by the shield encounter in the isolated listening trial.
+var dash_sample_override := ""
 var target_wind_db := -24.0
 var target_wind_pitch := 0.98
 var target_drone_db := -34.0
 var target_drone_pitch := 1.0
+
+static func polished_feedback() -> bool:
+	return not bool(Engine.get_meta("vigil_original_feedback", false))
 
 
 func setup() -> void:
@@ -77,19 +96,31 @@ func setup() -> void:
 		add_child(voice)
 		cue_pool.append(voice)
 	cue = cue_pool[0]
+	for clip in ["charge_ready", "ring_contact", "dash", "dash_alt", "skill_confirm", "kill", "elite_kill"]:
+		resolve_stream(clip)
 
 
 func play_cue(cue_name: String) -> void:
+	var now_ms := Time.get_ticks_msec()
 	if cue_pool.is_empty() or RunState.sfx_volume <= 0.001:
 		return
-	var now_ms := Time.get_ticks_msec()
-	if cue_name in PITCHED_CUES and now_ms - int(last_played_ms.get(cue_name, -999)) < CUE_COOLDOWN_MS:
+	var cooldown := CUE_COOLDOWN_MS if cue_name in PITCHED_CUES else 0
+	if polished_feedback():
+		cooldown = CROWD_REPEAT_MS.get(cue_name, cooldown)
+	if now_ms - int(last_played_ms.get(cue_name, -999)) < cooldown:
 		return
-	last_played_ms[cue_name] = now_ms
-	var stream := resolve_stream(cue_name)
+	var variant := cue_name
+	if cue_name == "dash":
+		variant = dash_sample_override if not dash_sample_override.is_empty() else ("dash" if polished_feedback() else "dash_alt")
+	var stream := resolve_stream(variant)
 	if stream == null:
 		return
-	var voice := acquire_voice()
+	var priority := int(VOICE_PRIORITY.get(cue_name, 1))
+	var voice := acquire_voice(priority)
+	if not voice:
+		return
+	last_played_ms[cue_name] = now_ms
+	voice.set_meta("priority", priority)
 	voice.stream = stream
 	voice.volume_db = float(CUE_GAIN_DB.get(cue_name, -16.0)) + RunState.sfx_gain_db()
 	if cue_name == "refused":
@@ -155,14 +186,21 @@ func resolve_stream(cue_name: String) -> AudioStream:
 	return loaded
 
 
-func acquire_voice() -> AudioStreamPlayer:
+func acquire_voice(priority: int = 1) -> AudioStreamPlayer:
+	var least := pool_cursor
 	for offset in range(cue_pool.size()):
 		var index := (pool_cursor + offset) % cue_pool.size()
 		if not cue_pool[index].playing:
 			pool_cursor = (index + 1) % cue_pool.size()
 			return cue_pool[index]
-	var fallback := cue_pool[pool_cursor]
-	pool_cursor = (pool_cursor + 1) % cue_pool.size()
+		if int(cue_pool[index].get_meta("priority", 0)) < int(cue_pool[least].get_meta("priority", 0)):
+			least = index
+	if polished_feedback() and int(cue_pool[least].get_meta("priority", 0)) > priority:
+		return null
+	if not polished_feedback():
+		least = pool_cursor
+	var fallback := cue_pool[least]
+	pool_cursor = (least + 1) % cue_pool.size()
 	return fallback
 
 

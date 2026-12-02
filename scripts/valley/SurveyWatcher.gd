@@ -6,8 +6,9 @@ const Watcher := preload("res://scripts/valley/watcher/field_watcher.glb")
 const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
 const STRIDES := preload("res://scripts/valley/watcher/directional_strides.res")
 # In this rig +X is the left hand and +Z is forward.
-const STRIDE_SUFFIX := ["", "ForwardLeft", "Left", "BackLeft", "Back", "BackRight", "Right", "ForwardRight"]
+const STRIDE_SUFFIX := ["Forward", "ForwardLeft", "Left", "BackLeft", "Back", "BackRight", "Right", "ForwardRight"]
 const CUTS := [&"LightAttack1", &"LightAttack2", &"LightAttack3"]
+const MAX_TORSO_YAW := deg_to_rad(72.0)
 
 var _model: Node3D
 var _player: AnimationPlayer
@@ -19,8 +20,7 @@ var layer := Layer.new()
 var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
 var reading_map := false
 var pickup_left := 0.0
-var day_swing_left := 0.0
-var day_swing_combo := 0
+var look_direction := Vector2.ZERO
 var work_time := -1.0
 var _fight: PlayerCombat
 var _map_age := 0.0
@@ -103,10 +103,7 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 			# Give sector boundaries a small dead band when sliding along walls.
 			if was_idle or absf(angle_difference(_sector * PI / 4.0, angle)) > deg_to_rad(26.0):
 				_sector = posmod(roundi(angle / (PI / 4.0)), 8)
-		if _sector != 0:
-			next = StringName("Strides/%s%s" % [_gait, STRIDE_SUFFIX[_sector]])
-		elif _gait == &"Wade":
-			next = &"Actions/Wade"
+		next = StringName("Strides/%s%s" % [_gait, STRIDE_SUFFIX[_sector]])
 	if next != _clip:
 		if _cycle_distance > 0.0 and next == &"Idle":
 			footwork.collect(_player.current_animation_position / _player.current_animation_length)
@@ -154,26 +151,42 @@ func equip_sword(puppets: Node3D) -> void:
 func set_battle_pose(night: bool, fight: Node2D) -> void:
 	if in_combat != night:
 		pickup_left = 0.0
-		day_swing_left = 0.0
 	in_combat = night
 	_fight = fight.player_sys
 	wick.visible = fight.battle.lantern_on
-	var lunge := clampf(fight.watcher.dash / 0.20, 0.0, 1.0)
-	_model.position.y = -0.14 * lunge
-	rotation.x = 0.34 * lunge
-	if night or lunge > 0.0:
-		var facing: Vector2 = fight.battle.aim
-		if lunge > 0.0 and (_fight.dash_travel > 0.0 or not night):
-			facing = _fight.dash_direction
-		elif _fight.strike_clock >= 0.0:
-			facing = _fight.strike_facing
-		if not facing.is_zero_approx():
-			rotation.y = atan2(facing.x, facing.y)
+	look_direction = fight.battle.aim
+
+# Strike and sprint display the same direction as their gameplay motion.
+func action_bearing() -> Vector2:
+	if reading_map or not _fight:
+		return Vector2.ZERO
+	if in_combat:
+		if _fight.dash_travel > 0.0:
+			return _fight.dash_direction
+		if _fight.strike_clock >= 0.0:
+			return _fight.strike_facing
+		if _fight.charge_started:
+			return look_direction
+	return Vector2.ZERO
+
+
+# A sideward glance leaves the feet travelling forward. Looking farther back
+# turns the pelvis and calls for a backstep instead of twisting the spine 180°.
+func walking_twist(travel_yaw: float) -> float:
+	var aim_yaw := atan2(look_direction.x, look_direction.y)
+	var offset := angle_difference(travel_yaw, aim_yaw)
+	var front := clampf(offset, -MAX_TORSO_YAW, MAX_TORSO_YAW)
+	var back := clampf(angle_difference(travel_yaw + PI, aim_yaw), -MAX_TORSO_YAW, MAX_TORSO_YAW)
+	return lerpf(front, back, smoothstep(deg_to_rad(92.0), deg_to_rad(135.0), absf(offset)))
 
 
 func present_pose(delta: float) -> void:
 	_select_action(delta)
 	var paused_on_contact := in_combat and _fight.hit_pause > 0.0 and not reading_map
+	var recoil := 0.0
+	if paused_on_contact and not Engine.get_meta("vigil_original_feedback", false):
+		recoil = 0.145 if _fight.strike_heavy or _fight.combo == 3 else 0.075
+	layer.arm_recoil = move_toward(layer.arm_recoil, recoil, delta * (10.0 if paused_on_contact else 2.0))
 	# Interpolate between the same physics ticks as the rendered body. This
 	# makes contact distance independent of render FPS and speed modifiers.
 	var distance := lerpf(_previous_distance, _distance, Engine.get_physics_interpolation_fraction())
@@ -187,7 +200,7 @@ func present_pose(delta: float) -> void:
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"]
 	if sword:
-		sword.visible = (in_combat or day_swing_left > 0.0) and layer.action != &"ReadAtlas" and not _hammer.visible
+		sword.visible = in_combat and layer.action != &"ReadAtlas" and not _hammer.visible
 	_chart.visible = layer.action == &"ReadAtlas" and layer.sample_time > .12
 
 
@@ -200,19 +213,16 @@ func _select_action(delta: float) -> void:
 	_fall_age = 0.0
 	if reading_map:
 		pickup_left = 0.0
-		day_swing_left = 0.0
 		layer.sample(&"ReadAtlas", _map_age)
 		return
 	if in_combat and _fight.recovery_left > 0.0:
 		layer.sample(&"Recover", PlayerCombat.RECOVERY_TIME - _fight.recovery_left)
-	elif in_combat and _fight.dash_travel > 0.0:
-		layer.sample(&"Dash", 1.0 - _fight.dash_travel / PlayerCombat.DASH_TIME)
 	elif in_combat and _fight.strike_clock >= 0.0:
 		var cut: StringName = &"HeavyAttack" if _fight.strike_heavy else CUTS[clampi(_fight.combo - 1, 0, 2)]
 		layer.sample(cut, _strike_phase(_fight))
 	elif in_combat and _fight.injury > PlayerCombat.INJURY_TIME - .22:
 		layer.sample(&"Hurt", PlayerCombat.INJURY_TIME - _fight.injury)
-	elif in_combat and _fight.charge_started:
+	elif in_combat and _fight.charge_started and _fight.dash_travel <= 0.0:
 		layer.sample(&"Charge", _fight.charge_seconds)
 	elif work_time >= 0.0:
 		pickup_left = 0.0
@@ -223,8 +233,6 @@ func _select_action(delta: float) -> void:
 			layer.sample(&"Repair", fmod(work_time, .54))
 	elif pickup_left > 0.0:
 		layer.sample(&"Pickup", .44 - pickup_left)
-	elif not in_combat and day_swing_left > 0.0:
-		layer.sample(CUTS[day_swing_combo % 3], clampf(1.0 - day_swing_left / 0.36, 0.0, 1.0))
 	elif layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] and _stow_age < .18:
 		_stow_age += delta
 		layer.sample(&"RepairEnd", _stow_age)
@@ -235,7 +243,6 @@ func _select_action(delta: float) -> void:
 	else:
 		layer.sample(&"", 0.0)
 	pickup_left = maxf(0.0, pickup_left - delta)
-	day_swing_left = maxf(0.0, day_swing_left - delta)
 
 
 # The four authored intervals meet at wind-up, contact, follow-through

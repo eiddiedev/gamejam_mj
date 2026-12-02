@@ -270,6 +270,9 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
+	if event is InputEventKey and event.keycode == KEY_ESCAPE and world.campaign.guide.replay:
+		finish()
+		return
 	if phase == Phase.TITLE:
 		if event is InputEventKey and event.keycode not in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
 			return

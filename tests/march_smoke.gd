@@ -31,7 +31,7 @@ func play() -> void:
 	await physics_frame
 	game.set_physics_process(false)
 	if not check(game.regions.size() == 4 and game.stage == 0 and game.day_left > 0, "entry loads one four-region journey"):
-		quit(1)
+		await finish(1)
 		return
 	var identities := []
 	for region in game.regions:
@@ -48,13 +48,13 @@ func play() -> void:
 	# All four physical camps must already be accessible on day one in both directions.
 	for target in [1,2,3,2,1,0]:
 		if not follow_road(target):
-			quit(1)
+			await finish(1)
 			return
 		check(game.owner_index == target and game.stage == 0 and not game.defending, "freely entered region %d before first night" % target)
 		check(game.regions[game.owner_index].hud.visible, "single active player HUD")
 		check(game.regions.map(func(r): return r.get_instance_id()) == identities, "same four regions across a border")
 	if not check(largest_step <= 6.01, "physical traversal never teleports"):
-		quit(1)
+		await finish(1)
 		return
 	await test_restoration()
 	var supplies_left: int = game.regions[0].supplies.filter(func(s): return s.available).size()
@@ -70,7 +70,7 @@ func play() -> void:
 		game.regions[0].supplies.filter(func(s): return s.available).size() == supplies_left, "retry restores the last dusk")
 	# At a different camp, Enter cannot swap the assignment. Time still summons a wave at the assigned camp.
 	if not follow_road(1):
-		quit(1)
+		await finish(1)
 		return
 	game.start_early()
 	check(not game.defending, "cannot select a different fire for the night")
@@ -81,12 +81,12 @@ func play() -> void:
 	game._physics_process(0.2)
 	check(game.regions[0].fire_hp < hp, "unattended camp really loses fire")
 	if not follow_road(0):
-		quit(1)
+		await finish(1)
 		return
 	for stage in 4:
 		if stage > 0:
 			if not follow_road(stage):
-				quit(1)
+				await finish(1)
 				return
 			game.start_early()
 		var tile = game.regions[stage]
@@ -106,24 +106,31 @@ func play() -> void:
 			beats += 1
 		await process_frame
 		await process_frame
-		if stage == 2 and game.modal != null:
-			game.forge_after_night()
-		if not check(game.forge != null and not game.forge.offers.is_empty(), "dawn opens oath over the standing world"):
-			quit(1)
+		if not check(game.forge != null and not game.forge.offers.is_empty() and tile.night and game.daylight.color.is_equal_approx(Color("#a3b3c9")), "the inscription opens over the night camp"):
+			await finish(1)
 			return
 		var id: String = game.forge.offers[0]
 		game.forge.chosen.emit(id)
-		await process_frame
-		await process_frame
+		await create_timer(1.6).timeout
+		check(game.daylight.color.r > Color("#a3b3c9").r and game.daylight.color.r < Color("#ececdb").r and game.locked,"the camp brightens gradually after forging")
+		await create_timer(1.8).timeout
+		if stage == 2 and game.modal != null:
+			game._advance_march()
 		check(game.position_world.distance_to(at_before) < 1.0, "dawn never transfers the player to tomorrow's camp")
 		check(run.oaths.has(id), "oath persists")
 	check(run.victories == 4 and game.locked and game.modal != null, "four fires and final victory")
 	game.next_cycle()
 	check(run.cycle == 2 and game.stage == 0 and run.oaths.size() >= 4 and game.regions.size() == 4, "next cycle carries the build")
 	print("Continuous march: %d checks, %d failed, largest travel step %.3f" % [checks, failures, largest_step])
+	await finish(int(failures > 0))
+
+func finish(exit_code: int) -> void:
 	game.queue_free()
-	await process_frame
-	quit(int(failures > 0))
+	var settle := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < settle:
+		await process_frame
+		OS.delay_msec(8)
+	quit(exit_code)
 
 func follow_road(target: int) -> bool:
 	var destination: Vector2 = game.camps[target]
@@ -156,9 +163,12 @@ func test_restoration() -> void:
 	var index: int = tile.support_kind.find("ballista")
 	var life_before: int = run.embers
 	tile.open_build(index)
-	check(tile.hud.menu != null and tile.hud.gear_buttons.filter(func(button): return is_instance_valid(button)).size() == 1,
-		"derelict structure offers only its own repair")
-	tile.build_selected(1)
+	var menu: Control = tile.hud.menu
+	if check(is_instance_valid(menu), "derelict structure opens its restoration panel"):
+		var commands := menu.find_children("*", "Button", true, false).filter(func(button): return button.text != "×")
+		if check(commands.size() == 1 and commands[0].text == "修复弩车" and not commands[0].disabled,
+				"derelict ballista offers only its own repair"):
+			commands[0].pressed.emit()
 	check(tile.combat.towers[index].level == 1 and run.embers < life_before, "repair consumes existing materials and reuses the installation")
 	tile.scenery.reliquary.sync(tile.clock)
 	var item: Dictionary = tile.supplies[0]

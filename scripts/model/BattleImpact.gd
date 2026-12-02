@@ -22,6 +22,7 @@ class BladeMark:
 	var center: Vector3
 	var rim: Vector3
 	var life := STREAK_TIME
+	var brightness := 1.0
 
 var landscape: Node3D
 var combat: Node2D
@@ -42,12 +43,24 @@ var wave := ImmediateMesh.new()
 var wave_view: MeshInstance3D
 var wave_origin := Vector2.ZERO
 var wave_direction := 0.0
+var wave_scale := 1.0
+var wide_wave := false
+var quick_echo := 0.
 var wave_left := 0.0
 var flare_left := 0.0
 var cursor := 0
 var camera_displacement := Vector2.ZERO
 var camera_velocity := Vector2.ZERO
+var kill_kick := Vector2.ZERO
+var kill_left := 0.0
+const KILL_KICK_TIME := .17
 var feedback_left := 0.0
+var resolving_cut := false
+var cut_weight := 0.0
+var cut_armored := false
+var cut_kills := 0
+var cut_elite := false
+var cut_boss := false
 var air: AudioStreamPlayer
 var contact: AudioStreamPlayer
 var rite_voice: AudioStreamPlayer
@@ -112,6 +125,9 @@ func setup(model: Node3D, fight: Node2D, shared_audio: BattleAudio = null) -> vo
 	add_child(wave_view)
 	combat.enemy_struck.connect(strike)
 	combat.enemy_slain.connect(shatter)
+	combat.enemy_felled.connect(felled)
+	combat.player_sys.cut_resolving.connect(begin_cut)
+	combat.player_sys.cut_resolved.connect(finish_cut)
 	combat.charged_cut.connect(cut)
 	combat.blade_cuts.connect(shear)
 	combat.melee_contact.connect(melee_touch)
@@ -135,14 +151,30 @@ func setup(model: Node3D, fight: Node2D, shared_audio: BattleAudio = null) -> vo
 				mixer.stream_cache[voice] = texture_of_sound(voice)
 		else:
 			sounds[voice] = texture_of_sound(voice)
+	if not mixer:
+		sounds["kill"] = preload("res://audio/kill.wav")
+		sounds["elite_kill"] = preload("res://audio/elite_kill.wav")
 
 func camera_offset() -> Vector2:
+	if kill_left > 0.:
+		var age := KILL_KICK_TIME - kill_left
+		var decay := 1. - smoothstep(.032, KILL_KICK_TIME, age)
+		return kill_kick * decay * cos(maxf(0.,age-.032)*43.)
 	return camera_displacement
 
+func kick_on_kill(direction: Vector2, strength: float) -> void:
+	# Several kills on one simulation tick share the strongest camera beat.
+	if kill_left > 0.0 and strength <= kill_kick.length() + .01:
+		return
+	var along := direction.normalized() if not direction.is_zero_approx() else Vector2.RIGHT
+	kill_kick = -along * strength
+	kill_left = KILL_KICK_TIME
+
 func clear_night_effects() -> void:
-	camera_displacement = Vector2.ZERO
-	camera_velocity = Vector2.ZERO
+	clear_impulse()
+	resolving_cut = false
 	feedback_left = 0.0
+	quick_echo = 0.
 	flare_left = 0.0
 	wave_left = 0.0
 	contact_edge_left = 0.0
@@ -158,6 +190,12 @@ func clear_night_effects() -> void:
 	contact.stop()
 	rite_voice.stop()
 
+func clear_impulse() -> void:
+	camera_displacement = Vector2.ZERO
+	camera_velocity = Vector2.ZERO
+	kill_left = 0.
+	kill_kick = Vector2.ZERO
+
 func kick(direction: Vector2, force: float) -> void:
 	camera_displacement = (camera_displacement - direction * force).limit_length(JOLT_LIMIT)
 	camera_velocity += direction * force * 15.0
@@ -172,7 +210,12 @@ func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: boo
 	var count := 10 if heavy else 8 if armored else 5
 	for index in range(count):
 		emit_fragment(origin,index, true, axis * (1.9 if heavy else 0.95))
-	if feedback_left <= 0.0:
+	if not heavy and combat.battle.has_method("skill") and combat.battle.skill("blade_quick") > 0:
+		quick_echo = .22 if combat.combo > 1 else .11
+	if resolving_cut:
+		cut_armored = cut_armored or armored
+		cut_weight = maxf(cut_weight, weight)
+	elif feedback_left <= 0.0:
 		kick(direction, (3.8 if heavy else 2.45) * weight)
 		play_voice(contact,"thud" if heavy else "iron" if armored else "bone")
 		feedback_left = 0.054
@@ -181,6 +224,32 @@ func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: boo
 		light_contacts.append(glint.position)
 	glint.show()
 	flare_left = maxf(flare_left, 0.082 if heavy else 0.057)
+
+func begin_cut() -> void:
+	resolving_cut = BattleAudio.polished_feedback()
+	cut_weight = 0.0
+	cut_armored = false
+	cut_kills = 0
+	cut_elite = false
+	cut_boss = false
+
+func finish_cut() -> void:
+	if not resolving_cut:
+		return
+	resolving_cut = false
+	if cut_weight <= 0.0:
+		return
+	var heavy: bool = combat.strike_heavy or combat.combo == 3
+	var force := (2.9 if heavy else 1.6) * cut_weight
+	play_voice(contact, "iron" if cut_armored else "bone")
+	if cut_kills > 0:
+		force = 12.0 if cut_boss else 9.5 if cut_elite else minf(9.0, 6.2 + 0.85 * cut_kills)
+		kick_on_kill(combat.strike_facing, force)
+		play_voice(rite_voice, "elite_kill" if cut_elite else "kill")
+	elif heavy:
+		play_voice(rite_voice, "thud")
+	kick(combat.strike_facing, force)
+	feedback_left = 0.055
 
 func enemy_touch(where: Vector2, direction: Vector2, heavy: bool) -> void:
 	var origin: Vector3 = landscape.screen_floor(where,0.2)
@@ -295,6 +364,8 @@ func texture_of_sound(title: String) -> AudioStreamWAV:
 func cut(where: Vector2, direction: Vector2) -> void:
 	wave_origin = where
 	wave_direction = direction.angle()
+	wide_wave = combat.battle.has_method("skill") and combat.battle.skill("blade_heavy") > 0
+	wave_scale = 1.46 if wide_wave else 1.
 	wave_left = WAVE_TIME
 
 func step_wave(delta: float) -> void:
@@ -304,12 +375,12 @@ func step_wave(delta: float) -> void:
 	var lifetime := wave_left / WAVE_TIME
 	wave_left -= delta
 	var progress := 1.0 - lifetime
-	var reach := lerpf(52.0, 132.0, 1.0 - lifetime * lifetime)
+	var reach := lerpf(52.0, 132.0, 1.0 - lifetime * lifetime) * wave_scale
 	wave.clear_surfaces()
 	wave.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for sample in range(23):
 		var blend := float(sample) / 22.0
-		var angle := wave_direction + lerpf(-1.03, 1.12, blend)
+		var angle := wave_direction + lerpf(-2.19, 2.19, blend) if wide_wave else wave_direction + lerpf(-1.03, 1.12, blend)
 		var point := wave_origin + Vector2.from_angle(angle) * reach
 		var broad := sin(PI * blend)
 		var lift := 0.36 + broad * (0.26 - progress * 0.2)
@@ -322,6 +393,8 @@ func step_wave(delta: float) -> void:
 
 func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> void:
 	swinging = swinging and combat.blade_is_released()
+	quick_echo = maxf(0.,quick_echo-delta)
+	var charged: bool = combat.player_sys.charge_started and combat.player_sys.charge_seconds >= .42 and combat.battle.has_method("skill") and combat.battle.skill("blade_heavy") > 0
 	contact_edge_left = maxf(0.0, contact_edge_left - delta)
 	for index in range(blade_marks.size() - 1, -1, -1):
 		blade_marks[index].life -= delta
@@ -338,22 +411,46 @@ func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> voi
 			var mark := BladeMark.new()
 			mark.center = root
 			mark.rim = rim
+			if BattleAudio.polished_feedback():
+				var timing: Vector3 = combat.strike_timing
+				var phase := clampf((float(combat.strike_clock) - timing.x) / maxf(timing.y, 0.001), 0.0, 1.0)
+				mark.brightness = 0.14 + 0.91 * sin(PI * phase)
+				if heavy:
+					mark.center = root.lerp(rim, -0.22)
 			blade_marks.append(mark)
 			if blade_marks.size() > 9:
 				blade_marks.pop_front()
 	light_contacts.clear()
-	if blade_marks.size() < 2 and contact_edge_left <= 0.0:
+	if blade_marks.size() < 2 and contact_edge_left <= 0.0 and not charged:
 		ribbon_view.hide()
 		return
 	ribbon.clear_surfaces()
 	if blade_marks.size() >= 2:
 		ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for mark in blade_marks:
-			var alpha := pow(mark.life / STREAK_TIME, 1.35)
+			var alpha := pow(mark.life / STREAK_TIME, 1.35) * mark.brightness
 			ribbon.surface_set_color(Color(0.83, 0.36, 0.13, alpha * 0.03))
 			ribbon.surface_add_vertex(mark.center)
 			ribbon.surface_set_color(Color(1.0, 0.76, 0.46, alpha * 0.75))
 			ribbon.surface_add_vertex(mark.rim)
+		ribbon.surface_end()
+		if quick_echo > 0.:
+			ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+			for mark in blade_marks:
+				var strength := clampf(mark.life/STREAK_TIME,0.,1.) * quick_echo/.22
+				ribbon.surface_set_color(Color(1.,.73,.42,.40*strength))
+				ribbon.surface_add_vertex(mark.center.lerp(mark.rim,.64)+Vector3.UP*.055)
+				ribbon.surface_set_color(Color(1.,.91,.65,.78*strength))
+				ribbon.surface_add_vertex(mark.center.lerp(mark.rim,.70)+Vector3.UP*.055)
+			ribbon.surface_end()
+	if charged:
+		var hilt := to_local(grip.to_global(Vector3(0,.17,0)))
+		var tip := to_local(grip.to_global(Vector3(0,.82,0)))
+		var spine := (tip-hilt).cross(Vector3.FORWARD).normalized()*.036
+		ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		ribbon.surface_set_color(Color(1.,.71,.35,.86))
+		for p in [hilt, hilt.lerp(tip,.65)-spine, hilt.lerp(tip,.65)+spine, tip]:
+			ribbon.surface_add_vertex(p)
 		ribbon.surface_end()
 	if contact_edge_left > 0.0:
 		draw_contact_edge()
@@ -404,9 +501,32 @@ func strike(where: Vector2, species: int, flame: bool) -> void:
 		emit_fragment(origin, index, true)
 
 func shatter(_species: int, _xp: int, where: Vector2) -> void:
+	if BattleAudio.polished_feedback():
+		return
 	var origin: Vector3 = landscape.screen_floor(where, 0.32)
 	for index in range(7):
 		emit_fragment(origin, index, index < 2)
+
+func felled(foe: Node2D) -> void:
+	if not BattleAudio.polished_feedback():
+		return
+	var boss: bool = not foe.boss_title.is_empty()
+	var elite: bool = boss or foe.elite
+	var direction: Vector2 = combat.strike_facing if resolving_cut else combat.watcher.position.direction_to(foe.position)
+	var axis := Vector3(direction.x, 0.0, direction.y)
+	var origin: Vector3 = landscape.screen_floor(foe.position, 0.65 if elite else 0.42)
+	for i in range(13 if boss else 10 if elite else 6):
+		emit_fragment(origin, i, i < 2, axis * (2.8 if elite else 1.9))
+	if resolving_cut:
+		cut_kills += 1
+		cut_elite = cut_elite or elite
+		cut_boss = cut_boss or boss
+	elif elite or feedback_left <= 0.0:
+		var proximity := 1.0 - smoothstep(100.0, 480.0, combat.watcher.position.distance_to(foe.position))
+		if proximity > 0.05:
+			kick_on_kill(direction, proximity * (11.0 if boss else 9.0 if elite else 5.0))
+		play_voice(rite_voice, "elite_kill" if elite else "kill")
+		feedback_left = 0.08
 
 func emit_fragment(origin: Vector3, index: int, spark: bool, directional := Vector3.ZERO,
 		pigment: StandardMaterial3D = null) -> void:
@@ -428,6 +548,7 @@ func emit_fragment(origin: Vector3, index: int, spark: bool, directional := Vect
 	fragment.body.show()
 
 func step(delta: float) -> void:
+	kill_left = maxf(0.,kill_left-delta)
 	feedback_left = maxf(0.0,feedback_left - delta)
 	camera_velocity += -camera_displacement*490.0*delta
 	camera_velocity *= exp(-delta*25.0)

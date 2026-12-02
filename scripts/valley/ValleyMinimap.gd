@@ -8,12 +8,16 @@ const INK := Color("#26342c")
 const BRASS := Color("#9d8b60")
 const PAPER := Color("#f9e7b5")
 const FIRE := Color("#f5b96a")
-const DIAMETER := 204.0
+const DIAMETER := 288.0
 const VIEW_METERS := 106.0
+const NEAREST_METERS := 24.0
+const FARTHEST_METERS := 240.0
+const ZOOM_STEP := 1.22
 const FRAME := 9.0
 const MID := Vector2.ONE * (DIAMETER * .5)
 const RADIUS := DIAMETER*.5 - FRAME
-const SCALE := RADIUS * 2. / VIEW_METERS
+var view_meters := VIEW_METERS
+var pixels_per_meter := RADIUS * 2. / VIEW_METERS
 const PLAYER_MARK := [Vector2(0,-10),Vector2(6,6),Vector2(0,3),Vector2(-6,6)]
 
 var guide: TrailGuide
@@ -31,6 +35,7 @@ var font: Font
 var last_route_revision := -1
 var _filter_btn: Button
 var _filter_popup: Panel
+var _filter_box: VBoxContainer
 var _filter_checks: Dictionary = {}
 var _track_badge: Panel
 var _track_badge_lbl: Label
@@ -46,9 +51,10 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	offset_left = offset_right - DIAMETER
 	offset_top = 18.
 	offset_bottom = offset_top + DIAMETER
+	pivot_offset = Vector2(DIAMETER, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "打开陨王河谷总图"
+	tooltip_text = "点击打开总图 · 在小地图上滚轮调整范围"
 
 	var map_face := ColorRect.new()
 	map_face.position = Vector2.ONE*FRAME
@@ -61,6 +67,8 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	map_face.material = illustration
 	add_child(map_face)
 	_build_minimap_controls()
+	get_viewport().size_changed.connect(_fit_to_hud)
+	_fit_to_hud()
 	if not guide.filters_changed.is_connected(_on_filters_changed):
 		guide.filters_changed.connect(_on_filters_changed)
 
@@ -93,8 +101,8 @@ func _build_minimap_controls() -> void:
 
 	# Live tracking micro-legend pill on left side under minimap (only visible when tracking!)
 	_track_badge = Panel.new()
-	_track_badge.position = Vector2(0.0, DIAMETER + 6.0)
-	_track_badge.size = Vector2(DIAMETER - 90.0, 24.0)
+	_track_badge.size = Vector2(116.0, _filter_btn.size.y)
+	_track_badge.position = _filter_btn.position - Vector2(_track_badge.size.x + 6.0, 0.0)
 	_track_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var t_style := StyleBoxFlat.new()
 	t_style.bg_color = Color("#1c1914ea")
@@ -105,7 +113,7 @@ func _build_minimap_controls() -> void:
 	add_child(_track_badge)
 	_track_badge_lbl = Label.new()
 	_track_badge_lbl.position = Vector2(4, 2)
-	_track_badge_lbl.size = Vector2(DIAMETER - 98.0, 20.0)
+	_track_badge_lbl.size = _track_badge.size - Vector2(8.0, 4.0)
 	_track_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_track_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_track_badge_lbl.add_theme_font_override("font", font)
@@ -115,9 +123,8 @@ func _build_minimap_controls() -> void:
 
 	# Collapsible dropdown panel with 6 layer toggles + 2 presets
 	_filter_popup = Panel.new()
-	_filter_popup.position = Vector2(-12.0, DIAMETER + 34.0)
-	_filter_popup.size = Vector2(DIAMETER + 12.0, 224.0)
 	_filter_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_filter_popup.mouse_force_pass_scroll_events = false
 	var p_style := StyleBoxFlat.new()
 	p_style.bg_color = Color("#0f1a18f2")
 	p_style.border_color = BRASS
@@ -127,19 +134,27 @@ func _build_minimap_controls() -> void:
 	add_child(_filter_popup)
 	_filter_popup.hide()
 
+	var scroll := ScrollContainer.new()
+	_filter_popup.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.offset_left = 8.0
+	scroll.offset_right = -8.0
+	scroll.offset_top = 8.0
+	scroll.offset_bottom = -8.0
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var box := VBoxContainer.new()
-	box.position = Vector2(8, 8)
-	box.size = Vector2(DIAMETER - 4.0, 208.0)
+	_filter_box = box
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 4)
-	_filter_popup.add_child(box)
+	scroll.add_child(box)
 
 	var prow := HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 4)
 	box.add_child(prow)
-	var b_all := _make_mini_btn("全显", PAPER, func(): guide.set_all_filters(true))
+	var b_all := _make_mini_btn("全部显示", PAPER, func(): guide.set_all_filters(true))
 	b_all.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prow.add_child(b_all)
-	var b_foc := _make_mini_btn("仅看目标/营地", Color("#ff9c54"), func(): guide.set_focus_filters())
+	var b_foc := _make_mini_btn("只看目标和营地", Color("#ff9c54"), func(): guide.set_focus_filters())
 	b_foc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	prow.add_child(b_foc)
 
@@ -151,6 +166,18 @@ func _build_minimap_controls() -> void:
 		box.add_child(cb)
 		_filter_checks[k] = cb
 	_refresh_filter_popup()
+
+func _fit_to_hud() -> void:
+	var space := get_parent_area_size()
+	# Keep the rim clear of the clock, and reserve the bottom-right for health and lamp oil.
+	var factor := clampf(minf(space.x / 1120.0, space.y / 740.0), 0.55, 1.0)
+	scale = Vector2.ONE * factor
+	var panel_width := 226.0
+	var panel_height := _filter_box.get_combined_minimum_size().y + 16.0
+	var below := _filter_btn.get_rect().end.y + 6.0
+	var bottom_limit := (space.y - offset_top - 112.0) / factor
+	_filter_popup.position = Vector2(DIAMETER - panel_width, below)
+	_filter_popup.size = Vector2(panel_width, minf(panel_height, maxf(52.0, bottom_limit - below)))
 
 func _make_mini_btn(txt: String, col: Color, cb: Callable) -> Button:
 	var btn := Button.new()
@@ -190,30 +217,34 @@ func _refresh_filter_popup() -> void:
 
 func _on_filters_changed() -> void:
 	_refresh_filter_popup()
+	_update_track_badge()
 	queue_redraw()
 
 func _update_track_badge() -> void:
 	if not is_instance_valid(_track_badge):
 		return
-	if tracked_materials.is_empty():
+	if tracked_materials.is_empty() or not guide.is_layer_visible("tracked") and not guide.is_layer_visible("guide"):
 		_track_badge.hide()
 		return
 	var kinds := {}
 	for item: Dictionary in tracked_materials:
-		kinds[str(item.get("kind", "guide"))] = true
-	var text := "◆ 青:引导目标"
+		if guide.marker_visible(item): kinds[str(item.get("kind", "guide"))] = true
+	if kinds.is_empty():
+		_track_badge.hide()
+		return
+	var text := "◆ 行动路线"
 	var col := Color("#7bf2da")
 	if kinds.has("embers") and kinds.has("bone"):
-		text = "◆橙焰余烬/白骨"
+		text = "◆ 缺料追踪"
 		col = Color("#ff9c54")
 	elif kinds.has("embers"):
-		text = "◆ 橙「焰」余烬"
+		text = "◆ 追踪余烬"
 		col = Color("#ff9c54")
 	elif kinds.has("bone"):
-		text = "◆ 白「骨」骨材"
+		text = "◆ 追踪骨材"
 		col = Color("#f7f4e9")
 	elif kinds.has("part"):
-		text = "◆ 金「件」零件"
+		text = "◆ 追踪零件"
 		col = Color("#ffe066")
 	_track_badge_lbl.text = text
 	_track_badge_lbl.add_theme_color_override("font_color", col)
@@ -257,7 +288,16 @@ func set_living_pois(items: Array[Dictionary]) -> void:
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.position.distance_to(MID) < RADIUS:
+		var wheel_step: float = event.factor if event.factor > 0.0 else 1.0
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			wheel_step = -wheel_step
+		view_meters = clampf(view_meters * pow(ZOOM_STEP, wheel_step), NEAREST_METERS, FARTHEST_METERS)
+		pixels_per_meter = RADIUS*2./view_meters
+		illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
+		queue_redraw()
+		accept_event()
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.position.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:
 			if is_instance_valid(_filter_popup):
 				_filter_popup.hide()
@@ -267,7 +307,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func update_view(feet: Vector3, facing: float) -> void:
 	var next := Vector2(feet.x,feet.z)
-	var moved := coordinates.distance_squared_to(next) > (.25/SCALE)**2
+	var moved := coordinates.distance_squared_to(next) > (.25/pixels_per_meter)**2
 	var route_changed := last_route_revision != guide.route_revision
 	if not moved and not route_changed and absf(angle_difference(heading,facing)) < .008:
 		return
@@ -281,17 +321,26 @@ func update_view(feet: Vector3, facing: float) -> void:
 func _draw() -> void:
 	if not guide:
 		return
-	_draw_route()
-	if guide.lesson_target.is_finite():
-		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-coordinates)*SCALE
+	if guide.lesson_stops.is_empty():
+		_draw_route()
+	elif guide.is_layer_visible("guide"):
+		guide.draw_lesson_map(self,_project_world,MID,RADIUS-6.)
+	if view_meters <= VIEW_METERS:
+		for item: Dictionary in guide.local_markers:
+			if not guide.is_layer_visible(item.layer): continue
+			var pos := MID+(Vector2(item.world)-coordinates)*pixels_per_meter
+			if pos.distance_to(MID) < RADIUS-6.: guide.draw_local_marker(self,pos,item.layer)
+	if guide.lesson_target.is_finite() and guide.is_layer_visible("guide"):
+		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-coordinates)*pixels_per_meter
 		if goal.length() < RADIUS-5.:
 			draw_circle(MID+goal,4.5,PAPER,true,-1,true)
 			draw_circle(MID+goal,2.,INK,true,-1,true)
 	if guide.is_layer_visible("camps"):
 		for i in campfires.size():
-			var radial := (campfires[i]-coordinates)*SCALE
+			var radial := (campfires[i]-coordinates)*pixels_per_meter
 			if radial.length_squared() < (RADIUS-10.)**2:
 				var at := MID+radial
+				if guide.campaign_map and i >= campfires.size()-3 and i not in guide.unlocked and i not in guide.explored: continue
 				var lit := not show_progress or i in open_camps
 				var is_boss := campfires.size() >= 9 and i in TrailGuide.BOSS_CAMP_INDICES
 				var is_side := campfires.size() >= 9 and i >= campfires.size() - 3
@@ -346,9 +395,9 @@ func _draw_route() -> void:
 	var previous := Vector2.ZERO
 	if guide.approach_blocked:
 		var first := guide.itinerary[0]
-		previous = (Vector2(first.x,first.z)-coordinates)*SCALE
+		previous = (Vector2(first.x,first.z)-coordinates)*pixels_per_meter
 	for point: Vector3 in guide.itinerary:
-		var next := (Vector2(point.x,point.z)-coordinates)*SCALE
+		var next := (Vector2(point.x,point.z)-coordinates)*pixels_per_meter
 		var delta := next-previous
 		var a := delta.length_squared()
 		if a < .001:
@@ -390,7 +439,8 @@ func _draw_giant_pois() -> void:
 		if bool(item.get("visited", false)):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (wp - coordinates) * SCALE
+		if not guide.point_unlocked(wp): continue
+		var radial := (wp - coordinates) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			continue
 		var at := MID + radial
@@ -422,7 +472,8 @@ func _draw_living_pois() -> void:
 		if kind == "action" and not guide.is_layer_visible("actions"):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (wp - coordinates) * SCALE
+		if not guide.point_unlocked(wp): continue
+		var radial := (wp - coordinates) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			continue
 		var at := MID + radial
@@ -444,14 +495,15 @@ func _draw_living_pois() -> void:
 			draw_rect(sq, ink_a, false, 0.95)
 
 func _draw_tracked_materials() -> void:
-	if tracked_materials.is_empty() or not guide.is_layer_visible("tracked"):
+	if tracked_materials.is_empty():
 		return
 	var nearest_outside := Vector2.ZERO
 	var nearest_outside_col := Color("#6ef2d6")
 	var best_sq := INF
 	for item: Dictionary in tracked_materials:
+		if not guide.marker_visible(item): continue
 		var world_pt: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (world_pt - coordinates) * SCALE
+		var radial := (world_pt - coordinates) * pixels_per_meter
 		var st := TrailGuide.tracked_style(str(item.get("kind", "guide")))
 		var beacon: Color = st.color
 		var halo: Color = st.halo
@@ -481,3 +533,6 @@ func _draw_tracked_materials() -> void:
 		draw_colored_polygon(arrow, nearest_outside_col)
 		arrow.append(arrow[0])
 		draw_polyline(arrow, INK, 1.3, true)
+
+func _project_world(point: Vector3) -> Vector2:
+	return MID + (Vector2(point.x,point.z)-coordinates)*pixels_per_meter

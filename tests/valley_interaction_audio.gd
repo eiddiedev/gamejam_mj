@@ -12,15 +12,16 @@ func check(condition: bool, message: String) -> void:
 		errors += 1
 		push_error(message)
 
-func press(key: Key) -> void:
-	send_key(key,true)
-	send_key(key,false)
+func press(key: Key, shift := false) -> void:
+	send_key(key,true,shift)
+	send_key(key,false,shift)
 
-func send_key(key: Key, down: bool) -> void:
+func send_key(key: Key, down: bool, shift := false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = key
 	event.physical_keycode = key
 	event.pressed = down
+	event.shift_pressed = shift
 	root.push_input(event,true)
 
 func stand(pixel: Vector2) -> void:
@@ -112,6 +113,24 @@ func run() -> void:
 	stand(field.manifest.fire)
 	press(KEY_Q)
 	check(field.fire_hp > 64. and voice_playing("fuel"),"Fuel interaction failed")
+	field.fire_hp = 100.
+	field.oil = 60.
+	var before_fuel: int = campaign.run.embers
+	campaign.wood_carried = 1
+	press(KEY_Q)
+	check(campaign.wood_carried == 1 and campaign.run.embers == before_fuel and field.oil == 60., "A full fire refuses wood even when the lamp needs oil")
+	press(KEY_Q,true)
+	check(campaign.wood_carried == 0 and field.fire_hp == 100. and field.oil == 93., "Only the separate oil action spends wood and refills the lamp")
+	press(KEY_Q)
+	check(campaign.run.embers == before_fuel, "A full fire refuses embers")
+	press(KEY_Q,true)
+	press(KEY_Q,true)
+	check(field.oil == 100. and campaign.run.embers == before_fuel - 9, "Oil caps at full and a repeated refill spends nothing")
+	field.fire_hp = 99.9
+	field.oil = 99.9
+	press(KEY_Q)
+	press(KEY_Q,true)
+	check(campaign.run.embers == before_fuel - 9, "A fractional tick of drain still reads full and cannot cost supplies")
 	stand(campaign.discoveries.PLACES[0][1])
 	press(KEY_G)
 	check(is_instance_valid(campaign.discoveries.overlay),"Opening a discovery failed")
@@ -119,6 +138,9 @@ func run() -> void:
 	press(KEY_ESCAPE)
 	check(is_instance_valid(campaign.settings),"Esc did not open the volume settings")
 	if is_instance_valid(campaign.settings):
+		check(campaign.manual_page == "home" and campaign.settings.find_children("*","HSlider",true,false).is_empty(),"Pause home contains navigation")
+		campaign._open_preferences()
+		campaign._open_sound()
 		var sliders = campaign.settings.find_children("*","HSlider",true,false)
 		check(sliders.size() == 3,"Three working audio channels required")
 		sliders[2].value = 0
@@ -127,9 +149,25 @@ func run() -> void:
 		check(not voice_playing("wood") and campaign.run.sfx_volume == 0.,"Effects slider failed to mute")
 		sliders[2].value = 100
 		press(KEY_ESCAPE)
+		check(campaign.manual_page == "preferences","Esc returns from sound to settings")
+		press(KEY_ESCAPE)
+		check(campaign.manual_page == "home","Esc returns from settings to home")
+		press(KEY_ESCAPE)
 	check(not campaign.modal_open(),"Closing settings did not return control")
 	stand(field.manifest.fire)
-	campaign.begin_night()
+	field.combat.towers[1].install("ballista",1,87.)
+	check(campaign.begin_night(),"Both first-camp works and the hearth allow nightfall")
+	for i in 10:
+		press(KEY_M)
+		check(world.in_overview, "Map opens on the real M binding")
+		world.trail_guide.toggle_filter("camps")
+		press(KEY_M)
+		check(not world.in_overview, "Map closes on the same binding")
+		await create_timer(.04).timeout
+	press(KEY_SHIFT)
+	check(voice_playing("dash"), "A dash immediately after repeated map and filter sounds still gets its own voice")
+	for i in 22: field.step_guard(1./60.)
+	check(not campaign.audio.last_played_ms.has("dash_land"), "A production dash plays one continuous whoosh")
 	press(KEY_SPACE)
 	var ribbon_seen := false
 	for i in 20:
@@ -154,6 +192,7 @@ func run() -> void:
 	field.aim = Vector2.RIGHT
 	field.refresh_lights()
 	check(field.combat.tower_sys.fire_ballista(tower,field.combat.enemies) and voice_playing("bowstring"),"A real ballista shot should release its string")
+	await check_sword_and_mix(field, mix)
 	AudioServer.remove_bus_effect(0,effect_index)
 	print("Interaction checks: ",errors," errors; audio driver ",AudioServer.get_driver_name(),", pickup peak ",linear_to_db(peak)," dBFS")
 	campaign.audio.stop_all()
@@ -164,3 +203,60 @@ func run() -> void:
 	while Time.get_ticks_msec()-settle < 300:
 		await process_frame
 	quit(1 if errors else 0)
+
+func check_sword_and_mix(field, mix: AudioEffectCapture) -> void:
+	field.combat.clear_enemies()
+	stand(field.manifest.fire)
+	field.player = field.field_point(world.walker.global_position)
+	field.aim = Vector2.RIGHT
+	var actor = field.combat.player_sys
+	actor.reset_cooldowns()
+	for lateral in [-6, 6]:
+		var foe = field.combat.spawn(0, 0)
+		foe.position = field.player + Vector2(25, lateral)
+		foe.health = 1.0
+		foe.speed = 0.0
+	var pointer := Vector2(500, 400)
+	world.update_camera(0.0)
+	var reference: Vector3 = world.guide_camera.project_ray_origin(pointer)
+	press(KEY_J)
+	for i in 16:
+		field.step_guard(1.0 / 60.0)
+		if actor.hit_pause > 0.0:
+			break
+	var impact = campaign.lighting.impact
+	check(impact.cut_kills == 2 and impact.cut_weight > 0.0, "A sweep groups both deaths with its contacts")
+	check(voice_playing("kill") and voice_playing("bone"), "Death tail and material impact start together")
+	world.update_camera(0.0)
+	check(world.camera.global_position.distance_to(world.guide_camera.global_position) > .005, "World camera receives the kill impulse")
+	check(world.guide_camera.project_ray_origin(pointer).is_equal_approx(reference), "Impact leaves the aim projection stable")
+	var audio = campaign.audio
+	for player in audio.cue_pool: player.stop()
+	audio.last_played_ms.clear()
+	for clip in ["level_up", "skill_confirm", "charge_ready", "kill", "dash", "elite_kill"]:
+		audio.play_cue(clip)
+	audio.play_cue("ring_contact")
+	check(voice_playing("skill_confirm") and voice_playing("level_up") and not voice_playing("ring_contact"),
+		"Ring chatter cannot evict a mix full of player and reward voices")
+	var anchor: Vector3 = field.floor_at(field.player)
+	var pixel_shift: float = world.camera.unproject_position(anchor).distance_to(world.guide_camera.unproject_position(anchor))
+	check(pixel_shift >= 4., "The first camp double kill visibly displaces a world anchor")
+	impact.step(.17)
+	check(impact.kill_left == 0., "The kill accent settles within its short envelope")
+	impact.clear_impulse()
+	for player in audio.cue_pool: player.stop()
+	await create_timer(.12).timeout
+	for clip in ["ring_contact", "dash", "dash_alt", "skill_confirm", "charge_ready", "kill", "elite_kill", "map_open", "map_close", "map_filter", "map_travel", "page_turn", "ui_back", "ui_confirm", "jaw_strike", "simmer", "jar_burst"]:
+		mix.clear_buffer()
+		audio.play_cue(clip)
+		var launched := voice_playing(clip)
+		var peak := 0.
+		var deadline := Time.get_ticks_msec()+400
+		while peak < .02 and Time.get_ticks_msec() < deadline:
+			await process_frame
+			if mix.get_frames_available() > 0:
+				for frame in mix.get_buffer(mix.get_frames_available()):
+					peak = maxf(peak, frame.abs().x)
+		check(launched and peak > .02, "Audible dedicated feedback for %s" % clip)
+		for player in audio.cue_pool: player.stop()
+		await create_timer(.06).timeout

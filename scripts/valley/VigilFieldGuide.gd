@@ -2,6 +2,15 @@ extends RefCounted
 
 const Enemy := preload("res://scripts/entities/EnemyController.gd")
 const Prologue := preload("res://scripts/valley/VigilPrologue.gd")
+enum RegionalPage { BROKEN_SWORD = 7, DUNE_BELL, DROWNED_TIDE }
+const REGIONAL_PAGES := {
+	RegionalPage.BROKEN_SWORD: {"site":"ossuary_hunt","kind":Enemy.COLOSSUS,"title":"断剑骸将",
+		"text":["巨骨猎场的断链还挂在这位先锋身上。残盾护着胸口，他会迎着路障抬手砸下。","等他抬臂，绕到持盾手的另一侧砍背。修好颌骨鸣索后，也可拉响它使骸将失衡。"]},
+	RegionalPage.DUNE_BELL: {"site":"sandstone","kind":Enemy.BELL,"title":"鸣钟沙主",
+		"text":["风口驿营里，沙主双手托起铜钟。第一声响时，身旁的残兵便会加速冲锋。","看他的手。钟口还悬在头顶时贴身出剑，就能打断号令。"]},
+	RegionalPage.DROWNED_TIDE: {"site":"root_keep","kind":Enemy.SHADE,"title":"渡潮影魁",
+		"text":["昔日的潜袭统领从水门归来。湿透的披风在暗处近乎隐形，弩手找不到目标。","把提灯转向水边，将它引进灯盆的光里出剑。修好泄水口还可借水流把它冲退。"]}
+}
 # EnemyController kind order. Each entry describes a real attack and a useful response.
 const ENTRIES := [
 	["沿地爬行，遇到围栏便停下啃咬。越过围栏后，它会扑向营火。","守在西路围栏侧面。等它们聚在一起，按空格挥剑，或按住鼠标左键蓄力横扫。"],
@@ -16,6 +25,7 @@ var campaign
 var overlay: Control
 var kind := -1
 var browsing := false
+var reading_archive := false
 var replay := false
 var enabled := false
 var route_kind := ""
@@ -26,8 +36,7 @@ var backlog: Array[int] = []
 func setup(c) -> void:
 	campaign = c
 	enabled = DisplayServer.get_name() != "headless" or "--test-guide" in OS.get_cmdline_user_args()
-	if not enabled: return
-	if not seen("oath"):
+	if enabled and not seen("oath"):
 		open_story(false)
 	update_route()
 
@@ -54,6 +63,25 @@ func remember(key: String) -> void:
 		campaign.legacy.journal[key] = true
 		campaign.legacy.save()
 
+func page_for(foe: Enemy, site: String) -> int:
+	if not foe.boss_title.is_empty():
+		for page: int in REGIONAL_PAGES:
+			var boss: Dictionary = REGIONAL_PAGES[page]
+			if boss.site == site and boss.kind == foe.kind:
+				return page
+	return foe.kind
+
+func encounter_key(page: int) -> String:
+	return "boss/" + str(REGIONAL_PAGES[page].site) if REGIONAL_PAGES.has(page) else "foe/%d" % page
+
+func known_pages() -> Array[int]:
+	var pages: Array[int] = []
+	for i in ENTRIES.size():
+		if seen("foe/%d" % i): pages.append(i)
+	for page: int in REGIONAL_PAGES:
+		if seen("boss/" + str(REGIONAL_PAGES[page].site)): pages.append(page)
+	return pages
+
 func mount(page: Control, host: Node = null) -> void:
 	campaign.cancel_pointer_charge()
 	campaign.world.walker.reading_atlas = true
@@ -77,28 +105,68 @@ func close_story() -> void:
 	update_route()
 	if replay:
 		replay = false
-		campaign._open_settings()
+		campaign.current.play_cue("ui_back")
+		campaign._returning_manual = true
+		campaign._open_journal()
 
 func update_route() -> void:
-	if not enabled: return
+	if campaign == null: return
 	var c = campaign
+	var stops := PackedVector3Array()
 	var goal := ""
-	if seen("oath") and not seen("fence") and c.active == 0 and c.run.cycle == 1 and not c.current.night and not c.current.ended and not c.next_camp and not c.failed and c.current.combat.towers[0].level == 0:
-		goal = "bone" if c.works[0].caches[1].available and c.run.bone < 8 else "fence"
-	if goal == route_kind: return
+	var action := ""
+	if c.needs_first_watch_lesson() and not c.current.night and not c.current.ended and not c.failed:
+		var f = c.current
+		var bow := Vector3(f.floor_at(f.slot_points[1]))
+		var fence := Vector3(f.floor_at(f.slot_points[0]))
+		var has_bow: bool = f.combat.towers[1].level > 0
+		var has_fence: bool = f.combat.towers[0].level > 0
+		if not has_fence:
+			if c.works[0].caches[1].available and c.run.bone < f.combat.tower_sys.cost("barricade",1,0).y:
+				stops.append(c.works[0].caches[1].node.global_position)
+				goal = "bone"
+				action = "E 拾起断剑旁的散骨"
+			stops.append(fence)
+			if goal.is_empty():
+				goal = "fence"
+				action = "长按 E 修西路骨围栏"
+		if not has_bow:
+			if not c.has_part("弩机零件"):
+				stops.append(c.works[0].caches[0].node.global_position)
+				if goal.is_empty():
+					goal = "part"
+					action = "E 拾取弩机零件"
+			elif goal.is_empty() and c.run.bone < f.combat.tower_sys.cost("ballista",1,1).y:
+				var bone: Vector3 = c.nearest_open_bones()
+				goal = "bow_bone"
+				var due: int = f.combat.tower_sys.cost("ballista",1,1).y - c.run.bone
+				if bone.is_finite():
+					stops.append(bone)
+					action = "E 拾散骨 · 还差 %d 骨材" % due
+				else:
+					# A migrated save may have already spent all local salvage.
+					action = "旧弩床还缺 %d 骨材 · 沿河谷寻找物资" % due
+			else:
+				stops.append(bow)
+				if goal.is_empty():
+					goal = "bow"
+					action = "长按 E 修旧弩床"
+		if stops.is_empty() and goal.is_empty():
+			goal = "hearth"
+			action = "回营火，按 Enter 开始守夜"
+			stops.append(f.floor_at(Vector2.ZERO))
+	var trail = c.world.trail_guide
+	if goal == route_kind and stops == trail.lesson_stops and action == trail.lesson_title: return
 	route_kind = goal
-	var point := Vector3.INF
-	var title := ""
-	if goal == "bone":
-		point = c.works[0].caches[1].node.global_position
-		title = "拾起断剑旁的散骨  ·  E"
-	elif goal == "fence":
-		point = c.current.floor_at(c.current.slot_points[0])
-		title = "修好西路骨围栏  ·  长按 E"
-	c.world.trail_guide.set_lesson(point,title)
+	trail.lesson_stops = stops
+	trail.set_lesson(Vector3.INF if stops.is_empty() else stops[0],action)
+	if stops.is_empty():
+		c._sync_onboarding_beacon(Vector2.INF,"")
+	else:
+		c._sync_onboarding_beacon(c.Layout.world_to_pixels(Vector2(stops[0].x,stops[0].z)),action)
 
 func repaired(index: int) -> void:
-	if not enabled or campaign.active != 0: return
+	if campaign == null or campaign.active != 0: return
 	var row: Array = campaign.current.manifest.sites[index]
 	if index == 0:
 		remember("fence")
@@ -133,26 +201,33 @@ func check_field() -> void:
 		campaign.notice("守夜人的生命","受击会扣减生命。每夜首次倒下，火势高于 25 可消耗 25 火势救回半血。","")
 	prior_health = hp
 	for foe in f.combat.enemies:
-		if foe.removed or night_seen.has(foe.kind) or foe.age < .25: continue
+		if foe.removed or foe.age < .25: continue
+		var page := page_for(foe, f.manifest.id)
+		if night_seen.has(page): continue
 		var point: Vector3 = f.floor_at(foe.position,.7)
 		if not campaign.world.camera.is_position_in_frustum(point): continue
 		if foe.kind == Enemy.SHADE and not foe.lit:
 			if not seen("oil"):
 				remember("oil")
-				campaign.notice("暗处有脚步","用鼠标转动提灯，F 开关灯光。留意右下角的灯油，回营按 Q 可以补充。","shadow")
+				campaign.notice("暗处有脚步","把影潜者引到灯盆前。F 开关提灯，鼠标转向照出身形，回营按 Q 补油。","shadow")
 			continue
-		night_seen[foe.kind] = true
-		if not seen("foe/%d"%foe.kind): backlog.append(foe.kind)
-		else: campaign.announce("来敌  ·  "+str(Enemy.NAMES[foe.kind]))
+		var journal_key := encounter_key(page)
+		night_seen[page] = true
+		if not seen(journal_key):
+			remember(journal_key)
+			if page != foe.kind: remember("foe/%d" % foe.kind)
+			backlog.append(page)
 	if not backlog.is_empty(): show_entry(backlog.pop_front(),false)
 
-func open_book() -> void:
-	var first := -1
-	for i in ENTRIES.size():
-		if seen("foe/%d"%i):
-			first = i
-			break
-	show_entry(first,true)
+func browsable_pages() -> Array[int]:
+	if campaign.bestiary_seen_only: return known_pages()
+	var all: Array[int] = []
+	all.assign(range(ENTRIES.size() + REGIONAL_PAGES.size()))
+	return all
+
+func read_archive(index: int) -> void:
+	reading_archive = true
+	show_entry(index,true)
 
 func show_entry(index: int, review: bool) -> void:
 	kind = index
@@ -164,11 +239,18 @@ func show_entry(index: int, review: bool) -> void:
 
 func turn(index: int) -> void:
 	dismiss()
+	campaign.current.play_cue("page_turn")
 	show_entry(index,true)
 
 func close_entry() -> void:
-	if not browsing and kind >= 0: remember("foe/%d"%kind)
+	campaign.current.play_cue("ui_back" if browsing else "ui_confirm")
+	if not browsing and kind >= 0:
+		var base: int = REGIONAL_PAGES[kind].kind if REGIONAL_PAGES.has(kind) else kind
+		remember("foe/%d"%base)
 	dismiss()
+	if browsing: campaign._returning_manual = true
+	if reading_archive: campaign._open_bestiary(kind)
+	elif browsing: campaign._open_journal()
 	kind = -1
-	if browsing: campaign._open_settings()
+	reading_archive = false
 	browsing = false

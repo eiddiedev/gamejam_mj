@@ -41,6 +41,7 @@ func initialize(level) -> void:
 	view.msaa_3d = Viewport.MSAA_2X
 	add_child(view)
 	model = Landscape.new()
+	model.march_passes = battle.march_mode
 	if shared_world:
 		var origin: Vector2 = battle.position
 		model.position = Vector3(origin.x / Landscape.PIXELS, 0.0, origin.y / (Landscape.PIXELS * sin(Landscape.PITCH)))

@@ -22,6 +22,7 @@ var crossing_key := Vector3i(-1, -1, -1)
 var crossing: Dictionary = {}
 var crossing_start := Vector2.ZERO
 var clearance: Dictionary = {}
+var walking_graphs: Dictionary[AStarGrid2D, AStar2D] = {}
 var last_visited := -1
 
 func region_origin(index: int) -> Vector2:
@@ -77,7 +78,9 @@ func resolve_motion(from: Vector2, motion: Vector2, radius: float, regions: Arra
 			var collision = regions[tile].collision
 			var origin: Vector2 = ORIGINS[tile]
 			var stored: Rect2 = collision.area
-			collision.area = Rect2(Vector2.ZERO, Maps.SIZE).grow(radius + CHECK_STEP + 4.0)
+			# sweep() insets its bounds by the body radius. Keep a full disk and
+			# one step beyond the seam while its footprint still touches this tile.
+			collision.area = Rect2(Vector2.ZERO, Maps.SIZE).grow(2.0 * radius + CHECK_STEP + 2.0)
 			var safe: Vector2 = collision.sweep(at - origin, delta, radius)
 			collision.area = stored
 			fraction = minf(fraction, (safe + origin - at).dot(delta) / delta.length_squared())
@@ -107,8 +110,11 @@ func guidance(from: Vector2, target_index: int, regions: Array) -> Vector2:
 	var core: Rect2 = collision.area.grow(-WATCHER_RADIUS)
 
 	if not core.has_point(local):
-		if int(crossing.get("next", -1)) == owner:
-			return crossing["inside"]
+		if crossing_key.y == target_index and not crossing.is_empty() and (
+				owner == crossing_key.x or owner == int(crossing["next"])):
+			var corridor := Geometry2D.get_closest_point_to_segment(from, crossing["outside"], crossing["inside"])
+			if from.distance_squared_to(corridor) <= 13.0 ** 2 and can_walk_segment(from, crossing["inside"], regions):
+				return crossing["inside"]
 		var inset := core.grow(-13.0)
 		var recover := Vector2(clampf(local.x, inset.position.x, inset.end.x),
 			clampf(local.y, inset.position.y, inset.end.y))
@@ -170,15 +176,19 @@ func choose_crossing(from: Vector2, owner: int, target: int, regions: Array) -> 
 		var seam: Vector2 = candidate["seam"]
 		var outer: Vector2 = candidate["outside"]
 		var inner: Vector2 = candidate["inside"]
-		var clear_key := Vector3(seam.x, seam.y, regions[2].collision.closed_bridge) if owner == 2 or int(candidate["next"]) == 2 else Vector3(seam.x, seam.y, -2.0)
+		var next: int = candidate["next"]
+		var bridge: int = regions[2].collision.closed_bridge if owner == 2 or next == 2 else -2
+		var clear_key := Vector3(seam.x, seam.y, bridge)
 		if not clearance.has(clear_key):
-			clearance[clear_key] = can_walk_segment(outer, inner, regions) and can_walk_segment(inner, outer, regions)
+			clearance[clear_key] = (collision.can_stand(outer - ORIGINS[owner], WATCHER_RADIUS)
+					and regions[next].collision.can_stand(inner - ORIGINS[next], WATCHER_RADIUS)
+					and can_walk_segment(outer, inner, regions) and can_walk_segment(inner, outer, regions))
 		if not bool(clearance[clear_key]):
 			continue
 		var goal := outer - ORIGINS[owner] as Vector2
 		if find_region_step(collision, local, goal).distance_squared_to(local) <= 1.0 and local.distance_squared_to(goal) > 16.0 ** 2:
 			continue
-		if int(candidate["next"]) == target:
+		if next == target:
 			var target_collision = regions[target].collision
 			var arrival := inner - ORIGINS[target] as Vector2
 			var fire: Vector2 = regions[target].fire_point
@@ -200,30 +210,61 @@ func can_walk_segment(from: Vector2, to: Vector2, regions: Array) -> bool:
 func find_region_step(collision, local: Vector2, goal: Vector2) -> Vector2:
 	if can_follow(collision, local, goal):
 		return goal
-	for next: Vector2 in collision.search(local, goal, WATCHER_RADIUS):
-		if local.distance_squared_to(next) > 2.0 ** 2 and can_follow(collision, local, next):
-			return next
-	# A long cast can miss the very near end of a polygon lip between two frames.
-	var graph: AStarGrid2D = collision.grid(WATCHER_RADIUS)
-	var finish: Vector2i = collision.nearby_cell(graph, goal, WATCHER_RADIUS)
-	if not graph.is_in_boundsv(finish):
+	var cells: AStarGrid2D = collision.grid(WATCHER_RADIUS)
+	var start: Vector2i = collision.nearby_cell(cells, local, WATCHER_RADIUS)
+	var finish: Vector2i = collision.nearby_cell(cells, goal, WATCHER_RADIUS)
+	if not cells.is_in_boundsv(start) or not cells.is_in_boundsv(finish):
 		return local
-	var base := Vector2i(((local - graph.offset) / graph.cell_size).round())
-	var result := local
-	var best := INF
-	for y in range(-3, 4):
-		for x in range(-3, 4):
-			var id := base + Vector2i(x, y)
-			if not graph.is_in_boundsv(id) or graph.is_point_solid(id):
+	var graph := walking_graph(cells)
+	var width := cells.region.size.x
+	var start_id := start.y * width + start.x
+	var finish_id := finish.y * width + finish.x
+	var ids := graph.get_id_path(start_id, finish_id)
+	while not ids.is_empty():
+		# Two free cell centres can have a rock lip or a thin prop between them.
+		# Discard the blocked edge and ask for another route through the same cells.
+		var clear := true
+		for i in range(1, ids.size()):
+			var a := graph.get_point_position(ids[i - 1])
+			var b := graph.get_point_position(ids[i])
+			if not can_follow(collision, a, b):
+				graph.disconnect_points(ids[i - 1], ids[i])
+				clear = false
+				break
+		if not clear:
+			ids = graph.get_id_path(start_id, finish_id)
+			continue
+		for i in range(ids.size() - 1, -1, -1):
+			var point := graph.get_point_position(ids[i])
+			if point.distance_squared_to(local) > 1.5 ** 2 and can_follow(collision, local, point):
+				return point
+		return local
+	return local
+
+
+func walking_graph(cells: AStarGrid2D) -> AStar2D:
+	if walking_graphs.has(cells):
+		return walking_graphs[cells]
+	var graph := AStar2D.new()
+	var width := cells.region.size.x
+	for y in range(cells.region.size.y):
+		for x in range(width):
+			var cell := Vector2i(x, y)
+			if cells.is_point_solid(cell):
 				continue
-			var at := graph.get_point_position(id)
-			var distance := at.distance_squared_to(local)
-			if distance <= 2.0 ** 2 or distance >= best or not can_follow(collision, local, at):
-				continue
-			if not graph.get_id_path(id, finish).is_empty():
-				result = at
-				best = distance
-	return result
+			var id := y * width + x
+			graph.add_point(id, cells.get_point_position(cell))
+			for offset: Vector2i in [Vector2i.LEFT, Vector2i.UP, Vector2i(-1, -1), Vector2i(1, -1)]:
+				var peer := cell + offset
+				if not cells.is_in_boundsv(peer) or cells.is_point_solid(peer):
+					continue
+				if offset.x != 0 and offset.y != 0 and (
+						cells.is_point_solid(Vector2i(cell.x, peer.y)) or cells.is_point_solid(Vector2i(peer.x, cell.y))):
+					continue
+				graph.connect_points(id, peer.y * width + peer.x)
+	walking_graphs[cells] = graph
+	return graph
+
 
 func can_follow(collision, from: Vector2, to: Vector2) -> bool:
 	var motion := to - from

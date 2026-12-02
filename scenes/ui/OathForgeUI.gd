@@ -6,12 +6,18 @@ const Atlas = preload("res://scripts/campaign/AtlasUI.gd")
 const FONT = preload("res://typeface.tres")
 const HEADING = preload("res://heading.tres")
 const DISPLAY = preload("res://display.tres")
+const Inscription := preload("res://scenes/ui/InscribedWord.gd")
+const CAMP_FOCUS := preload("res://assets/ui/forge/camp_focus.gdshader")
 const SILVER := Color("#c9d0c8")
 const AMBER := Color("#e1ac68")
 const SUN := Color("#ffcc76")
 const PAPER := Color("#f3e7d2")
 const SOFT := Color("#b5b9ac")
 const REROLL_COST := 30
+const CHISEL := preload("res://audio/forge_chisel.wav")
+const PRESSURE := preload("res://audio/forge_pressure.wav")
+const RUPTURE := preload("res://audio/forge_rupture.wav")
+
 const STANDING_STONES := [
 	Rect2(521, 220, 238, 322),
 	Rect2(227, 272, 224, 267),
@@ -32,15 +38,28 @@ var instructions: Label
 var slabs: Array[Control] = []
 var stone_buttons: Array[Button] = []
 var runes: Array[Button] = []
+var ceremony: Control
+var ceremony_time := 0.0
+var ceremony_id := ""
+var ceremony_tween: Tween
 var forge_sound: AudioStreamPlayer
+var camp_focus := ShaderMaterial.new()
 
 func _ready() -> void:
+	var backdrop := ColorRect.new()
+	camp_focus.shader = CAMP_FOCUS
+	camp_focus.set_shader_parameter("focus_shift", 0.0)
+	backdrop.material = camp_focus
+	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backdrop)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	create_tween().tween_method(set_camp_focus, 0.0, 1.0, 0.28)
 	frame = Control.new()
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.size = Vector2(1280,800)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.draw.connect(paint_background)
 	add_child(frame)
-	resized.connect(frame.queue_redraw)
+	resized.connect(fit_page)
+	fit_page()
 	put_text(frame, "改字铸誓", Rect2(310, 82, 660, 88), 64, PAPER, true, true, true)
 	instructions = put_text(frame, "选择石碑，重刻发光的字母 · Tab 切换 · Enter 确认",
 		Rect2(293, 177, 694, 25), 17, SOFT, true)
@@ -53,6 +72,14 @@ func _ready() -> void:
 	forge_sound = AudioStreamPlayer.new()
 	add_child(forge_sound)
 
+func fit_page() -> void:
+	var factor := minf(size.x/frame.size.x, size.y/frame.size.y)
+	frame.scale = Vector2.ONE*factor
+	frame.position = (size-frame.size*factor)*.5
+
+func set_camp_focus(amount: float) -> void:
+	camp_focus.set_shader_parameter("focus_shift", amount)
+
 var campaign: Node
 var draft_key := ""
 
@@ -63,11 +90,22 @@ func configure(state, force_id: String = "", can_reroll: bool = false, expeditio
 	forced = force_id if OathDatabase.OATHS.has(force_id) and force_id not in run.oaths else ""
 	reroll_available = can_reroll
 	forging = false
-	if campaign and campaign.forge_refresh.has(tag):
+	if campaign and not forced.is_empty():
+		offers.assign([forced])
+		reroll_available = false
+	elif campaign and campaign.forge_refresh.has(tag):
 		offers.assign(campaign.forge_refresh[tag])
 		reroll_available = false
 	else:
 		offers = campaign.legacy.offers(run.oaths,forced,tag) if campaign else OathDatabase.draw_oaths(run.oaths, forced)
+	if not offers.is_empty() and (forced == "SWORE" or offers.size() == 1):
+		selected = offers.find(forced) if not forced.is_empty() else 0
+		if selected >= 0:
+			forging = true
+			begin_inscription(offers[selected])
+			return
+	if BattleAudio.polished_feedback():
+		instructions.text = "选一块石碑，改写铜色字母"
 	show_offers()
 
 func show_offers() -> void:
@@ -83,7 +121,12 @@ func show_offers() -> void:
 		make_button(tool_layer, "继续守望", Rect2(546, 630, 188, 51), func(): chosen.emit("")).grab_focus()
 		return
 	for index in offers.size():
-		build_stone(index, STANDING_STONES[index])
+		var bounds: Rect2 = STANDING_STONES[index]
+		if BattleAudio.polished_feedback():
+			var column := (index+1)%3 if offers.size() == 3 else index
+			var x := 640.0 + (column - (offers.size()-1)*.5)*368.0
+			bounds = Rect2(x-171., 263., 342., 244.)
+		build_stone(index, bounds)
 	update_tools()
 
 func build_stone(index: int, bounds: Rect2) -> void:
@@ -114,9 +157,22 @@ func build_stone(index: int, bounds: Rect2) -> void:
 		opener.add_theme_stylebox_override(phase, StyleBoxEmpty.new())
 	stone.add_child(opener)
 	stone_buttons.append(opener)
-	stone.draw.connect(paint_stone.bind(stone, index, tint, opener))
+	if BattleAudio.polished_feedback():
+		var preview := Inscription.new()
+		stone.add_child(preview)
+		preview.position = Vector2(0,40)
+		preview.size = Vector2(stone.size.x,150)
+		preview.set_word(str(oath.base), false)
+		preview.mark_choice(int(oath.letter))
+		stone.draw.connect(func():
+			if index == selected or opener.has_focus() or opener.is_hovered():
+				stone.draw_line(Vector2(111,235),Vector2(stone.size.x-111,235),tint,1.5,true))
+		put_text(stone, rarity_name(oath.rarity), Rect2(0,8,stone.size.x,26),15,tint,true)
+		put_text(stone, oath.title,Rect2(0,190,stone.size.x,38),22,PAPER,true,true)
+		return
 
-	put_text(stone, rarity_name(oath["rarity"]), Rect2(6, stone.size.y * 0.35, stone.size.x - 28.0, 26),
+	stone.draw.connect(paint_stone.bind(stone, index, tint, opener))
+	put_text(stone, rarity_name(oath["rarity"]), Rect2(6, stone.size.y*.35, stone.size.x-12, 26),
 		14, tint, true)
 	var base: String = oath["base"]
 	var left := (stone.size.x - base.length() * 37.0) * 0.5 - 7.0
@@ -205,6 +261,10 @@ func reroll_oaths() -> void:
 	show_offers()
 
 func _input(event: InputEvent) -> void:
+	if visible and not ceremony_id.is_empty() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ENTER:
+		get_viewport().set_input_as_handled()
+		finish_inscription()
+		return
 	if not visible or forging or selected < 0:
 		return
 	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and not event.meta_pressed:
@@ -224,17 +284,22 @@ func apply_letter(letter: String) -> void:
 	if result != id:
 		message.text = "碑上的字未成誓。请刻入 %s。" % id[index]
 		message.modulate = Color("#ffbb90")
+		if not Engine.get_meta("vigil_original_feedback", false):
+			play_forge_note(CHISEL, -20.0)
 		return
 	forging = true
 	for stone_button in stone_buttons:
 		stone_button.focus_mode = Control.FOCUS_NONE
 	clear_layer(tool_layer)
-	put_text(tool_layer, "誓言已成  /  %s" % result, Rect2(265, 623, 750, 57), 34,
-		rarity_color(oath["rarity"]), true, true, true)
 	for i in slabs.size():
 		if i != selected:
 			create_tween().tween_property(slabs[i], "modulate", Color(0.51, 0.57, 0.56), 0.25)
+	if BattleAudio.polished_feedback():
+		begin_inscription(id)
+		return
 	var rune := runes[selected]
+	put_text(tool_layer, "誓言已成  /  %s" % result, Rect2(265, 623, 750, 57), 34,
+		rarity_color(oath["rarity"]), true, true, true)
 	rune.text = letter
 	rune.add_theme_color_override("font_disabled_color", rarity_color(oath["rarity"]).lightened(0.26))
 	rune.disabled = true
@@ -248,6 +313,105 @@ func apply_letter(letter: String) -> void:
 		forge_sound.volume_db = -10.0 + RunState.sfx_gain_db()
 		forge_sound.play()
 	await get_tree().create_timer(0.90).timeout
+	chosen.emit(id)
+
+func play_forge_note(stream: AudioStream, db: float) -> void:
+	if RunState.sfx_volume <= .001:
+		return
+	forge_sound.stop()
+	forge_sound.stream = stream
+	forge_sound.volume_db = db + RunState.sfx_gain_db()
+	forge_sound.play()
+
+func _exit_tree() -> void:
+	if is_instance_valid(forge_sound):
+		forge_sound.stop()
+		forge_sound.stream = null
+
+func begin_inscription(id: String) -> void:
+	frame.hide()
+	var oath := OathDatabase.get_oath(id)
+	var letter_index := int(oath.letter)
+	ceremony = Control.new()
+	ceremony.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(ceremony)
+	var inscription := Inscription.new()
+	ceremony.add_child(inscription)
+	inscription.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	inscription.set_word(str(oath.base),true,letter_index,id[letter_index])
+	var caption := Label.new()
+	caption.name = "InscriptionCaption"
+	ceremony.add_child(caption)
+	caption.anchor_left = .12
+	caption.anchor_right = .88
+	caption.anchor_top = .70
+	caption.anchor_bottom = .91
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	caption.add_theme_font_override("font", HEADING)
+	caption.add_theme_font_size_override("font_size", 23)
+	caption.add_theme_color_override("font_color", PAPER)
+	caption.add_theme_color_override("font_outline_color", Color("#100f0c"))
+	caption.add_theme_constant_override("outline_size", 4)
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var skip := caption.duplicate() as Label
+	skip.name = "SkipInscription"
+	skip.text = "Enter 跳过"
+	skip.anchor_left = .75
+	skip.anchor_right = .97
+	skip.anchor_top = .92
+	skip.anchor_bottom = .98
+	skip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	skip.add_theme_font_size_override("font_size", 14)
+	skip.add_theme_color_override("font_color", SOFT)
+	ceremony.add_child(skip)
+	var first := id == "SWORE"
+	caption.text = "守夜人接下烽火，会用灯火改写碑上的一个字母，立下自己的誓言。" if first else "你举起提灯，照亮了碑上的旧铭文。"
+	if not first and is_instance_valid(campaign):
+		if draft_key.begins_with("discovery/"):
+			var place := int(draft_key.get_slice("/",2))
+			caption.text = "在%s，你用灯火照出了旧誓。" % str(campaign.discoveries.PLACES[place][0])
+		elif campaign.hard_mode:
+			caption.text = "你在%s完成了挑战，碑上显出一道旧誓。" % str(campaign.current.manifest.title)
+		elif id == "BOND":
+			caption.text = "巨骨旁的营火守住了。你举起灯，颌骨下的碑上刻着一个“骨”字。"
+		else:
+			caption.text = "%s的火守住了。碑上的旧字在灯下渐渐清晰。" % str(campaign.current.manifest.title)
+	inscription.hide()
+	ceremony_time = 0.
+	ceremony_id = id
+	ceremony_tween = create_tween()
+	var reveal := ceremony_tween
+	reveal.tween_interval(3.4 if first else 2.2)
+	reveal.tween_callback(func():
+		caption.text = OathDatabase.meaning(oath.base)
+		inscription.show()
+		play_forge_note(PRESSURE, -2.))
+	reveal.tween_method(func(t: float):
+		if ceremony_time < Inscription.IMPACT and t >= Inscription.IMPACT:
+			play_forge_note(RUPTURE,-1.)
+			caption.text = OathDatabase.meaning(id)
+		ceremony_time = t
+		inscription.set_time(t)
+		inscription.modulate.a = smoothstep(0.0, 0.16, t), 0., Inscription.FINISH, Inscription.FINISH)
+	if first:
+		reveal.tween_callback(func(): caption.text = "我以此剑，守住下一盏火。")
+		reveal.tween_interval(1.8)
+	reveal.tween_method(func(t: float):
+		inscription.modulate.a = 1.0 - t
+		caption.modulate.a = 1.0 - t
+		set_camp_focus(1.0 - t), 0., 1., .36)
+	reveal.tween_callback(finish_inscription)
+
+func finish_inscription() -> void:
+	if ceremony_id.is_empty():
+		return
+	var id := ceremony_id
+	ceremony_id = ""
+	if ceremony_tween:
+		ceremony_tween.kill()
+	forge_sound.stop()
 	chosen.emit(id)
 
 func cast_sparks(point: Vector2, tint: Color) -> void:
@@ -287,87 +451,6 @@ func cast_chime() -> AudioStreamWAV:
 	audio.format = AudioStreamWAV.FORMAT_16_BITS
 	audio.data = samples
 	return audio
-
-func paint_background() -> void:
-	frame.draw_rect(Rect2(Vector2.ZERO, frame.size), Color("#0b171d"))
-	for index in range(28, 0, -1):
-		var radius := 28.0 * index
-		frame.draw_set_transform(Vector2(637, 473), 0.0, Vector2(1.0, 0.71))
-		frame.draw_circle(Vector2.ZERO, radius, Color(0.30, 0.39, 0.34, 0.029), true, -1, true)
-	frame.draw_set_transform(Vector2.ZERO)
-	var vault := PackedVector2Array([Vector2(0, 630), Vector2(175, 489)])
-	for i in 35:
-		var turn := PI + PI * i / 34.0
-		var unit := Vector2.from_angle(turn)
-		var ripple := 1.0 + sin(i * 2.6) * 0.013
-		vault.append(Vector2(640, 457) + unit * Vector2(482, 428) * ripple)
-	vault.append_array(PackedVector2Array([Vector2(1114, 482), Vector2(1280, 631)]))
-	for index in range(4):
-		var ribs := vault.duplicate()
-		for i in ribs.size():
-			var scale := 1.0 + index * 0.047
-			ribs[i] = Vector2(640, 466) + (ribs[i] - Vector2(640, 466)) * scale
-		frame.draw_polyline(ribs, Color("#47747b66") if index == 0 else Color("#162b30"),
-			1.2 if index == 0 else 9.0, true)
-	frame.draw_colored_polygon(PackedVector2Array([Vector2(0, 8), Vector2(169, 0), Vector2(159, 157),
-		Vector2(143, 211), Vector2(110, 269), Vector2(107, 349), Vector2(69, 440),
-		Vector2(180, 515), Vector2(175, 590), Vector2(0, 654)]), Color("#0b151b"))
-	frame.draw_colored_polygon(PackedVector2Array([Vector2(1155, 0), Vector2(1280, 0), Vector2(1280, 667),
-		Vector2(1124, 592), Vector2(1141, 525), Vector2(1183, 485), Vector2(1145, 423),
-		Vector2(1148, 312), Vector2(1109, 253), Vector2(1145, 203)]), Color("#0b151b"))
-	frame.draw_polyline(PackedVector2Array([Vector2(153, 126), Vector2(150, 190), Vector2(124, 232),
-		Vector2(132, 263), Vector2(107, 292), Vector2(114, 346), Vector2(89, 384)]), Color("#22393d"), 2, true)
-	frame.draw_polyline(PackedVector2Array([Vector2(1131, 261), Vector2(1155, 306), Vector2(1151, 376),
-		Vector2(1183, 422), Vector2(1172, 452)]), Color("#253b40"), 2, true)
-
-	var floor_line := PackedVector2Array([Vector2(1, 618), Vector2(160, 551), Vector2(372, 486),
-		Vector2(503, 471), Vector2(777, 471), Vector2(924, 486), Vector2(1122, 553),
-		Vector2(1280, 618), Vector2(1280, 800), Vector2(0, 800)])
-	frame.draw_colored_polygon(floor_line, Color("#162324"))
-	for row in 7:
-		var y := 510.0 + row * row * 6.8
-		var length := 317.0 + row * 54.0
-		frame.draw_polyline(PackedVector2Array([Vector2(640 - length, y + 28), Vector2(391, y + 8),
-			Vector2(543, y + 5), Vector2(750, y + 7), Vector2(923, y + 13),
-			Vector2(640 + length, y + 28)]), Color("#2c3b36"), 1, true)
-	for i in 12:
-		var x := 45.0 + i * 108.0
-		var far := Vector2(640, 482).lerp(Vector2(x, 494), 0.33)
-		var vein := far.lerp(Vector2(x, 800), 0.49) + Vector2(sin(i * 2.26) * 12.0, cos(i) * 10.0)
-		frame.draw_polyline(PackedVector2Array([far, vein, vein.lerp(Vector2(x, 800), 0.75)]),
-			Color("#2c3b3686"), 1.1, true)
-	var rise := Vector2(640, 516)
-	var amber_center := Vector2(640, 500) if selected < 0 else slabs[selected].position + Vector2(110, slabs[selected].size.y)
-	for index in range(14, 0, -1):
-		frame.draw_set_transform(amber_center, 0.0, Vector2(1.0, 0.28))
-		frame.draw_circle(Vector2.ZERO, 15.0 * index, Color(0.75, 0.40, 0.18, 0.019), true, -1, true)
-	frame.draw_set_transform(rise, 0.0, Vector2(1.0, 0.217))
-	for radius in [348.0, 392.0, 422.0]:
-		frame.draw_arc(Vector2.ZERO, radius, -0.20, TAU - 0.36, 86, Color("#ae875270"), 3.0, true)
-	for i in 51:
-		var arm := Vector2.from_angle(i * TAU / 51.0)
-		var at := arm * 401.0
-		var tang := arm.orthogonal()
-		frame.draw_line(at - tang * 3.0, at + arm * (9.0 if i % 3 == 0 else 5.0), Color("#b58f5a8c"), 2.3, true)
-	frame.draw_set_transform(Vector2.ZERO)
-	for i in 64:
-		var x := 77.0 + fposmod(i * 173.67, 1123.0)
-		var y := 137.0 + fposmod(i * 43.73, 453.0)
-		var at := Vector2(x, y)
-		frame.draw_line(at, at + Vector2(1.0, -2.0), Color("#bda46d55"), 1.0, true)
-	for i in 47:
-		var at := Vector2(79.0 + fposmod(i * 257.33, 1123.0), 546.0 + fposmod(i * 85.27, 251.0))
-		var wake := Vector2(2.0 + i % 7, 1.0 + i % 2)
-		frame.draw_colored_polygon(PackedVector2Array([at - wake, at + Vector2(-2, -3), at + wake,
-			at + Vector2(3, 3)]), Color("#66716040"))
-	var seal := Vector2(640, 65)
-	frame.draw_arc(seal, 12.0, 0, TAU, 32, Color("#b78951"), 1.0, true)
-	frame.draw_colored_polygon(PackedVector2Array([seal + Vector2(0, -7), seal + Vector2(4, 1),
-		seal + Vector2(0, 7), seal + Vector2(-4, 1)]), Color("#d7a667"))
-	for sign in [-1.0, 1.0]:
-		var point := Vector2(640 + sign * 173.0, 131)
-		frame.draw_colored_polygon(PackedVector2Array([point + Vector2(-6, 0), point + Vector2(0, -5),
-			point + Vector2(6, 0), point + Vector2(0, 5)]), Color("#a9875c"))
 
 func paint_stone(stone: Control, index: int, tint: Color, opener: Button) -> void:
 	var active := index == selected

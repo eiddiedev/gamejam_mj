@@ -189,14 +189,22 @@ func separation_room(first: Enemy, second: Enemy, motion: Vector2) -> float:
 
 
 func footing(foe: Enemy) -> float:
-	if foe.hit_hold > 0.0:
+	if foe.hit_hold > 0.0 or foe.frozen_left > 0.:
 		return 0.0
 	var firmness := 0.57 if foe.kind in [Enemy.COLOSSUS, Enemy.HERALD] else 1.0
 	return firmness * (0.38 if foe.tell > 0.0 or foe.attack_pose > 0.0 else 1.0)
 
 
 func step_enemy(foe: Enemy, delta: float) -> void:
-	var motion_delta := delta - minf(delta, foe.hit_hold)
+	var motion_delta := maxf(0.0, delta - maxf(foe.hit_hold,foe.frozen_left))
+	foe.lamp_frost_left = maxf(0.,foe.lamp_frost_left-delta)
+	foe.thaw_left = maxf(0.,foe.thaw_left-delta)
+	if foe.frozen_left > 0.:
+		foe.frozen_left = maxf(0.,foe.frozen_left-delta)
+		if foe.frozen_left <= 0.: foe.thaw_left = .28
+	foe.frost_immunity = maxf(0.,foe.frost_immunity-delta)
+	if foe.frost_exposure > 0. and battle.night_age-foe.frost_lit_at > .055:
+		foe.frost_exposure = 0.
 	foe.hit_hold = maxf(0.0, foe.hit_hold - delta)
 	foe.age += motion_delta
 	foe.cooldown = maxf(0.0, foe.cooldown - motion_delta)
@@ -210,7 +218,8 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	foe.attack_pose = maxf(0.0, foe.attack_pose - motion_delta)
 	foe.acting = false
 	var strength: float = battle.light_manager.strength_at(foe.position)
-	var now_lit := strength > 0.0
+	var now_lit := strength > 0.0 or foe.revealed_left > 0.
+	foe.revealed_left = maxf(0.,foe.revealed_left-delta)
 	var mark: Dictionary = oath_book.on_enemy_lit(combat.owned_oaths(), foe.lit, now_lit)
 	foe.lit = now_lit
 	if not mark.is_empty():
@@ -261,11 +270,11 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	if foe.kind == Enemy.MOTH:
 		move_moth(foe, speed, motion_delta)
 		return
-	if foe.kind == Enemy.HEXER and cast_haze(foe, delta):
+	if foe.kind == Enemy.HEXER and cast_haze(foe, motion_delta):
 		return
-	if foe.kind == Enemy.BELL and toll(foe,delta): return
+	if foe.kind == Enemy.BELL and toll(foe,motion_delta): return
 	if foe.kind == Enemy.HERALD:
-		herald_cycle(foe, delta)
+		herald_cycle(foe, motion_delta)
 	step_walker(foe, speed, motion_delta)
 
 
@@ -411,10 +420,7 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		Enemy.TARGET_PLAYER:
 			var origin: Vector2 = battle.player
 			var reach := 61.0 if heavy else 44.0
-			var toward := foe.position.direction_to(origin)
-			var close := foe.position.distance_squared_to(origin) <= reach * reach
-			var visible: bool = combat.move_in_world(foe.position, origin - foe.position, 1.5).distance_squared_to(origin) <= 10.0 ** 2
-			if close and visible and foe.facing.dot(toward) > 0.13:
+			if attack_reaches(foe, origin, reach):
 				var damage := 11.0 if foe.kind <= Enemy.SHADE else 19.0
 				if combat.hurt_player(damage * (1.0 + 0.08 * float(battle.run.cycle - 1)), foe.position):
 					combat.enemy_contact.emit(origin, foe.facing, heavy)
@@ -430,6 +436,13 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 				combat.enemy_contact.emit(slot.position, foe.facing, heavy)
 	foe.attack_target = Enemy.TARGET_NONE
 	return true
+
+
+func attack_reaches(foe: Enemy, target: Vector2, reach: float) -> bool:
+	var offset := target - foe.position
+	if offset.length_squared() > reach * reach or foe.facing.dot(offset.normalized()) <= 0.13:
+		return false
+	return combat.move_in_world(foe.position, offset, 1.5).distance_squared_to(target) <= 10.0 ** 2
 
 
 func move_moth(foe: Enemy, speed: float, delta: float) -> void:
@@ -595,6 +608,7 @@ func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := fa
 
 func enemy_defeated(foe: Enemy) -> void:
 	foe.removed = true
+	combat.enemy_felled.emit(foe)
 	kills += 1
 	var reward_xp: int = get_def(foe.kind).xp
 	xp += reward_xp
@@ -603,7 +617,10 @@ func enemy_defeated(foe: Enemy) -> void:
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
 		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
 	battle.run.embers += foe.reward.x * rule.loot_scale
-	battle.run.bone += foe.reward.y * rule.loot_scale
+	if battle.has_method("drop_bones"):
+		battle.drop_bones(foe.position, foe.reward.y * rule.loot_scale)
+	else:
+		battle.run.bone += foe.reward.y * rule.loot_scale
 	if rule.fire_heal > 0.0:
 		battle.heal_fire(rule.fire_heal)
 	if battle.run.relics.has("嗜血断刃"):

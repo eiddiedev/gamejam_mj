@@ -8,6 +8,7 @@ const ACTIONS := preload("res://scripts/valley/watcher/watcher_actions.tres")
 const OUTPUT := "res://scripts/valley/watcher/directional_strides.res"
 const SAMPLES := 96
 const DIRECTIONS := {
+	"Forward": Vector2(0, 1),
 	"Left": Vector2(1, 0), "Right": Vector2(-1, 0), "Back": Vector2(0, -1),
 	"ForwardLeft": Vector2(1, 1), "ForwardRight": Vector2(-1, 1),
 	"BackLeft": Vector2(1, -1), "BackRight": Vector2(-1, -1),

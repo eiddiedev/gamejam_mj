@@ -3,6 +3,8 @@ shader_type canvas_item;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform vec2 map_center = vec2(.5);
 uniform vec2 map_span = vec2(1.);
+uniform bool has_regions = false;
+uniform sampler2D access_mask : filter_linear, repeat_disable;
 uniform bool circular = false;
 uniform bool map_ready = false;
 uniform vec4 outside_ink : source_color = vec4(.105,.159,.145,1.);
@@ -49,6 +51,10 @@ void fragment() {
 		paper = mix(paper,vec3(.08,.12,.115),line * .52);
 		float fibers = grain(floor(at * vec2(textureSize(atlas,0)) * 1.6)) - .5;
 		paper += fibers * .034;
+		if (has_regions) {
+			float light = smoothstep(0.,1.,texture(access_mask,at).r);
+			paper = mix(vec3(value(paper)*.79+.035),paper,light);
+		}
 		paper = mix(outside_ink.rgb,paper,smoothstep(0.,.004,map_edge));
 	}
 	float opacity = 1.;

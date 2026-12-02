@@ -26,6 +26,11 @@ func run_checks() -> void:
 	await check_valley_battery()
 	await check_transformed_terrain()
 	await check_occupied_bridges()
+	# A fixed presentation rate can finish the bridge trial before the mixer drains.
+	var settle := Time.get_ticks_msec() + 300
+	while Time.get_ticks_msec() < settle:
+		await process_frame
+		OS.delay_msec(8)
 	print("Night Watcher mesh collision: %d checks, %d failed" % [checks, failures])
 	quit(int(failures > 0))
 

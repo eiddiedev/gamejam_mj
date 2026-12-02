@@ -20,11 +20,13 @@ func load_world() -> void:
 func reload_world() -> void:
 	world.free()
 	await load_world()
-func camp(id: String,number:=1) -> void:
+func camp(id: String) -> void:
 	c.chapter=c.Sites.index_of(id)
-	c.night_number=number
 	c.select_site(c.chapter)
 	c.current.night=false
+	c.current.ended=false
+	c.retreat_left=0.
+	c.dawn_left=0.
 	c.current.combat.clear_enemies()
 	stand(c.current.manifest.fire)
 func stand(pixel: Vector2) -> void:
@@ -40,84 +42,248 @@ func run() -> void:
 	profile = OS.get_cache_dir()+"/vigil-test-%d.save"%Time.get_ticks_usec()
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
 	await load_world()
-	seed_offering("blade")
-	var seed1: int = c.legacy.seed_value
+	c.current.combat.towers[0].install("barricade",1,160.)
+	c.current.combat.towers[1].install("ballista",1,140.)
 	stand(c.current.manifest.fire)
-	c.run.bone=80
-	c.run.embers=70
-	c.legacy.xp=10
-	c.begin_night()
+	c.run.bone = 80
+	c.run.embers = 70
+	c.legacy.xp = c.legacy.threshold()-2
+	c.pending_cauldron_regen = true
+	c.world.giant_relics.consume_poi(0,false)
+	c.world.living_world.actions[0].done = true
+	var seed_before: int = c.legacy.seed_value
+	check(c.save_at_campfire(), "Daytime manual save at the fire")
+	check(c.begin_night(), "Start a prepared first watch")
 	var receipt = kill_first()
-	c.step(.01)
-	check(c.training!=null,"Threshold opens permanent training")
-	if c.training: c.training.choose("blade")
-	check(c.current.skill("blade")==1,"A confirmed lesson applies immediately")
-	var xp_after: int = c.legacy.xp
+	c.step(.13)
+	check(c.training != null, "Crossing the XP threshold opens an expedition lesson")
+	if c.training:
+		while c.training.presenting: await process_frame
+		var pick: String = c.legacy.lesson_offers()[0]
+		c.training.choose(pick)
+		await create_timer(.28).timeout
+	check(c.legacy.learned == 1, "Confirmed lesson applies before dawn")
 	await reload_world()
-	check(not c.current.night and c.current.skill("blade")==1 and c.run.embers==70,"Restart restores pre-night supplies and purchased mastery")
-	c.begin_night()
-	check(kill_first()==receipt and c.legacy.xp==xp_after,"Replaying a scheduled kill may award permanent experience only once")
-	c.current.fire_hp=71.
+	check(not c.current.night and c.legacy.learned == 0 and c.run.embers == 70 and c.pending_cauldron_regen, "Quit during a watch restores the fire, supplies, growth and unspent buff")
+	check(c.world.giant_relics.pois[0].collected and c.world.living_world.actions[0].done, "Exploration rewards survive a reload")
+	check(c.begin_night() and kill_first()==receipt and c.legacy.pending==1, "Retry can earn the rolled-back enemy experience")
+	c.current.fire_hp = 71.
 	c.current.combat.player_sys.hurt_player(1000.,Vector2.RIGHT*100.)
-	check(c.current.fire_hp==46. and c.current.combat.player_hp==50. and c.current.rescued,"First fall spends 25 fire and rescues at half health")
+	check(c.current.fire_hp==46. and c.current.combat.player_hp==50. and c.current.rescued, "First fall spends 25 fire and rescues at half health")
 	c.current.combat.player_sys.safety_grace=0.
 	c.current.combat.player_sys.hurt_player(1000.,Vector2.RIGHT*100.)
-	check(c.failed,"Second fall ends expedition")
+	check(c.failed,"Second fall loses this watch")
 	c.retry()
-	check(c.current.manifest.id=="fallen_king" and c.legacy.seed_value!=seed1 and c.run.bone==7 and c.current.skill("blade")==1,"Fresh expedition with permanent blade")
-	camp("ossuary_hunt",2)
-	c.preparation=73.
-	stand(c.Sites.CAMPS[c.Sites.index_of("wreck")].fire)
-	c.interact()
-	await reload_world()
-	check(c.current.manifest.id=="wreck" and c.night_number==1,"Optional camp restores as active")
-	c.begin_night(true)
+	check(not c.failed and c.legacy.pending==0 and c.legacy.seed_value == seed_before and c.run.bone == 80 and c.current.combat.towers[1].level == 1, "Failed watch rolls back to the same prepared camp")
+	c.legacy.levels = {"blade":2}
+	c.legacy.xp = 13
+	c.legacy.pending = 1
+	c.legacy.last_family = "blade"
+	c.works[0].caches[0].available = false
+	c.run.bone = 31
+	check(c.save_at_campfire(), "Manual save captures changed expedition")
+	c.legacy.levels.blade = 3
+	c.run.bone = 0
+	c.works[0].caches[0].available = true
+	check(c.load_manual_save() and c.current.skill("blade")==2 and not c.works[0].caches[0].available and c.run.bone == 31 and c.legacy.pending == 1 and c.legacy.last_family=="blade", "Manual load exactly restores training and harvested supplies")
+	c.legacy.pending = 0
+	check(c.begin_night(), "Restart watch after a manual load")
 	c.current.finish_guard(true)
-	c.step(c.DAWN_SECONDS)
 	await reload_world()
-	check(c.next_camp and c.current.manifest.id=="ossuary_hunt" and c.night_number==2,"Optional reward resumes march to original main night")
-	stand(c.current.manifest.fire)
-	c.step(.01)
-	check(absf(c.preparation-73.)<.1,"Side trip restores main-camp preparation budget")
-	camp("sandstone",2)
-	c.legacy.seed_value=101
-	c.begin_night()
-	var schedule: Array = c.current.spawner.schedule.duplicate(true)
-	check(schedule.any(func(row):return row[1]==6),"Sandstone's second watch includes the bellbearer")
-	await reload_world()
-	c.begin_night(true)
-	check(c.current.spawner.schedule==schedule,"Save restores the same enemy schedule")
-	c.current.finish_guard(true)
-	c.step(c.DAWN_SECONDS)
-	await process_frame
+	check(c.retreat_left > 0. and not c.forge, "Enemy retreat is a distinct recoverable phase")
+	c.step(c.RETREAT_SECONDS)
+	check(c.forge != null and c.forge.forging and c.forge.forced == "SWORE", "First victory automatically engraves SWORE")
 	var supplies: int = c.run.embers
-	var offers: Array=c.forge.offers.duplicate()
 	await reload_world()
-	check(c.forge!=null and c.forge.offers==offers and c.run.embers==supplies,"Unclaimed forge restores its offers without paying twice")
-	c._receive_oath(offers[0])
+	check(c.forge != null and c.forge.forging and "SWORE" not in c.run.oaths, "Interrupted automatic engraving resumes without duplication")
+	var skip := InputEventKey.new()
+	skip.keycode = KEY_ENTER
+	skip.physical_keycode = KEY_ENTER
+	skip.pressed = true
+	root.push_input(skip, true)
+	check(c.forge == null and c.dawn_left > 0., "Enter skips the restored automatic ceremony into sunrise")
 	await reload_world()
-	check(c.current.manifest.id=="watermill" and c.next_camp and offers[0] in c.run.oaths and c.run.embers==supplies,"Oath and onward march commit together")
-	camp("sandstone",2)
-	c.legacy.seed_value=202
-	c.begin_night(true)
-	check(schedule!=c.current.spawner.schedule,"New seed changes enemy composition or attack lanes")
+	check(c.dawn_left > 0. and c.run.embers == supplies and c.run.oaths.count("SWORE") == 1, "An earned oath resumes at dawn before supplies")
+	c.step(c.DAWN_SECONDS)
+	var granted: int = c.run.embers
+	check(granted > supplies and c.next_camp and c.active == 1 and not c.works[1].opened, "Supplies arrive at dawn and the next fire is dark until arrival")
+	var legacy_day: Dictionary = c.legacy.checkpoint.duplicate(true)
+	legacy_day.pacing_ver = 3
+	legacy_day.phase = "day"
+	legacy_day.active = "fallen_king"
+	legacy_day.chapter = "ossuary_hunt"
+	c.legacy.checkpoint = legacy_day
+	c.legacy.save()
+	await reload_world()
+	check(c.next_camp and c.active == 1 and c.chapter == 0 and c.run.embers == granted and c.run.oaths.count("SWORE") == 1, "Loading the previous version's settled first fire resumes the missed walk without repaying the watch")
+	for tick in 252:
+		c.step(1./60.)
+		world.walker._physics_process(1./60.)
+		if tick % 20 == 0: await physics_frame
+	var feet: Vector3 = c.legacy.checkpoint.feet
+	await reload_world()
+	check(c.next_camp and world.walker.position.distance_to(feet)<.05 and not c.works[1].opened and c.run.embers == granted and c.run.oaths.count("SWORE") == 1, "A mid-road reload resumes at the saved feet with the fire still dark and no double rewards")
+	stand(c.current.manifest.fire)
+	c.step(1./60.)
+	check(c.is_site_unlocked(1) and c.unlock_side_clue(8) and not c.next_camp, "Open the branch from the newly lit main camp")
+	var hunt = c.current
+	stand(hunt.manifest.cache[0][0])
+	check(c.collect(0), "Obtain the jaw cord before leaving")
+	stand(hunt.manifest.sites[0][1])
+	check(c.repair_installation(0), "Install jaw cord")
+	check(c.travel_to_site(8) and c.begin_night(), "Travel to the wreck and start its own watch")
+	c.current.finish_guard(true)
+	c.step(c.RETREAT_SECONDS)
+	await create_timer(12.).timeout
+	check(c.forge == null and c.dawn_left > 0. and "POWER" in c.run.oaths, "An uninterrupted side inscription pays automatically")
+	c.step(c.DAWN_SECONDS)
+	await reload_world()
+	check(c.active == 8 and c.run.blueprints.get("barricade",1)==2 and c.current.skill("blade")==2, "Branch settlement and expedition choices survive reload")
+	check(c.travel_to_site(1) and c.current.combat.towers[0].level == 1 and not c.works[1].caches[0].available, "Returning to the hunt preserves its preparation")
+	check(c.begin_night(), "The hunt can start from its own hearth")
+	var schedule: Array = c.current.spawner.schedule.duplicate(true)
+	await reload_world()
+	check(c.begin_night() and c.current.spawner.schedule == schedule, "Replaying the same saved watch restores the schedule")
+	c.current.finish_guard(true)
+	c.step(c.RETREAT_SECONDS)
+	c.forge.chosen.emit(c.forced_oath())
+	c.step(c.DAWN_SECONDS)
 	verify_builds()
 	verify_machines()
 	verify_north_wall_builds()
 	verify_bell()
 	verify_mastery()
 	await verify_boss()
-	for build in ["blade","ring","lamp"]:
-		await verify_opening(build)
-	await verify_supply_seed()
+	await verify_old_checkpoint()
+	await verify_exploration_slots()
 	print("Expedition checks finished with %d errors"%failures)
 	world.free()
 	DirAccess.remove_absolute(profile)
 	OS.unset_environment("NIGHTWATCH_PROFILE")
 	quit(1 if failures else 0)
+
+func verify_old_checkpoint() -> void:
+	camp("sandstone")
+	var old: Dictionary = c.Checkpoint.build_snapshot(c, "forge")
+	old.pacing_ver = 2
+	old.night = 2
+	old.resume = 2
+	old.prep = 43.
+	old.resume_prep = 28.
+	old.state.oaths = ["SWORE"]
+	for key in ["completed","cleared","expedition","watch_serial","hard"]: old.erase(key)
+	old.rewarded["%d/sandstone/2" % c.run.cycle] = true
+	c.legacy.checkpoint = old
+	c.legacy.save()
+	await reload_world()
+	check(c.active == 3 and c.is_site_unlocked(3) and c.cleared_sites.has("charcoal_kilns") and c.forge != null, "Legacy two-watch checkpoint restores its camp and earlier clear history")
+	var embers: int = c.run.embers
+	c.forge.chosen.emit(c.forced_oath())
+	c.step(c.DAWN_SECONDS)
+	check(c.run.embers == embers and c.next_camp and c.active == 4, "Legacy paid receipt survives migration without blocking progress")
+	await reload_world()
+	check(c.cleared_sites.sandstone == 1 and c.run.embers == embers and c.legacy.checkpoint.pacing_ver == 4, "Migration remains stable after writing the upgraded save")
+
+	var half: Dictionary = old.duplicate(true)
+	half.phase = "dawn"
+	half.night = 1
+	half.rewarded.clear()
+	c.legacy.checkpoint = half
+	c.legacy.save()
+	await reload_world()
+	var half_paid: int = c.run.embers
+	check(c.active == 3 and not c.is_site_unlocked(4) and c.dawn_left == 0. and half_paid > embers, "An unsettled intermediate old dawn pays the completed watch and retains the unfinished camp")
+	await reload_world()
+	check(c.run.embers == half_paid, "Intermediate old dawn cannot pay twice")
+	half.phase = "finished"
+	half.active = "obsidian_wall"
+	half.chapter = "obsidian_wall"
+	c.legacy.checkpoint = half
+	c.legacy.save()
+	await reload_world()
+	check(c.cycle_complete() and not c.finished and c.travel_to_site(0), "Completed old campaigns return to playable daylight")
+
+	half.phase = "day"
+	half.chapter = "sandstone"
+	half.active = "wreck"
+	half.spent = ["wreck"]
+	half.resume = 2
+	c.legacy.checkpoint = half
+	c.legacy.save()
+	await reload_world()
+	check(c.active == 8 and c.chapter == 3 and c.travel_to_site(3) and c.current.manifest.nights == 1, "An old in-progress side visit returns to its correct main fire")
+
+func verify_exploration_slots() -> void:
+	# The old west branch was saved before receiving its unique blueprint. The
+	# manual slot must stay intact as the newer automatic slot settles a watch.
+	check(c.travel_to_site(8), "Travel back to the discovered wreck")
+	c.run.bone = 36
+	c.run.embers = 81
+	check(c.save_at_campfire(), "Save immediately before the optional watch")
+	var start_embers: int = c.run.embers
+	for replay in 2:
+		check(c.begin_night(), "Play the branch from the manual slot")
+		c.current.finish_guard(true)
+		c.step(c.RETREAT_SECONDS)
+		if c.forge: c.forge.finish_inscription()
+		c.step(c.DAWN_SECONDS)
+		var earned: int = c.run.embers - start_embers
+		check(earned > 0 and c.run.blueprints.barricade == 2, "Wreck settlement grants its materials and exactly the second blueprint tier")
+		if replay == 0:
+			await reload_world()
+			check(c.run.embers == start_embers + earned and c.load_manual_save() and c.run.embers == start_embers, "Switching between the newer auto save and manual save does not duplicate supplies")
+		else:
+			check(c.legacy.manual_save.state.embers == start_embers and c.legacy.checkpoint.state.embers == start_embers + earned, "Auto settlement leaves the original manual save alone")
+
+	# A buried grave charges oil at discovery, then engraves. Quitting or reading
+	# a different slot must neither double-charge the oil nor duplicate its oath.
+	c.chapter = 7
+	c.cleared_sites[c.Sites.CAMPS[6].id] = 1
+	check(c.unlock_side_clue(10) and c.travel_to_site(10), "Find the snow stele from a campfire")
+	c.current.oil = 85.
+	var initial_embers: int = c.run.embers
+	check(c.save_at_campfire(), "Save before paying for the old grave")
+	for replay in 2:
+		stand(c.discoveries.PLACES[6][1])
+		check(c.discoveries.nearest() == 6, "The lit stele exposes the grave")
+		c.discoveries.forge_here(6)
+		check(c.current.oil == 45., "The grave charges exactly 40 lamp oil")
+		await reload_world()
+		check(c.current.oil == 45. and is_instance_valid(c.discoveries.overlay) and c.discoveries.overlay.forced == "STOP", "The restored discovery resumes its paid engraving")
+		c.discoveries.overlay.finish_inscription()
+		await reload_world()
+		check(c.run.oaths.count("STOP") == 1 and c.discoveries.spent.has(6) and c.current.oil == 45. and c.run.embers == initial_embers, "The settled discovery retains exactly one oath without a second oil charge")
+		if replay == 0:
+			check(c.load_manual_save() and c.current.oil == 85. and "STOP" not in c.run.oaths and not c.discoveries.spent.has(6) and c.legacy.oath_archive.has("STOP"), "Earlier manual slot rewinds the event's choices and keeps the historical inscription")
+
+	check(c.travel_to_site(3), "The main route is reachable after a snow branch")
+	c.run.embers = 100
+	var prior_tier: int = c.run.blueprints.get("ballista",1)
+	check(c.save_at_campfire(), "Save before buying a blueprint")
+	for replay in 2:
+		stand(c.discoveries.PLACES[4][1])
+		c.discoveries.upgrade(4,"ballista")
+		check(c.run.blueprints.ballista == prior_tier + 1 and c.run.embers == 70 and c.discoveries.spent.has(4), "The smith sells a single upgrade at the agreed cost")
+		if replay == 0:
+			check(c.load_manual_save() and c.run.embers == 100 and c.run.blueprints.get("ballista",1) == prior_tier and c.legacy.blueprint_archive.ballista == prior_tier + 1, "The earlier manual slot restores the previous purchase state and keeps the archived plan")
+	check(c.travel_to_site(3,true), "Select the hard watch for the same camp")
+	check(c.save_at_campfire(), "Manual slot captures the selected challenge")
+	var hard_clears: int = c.legacy.challenges.sandstone.get("clears",0)
+	for replay in 2:
+		check(c.begin_night(), "Start the stored challenge")
+		c.current.finish_guard(true)
+		c.step(c.RETREAT_SECONDS)
+		if c.forge: c.forge.finish_inscription()
+		c.step(c.DAWN_SECONDS)
+		check(c.legacy.challenges.sandstone.clears == hard_clears + 1, "Rewinding one high watch does not increment the historical count twice")
+		if replay == 0:
+			check(c.load_manual_save() and c.hard_mode and c.run.embers == 70, "High difficulty, its resources and the purchased blueprint restore together")
+	c.restart_run()
+	check(c.run.blueprints.ballista == prior_tier + 1 and c.run.blueprints.barricade == 2 and c.run.embers == 9 and c.run.oaths.is_empty(), "New expedition inherits the earned plans without transferring rewards or active effects")
+
 func verify_builds() -> void:
 	camp("fallen_king")
-	c.begin_night(true)
+	c.begin_night()
 	var f=c.current
 	var origin: Vector2=f.player
 	c.legacy.levels = {"blade":3}
@@ -169,7 +335,9 @@ func verify_machines() -> void:
 		check(c.collect(0),"Recovered local machinery part")
 		stand(f.manifest.sites[0][1])
 		check(c.repair_installation(0),"Local part repairs the machine")
-		c.begin_night(true)
+		stand(f.manifest.fire)
+		c.begin_night()
+		stand(f.manifest.sites[0][1])
 		var channels := 2 if id=="charcoal_kilns" else 1
 		for lane in channels:
 			f.aim=f.player.direction_to(f.paths[lane][0])
@@ -186,24 +354,26 @@ func verify_machines() -> void:
 			else: check(mob.position.distance_to(old)>1. and moth.position==old,"Grain chain drags ground enemies only")
 func verify_boss() -> void:
 	for slain in [false,true]:
-		camp("obsidian_wall",2)
+		camp("obsidian_wall")
 		c.rewarded.erase(c.night_key())
-		c.begin_night(true)
+		c.begin_night()
 		var boss=c.current.combat.spawn(5,0)
 		if slain: c.current.combat.damage_enemy(boss,10000.)
 		c.current.finish_guard(true)
+		c.step(c.RETREAT_SECONDS)
+		if c.forge: c._receive_oath(c.forced_oath())
 		c.step(c.DAWN_SECONDS)
 		await process_frame
 		check(("北墙誓物" in c.run.relics)==slain,"Herald trophy requires a kill before dawn")
-		if c.forge: c._receive_oath("")
 		c.finished=false
 
 func verify_north_wall_builds() -> void:
-	camp("obsidian_wall",2)
-	c.begin_night(true)
+	camp("obsidian_wall")
+	c.begin_night()
 	var f=c.current
 	for build in ["blade","ring","lamp"]:
 		c.legacy.levels = {build:3}
+		if build=="blade": c.legacy.levels.blade_heavy=3
 		if build=="lamp": c.legacy.levels.lamp_brand=3
 		c.run.oaths.assign(["DUST"] if build=="blade" else ["MARK"] if build=="ring" else ["MIGHT","MARK"])
 		f.combat.clear_enemies()
@@ -234,8 +404,8 @@ func verify_north_wall_builds() -> void:
 	c.run.oaths.clear()
 
 func verify_bell() -> void:
-	camp("sandstone",2)
-	c.begin_night(true)
+	camp("sandstone")
+	c.begin_night()
 	var f=c.current
 	var bell=f.combat.spawn(6,0)
 	var crawler=f.combat.spawn(0,0)
@@ -265,67 +435,10 @@ func verify_mastery() -> void:
 	book.award("test/full",1)
 	var hand_after: Array = book.lesson_offers()
 	check(book.pending==1 and hand_after.size()==3 and hand_after[0].ends_with("_temper"),"Full mastery still offers combat upgrades")
-	check(book.learn(hand_after[0]),"A veteran can take a permanent refinement")
+	check(book.learn(hand_after[0]),"A veteran can take an expedition refinement")
 	book.last_family="blade"
 	var owned: Array=book.AFFINITY.blade.duplicate()
 	owned.erase("DUST")
 	var hand: Array=book.offers(owned,"","mastery")
 	var reroll: Array=book.offers(owned,"","mastery",hand)
 	check("DUST" in hand and "DUST" in reroll,"Even the last unowned affinity can reappear on reroll")
-
-func verify_opening(build: String) -> void:
-	DirAccess.remove_absolute(profile)
-	await reload_world()
-	stand(c.current.manifest.fire)
-	check(c.training == null, "Fresh expedition starts directly at the camp")
-	seed_offering(build)
-	for watch in 3:
-		var f=c.current
-		check(c.begin_night(),"Fresh %s expedition can begin watch %d"%[build,watch+1])
-		if watch==0:
-			for i in 3:
-				f.spawner.release(f.spawner.schedule[i][0],f.scheduled_spawn)
-				var foe=f.combat.enemies.back()
-				foe.position=f.player+Vector2.RIGHT*55.
-				f.aim=Vector2.RIGHT
-				f.combat.slash(true)
-				for tick in 75: f.combat.player_sys.tick(1./60.,f.combat.enemies)
-			c.step(.016)
-			check(c.training!=null,"%s earns a first lesson fighting the fixed west wave"%build)
-			if c.training: c.training.choose(build)
-		f.night_age=f.watch_length-.01
-		f.step_guard(.02)
-		c.step(c.DAWN_SECONDS)
-		await process_frame
-		if c.forge:
-			var pick="SWORE" if watch==0 else ""
-			if pick=="":
-				for id in c.forge.offers:
-					if id in c.legacy.AFFINITY[build]: pick=id; break
-				check(pick!="","Second camp offers an oath matching %s"%build)
-			c.forge.chosen.emit(pick)
-		for frame in 1600:
-			if not c.next_camp: break
-			await physics_frame
-			c.step(1./60.)
-			world.walker._physics_process(1./60.)
-	check(c.current.manifest.id=="charcoal_kilns" and not c.next_camp and c.current.skill(build)>0,
-		"First three camps preserve the selected %s mastery"%build)
-
-func verify_supply_seed() -> void:
-	c.continue_cycle()
-	camp("ossuary_hunt",2)
-	var extra: Dictionary=c.works[c.active].caches.back()
-	var point: Vector2=extra.point
-	check(extra.watch==2 and extra.node.visible,"Second watch enables its own dry-land salvage")
-	await reload_world()
-	var restored: Dictionary=c.works[c.active].caches.back()
-	check(c.run.cycle==2 and restored.point==point and restored.watch==2,"Second-cycle salvage restores at the same surveyed point")
-	var first_watch: Dictionary=c.works[c.active].caches[-2]
-	check(first_watch.watch==1 and not first_watch.node.visible,"Previous watch's loose find is hidden")
-
-func seed_offering(id: String) -> void:
-	for test_seed in range(1, 100):
-		c.legacy.seed_value = test_seed
-		if id in c.legacy.lesson_offers(): return
-	check(false, "No fresh expedition offers " + id)

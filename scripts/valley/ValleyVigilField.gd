@@ -1,22 +1,23 @@
 extends "res://scripts/battle/BattleLevel.gd"
 
 signal report(message: String)
+signal ring_debut(which: int)
+signal ring_contact(at: Vector2, tangent: Vector2, target: Vector2, snared: bool)
 signal vigil_finished(won: bool)
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
 const NativeLight := preload("res://scripts/valley/ValleyVigilLight.gd")
 const UNITS := 40.0
-const WATCH_LENGTH := {"fallen_king":300., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
+const SWORD_THROUGH_RAIL := &"sword_through_rail"
+const WATCH_LENGTH := {"fallen_king":180., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
 	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
-const BOW_READY := 49.
-const FIRST_WATCH := [[1,0,0],[10,0,0],[17,0,0],
-	[29,1,1],[38,1,1],[46,0,0],
-	[54,0,2],[64,1,1],[73,0,2],[82,0,0],
-	[92,1,1],[104,0,2],[115,0,0],[126,1,1],[138,0,2],
-	[150,0,0],[162,1,1],[174,0,2],[186,2,1],[198,0,0],
-	[210,1,2],[222,0,0],[234,2,1],[246,1,2],[258,0,0],
-	[268,0,2],[276,1,1],[284,0,0],[290,1,2]]
+const BOW_READY := 17.
+const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
+var watch_xp := PackedInt32Array()
+var wave_warned := false
+var bone_drops: Array[Dictionary] = []
+var hard_giants_slain := 0
 var rescued := false
 var herald_slain := false
 var stage_boss_spawned := false
@@ -25,10 +26,25 @@ var threat := 0
 var four_way := true
 var ring_origin := Vector2.INF
 var spark_wait := 0.0
+var chase_phase := 0 # 1 pursues, 2 returns to the outer orbit.
+var chase_target: Node2D
+var chase_tip := Vector2.ZERO
+var chase_since := 0.
+var chase_next := 0.
+var spark_target: Node2D
+var spark_charge := 0.
+var spark_heading := Vector2.RIGHT
+var spark_position := Vector2.ZERO
+var spark_departure := Vector2.ZERO
+var spark_flying := false
+var spark_jumps := 0
+var spark_hits: Dictionary = {}
 var dash_hits := {}
 var machine_phase := 0.
 var machine_wait := 0.
 var machine_active := 0.
+var bridge_alert_lane := -1
+var bridge_alert_at := -20.
 var channel := 0
 var work_pulse := 0.
 var watch_length := 100.
@@ -93,6 +109,9 @@ func _ready() -> void:
 	combat = Combat.new()
 	add_child(combat)
 	combat.setup(self)
+	# Two connected cuts (41 + 49) or three separated openers before upgrades.
+	combat.enemy_sys.get_def(combat.Enemy.CRAWLER).base_health = 88.
+	combat.blade_cuts.connect(_blade_debut)
 
 func field_point(world_point: Vector3) -> Vector2:
 	return (Vector2(world_point.x,world_point.z)-xz_origin)*UNITS
@@ -184,6 +203,27 @@ func motion_against_world(start: Vector2, motion: Vector2, _radius: float, airbo
 		return start
 	return finish
 
+func sword_reaches(origin: Vector2, target: Vector2) -> bool:
+	if origin.is_equal_approx(target):
+		return true
+	var end := floor_at(target)
+	if River.depth_at(end) > River.WADE_LIMIT:
+		return false
+	var exclude: Array[RID] = [stage.walker.get_rid()]
+	var ray := PhysicsRayQueryParameters3D.create(floor_at(origin, .37), end + Vector3.UP * .37, 1, exclude)
+	ray.hit_from_inside = true
+	var space := stage.get_world_3d().direct_space_state
+	var hit := space.intersect_ray(ray)
+	while not hit.is_empty():
+		var obstacle := hit.collider as Node
+		if not obstacle or not obstacle.is_in_group(SWORD_THROUGH_RAIL):
+			return false
+		# Cast the full segment again so solid cover immediately beyond the rail still counts.
+		exclude.append(hit.rid)
+		ray.exclude = exclude
+		hit = space.intersect_ray(ray)
+	return true
+
 func preview_watcher_motion(start: Vector2, motion: Vector2, _radius: float) -> Vector2:
 	var walker = stage.walker
 	var step := Vector3(motion.x, 0.0, motion.y) / UNITS
@@ -249,9 +289,18 @@ func begin_guard(number: int) -> void:
 	dawn_warned = false
 	ring_origin = Vector2.INF
 	spark_wait = 0.
+	spark_target = null
+	spark_flying = false
+	spark_charge = 0.
+	spark_hits.clear()
+	chase_phase = 0
+	chase_next = 0.
+	chase_target = null
 	dash_hits.clear()
 	machine_wait = 0.
 	machine_active = 0.
+	bridge_alert_lane = -1
+	bridge_alert_at = -20.
 	prepare_sign(number)
 	_clear_echo()
 	hazards.reset_weather()
@@ -259,39 +308,17 @@ func begin_guard(number: int) -> void:
 	night_age = 0.
 	night = true
 	ended = false
-	watch_length = float(WATCH_LENGTH[manifest.id]) + (number-1)*15. + mini(run.cycle-1,4)*10.
+	watch_length = float(WATCH_LENGTH[manifest.id])
+	wave_warned = false
+	bone_drops.clear()
+	hard_giants_slain = 0
+	var rng: RandomNumberGenerator = stage.campaign.legacy.stream("packs/"+stage.campaign.night_key())
+	var hard: bool = stage.campaign.get("hard_mode") == true
+	spawner.schedule = CampWaves.arrange(self, rng, hard)
+	watch_xp = CampWaves.xp_shares(self, spawner.schedule)
+	spawner.cursor = 0
 	if teaching_watch():
-		spawner.schedule = FIRST_WATCH.duplicate(true)
-		spawner.cursor = 0
-		# The abandoned winch winds its first bolt while the west fence holds.
 		combat.towers[1].cooldown = BOW_READY
-	else:
-		spawner.prepare(biome,number,elite,manifest.id=="obsidian_wall",run.cycle)
-		if manifest.id == "ossuary_hunt" and number == 2:
-			spawner.schedule.append([48.,3,2])
-			spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
-		var chapter: int = stage.campaign.chapter
-		var rng: RandomNumberGenerator = stage.campaign.legacy.stream("packs/"+stage.campaign.night_key())
-		for row in spawner.schedule:
-			row[2] = (int(row[2])+main_lane)%3
-		for pack in range(2+chapter+biome):
-			var time := rng.randf_range(5.,48.)
-			var lane := main_lane if pack%2==0 else (main_lane+1)%3
-			spawner.schedule.append([time,[3,2,1][threat],lane])
-			for j in 2+floori((chapter+biome)*.5):
-				spawner.schedule.append([time+.55*(j+1),0,lane])
-		if manifest.id=="high_bridge":
-			for i in 5:
-				spawner.schedule.append([31.+.65*i,0,main_lane])
-				spawner.schedule.append([38.+.65*i,1 if i==0 else 0,(main_lane+1)%3])
-		if manifest.id=="sandstone" and number==2: spawner.schedule.append([25.,6,main_lane])
-		if manifest.id=="root_keep" and number==2: spawner.schedule.append([42.,1,main_lane])
-		spawner.schedule.sort_custom(func(a,b):return a[0]<b[0])
-		var last_spawn: float = spawner.schedule.back()[0]
-		for arrival in spawner.schedule:
-			arrival[0] = float(arrival[0])*(watch_length-10.)/last_spawn
-			if number == 1 and not elite and arrival[0]<watch_length*.18:
-				arrival[2] = main_lane
 	play_cue("wave")
 
 func teaching_watch() -> bool:
@@ -328,7 +355,12 @@ func step_guard(delta: float) -> void:
 		if night_age >= watch_length:
 			finish_guard(true)
 			return
+		var warning: Array = CampWaves.WARNINGS[manifest.id]
+		if not wave_warned and night_age >= float(warning[0]) * watch_length:
+			wave_warned = true
+			stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
 		spawner.release(night_age,scheduled_spawn)
+		step_bone_drops(delta)
 		if horn_dread_left > 0.0:
 			horn_dread_left = maxf(0.0, horn_dread_left - delta)
 			for foe in combat.enemies:
@@ -345,10 +377,11 @@ func step_guard(delta: float) -> void:
 		_advance_skills(delta)
 		_step_machine(delta)
 		if teaching_watch():
-			if prior_age < 29. and night_age >= 29.:
-				announce("苔桥有暗影 · 引到灯盆前显形" if combat.towers[2].lit else "苔桥有暗影 · 用手里的提灯照它")
-			elif prior_age < BOW_READY and night_age >= BOW_READY:
-				announce("旧弩床已上弦 · 把敌人引进光里" if combat.towers[1].level > 0 else "西路与桥口同时来敌 · 提灯迎战")
+			if prior_age < BOW_READY and night_age >= BOW_READY:
+				announce("西路爬尸正在围栏前聚集，旧弩床已上弦。")
+			var lamp_hint := CampWaves.FIRST_SHADE - 2.
+			if prior_age < lamp_hint and night_age >= lamp_hint:
+				announce("桥口有阴影靠近。把影潜者引到灯盆前显形。" if combat.towers[2].lit else "桥口有阴影靠近。按 F 举灯，让影潜者显形。")
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
@@ -356,7 +389,7 @@ func step_guard(delta: float) -> void:
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
-	if combat.player_sys.dash_travel > 0. or player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
+	if player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
 		var point := floor_at(player)
 		stage.walker.place_at(Layout.world_to_pixels(Vector2(point.x,point.z)))
 
@@ -372,8 +405,6 @@ func ring_jaw() -> bool:
 	echo_hits.clear()
 	echo_age = 0.
 	echo_cooldown = 16.
-	play_cue("bone")
-	play_cue("rite")
 	announce("颌骨震鸣 · 趁地面敌人失衡出剑")
 	return true
 
@@ -382,13 +413,23 @@ func _clear_echo() -> void:
 	echo_cooldown = 0.
 	echo_hits.clear()
 
+const ECHO_IMPACT := .115
+
+func echo_fraction(age: float) -> float:
+	return clampf((age-ECHO_IMPACT)/(ECHO_DURATION-ECHO_IMPACT),0.,1.)
+
 func _step_echo(delta: float) -> void:
 	echo_cooldown = maxf(0.,echo_cooldown-delta)
 	if echo_age < 0.:
 		return
-	var inner := echo_age/ECHO_DURATION*ECHO_REACH*UNITS
+	var prior := echo_age
 	echo_age = minf(ECHO_DURATION,echo_age+delta)
-	var outer := echo_age/ECHO_DURATION*ECHO_REACH*UNITS
+	if echo_age < ECHO_IMPACT: return
+	if prior < ECHO_IMPACT:
+		play_cue("jaw_strike")
+		stage.campaign.lighting.strike_jaw()
+	var inner := echo_fraction(prior)*ECHO_REACH*UNITS
+	var outer := echo_fraction(echo_age)*ECHO_REACH*UNITS
 	for foe in combat.enemies:
 		if foe.removed or foe.kind == combat.Enemy.MOTH or echo_hits.has(foe.get_instance_id()):
 			continue
@@ -418,13 +459,17 @@ func finish_guard(won: bool) -> void:
 		return
 	ended = true
 	night = false
+	if won:
+		step_bone_drops(2.)
+	bone_drops.clear()
 	cauldron_regen_active = false
 	_clear_echo()
 	if won:
 		combat.clear_enemies()
 		combat.effects_layer.effects.clear()
 		combat.effects_layer.spirits.clear()
-	play_cue("dawn" if won else "lost")
+	else:
+		play_cue("lost")
 	vigil_finished.emit(won)
 
 func refresh_lights() -> void:
@@ -448,6 +493,24 @@ func refresh_lights() -> void:
 	combat.refresh_links()
 	light_manager.set_sources(sources,combat.light_links())
 
+# These accents describe the first action taken with a new lesson. They are visual only.
+func consume_skill_debut(family: String) -> bool:
+	if not stage.campaign.skill_debuts.erase(family):
+		return false
+	return not Engine.get_meta("vigil_original_feedback", false)
+
+func _blade_debut(at: Vector2, facing: Vector2, heavy: bool) -> void:
+	var id: String = stage.campaign.skill_debuts.get("blade", "")
+	if id.is_empty() or id == "blade_heavy" and not heavy or id == "blade_quick" and heavy:
+		return
+	if consume_skill_debut("blade"):
+		var radius := (132. if heavy else 102.) * (1.46 if skill("blade") > 0 else 1.)
+		var arc := acos((-.12 if heavy else .24) - (.48 if skill("blade") >= 2 else 0.))
+		for i in 9:
+			var start := facing.rotated(lerpf(-arc, arc, i/9.)) * radius
+			var end := facing.rotated(lerpf(-arc, arc, (i+1)/9.)) * radius
+			combat.add_shot(at + start, at + end, Color("#ffdd9b"), .18)
+
 func skill(id: String) -> int:
 	return stage.campaign.legacy.strength(id)
 
@@ -457,6 +520,8 @@ func skill_value(id: String) -> float:
 
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
+	if foe.kind == combat.Enemy.COLOSSUS and manifest.id == "ossuary_hunt":
+		hard_giants_slain += 1
 	if foe.kind == combat.Enemy.HERALD:
 		herald_slain = true
 		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
@@ -473,7 +538,23 @@ func record_defeat(foe, amount: int) -> void:
 			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
 		announce(echo)
 	if foe.receipt != "":
-		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,amount)
+		var before: int = stage.campaign.legacy.pending
+		var earned: int = foe.get_meta("vigil_xp", amount)
+		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,earned,false)
+		if before == 0 and stage.campaign.legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
+			stage.campaign.lesson_beat_left = .12
+
+func drop_bones(at: Vector2, amount: int) -> void:
+	if amount > 0:
+		bone_drops.append({"at":at,"age":0.,"amount":amount})
+
+func step_bone_drops(delta: float) -> void:
+	for i in range(bone_drops.size()-1,-1,-1):
+		var drop := bone_drops[i]
+		drop.age += delta
+		if drop.age >= .96:
+			run.bone += int(drop.amount)
+			bone_drops.remove_at(i)
 
 func watcher_fell() -> void:
 	if rescued or fire_hp <= 25.:
@@ -492,23 +573,60 @@ func watcher_fell() -> void:
 	announce("营火挽回了你 · 火势 −25，本夜救援已用尽")
 
 func prepare_sign(number: int) -> void:
+	if manifest.id == "ossuary_hunt":
+		main_lane = 1
+		threat = 2
+		return
+	if manifest.id == "watermill":
+		main_lane = 2
+		threat = 1
+		return
+	var signs: Array[Vector2i] = []
+	for beat: Array in CampWaves.BEATS[manifest.id]:
+		var lane: int = beat[1]
+		if lane >= 3: continue
+		for kind: int in beat[2]:
+			if kind in [CampWaves.S,CampWaves.M,CampWaves.G,CampWaves.B,CampWaves.KING]:
+				signs.append(Vector2i(lane,2 if kind == CampWaves.S else 1 if kind == CampWaves.M else 0))
+				break
 	var rng: RandomNumberGenerator = stage.campaign.legacy.stream("threat/%d/%s/%d"%[run.cycle,manifest.id,number])
-	main_lane = rng.randi_range(0,2)
-	threat = rng.randi_range(0,2)
-	if manifest.id=="watermill":
-		# The grain chain crosses the western plankway, the decoy lamp the southern bank.
-		if threat==0: main_lane=0
-		elif threat==1: main_lane=2
+	var print_on_trail: Vector2i = signs[rng.randi_range(0,signs.size()-1)]
+	main_lane = print_on_trail.x
+	threat = print_on_trail.y
 
 func sign_text() -> String:
 	var offset: Vector2 = paths[main_lane][0]
 	var bearing := ("东" if offset.x>0. else "西") if absf(offset.x)>absf(offset.y) else ("南" if offset.y>0. else "北")
 	return bearing+"侧"+["泥地留下沉重拖痕","废灯罩上沾满蛾粉","碎石上有两列细长足印"][threat]
 
+# The first three crawlers have already breached the western line. Stage them
+# abreast on the near end of the actual road, with its remaining waypoints intact.
+func place_vanguard(foe, lateral: float) -> void:
+	var remaining := 93.
+	for i in range(foe.path.size()-1, 0, -1):
+		var end: Vector2 = foe.path[i]
+		var start: Vector2 = foe.path[i-1]
+		var length := start.distance_to(end)
+		if length >= remaining:
+			var forward := start.direction_to(end)
+			foe.position = end - forward * remaining + forward.orthogonal() * lateral
+			foe.waypoint = i
+			foe.facing = forward
+			return
+		remaining -= length
+
 func scheduled_spawn(kind: int,lane: int) -> void:
 	var foe = combat.spawn(kind,lane)
 	if not foe: return
 	foe.receipt = str(spawner.cursor)
+	var boss_entry := false
+	if spawner.cursor < spawner.schedule.size():
+		var row: Array = spawner.schedule[spawner.cursor]
+		boss_entry = row.size() > 3 and row[3] == true
+		if row.size() > 4:
+			place_vanguard(foe, row[4])
+		if spawner.cursor < watch_xp.size():
+			foe.set_meta("vigil_xp", watch_xp[spawner.cursor])
 	if biome > 0:
 		var tier_scale := 1.0 + float(biome) * 0.17
 		foe.max_health *= tier_scale
@@ -517,7 +635,7 @@ func scheduled_spawn(kind: int,lane: int) -> void:
 		foe.boss_title = "终局首领 · 永夜先驱"
 		stage_boss_spawned = true
 		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
-	elif not stage_boss_spawned and stage.campaign.night_number == manifest.nights:
+	elif not stage_boss_spawned and boss_entry:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true
 			foe.boss_title = "第一境首领 · 断剑骸将"
@@ -556,34 +674,63 @@ func ring_count() -> int:
 	return 2 if skill("ring")==3 else int(skill("ring")>0)
 
 func ring_tip(which: int,time: float) -> Vector2:
+	if which == 0 and chase_phase != 0:
+		return chase_tip
+	return outer_tip(which,time)
+
+func outer_tip(which: int, time: float) -> Vector2:
 	var radius := 115. if skill("ring")>=2 else 80.
 	return player + Vector2.from_angle(time*2.75*(1.+.01*skill_value("ring_spin")) + PI*which)*radius
 
 func _advance_skills(delta: float) -> void:
 	if delta<=0.: return
 	var count := ring_count()
+	if count > 0 and consume_skill_debut("ring"):
+		ring_debut.emit(count - 1)
 	for i in count:
+		var movement := ring_origin-player if ring_origin!=Vector2.INF else Vector2.ZERO
+		var before := chase_tip if i == 0 and chase_phase != 0 else outer_tip(i,night_age-delta) + movement
+		var returning := i == 0 and chase_phase == 2
+		if i == 0 and count == 2 and maxi(skill("ring_spin"),skill("ring_catch")) == 3:
+			advance_pursuit(before,delta)
 		var tip := ring_tip(i,night_age)
-		var before := ring_tip(i,night_age-delta) + (ring_origin-player if ring_origin!=Vector2.INF else Vector2.ZERO)
+		if returning or before.distance_squared_to(tip) < .00001:
+			continue
 		for foe in combat.enemies:
 			if foe.removed or (foe.kind==combat.Enemy.SHADE and not foe.lit): continue
 			var closest := Geometry2D.get_closest_point_to_segment(foe.position,before,tip)
 			if closest.distance_squared_to(foe.position)>(17.+foe.radius)**2: continue
 			if night_age < foe.ring_ready[i] or light_manager.is_blocked(player,foe.position): continue
+			if i == 0 and chase_phase == 1 and (foe != chase_target or light_manager.is_blocked(before,foe.position)):
+				continue
 			foe.ring_ready[i] = night_age+.65
 			if skill("ring_catch") > 0:
 				chill(foe, .01*skill_value("ring_catch"), 1.4)
 			combat.damage_enemy(foe,(30.+6.*skill("ring"))*(1.+.05*skill("ring_temper")),true)
-			combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
-			play_cue("shear")
+			if Engine.get_meta("vigil_original_feedback", false):
+				combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
+				play_cue("shear")
+			else:
+				var tangent := before.direction_to(tip)
+				ring_contact.emit(closest, tangent, foe.position, skill("ring_catch") > 0)
+				play_cue("ring_contact")
+			if i == 0 and chase_phase == 1:
+				return_ring()
+				break
 	ring_origin = player
 	if skill("spark") > 0:
-		spark_wait -= delta
-		if spark_wait <= 0.:
-			spark_wait = 3.2 if shoot_spark() else .2
+		advance_spark(delta)
 	var frost := skill_value("lamp_frost")
 	var tar_hood: bool = "焦油灯罩" in run.relics
 	var brand := maxf(skill_value("lamp_brand"), 6. if tar_hood else 0.)
+	var lamp_debut: String = stage.campaign.skill_debuts.get("lamp", "")
+	if not lamp_debut.is_empty() and lamp_debut not in ["lamp_brand", "lamp_frost"] and lantern_on and oil > 0.:
+		if consume_skill_debut("lamp"):
+			var lamp_rule := OathDatabase.lantern_modifiers(run.oaths, still)
+			for angle in lamp_fans():
+				var axis := aim.rotated(angle)
+				var reach := lamp_reach(lamp_rule.radius)
+				combat.add_shot(player + axis * 14., player + axis * reach, Color("#ffd58e"), .24)
 	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
 	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
 	var reach_squared := lamp_reach(rule.radius)**2
@@ -600,8 +747,19 @@ func _advance_skills(delta: float) -> void:
 					covered=true
 					break
 		if covered and not light_manager.is_blocked(player,foe.position,1.15):
+			if lamp_debut in ["lamp_brand", "lamp_frost"] and consume_skill_debut("lamp"):
+				var light_ink := Color("#bfe2dd") if lamp_debut == "lamp_frost" else Color("#f9ab73")
+				combat.add_ring(foe.position, foe.radius + 13., light_ink, .32)
 			if frost > 0.:
+				foe.lamp_frost_left = .7
 				chill(foe, frost * .01, .7)
+				if skill("lamp_frost") == 3 and foe.frost_immunity <= 0. and foe.frozen_left <= 0.:
+					foe.frost_exposure = minf(1.2, foe.frost_exposure + delta)
+					foe.frost_lit_at = night_age
+					if foe.frost_exposure >= 1.19:
+						foe.frozen_left = .42 if not foe.boss_title.is_empty() or foe.kind == combat.Enemy.HERALD else 1.55
+						foe.frost_immunity = foe.frozen_left + 2.
+						foe.frost_exposure = 0.
 			if brand > 0.:
 				foe.lamp_brand_left = maxf(foe.lamp_brand_left, (1. + skill("lamp_brand")) if skill("lamp_brand") > 0 else 1.5)
 				foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
@@ -614,35 +772,116 @@ func chill(foe, fraction: float, duration: float) -> void:
 func reachable_target(foe, origin: Vector2) -> bool:
 	return not foe.removed and (foe.kind != combat.Enemy.SHADE or foe.lit) and not light_manager.is_blocked(origin, foe.position)
 
+func return_ring() -> void:
+	chase_phase = 2
+	chase_since = night_age
+	chase_target = null
+
+func advance_pursuit(before: Vector2, delta: float) -> void:
+	if chase_phase == 0:
+		if night_age < chase_next: return
+		chase_next = night_age + .19
+		var best := 68. * 68.
+		for foe in combat.enemies:
+			var gap: float = player.distance_squared_to(foe.position)
+			if gap < best and night_age >= foe.ring_ready.x and reachable_target(foe,player) and not light_manager.is_blocked(before,foe.position):
+				best = gap
+				chase_target = foe
+		if not is_instance_valid(chase_target): return
+		chase_phase = 1
+		chase_since = night_age
+		chase_tip = before
+	if chase_phase == 1:
+		if not is_instance_valid(chase_target) or not reachable_target(chase_target,player) or light_manager.is_blocked(chase_tip,chase_target.position) or night_age-chase_since > .55:
+			return_ring()
+		else:
+			chase_tip = chase_tip.move_toward(chase_target.position, 490.*delta)
+			return
+	var orbit := outer_tip(0,night_age)
+	var difference := orbit - chase_tip
+	var bend := difference.orthogonal().normalized() * minf(28., difference.length()*.4)
+	var proposed := chase_tip.move_toward(orbit + bend, 590.*delta)
+	if not light_manager.is_blocked(chase_tip,proposed):
+		chase_tip = proposed
+	# If the player dodged around a wall, reform at the shoulder instead of cutting through it.
+	if chase_tip.distance_squared_to(orbit) < 10.**2 or night_age-chase_since > .8:
+		chase_phase = 0
+		chase_next = night_age + 1.25
+		if chase_tip.distance_squared_to(orbit) >= 10.**2:
+			ring_debut.emit(0)
+
+func spark_mount() -> Vector2:
+	var side := aim.normalized().orthogonal()
+	var shoulder := player + side*21. - aim*8.
+	return player if light_manager.is_blocked(player,shoulder) else shoulder
+
+func spark_muzzle() -> Vector2:
+	var mount := spark_mount()
+	var nozzle := mount + spark_heading * 10.
+	return mount if light_manager.is_blocked(mount,nozzle) else nozzle
+
+func closest_spark(origin: Vector2, reach: float) -> Node2D:
+	var nearest: Node2D
+	var best := reach * reach
+	for foe in combat.enemies:
+		var dist: float = origin.distance_squared_to(foe.position)
+		if dist < best and not spark_hits.has(foe) and reachable_target(foe,origin):
+			nearest = foe
+			best = dist
+	return nearest
+
 func shoot_spark() -> bool:
-	var origin := player
-	var reach := 215. if skill("spark") >= 2 else 155.
-	var hits := {}
-	var jumps := 1 + int(skill("spark") >= 3) + int(skill_value("spark_chain"))
-	for i in jumps:
-		var nearest = null
-		var best := reach * reach
-		for foe in combat.enemies:
-			var dist: float = origin.distance_squared_to(foe.position)
-			if dist < best and not hits.has(foe) and reachable_target(foe, origin):
-				nearest = foe
-				best = dist
-		if nearest == null:
-			break
-		hits[nearest] = true
-		combat.add_shot(origin, nearest.position, Color("#ffc377"), .21)
-		origin = nearest.position
-		combat.damage_enemy(nearest, (24. if i == 0 else 18.) * (1.+.05*skill("spark_temper")), true)
-		reach = 100.
-	if hits.is_empty():
-		return false
-	var burst := skill_value("spark_burst")
-	if burst > 0.:
-		combat.add_ring(origin, 65., Color("#ffb774"), .36)
-		for foe in combat.enemies:
-			if origin.distance_squared_to(foe.position) <= 65.**2 and reachable_target(foe, origin):
-				combat.damage_enemy(foe, burst, true)
+	spark_hits.clear()
+	spark_target = closest_spark(spark_mount(),215. if skill("spark") >= 2 else 155.)
+	if not is_instance_valid(spark_target): return false
+	spark_heading = spark_mount().direction_to(spark_target.position)
+	spark_charge = .22
+	spark_wait = 3.2
+	spark_jumps = 1 + int(skill("spark") >= 3) + int(skill_value("spark_chain"))
 	return true
+
+func advance_spark(delta: float) -> void:
+	spark_wait -= delta
+	if spark_flying:
+		if not is_instance_valid(spark_target) or not reachable_target(spark_target, spark_position):
+			spark_flying = false
+			return
+		var end := spark_position.move_toward(spark_target.position, 770.*delta)
+		var heading := spark_position.direction_to(spark_target.position)
+		spark_position = end
+		if end.distance_squared_to(spark_target.position) > 1.: return
+		var target := spark_target
+		spark_hits[target] = true
+		combat.damage_enemy(target, (24. if spark_hits.size() == 1 else 18.) * (1.+.05*skill("spark_temper")),true)
+		combat.add_shot(end - heading*12.,end + heading*5.,Color("#ffd9a4"),.10)
+		if consume_skill_debut("spark"):
+			combat.add_ring(end,16.,Color("#ffe19e"),.25)
+		spark_target = closest_spark(end,100.) if spark_hits.size() < spark_jumps else null
+		if is_instance_valid(spark_target):
+			return
+		spark_flying = false
+		var burst := skill_value("spark_burst")
+		if burst > 0.:
+			combat.add_ring(end,65.,Color("#ffb774"),.30)
+			for foe in combat.enemies:
+				if end.distance_squared_to(foe.position) <= 65.**2 and reachable_target(foe,end):
+					combat.damage_enemy(foe,burst,true)
+	elif spark_charge > 0.:
+		if not is_instance_valid(spark_target) or not reachable_target(spark_target,spark_mount()):
+			spark_charge = 0.
+			spark_target = null
+			spark_wait = .18
+			return
+		spark_heading = spark_mount().direction_to(spark_target.position)
+		spark_charge = maxf(0.,spark_charge - delta)
+		if spark_charge <= 0.:
+			spark_flying = true
+			spark_position = spark_muzzle()
+			spark_departure = spark_position
+			play_cue("fly_ember")
+	else:
+		if spark_wait <= 0. and not shoot_spark():
+			spark_wait = .20
 
 func dash_sweep(start: Vector2, end: Vector2) -> void:
 	if skill("step") < 3 or start.is_equal_approx(end):
@@ -659,7 +898,7 @@ func dash_sweep(start: Vector2, end: Vector2) -> void:
 
 
 func near_machine() -> bool:
-	if not night or not manifest.has("industry"): return false
+	if not night or (not manifest.has("industry") and manifest.id != "high_bridge"): return false
 	var slot = combat.towers[0]
 	return slot.level>0 and slot.health>0 and player.distance_to(slot.position)<stage.campaign.HAND_REACH
 
@@ -669,13 +908,27 @@ func machine_lane() -> int:
 	var dir1 := player.direction_to(paths[1][0])
 	return int(aim.dot(dir1)>aim.dot(dir0))
 
+func sound_bridge_alarm(lane: int) -> void:
+	if manifest.id != "high_bridge" or lane == bridge_alert_lane and night_age-bridge_alert_at < 28.: return
+	if night_age-bridge_alert_at < 9.: return
+	bridge_alert_lane = lane
+	bridge_alert_at = night_age
+	stage.campaign.notice("桥头警钟",["西北桥头出现敌影","东北桥头出现敌影","西南桥脚出现敌影"][lane],"bridge_bell",2,"bridge_bell")
+
 func machine_hint() -> String:
 	if machine_wait>0.: return "机关回息  %d 秒"%ceili(machine_wait)
+	if manifest.id == "high_bridge": return "R  落下西北桥头链闸"
 	return "R  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "R  接合水轮 · 回拖粮链"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false
 	if machine_wait>0.: return true
+	if manifest.id == "high_bridge":
+		machine_active = 6.
+		machine_wait = 17.
+		work_pulse = 0.
+		stage.campaign.notice("西北链闸落下","链闸拦住地面来敌六秒，可转守另一端。","wall",2,"machine")
+		return true
 	var hot: bool = manifest.industry=="bellows"
 	if hot and not run.spend_embers(3):
 		announce("窑口缺燃料 · 需要 3 余烬")
@@ -695,6 +948,14 @@ func _step_machine(delta: float) -> void:
 	work_pulse -= delta
 	if work_pulse>0.: return
 	work_pulse = .2
+	if manifest.id == "high_bridge":
+		var gate: Vector2 = slot_points[0]
+		var across := gate.direction_to(Vector2.ZERO).orthogonal()*34.
+		combat.add_shot(gate-across,gate+across,Color("#c0aa82"),.22)
+		for foe in combat.enemies:
+			if not foe.removed and foe.kind != combat.Enemy.MOTH and foe.lane == 0 and foe.position.distance_squared_to(gate) < 112.**2:
+				foe.rooted = maxf(foe.rooted,.26)
+		return
 	var route: PackedVector2Array = paths[channel]
 	var hot: bool = manifest.industry=="bellows"
 	var tint := Color("#f29a47" if hot else "#89bcbb")

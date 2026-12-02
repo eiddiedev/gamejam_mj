@@ -11,6 +11,10 @@ var pending := 0
 var seed_value := 0
 var claims := {}
 var journal := {}
+var explored := {}
+var challenges := {}
+var oath_archive := {}
+var blueprint_archive := {}
 var checkpoint := {}
 var manual_save := {}
 var history: Array = []
@@ -30,8 +34,8 @@ func setup() -> void:
 		if file:
 			var data = file.get_var(false)
 			file.close()
-			if data is Dictionary and data.get("version", 0) in [1, 2, 3]:
-				for key in ["journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4]:
+				for key in ["blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 					set(key, data.get(key, get(key)))
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
@@ -44,13 +48,13 @@ func setup() -> void:
 					bank_experience()
 					save()
 	if seed_value == 0:
-		new_seed()
+		seed_value = maxi(1,RandomNumberGenerator.new().randi())
 
 func save() -> void:
 	if file_path.is_empty():
 		return
-	var data := {"version":3}
-	for key in ["journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+	var data := {"version":4}
+	for key in ["blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -80,26 +84,54 @@ func new_seed() -> void:
 	expedition_picks = 0
 	last_family = ""
 
+const EXPEDITION_KEYS := ["levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
+
+func expedition_snapshot() -> Dictionary:
+	var result := {}
+	for key: String in EXPEDITION_KEYS:
+		result[key] = get(key)
+	return result.duplicate(true)
+
+func restore_expedition(data: Dictionary) -> void:
+	for key: String in EXPEDITION_KEYS:
+		if data.has(key):
+			set(key, data[key].duplicate(true) if data[key] is Dictionary else data[key])
+
+func remember_blueprints(learned_plans: Dictionary) -> void:
+	for kind in learned_plans:
+		blueprint_archive[kind] = maxi(int(blueprint_archive.get(kind,1)), int(learned_plans[kind]))
+
+func start_expedition() -> void:
+	new_seed()
+	levels.clear()
+	xp = 0
+	learned = 0
+	pending = 0
+	manual_save.clear()
+
 func stream(tag: String) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("%d/%s"%[seed_value,tag]).sha256_text().left(15).hex_to_int()
 	return rng
 
 func threshold() -> int:
-	return 12 + 2 * mini(expedition_picks + pending, 6)
+	var selections := expedition_picks + pending
+	if selections == 0:
+		return 40
+	return mini(160, 74 + 8 * selections)
 
 func bank_experience() -> void:
 	while xp >= threshold():
 		xp -= threshold()
 		pending += 1
 
-func award(identity: String, amount: int) -> void:
+func award(identity: String, amount: int, persist := true) -> void:
 	if identity.is_empty() or claims.has(identity):
 		return
 	claims[identity] = true
 	xp += amount
 	bank_experience()
-	save()
+	if persist: save()
 
 func strength(id: String) -> int:
 	return levels.get(id, 0)
@@ -131,10 +163,12 @@ func lesson_offers() -> Array[String]:
 	if sides.size() == 2 and sides[0] in pool and sides[1] in pool and strength(sides[0]) + strength(sides[1]) == 0:
 		hand.assign(sides)
 	else:
+		var deepening := ""
 		for id in pool:
-			if Lessons.family(id) == last_family:
-				hand.append(id)
-				break
+			if Lessons.family(id) == last_family and (deepening.is_empty() or strength(id) > strength(deepening)):
+				deepening = id
+		if not deepening.is_empty():
+			hand.append(deepening)
 	for id in pool:
 		if Lessons.family(id) != last_family:
 			hand.append(id)
@@ -154,6 +188,7 @@ func learn(id: String) -> bool:
 	pending -= 1
 	learned += 1
 	expedition_picks += 1
+	journal["upgrade"] = true
 	save()
 	return true
 

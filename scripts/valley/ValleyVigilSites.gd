@@ -18,7 +18,7 @@ const CAMPS := [
 	 "uses":{"bone_rail":"拦住西路地面敌人","watch_bow":"自动射击亮处的敌人",
 		"bridge_bowl":"照亮桥口，使影潜者显形"},
 	 "mud":[[Vector2(388,831),Vector2(7,3.8)],[Vector2(428,846),Vector2(6,4.4)]]},
-	{"id":"ossuary_hunt","title":"巨骨猎场","biome":0,"nights":2,"elite":true,"fire":Vector2(260,753),
+	{"id":"ossuary_hunt","salvage_piles":2,"title":"巨骨猎场","biome":0,"nights":1,"elite":true,"fire":Vector2(260,753),
 	 "entries":[Vector2(311,786),Vector2(265,714),Vector2(283,806)],
 	 "approaches":{
 		0:[Vector2(311,786),Vector2(285,779),Vector2(270,768),Vector2(260,753)],
@@ -41,9 +41,9 @@ const CAMPS := [
 	 "sites":[["kiln_bellows",Vector2(297,655),"brazier","旧窑风箱","bellows",0.,"风箱皮",0.],["kiln_gate",Vector2(312,641),"barricade","运炭车挡","gate",.7,"",0.]],
 	 "uses":{"kiln_bellows":"夜里按 R 鼓风，朝面向的窑道送出热浪","kiln_gate":"拖住从背坡逼近的地面敌人"},
 	 "cache":[[Vector2(294,669),"风箱皮",2,3],[Vector2(319,629),"炭工的遗炭",0,9]]},
-	{"id":"sandstone","title":"风口驿营","biome":1,"nights":2,"fire":Vector2(412,456),
+	{"id":"sandstone","salvage_piles":2,"title":"风口驿营","biome":1,"nights":1,"fire":Vector2(412,456),
 	 "entries":[Vector2(406,507),Vector2(354,485),Vector2(450,507)],
-	 "story":"石匠用砂岩与巨王崩碎的攻城盾片围起高台驿堡，将引水渠改成火油沟。守住风沙高台，第二夜提防首领「鸣钟沙主」敲钟催兵。",
+	 "story":"石匠用砂岩与巨王崩碎的攻城盾片围起高台驿堡，将引水渠改成火油沟。守住风沙高台，后半夜提防首领「鸣钟沙主」敲钟催兵。",
 	 "sites":[
 		["wind_wall",Vector2(416,475),"barricade","迎风矮墙","gate",.16,"挡风石",0.],
 		["wind_bowl",Vector2(423,474),"brazier","迎风火盆","beacon",0.,"",0.],
@@ -62,9 +62,9 @@ const CAMPS := [
 	 "sites":[["mill_clutch",Vector2(760,582),"barricade","水轮离合绞盘","clutch",.4,"木齿",0.],["mill_lamp",Vector2(775,599),"brazier","磨工引航灯","beacon",0.,"",0.]],
 	 "uses":{"mill_clutch":"夜里按 R 开闸，水流拖慢河岸地面敌人","mill_lamp":"点亮南岸，引出暗影"},
 	 "cache":[[Vector2(781,586),"木齿",8,4],[Vector2(794,600),"搁浅的磨工货箱",12,8]]},
-	{"id":"root_keep","title":"水门营火","biome":2,"nights":2,"fire":Vector2(1191,598),
+	{"id":"root_keep","salvage_piles":2,"title":"水门营火","biome":2,"nights":1,"fire":Vector2(1191,598),
 	 "entries":[Vector2(1151,621),Vector2(1121,538),Vector2(1174,566)],
-	 "story":"护城河与水门环堡是河谷领地的最后内城。找回吊桥铁链控住水门与泄水口，第二夜点亮灯火逼出首领「渡潮影魁」。",
+	 "story":"护城河与水门环堡是河谷领地的最后内城。找回吊桥铁链控住水门与泄水口，后半夜点亮灯火逼出首领「渡潮影魁」。",
 	 "sites":[
 		["postern",Vector2(1205,598),"barricade","东门落闸","gate",1.3,"旧梁",0.],
 		["court_bow",Vector2(1211,602),"ballista","披根角楼箭位","battery",.55,"备用弩臂",2.1],
@@ -90,7 +90,7 @@ const CAMPS := [
 		["bridge_post",Vector2(1135,429),"brazier","军道避风火盆","beacon",0.,"",0.],
 		["west_chain",Vector2(1114,432),"barricade","旧石桩绞索","capstan",-.8,"",0.]],
 	 "cache":[[Vector2(1100,442),"旧链轴",12,6],[Vector2(1158,394),"桥栏弃置骨材",14,4],[Vector2(1096,385),"信号油布",0,22,"upper_deck"]]},
-	{"id":"obsidian_wall","title":"北墙烽台","biome":3,"nights":2,"fire":Vector2(909,219),
+	{"id":"obsidian_wall","salvage_piles":2,"title":"北墙烽台","biome":3,"nights":1,"fire":Vector2(909,219),
 	 "entries":[Vector2(931,250),Vector2(955,168),Vector2(925,202)],
 	 "story":"山脊上的北墙烽台一片漆黑，三百年前的寒潮残怨化作永夜先驱盘踞于此。扛柴重燃北墙主烽火并守到黎明，让西路再度看见北墙的亮灯回应！",
 	 "sites":[
@@ -139,6 +139,39 @@ const CAMPS := [
 
 # Supply tuple: atlas point, readable name, bone, embers, optional deck.
 # Fixture tuple: stable id, atlas point, rule, readable name, trait, yaw, local part, elevation.
+
+
+# Eight first clears, three optional fires and five named hard watches cover the complete inscription book.
+const FIRST_OATHS := ["SWORE", "BOND", "WRAP", "FIGHT", "SHARK", "MARK", "WILL", "MIGHT", "POWER", "CAMP", "GOLD"]
+const HARD_OATHS := {0:"ASK", 1:"DUST", 3:"STOP", 5:"NEAR", 7:"FAST"}
+const SIDE_CLUES := {
+	8: [0, Vector2(315, 870), "南岸礁台", "礁石下露出搁浅船桅，废渡口已标在地图上。"],
+	9: [3, Vector2(425, 453), "驿营高台", "林中旧烽号回应了驿营，旧烽火台已标在地图上。"],
+	10: [6, Vector2(1132, 421), "桥头巡夜记录", "旧巡夜记录指出雪盆中的孤碑，碑龛已标在地图上。"]
+}
+const DISCOVERY_OATHS := {0:"NEAR", 2:"ASK", 6:"STOP"}
+
+static func oath_for(index: int, hard := false) -> String:
+	if index < 0 or index >= FIRST_OATHS.size():
+		return ""
+	return str(HARD_OATHS.get(index, "")) if hard else str(FIRST_OATHS[index])
+
+static func challenge_title(index: int) -> String:
+	return "双巨尸 · 击倒两只巨尸并守到天明" if index == 1 else "增援敌潮 · 守到天明"
+
+static func oath_source(id: String) -> String:
+	var site := FIRST_OATHS.find(id)
+	if site >= 0:
+		return str(CAMPS[site].title) + " · 首次守成"
+	for index: int in HARD_OATHS:
+		if HARD_OATHS[index] == id:
+			var source := str(CAMPS[index].title) + " · " + challenge_title(index)
+			match id:
+				"ASK": source += "；也可调查旧烽火台铸誓祭坛"
+				"NEAR": source += "；也可调查巨骨低语的剑痕"
+				"STOP": source += "；也可引燃雪盆孤碑后的旧冢"
+			return source
+	return ""
 
 static func index_of(id: String) -> int:
 	for index in CAMPS.size():

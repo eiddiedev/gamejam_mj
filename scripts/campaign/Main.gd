@@ -288,7 +288,7 @@ func show_settings() -> void:
 	Atlas.volume_slider(panel, "战斗音效", "sfx", RunState.sfx_volume, 216)
 	Atlas.fill(panel, Rect2(30, 260, 580, 1), Atlas.EDGE)
 	Atlas.label(panel, "按键与核心机制", Rect2(30, 272, 580, 24), 16, Atlas.GOLD, true)
-	var left_keys := "WASD  移动守夜人\n左键  轻击 / 长按蓄力重击\nShift  冲刺闪避\nE  建造 / 修缮 / 添火 / 采集"
+	var left_keys := "WASD  移动守夜人\n左键  轻击 / 长按蓄力重击\nShift  冲刺\nE  建造 / 修缮 / 添火 / 采集"
 	var right_keys := "Q  营火整备\nF  开关提灯（显露影潜者）\nR  操控吊桥   ·   Tab  路线\nEnter  提前迎夜   ·   Esc  暂停"
 	Atlas.label(panel, left_keys, Rect2(30, 304, 282, 112), 15, Atlas.CREAM)
 	Atlas.label(panel, right_keys, Rect2(326, 304, 284, 112), 15, Atlas.CREAM)

@@ -81,6 +81,15 @@ func start_new() -> void:
 	relics.clear()
 	_reset_route()
 
+func start_valley_expedition(number: int, learned_plans: Dictionary = {}) -> void:
+	cycle = maxi(1, number)
+	embers = 9
+	bone = 7
+	oaths.clear()
+	relics.clear()
+	blueprints = learned_plans.duplicate()
+	_reset_route()
+
 func start_next_cycle() -> void:
 	cycle += 1
 	embers = maxi(embers, 68)

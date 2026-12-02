@@ -1,12 +1,16 @@
 extends Node2D
 
 signal enemy_slain(species: int, xp: int, where: Vector2)
+signal enemy_felled(foe: Node2D)
 signal enemy_struck(where: Vector2, species: int, flame: bool)
 signal charged_cut(where: Vector2, direction: Vector2)
 signal blade_cuts(where: Vector2, direction: Vector2, heavy: bool)
 signal melee_contact(where: Vector2, direction: Vector2, weight: float, armored: bool, heavy: bool)
 signal enemy_contact(where: Vector2, direction: Vector2, heavy: bool)
 signal herald_cast(where: Vector2, extinguished: PackedVector2Array)
+signal dash_started(start: Vector2, direction: Vector2, first_use: bool)
+signal dash_path(start: Vector2, finish: Vector2)
+signal dash_landed(finish: Vector2, direction: Vector2)
 signal moth_contact(where: Vector2, direction: Vector2, destination: int, moth: Node2D)
 
 enum MothDestination { HEARTH, BRAZIER, LANTERN }
@@ -291,6 +295,11 @@ func move_in_world(origin: Vector2, motion: Vector2, radius: float, airborne := 
 			break
 		at = next
 	return at
+
+func sword_reaches(origin: Vector2, target: Vector2) -> bool:
+	if battle.has_method("sword_reaches"):
+		return battle.sword_reaches(origin, target)
+	return move_in_world(origin, target - origin, 1.5).distance_squared_to(target) <= 14.0 ** 2
 
 
 func actor_route(lane: int, radius: float) -> PackedVector2Array:

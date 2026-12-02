@@ -19,8 +19,10 @@ var speed_multiplier := 1.0
 var allow_sprint := true
 var safe_position := Vector3.ZERO
 var previous_feet := Vector3.ZERO
+var combat_motion := Vector3.ZERO
 var previous_heading := PI
 var heading := PI
+var taking_step := false
 var visual_step_offset := 0.0
 var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
@@ -52,7 +54,12 @@ func _ready() -> void:
 
 func place_at(pixel: Vector2) -> void:
 	var at := Layout.pixels_to_world(pixel)
-	global_position = Vector3(at.x, Relief.height_at(at)+.11, at.y)
+	place_at_world(Vector3(at.x, Relief.height_at(at)+.11, at.y))
+
+func place_at_world(feet: Vector3) -> void:
+	combat_motion = Vector3.ZERO
+	taking_step = false
+	global_position = feet
 	velocity = Vector3.ZERO
 	wading_depth = 0.0
 	if water:
@@ -120,8 +127,9 @@ func _physics_process(delta: float) -> void:
 	elif velocity.y <= 0.0:
 		floor_snap_length = .43
 		velocity.y = -.35
-	var before := position
-	previous_feet = global_position
+	var before := position - combat_motion
+	previous_feet = global_position - combat_motion
+	combat_motion = Vector3.ZERO
 	previous_heading = heading
 	previous_step_offset = visual_step_offset
 	visual_step_offset = move_toward(visual_step_offset,0.0,delta*3.1)
@@ -233,14 +241,25 @@ func can_wade_to(point: Vector2) -> bool:
 	return not support.is_empty() and support.normal.y >= cos(floor_max_angle)
 
 func animate(step: Vector2, delta: float) -> void:
-	var local_step := Vector2.DOWN * step.length()
-	if figure.in_combat:
-		heading = figure.rotation.y
-		local_step = step.rotated(heading)
-	elif step.length_squared() > .000001:
-		var target := atan2(step.x, step.y)
-		heading = lerp_angle(heading, target, 1.0 - exp(-15.0 * delta))
+	taking_step = step.length_squared() > .000001
+	if taking_step:
+		heading = lerp_angle(heading, atan2(step.x, step.y), 1.0 - exp(-20.0 * delta))
+	elif _free_aim():
+		heading = atan2(figure.look_direction.x, figure.look_direction.y)
+	var local_step := step.rotated(_pelvis_yaw(heading))
 	figure.animate_walk(step.length(), delta, wading_depth, local_step, travel.is_zero_approx())
+
+func _free_aim() -> bool:
+	return input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
+
+func _pelvis_yaw(travel_yaw: float) -> float:
+	var focus := figure.action_bearing()
+	if not focus.is_zero_approx():
+		return atan2(focus.x, focus.y)
+	if _free_aim():
+		var aim_yaw := atan2(figure.look_direction.x, figure.look_direction.y)
+		return aim_yaw - figure.walking_twist(travel_yaw) if taking_step else aim_yaw
+	return travel_yaw
 
 func face_point(point: Vector3) -> void:
 	var offset := point - global_position
@@ -251,7 +270,9 @@ func face_point(point: Vector3) -> void:
 func apply_combat_motion(motion: Vector3) -> Vector3:
 	var wanted := global_position + motion
 	if can_wade_to(Vector2(wanted.x,wanted.z)):
+		var start := global_position
 		move_and_collide(motion)
+		combat_motion += global_position - start
 	return global_position
 
 # Render the travel figure and the following camera from the same two physics
@@ -262,5 +283,13 @@ func render_feet() -> Vector3:
 
 func _process(_delta: float) -> void:
 	figure.global_position = render_feet()
-	if not figure.in_combat:
-		figure.rotation.y = lerp_angle(previous_heading, heading, Engine.get_physics_interpolation_fraction())
+	present_facing()
+
+func present_facing() -> void:
+	# Only travel interpolates between physics samples. Aim belongs to the
+	# current image, including a mouse turn after the most recent physics tick.
+	var travel_yaw := lerp_angle(previous_heading, heading, Engine.get_physics_interpolation_fraction())
+	figure.rotation.y = _pelvis_yaw(travel_yaw)
+	figure.layer.torso_yaw = 0.0
+	if taking_step and _free_aim() and figure.action_bearing().is_zero_approx():
+		figure.layer.torso_yaw = angle_difference(figure.rotation.y, atan2(figure.look_direction.x, figure.look_direction.y))

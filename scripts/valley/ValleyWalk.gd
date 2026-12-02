@@ -32,6 +32,7 @@ const MAP_INK_LAYER := 1 << 13
 var walker := Walker.new()
 var occlusion_view := WalkerOcclusion.new()
 var camera := Camera3D.new()
+var guide_camera := Camera3D.new()
 @onready var scenery: Node3D = $ValleyLandmarks
 var hud := CanvasLayer.new()
 var location_name := Label.new()
@@ -103,6 +104,11 @@ func _ready() -> void:
 	camera.cull_mask &= ~MAP_INK_LAYER
 	add_child(camera)
 	camera.make_current()
+	guide_camera.name = "StableFieldProjection"
+	guide_camera.projection = camera.projection
+	guide_camera.near = camera.near
+	guide_camera.far = camera.far
+	add_child(guide_camera)
 	if budget: await budget.checkpoint()
 	await add_illustration_pass(budget)
 	field_look.setup($Daylight, occlusion_view.cameras[0].environment, occlusion_view.composite, power_saver)
@@ -327,15 +333,24 @@ func _physics_process(delta: float) -> void:
 func update_camera(delta: float) -> void:
 	var feet := walker.render_feet()
 	walker.reading_atlas = in_overview or (campaign != null and (campaign.modal_open() or campaign.failed or campaign.finished))
-	minimap.visible = not in_overview
+	minimap.visible = not in_overview and (not campaign or not campaign.modal_open())
 	if minimap.visible:
 		var heading := lerp_angle(walker.previous_heading,walker.heading,Engine.get_physics_interpolation_fraction())
 		minimap.update_view(feet,heading)
 	walker.camera_yaw = 0.0 if in_overview else FIELD_YAW
+	var impact = campaign.lighting.impact if campaign else null
+	var offset := Vector2.ZERO
+	if is_instance_valid(impact):
+		if walker.reading_atlas or not is_instance_valid(campaign.current) or not campaign.current.night:
+			impact.clear_impulse()
+		elif not Engine.get_meta("vigil_original_feedback", false):
+			offset = impact.camera_offset()
 	if in_overview:
 		camera.environment = atlas_environment
 		camera.size = maxf(338,450.0/get_viewport().get_visible_rect().size.aspect())
 		camera.look_at_from_position(Vector3(0,418,85),Vector3(0,8,0),Vector3.UP)
+		guide_camera.size = camera.size
+		guide_camera.global_transform = camera.global_transform
 		occlusion_view.follow(camera,feet,false,delta)
 		return
 	camera.environment = null
@@ -343,6 +358,15 @@ func update_camera(delta: float) -> void:
 	camera.size = zoom_size
 	var center := focus + Vector3.UP*.92 - Vector3(sin(FIELD_YAW),0.0,cos(FIELD_YAW))*zoom_size*.12
 	camera.look_at_from_position(center+FIELD_DIRECTION*FOLLOW_DISTANCE,center,Vector3.UP)
+	guide_camera.size = camera.size
+	guide_camera.global_transform = camera.global_transform
+	# The combat impulse uses ground-plane coordinates and pixel-sized amplitudes.
+	if not offset.is_zero_approx():
+		# Normalize the projection so a cut into the screen reads as clearly as a side cut.
+		var ground := Vector3(offset.x, 0., offset.y)
+		var rig := guide_camera.global_basis
+		var across := Vector2(ground.dot(rig.x),ground.dot(rig.y)).normalized() * offset.length()
+		camera.global_position += (rig.x*across.x + rig.y*across.y) * zoom_size / 800.0
 	occlusion_view.follow(camera,feet,true,delta)
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -377,11 +401,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				if in_overview:
 					set_atlas_open(false)
 
-func set_atlas_open(open: bool) -> void:
+func set_atlas_open(open: bool, sound := true) -> void:
 	if open and campaign and campaign.modal_open(): return
-	if open != in_overview and campaign and not campaign.survey:
-		campaign.current.play_cue("fuel" if open else "wood")
+	if sound and open != in_overview and campaign and not campaign.survey:
+		campaign.current.play_cue("map_open" if open else "map_close")
 	in_overview = open
+	location_name.visible = not open
+	if open and campaign and not campaign.survey: campaign._refresh_map_access()
 	walker.figure.reading_map = open
 	if not open and campaign and campaign.next_camp:
 		trail_guide.set_destination(campaign.active)
@@ -411,8 +437,16 @@ func make_hud(fires: Node3D) -> void:
 	if campaign_mode:
 		starts = VigilSites.CAMPS.map(func(site): return site.fire)
 		titles = VigilSites.CAMPS.map(func(site): return site.title)
-	trail_guide.setup(camera,starts,font,titles)
+	trail_guide.setup(guide_camera,starts,font,titles)
 	trail_guide.close_requested.connect(set_atlas_open.bind(false))
+	trail_guide.filters_changed.connect(func():
+		if campaign and not campaign.survey: campaign.current.play_cue("map_filter"))
+	trail_guide.travel_requested.connect(func(index: int, hard: bool):
+		if not campaign or campaign.survey: return
+		if campaign.travel_to_site(index,hard):
+			campaign.current.play_cue("map_travel")
+		else:
+			campaign.current.play_cue("refused"))
 	hud.add_child(minimap)
 	minimap.setup(trail_guide,fires,font)
 	if campaign_mode:
@@ -444,9 +478,9 @@ func make_hud(fires: Node3D) -> void:
 func update_hints() -> void:
 	var terrain_hint := "显示景观" if terrain_only else "单看地形"
 	if in_overview:
-		controls.text = "点营地名  标记路线     M / Esc  返回行走"
+		controls.text = "M / Esc  收起地图"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 行走   左键 挥剑（破晶/撬盾）   E 采集/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 入夜   M 总图   Esc 手册"
+		controls.text = "WASD 行走   鼠标 转身   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 营火守夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD / 方向键  行走     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:

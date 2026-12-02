@@ -44,6 +44,7 @@ var air: Environment
 var bridges: Array[Node3D] = []
 var crystal_nodes: Array[Node3D] = []
 var in_shared_world := false
+var march_passes := false
 
 func build_region(region: int, shared_world := false) -> void:
 	in_shared_world = shared_world

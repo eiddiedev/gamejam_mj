@@ -410,7 +410,7 @@ func finish_march_defense(success: bool) -> void:
 	march_defending = false
 	if not success:
 		combat.clear_enemies()
-	play_cue("dawn" if success else "lost")
+		play_cue("lost")
 	march_resolved.emit(success)
 
 
