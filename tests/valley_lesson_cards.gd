@@ -13,6 +13,27 @@ func check(ok: bool, message: String) -> void:
 		failures += 1
 		push_error(message)
 
+func verify_return_character(label: Label) -> void:
+	var server := TextServerManager.get_primary_interface()
+	var font := label.get_theme_font("font").get_rids()[0]
+	var size := Vector2i(label.get_theme_font_size("font_size"), 0)
+	var glyph := server.font_get_glyph_index(font, size.x, "回".unicode_at(0), 0)
+	server.font_render_glyph(font, size, glyph)
+	var page := server.font_get_glyph_texture_idx(font, size, glyph)
+	var atlas := server.font_get_texture_image(font, size, page)
+	if atlas == null:
+		check(false, "The bulletin must render 回 into its font atlas")
+		return
+	var bounds := Rect2i(server.font_get_glyph_uv_rect(font, size, glyph))
+	var strokes := 0
+	var ink := false
+	for x in range(bounds.position.x, bounds.end.x):
+		var filled := atlas.get_pixel(x, bounds.get_center().y).a >= .3
+		if filled and not ink:
+			strokes += 1
+		ink = filled
+	check(strokes == 4, "The two hollow boxes of 回 must show four vertical strokes at bulletin size")
+
 func mouse(button: Button, pressed: bool) -> void:
 	var point := button.get_global_transform_with_canvas() * (button.size * 0.5)
 	var motion := InputEventMouseMotion.new()
@@ -161,6 +182,8 @@ func run() -> void:
 	root.add_child(world)
 	var c = world.campaign
 	await process_frame
+	verify_return_character(c.chronicle.dispatch)
+	verify_return_character(c.chronicle.headline)
 	check(c.training==null and not c.modal_open(),"First launch starts at the hearth")
 	send_key(KEY_B)
 	check(c.training==null,"No daytime equipment selection")

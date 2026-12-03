@@ -41,7 +41,7 @@ func place_emitter() -> void:
 			if elapsed >= 0. and elapsed <= .34: break
 			missile_marks.pop_front()
 	if blade_surface.get_surface_count()>0: blade_surface.clear_surfaces()
-	var count: int = field.primary.spark_count() if not field.ended else 0
+	var count: int = field.primary.spark_count() if field.night and not field.ended else 0
 	for i in flints.size():
 		var hawk := flints[i]
 		hawk.visible = i < count

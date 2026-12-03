@@ -13,6 +13,8 @@ func check(ok: bool, why: String) -> void:
 		push_error(why)
 
 func run() -> void:
+	var profile := OS.get_cache_dir().path_join("valley-camp-progression-%d.save" % OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE", profile)
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -44,6 +46,8 @@ func run() -> void:
 	for index in c.Sites.MAIN_COUNT:
 		check(c.travel_to_site(index), "Main camp %d is accessible" % index)
 		check(c.legacy.finale_unlocked == (index >= 4), "Terminal ranks open on reaching the fifth main camp")
+		if index == 2:
+			await verify_walk_back_to_camp()
 		if index == 1:
 			c.run.bone = 37
 			c.legacy.xp = 11
@@ -87,6 +91,7 @@ func run() -> void:
 			verify_repair_budget(index + 1, Vector2i(c.run.embers,c.run.bone) - before)
 			check(c.next_camp and c.active == index+1 and origin.distance_to(world.walker.position)<.02 and not c.works[index+1].opened, "First clear starts a walk at the player's feet while the next fire is dark")
 			if not await walk_to_next_fire():
+				if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 				quit(1)
 				return
 			check(c.is_site_unlocked(index+1) and c.works[index+1].opened and not c.current.night and world.walker.input_enabled, "Arrival lights the fire and returns control in daylight")
@@ -145,7 +150,64 @@ func run() -> void:
 	print("Camp progression finished with %d errors" % errors)
 	world.queue_free()
 	await process_frame
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if errors else 0)
+
+func press_camp_key(key: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.pressed = down
+		root.push_input(event, true)
+
+func verify_walk_back_to_camp() -> void:
+	var hunt = c.encounters[1]
+	var kilns = c.encounters[2]
+	var original: Dictionary = c.Checkpoint.build_snapshot(c, "day")
+	world.walker.place_at_world(c.encounters[3].floor_at(Vector2.ZERO,.11))
+	c.step(.02)
+	check(c.active == 2, "Walking through a locked camp does not activate it")
+	var approach: Vector2 = hunt.paths[0][0].normalized()
+	world.walker.place_at_world(hunt.floor_at(approach * (c.HEARTH_REACH + 22.),.11))
+	c.step(.02)
+	check(c.active == 2, "Passing outside the fire's interaction radius keeps the current camp")
+	world.walker.input_enabled = false
+	world.walker.travel = -approach
+	for frame in 36:
+		world.walker._physics_process(1./60.)
+		c.step(1./60.)
+		if c.active == 1: break
+		if frame % 8 == 0: await physics_frame
+	world.walker.input_enabled = true
+	world.walker.travel = Vector2.ZERO
+	check(c.current == hunt and c.chapter == 2 and c.works[1].usable and not c.works[2].usable, "The walk from the kilns activates the hunt and preserves progress")
+	check(hunt.field_point(world.walker.position).length() > 40., "Recognition leaves the walker at the edge of the campfire")
+	press_camp_key(KEY_T)
+	check(c.build_mode and c.works[1].build_mode and not c.works[2].build_mode, "T shows only the local hunt's building slots")
+	var ring: int = hunt.ring_slot_indices[0]
+	check(c._try_place_ring_slot(ring) and hunt.combat.towers[ring].level > 0 and kilns.ring_progress().x == 0, "Construction changes only the hunt")
+	var before_save: Dictionary = c.legacy.manual_save.duplicate(true)
+	press_camp_key(KEY_F5)
+	check(c.legacy.manual_save == before_save, "F5 leaves the manual slot untouched")
+	press_camp_key(KEY_H)
+	if c.legacy.fresh_start:
+		check(not c.legacy.has_manual_save(), "A temporary editor campaign keeps manual saving disabled")
+	else:
+		check(c.legacy.manual_save.get("active") == "ossuary_hunt" and c.legacy.manual_save.get("chapter") == "charcoal_kilns", "H records both the walked-to camp and furthest chapter")
+		check(c.travel_to_site(2) and not c.build_mode, "Returning through the atlas exits building")
+		c.notice("旧营地提示","留在读档前的旧营地。","",3,"old_camp_notice")
+		check(c.load_manual_save() and c.notice_key != "old_camp_notice" and c.notice_queue.all(func(item): return item.key != "old_camp_notice"), "Reloading the visited fire drops old bulletins")
+		hunt = c.encounters[1]
+		kilns = c.encounters[2]
+		check(c.current == hunt and c.chapter == 2 and hunt.combat.towers[ring].level > 0, "Reload keeps the local camp, wall and furthest chapter")
+	press_camp_key(KEY_ENTER)
+	check(c.current == hunt and hunt.night and not kilns.night, "Enter starts a replay of the old local fire")
+	world.walker.place_at_world(kilns.floor_at(Vector2.ZERO,.11))
+	c.step(.02)
+	check(c.current == hunt and c.chapter == 2, "Night combat keeps its original camp even when the player reaches another fire")
+	c.legacy.checkpoint = original
+	c.Checkpoint.restore(c, true)
 
 func verify_starter_stores() -> void:
 	for i in 2:
@@ -176,8 +238,12 @@ func verify_repair_budget(index: int, sunrise: Vector2i) -> void:
 	check(supply.x >= required.x and supply.y >= required.y, "The previous normal victory and local caches fund the next core works at %s" % field.manifest.title)
 
 func clear_watch() -> bool:
+	c.notice("敌潮将近","留意西路来敌。","",2,"wave")
 	c.current.finish_guard(true)
 	if c.retreat_left <= 0.: return false
+	check(c.notice_key == "守住了" and c.notice_queue.is_empty(), "Outstanding combat warnings expire as soon as the night ends")
+	c._refresh_hud()
+	check(not c.chronicle.note.visible and c.chronicle.phase_text.text == "守夜结束", "Daytime actions stay hidden during the victory transition")
 	c.step(c.RETREAT_SECONDS)
 	if is_instance_valid(c.forge):
 		var page = c.forge

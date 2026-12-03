@@ -10,8 +10,9 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 	for i in c.visited_camps:
 		var f = c.encounters[i]
 		var slots := []
-		for t in f.combat.towers:
-			slots.append([t.kind,t.level,t.health,t.max_health,t.lit,t.spent])
+		for slot_index in f.combat.towers.size():
+			var t = f.combat.towers[slot_index]
+			slots.append([t.kind,t.level,t.health,t.max_health,t.lit,t.spent,f.manifest.sites[slot_index][0]])
 		sites[f.manifest.id] = {"towers":slots,"fire":f.fire_hp,"oil":f.oil,"hp":f.combat.player_hp,"herald_slain":f.herald_slain,"hard_giants":f.hard_giants_slain,
 			"iron":f.combat.iron_heart_equipped,"four_way":f.four_way,"hp_max":f.combat.player_hp_max,"crystals":f.crystals,"detour":f.detour_open,
 			"lantern":f.lantern_on,"kills":f.combat.kills,"cache":c.works[i].caches.map(func(item): return item.available)}
@@ -95,15 +96,31 @@ static func restore(c, rebuild := false) -> void:
 		f.four_way = data.four_way
 		f.detour_open = data.detour
 		f.crystals.assign(data.crystals.duplicate(true))
-		for i in mini(f.combat.towers.size(),data.towers.size()):
+		# Numeric saves can contain both the old fixed fence and its ring replacement.
+		# Keep the better rank, then the healthier of two equal-rank installations.
+		var by_id := {}
+		for i in data.towers.size():
 			var row: Array = data.towers[i]
+			var tower_id: String
+			if row.size() >= 7:
+				tower_id = str(row[6])
+			elif i < f.legacy_tower_ids.size():
+				tower_id = f.legacy_tower_ids[i]
+			else:
+				continue
+			var prior: Array = by_id.get(tower_id, [])
+			if prior.is_empty() or row[1] > prior[1] or (row[1] == prior[1] and row[2] > prior[2]):
+				by_id[tower_id] = row
+		for i in f.combat.towers.size():
+			var row: Array = by_id.get(f.manifest.sites[i][0], [])
 			var t = f.combat.towers[i]
-			if row[1] > 0:
-				t.install(row[0],row[1],row[3])
-				t.health = row[2]
-				t.lit = row[4]
-				t.spent = row[5]
-			else: t.clear()
+			if row.is_empty() or row[1] == 0:
+				t.clear()
+				continue
+			t.install(row[0],row[1],row[3])
+			t.health = row[2]
+			t.lit = row[4]
+			t.spent = row[5]
 		for i in mini(c.works[index].caches.size(),data.cache.size()):
 			c.works[index].caches[i].available = data.cache[i]
 		c.works[index].sync()

@@ -168,6 +168,9 @@ func _ready() -> void:
 	brief = Atlas.label(note,"",Rect2(18,34,584,58),14,PAPER)
 	brief.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	brief.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	for label in [prompt, brief]:
+		label.language = "zh_CN"
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
@@ -317,8 +320,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		moonlit = field.night
 		emblem.queue_redraw()
 	phase_text.text = mode
-	var day_label := ("第 %d 夜  ·  " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
-	chapter.text = "%s%s  ·  火势 %d" % [day_label, field.manifest.title, ceili(field.fire_hp)]
+	var day_label := ("第%d夜 · " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
+	chapter.text = "%s%s · 火势 %d" % [day_label, field.manifest.title, ceili(field.fire_hp)]
 	if marching:
 		chapter.text = "返回营地" if opened else "前方营火未燃"
 	hearth.visible = not marching
@@ -375,17 +378,47 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		epilogue_mode = ""
 		epilogue_plate.hide()
 	note.visible = not action.is_empty() and not camp.finished and not camp.failed
-	work_bar.visible = progress >= 0.
-	work_bar.value = progress * 100.
-	var details := not status.is_empty() or work_bar.visible
-	var tall_detail := status.length() > 36
-	note.offset_top = (-120 if tall_detail else -96) if details else -70
-	note.offset_bottom = -28
-	prompt.offset_top = 4
+	if note.visible:
+		_layout_interaction(action, status, progress)
+
+func _layout_interaction(action: String, status: String, progress: float) -> void:
+	var panel_width := clampf(size.x - 32., 40., 620.)
+	note.offset_left = -panel_width * .5
+	note.offset_right = panel_width * .5
+	var text_width := panel_width - 36.
+	prompt.size.x = text_width
+	var font := prompt.get_theme_font("font")
+	var points := prompt.get_theme_font_size("font_size")
+	var rows := PackedStringArray()
+	for paragraph in action.split("\n"):
+		var row := ""
+		for shortcut in paragraph.split("    ", false):
+			var candidate := shortcut if row.is_empty() else row + "    " + shortcut
+			if not row.is_empty() and font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > text_width:
+				rows.append(row)
+				row = shortcut
+			else:
+				row = candidate
+		rows.append(row)
+	prompt.text = "\n".join(rows)
+	prompt.position.y = 7.
+	prompt.size.y = prompt.get_minimum_size().y
+	var bottom := prompt.get_rect().end.y
 	brief.visible = not status.is_empty()
 	brief.text = status
-	brief.size = Vector2(584, 58 if tall_detail else 30)
-	prompt.text = action.replace("\n","    ")
+	if brief.visible:
+		brief.size.x = text_width
+		brief.position.y = bottom + 4.
+		brief.size.y = brief.get_minimum_size().y
+		bottom = brief.get_rect().end.y
+	work_bar.visible = progress >= 0.
+	if work_bar.visible:
+		work_bar.value = progress * 100.
+		work_bar.size.x = text_width
+		work_bar.position.y = bottom + 5.
+		bottom = work_bar.get_rect().end.y
+	note.offset_bottom = -28.
+	note.offset_top = note.offset_bottom - bottom - 8.
 
 func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) -> void:
 	if not visible_now or text.is_empty():

@@ -48,6 +48,14 @@ func mouse_button(at: Vector2, button: MouseButton, pressed: bool) -> void:
 	event.pressed = pressed
 	root.push_input(event,true)
 
+func click_ring(index: int) -> void:
+	world.focus = world.walker.position
+	world.update_camera(1.)
+	var anchor: Vector3 = c.works[c.active].sites[index].anchor.global_position
+	var point: Vector2 = world.guide_camera.unproject_position(anchor + Vector3.UP * .35)
+	mouse_button(point,MOUSE_BUTTON_LEFT,true)
+	mouse_button(point,MOUSE_BUTTON_LEFT,false)
+
 func check_map_input() -> void:
 	var mini = world.minimap
 	var wheel_at: Vector2 = mini.get_global_transform_with_canvas() * mini.MID
@@ -55,20 +63,21 @@ func check_map_input() -> void:
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,true)
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,false)
 	check(mini.view_meters < mini.VIEW_METERS and is_equal_approx(world.target_zoom,camera_zoom),"Minimap wheel changes only its own view")
-	world.set_atlas_open(true)
+	press(KEY_M)
+	check(world.in_overview and c.active == 0,"M opens the map at the current camp")
 	var trail = world.trail_guide
 	var center: Vector2 = trail.get_global_transform_with_canvas()*trail.atlas_rect().get_center()
 	mouse_button(center,MOUSE_BUTTON_WHEEL_UP,true)
 	mouse_button(center,MOUSE_BUTTON_WHEEL_UP,false)
 	check(trail.atlas_zoom > 1. and is_equal_approx(world.target_zoom,camera_zoom),"Atlas wheel magnifies the atlas")
-	mouse_button(center,MOUSE_BUTTON_MIDDLE,true)
+	mouse_button(center,MOUSE_BUTTON_LEFT,true)
 	var old: Vector2 = trail.atlas_center
 	var move := InputEventMouseMotion.new()
 	move.position = center + Vector2(40.,25.)
 	move.relative = Vector2(40.,25.)
-	move.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	move.button_mask = MOUSE_BUTTON_MASK_LEFT
 	root.push_input(move,true)
-	mouse_button(move.position,MOUSE_BUTTON_MIDDLE,false)
+	mouse_button(move.position,MOUSE_BUTTON_LEFT,false)
 	check(trail.atlas_center.distance_to(old) > .001,"Dragging pans the zoomed atlas")
 	trail.zoom_at(trail.atlas_rect().get_center(),.01)
 	click(trail.camp_buttons[1])
@@ -80,10 +89,14 @@ func check_bulletins() -> void:
 	c.notice_left=0.
 	c.notice_queue.clear()
 	c.announce("拾取  骨材 +2")
+	check(c.notice_key == "pickup" and c.notice_left <= 2., "A pickup receipt is brief")
+	c._tend_fire(false)
+	check(c.notice_key == "camp_fuel" and c.notice_left <= 2. and c.notice_queue.is_empty(), "A full fire immediately replaces a pickup receipt")
 	c.notice("西路敌潮","举灯守住入口。","wave",2,"wave")
 	c.announce("拾取  余烬 +1")
 	c.announce("拾取  余烬 +2")
-	check(c.chronicle.headline.text=="西路敌潮" and c.notice_queue.size()==1,"A pickup cannot displace the wave warning; repeated pickups merge")
+	c._tend_fire(true)
+	check(c.chronicle.headline.text=="西路敌潮" and c.notice_queue.is_empty(),"Pickup and fuel receipts never queue behind a wave warning")
 	c.announce("危急警钟 · 回营添火")
 	check(c.chronicle.headline.text=="危急警钟" and c.notice_queue.front().title=="西路敌潮","An urgent fire warning interrupts and preserves the tactical instruction")
 	c.notice_queue.clear()
@@ -101,6 +114,25 @@ func check_bulletins() -> void:
 	check(c.notice_queue.size() == 1 and c.notice_queue.front().body == description,"Interrupted interaction text returns after an urgent warning")
 	c.notice_queue.clear()
 	c.notice_left=0.
+
+func check_interaction_layout() -> void:
+	var hud = c.chronicle
+	var original_width: float = hud.size.x
+	var actions := "长按右键  加固旧窑风箱    Enter  开始守夜    T  环营建造（1/12）    H  营火存档    Q  添火"
+	var detail := "守夜时消耗 3 余烬，喷火烧伤所选窑道上的敌人。修复需骨材和风箱皮。"
+	for width: float in [1280., 480.]:
+		hud.size.x = width
+		hud._layout_interaction(actions, detail, .5)
+		check(hud.prompt.get_rect().end.y + 3. <= hud.brief.position.y,"Wrapped actions leave space for the fixture description")
+		check(hud.brief.get_rect().end.y + 4. <= hud.work_bar.position.y,"Work progress sits below all description lines")
+		check(hud.note.get_rect().size.y >= hud.work_bar.get_rect().end.y + 7.,"Everything fits within the interaction panel")
+		if width < 620.:
+			check(hud.prompt.get_line_count() >= 2 and hud.brief.get_line_count() >= 2,"Narrow layout wraps both controls and details")
+		var tall: float = hud.note.size.y
+		hud._layout_interaction("E  拾取骨材", "", -1.)
+		check(hud.note.size.y < tall and not hud.brief.visible and not hud.work_bar.visible,"A single pickup hint shrinks to one row")
+	hud.size.x = original_width
+	c._refresh_hud()
 
 func load_world() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
@@ -237,6 +269,7 @@ func test() -> void:
 	world.set_atlas_open(false)
 	check_map_input()
 	check_bulletins()
+	check_interaction_layout()
 	world.walker.global_position = c.works[0].caches[1].node.global_position
 	c.pick_up()
 	check(c.run.bone==8 and guide.route_kind=="fence","Pickup changes the route")
@@ -245,12 +278,19 @@ func test() -> void:
 	f.player = f.slot_points[0]
 	c.interact()
 	c._step_work(2.6,false)
-	check(f.combat.towers[0].level==1 and guide.route_kind=="part","Holding repair now points to the bow part")
+	check(f.combat.towers[0].level == 0, "Holding the facility button cannot bypass building the west segment")
+	press(KEY_T)
+	click_ring(0)
+	check(f.combat.towers[0].level == 1 and guide.route_kind == "part", "T and a real click on the west segment advances the bow lesson")
+	press(KEY_T)
 	world.walker.place_at(f.manifest.fire)
 	check(not c.begin_night(),"First night stays locked before the old bow is repaired")
 	world.walker.global_position = c.works[0].caches[0].node.global_position
 	c.collect(0)
-	check(guide.route_kind=="bow_bone","After getting the part the guide tracks available local bones")
+	check(guide.route_kind=="bow","The starting bones cover the west segment and the bow once its part is recovered")
+	c.run.bone = 0
+	guide.update_route()
+	check(guide.route_kind=="bow_bone","A returning player who spent the early bones is directed to replacement materials")
 	for attempt in 10:
 		if guide.route_kind != "bow_bone": break
 		world.walker.global_position = trail.lesson_target
@@ -259,14 +299,55 @@ func test() -> void:
 	check(guide.route_kind=="bow","Enough bones redirect the trail to the actual bow")
 	world.walker.global_position = f.floor_at(f.slot_points[1])
 	f.player = f.slot_points[1]
+	press(KEY_T)
+	c._refresh_hud()
+	check(c.chronicle.note.visible and c.chronicle.prompt.text.contains("退出建造") and not c.chronicle.prompt.text.contains("右键"), "Construction at the bow only offers available controls")
+	press(KEY_T)
+	c._refresh_hud()
+	check(c.chronicle.prompt.text.contains("右键"), "Leaving construction restores the bow repair prompt")
 	c.interact()
 	c._step_work(2.6,false)
 	check(guide.route_kind=="hearth" and c.first_night_ready(),"Both repairs unlock the fire")
+	var reserve = c.works[0].caches.back()
+	world.walker.global_position = reserve.node.global_position
+	c.collect(c.works[0].caches.size()-1)
 	world.walker.place_at(f.manifest.fire)
 	c._refresh_hud()
+	# A broken west segment makes all seven available in the same building session.
+	f.combat.towers[0].health = 0.
+	press(KEY_T)
+	c._clear_announcements()
+	var placed := 0
+	for i: int in f.ring_slot_indices:
+		click_ring(i)
+		placed += 1
+		var progress: Vector2i = f.ring_progress()
+		c._refresh_hud()
+		var counter := "%d/%d" % [placed, progress.y]
+		check(progress.x == placed and c.chronicle.prompt.text.contains(counter),"Each new segment updates the current build count even during another notice")
+		if placed < 4:
+			check(c.notice_key == "ring_build" and c.notice_left <= 2. and c.chronicle.headline.text.contains(counter),"Routine segment receipts briefly show the latest total")
+		else:
+			check(c.notice_key == "fixture_lesson","Remaining segment placements do not interrupt the facility introduction")
+		if placed == 3: c.notice("旧弩床","修好的弩床会射击西路敌人。","",1,"fixture_lesson")
+		check(c.notice_queue.all(func(item): return item.key != "ring_build" and not item.title.contains("围栏已修复")), "No superseded building message waits in the queue")
+	check(f.ring_progress() == Vector2i(7,7), "All seven first-camp fence segments were placed through the camera")
 	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
+	check(c.notice_queue.is_empty() and c.notice_key != "ring_build", "Starting the watch immediately discards all queued preparation messages")
 	c._refresh_hud()
 	check(c.chronicle.bulletin.visible and c.chronicle.headline.text.contains("西路") and c.chronicle.dispatch.text.contains("被拦住"),"The visible dusk bulletin names the approach and the repaired fence")
+	var clock_line: Label = c.chronicle.chapter
+	check(clock_line.get_theme_font("font").get_string_size(clock_line.text,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_line.get_theme_font_size("font_size")).x <= clock_line.size.x, "The entire camp name and three-digit fire strength fit in the clock")
+	var camp_position: Vector3 = world.walker.global_position
+	for poi in world.giant_relics.pois:
+		if poi.id != "south_cauldron": continue
+		world.walker.global_position = poi.position
+		f.player = f.field_point(poi.position)
+		c._refresh_hud()
+		check(world.giant_relics.nearest_poi(poi.position) >= 0 and (not c.chronicle.note.visible or not c.chronicle.prompt.text.contains("生火")), "A night visit to the soup pot never offers daytime cooking")
+		break
+	world.walker.global_position = camp_position
+	f.player = f.field_point(camp_position)
 	world.focus = world.walker.position
 	world.update_camera(1.)
 	f.combat.clear_enemies()

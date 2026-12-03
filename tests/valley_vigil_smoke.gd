@@ -13,6 +13,8 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	var profile := OS.get_cache_dir().path_join("valley-vigil-smoke-%d.save" % OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE", profile)
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -31,6 +33,7 @@ func run() -> void:
 	print("Valley vigil checks completed with %d errors" % problems)
 	world.queue_free()
 	await process_frame
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if problems else 0)
 
 
@@ -56,7 +59,7 @@ func verify_approaches() -> void:
 func verify_preparation() -> void:
 	var field = campaign.current
 	var layout: Array = field.manifest.cache.duplicate(true)
-	check(field.base_site_count == 3 and field.support_kind.slice(0, 3) == ["barricade","ballista","brazier"] and field.ring_slot_indices.size() >= 6 and campaign.works[0].sites.size() == 3 + field.ring_slot_indices.size(),"The first camp must present three core works plus preset campfire ring barricades")
+	check(field.base_site_count == 3 and field.support_kind.slice(0, 3) == ["barricade","ballista","brazier"] and field.ring_slot_indices.size() >= 6 and 0 in field.ring_slot_indices and campaign.works[0].sites.size() == 2 + field.ring_slot_indices.size(),"The first camp must present the bow, lamp and a single west fence within the campfire ring")
 	check(layout.size()==2,"Camp keeps its bow part and teaching bone")
 	var seen := {}
 	var closest := INF
@@ -80,12 +83,14 @@ func verify_preparation() -> void:
 	campaign.run.relics.append("残薪灰钵")
 	var prior_embers: int = campaign.run.embers
 	check(campaign.collect(1),"Loose bones can be collected by their real scene prop")
-	check(campaign.notification.contains("围栏") and campaign._onboarding_step().contains("骨围栏") and campaign._near_fixture() == 0,"Picking up the starter bone must point to a reachable fence")
+	check(campaign.notification.contains("按 T") and campaign._onboarding_step().contains("西侧围栏"),"Picking up the starter bone teaches build mode and points to the west fence")
 	check(not campaign.collect(1) and campaign.run.bone == case_before+1,"Salvage was duplicated")
 	check(campaign.run.embers == prior_embers,"A single bone may not also award fuel under the ash relic")
 	campaign.run.relics.erase("残薪灰钵")
 	place(field.manifest.sites[0][1])
-	check(campaign.repair_installation(0),"Collected bone can be fitted to the old fence posts")
+	campaign._set_build_mode(true)
+	check(campaign._try_place_ring_slot(0),"Collected bone can build the marked west segment")
+	campaign._set_build_mode(false)
 	check(field.combat.towers[0].kind == "barricade" and field.combat.towers[0].level == 1,"Bone fence did not install")
 	place(field.manifest.sites[1][1])
 	check(not campaign.repair_installation(1),"The old bow accepted construction without its local machinery")
@@ -295,7 +300,8 @@ func verify_jaw_echo() -> void:
 		campaign.training.choose(campaign.training.order[0])
 		await create_timer(.28).timeout
 	campaign.restart_run()
-	campaign.select_site(1)
+	campaign.chapter = 1
+	check(campaign.travel_to_site(1), "The chapter two fixture uses an unlocked camp")
 	var f = campaign.current
 	var works = campaign.works[1]
 	var hearth: Vector3 = works.fire.global_position
@@ -315,11 +321,16 @@ func verify_jaw_echo() -> void:
 		await create_timer(.28).timeout
 	check(not f.ring_jaw(),"Ringing the skull requires reaching the winch")
 	place(f.manifest.sites[0][1])
-	var key := InputEventKey.new()
-	key.physical_keycode = KEY_R
+	var old_binding := InputEventKey.new()
+	old_binding.physical_keycode = KEY_R
+	old_binding.keycode = KEY_R
+	old_binding.pressed = true
+	check(not campaign.handle(old_binding) and f.echo_age < 0., "R cannot operate the winch")
+	var key := InputEventMouseButton.new()
+	key.button_index = MOUSE_BUTTON_RIGHT
 	key.pressed = true
 	campaign.handle(key)
-	check(f.echo_age==0. and not f.ring_jaw(),"The R interaction rings once per recovery period")
+	check(f.echo_age==0. and not f.ring_jaw(),"Right-click rings once per recovery period")
 	var walker = f.combat.spawn(0,0)
 	var moth = f.combat.spawn(f.combat.Enemy.MOTH,0)
 	walker.position = f.echo_center + Vector2.RIGHT*8.*f.UNITS

@@ -130,12 +130,9 @@ func verify_early_packs(field, challenge: bool) -> void:
 	if not challenge:
 		check(arrivals.size() >= (140 if opening else 180) and arrivals.size() <= (170 if opening else 220),
 			"The first two watches have their intended troop density")
-	var flank := false
-	for road: PackedVector2Array in field.omni_paths:
-		check(road[0].length() > 220., "Enemies enter along the road outside the camp")
-		for other: PackedVector2Array in field.omni_paths:
-			if road[0].normalized().dot(other[0].normalized()) < -.48: flank = true
-	check(flank, "The camp has approaches from opposing sides of the hearth")
+	for road: PackedVector2Array in field.paths:
+		check(road[0].length() > 220., "Enemies enter along a camp road outside the defenses")
+		check(road[-1].is_equal_approx(field.fire_point), "Each road leads to the hearth")
 
 const LATE_PATROL_BUDGET := {
 	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
@@ -196,6 +193,7 @@ func run() -> void:
 			for i in field.spawner.schedule.size():
 				var event: Array = field.spawner.schedule[i]
 				xp += field.watch_xp[i]
+				check(event[2] >= 0 and event[2] < field.paths.size(), name_id+" wave uses an actual entrance")
 				var t: float = event[0]/field.watch_length
 				check(t >= last and t < 1.,name_id+" ordered within the night")
 				last = t

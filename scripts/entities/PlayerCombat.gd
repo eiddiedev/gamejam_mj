@@ -155,11 +155,13 @@ func slash(heavy := false) -> bool:
 			return true
 		return false
 	cancel_charge()
-	strike_facing = battle.aim.normalized()
-	if strike_facing.is_zero_approx():
-		strike_facing = Vector2.RIGHT
 	strike_heavy = heavy
 	combo = 1 if heavy else 1 + combo % 3
+	strike_facing = battle.aim.normalized()
+	if battle.has_method("sword_lock_direction"):
+		strike_facing = battle.sword_lock_direction(strike_facing, sword_reach(heavy, combo))
+	if strike_facing.is_zero_approx():
+		strike_facing = Vector2.RIGHT
 	combo_left = 1.18
 	var origin: Vector2 = battle.player
 	var mods: Dictionary = oath_book.player_modifiers(combat.owned_oaths(), origin.distance_to(battle.fire_point), battle.fire_hp)

@@ -87,22 +87,28 @@ func run() -> void:
 	for sample in frames:
 		peak = maxf(peak,maxf(absf(sample.x),absf(sample.y)))
 	check(peak > .025,"Picking up a real cache produced no audible signal on the master bus")
-	stand(field.manifest.sites[0][1])
+	stand(field.manifest.cache[0][0])
+	press(KEY_E)
+	stand(field.manifest.sites[1][1])
+	campaign.run.bone = 20
+	var bow_cost: int = field.combat.tower_sys.cost("ballista",1,1).y
+	press(KEY_E)
+	check(campaign.work_site == -1,"E only picks up, even at a repair point")
 	var bones: int = campaign.run.bone
 	campaign.run.embers = 0
 	right_click(true)
-	check(voice_playing("hammer"),"Holding E should start hammering")
+	check(voice_playing("hammer"),"Holding the right mouse button starts hammering")
 	campaign.step(.95)
-	check(campaign.chronicle.work_bar.visible and field.combat.towers[0].level == 0,"Incomplete work must show progress")
+	check(campaign.chronicle.work_bar.visible and field.combat.towers[1].level == 0,"Incomplete work must show progress")
 	right_click(false)
 	campaign.step(2.)
-	check(campaign.run.bone == bones and field.combat.towers[0].level == 0,"Cancelled work consumed materials")
+	check(campaign.run.bone == bones and field.combat.towers[1].level == 0,"Cancelled work consumed materials")
 	right_click(true)
 	for i in 149: campaign.step(1./60.)
-	check(field.combat.towers[0].level == 0,"Holding less than 2.5 seconds completed an installation")
+	check(field.combat.towers[1].level == 0,"Holding less than 2.5 seconds completed an installation")
 	campaign.step(.02)
 	right_click(false)
-	check(voice_playing("wall") and field.combat.towers[0].level == 1 and campaign.run.bone == bones-8,"Fence completion must consume only bone and play construction audio")
+	check(voice_playing("wall") and field.combat.towers[1].level == 1 and campaign.run.bone == bones-bow_cost,"Bow completion consumes its advertised bone cost and plays construction audio")
 	campaign.run.embers = 55
 	campaign.run.bone = 0
 	stand(field.manifest.sites[2][1])
@@ -162,7 +168,12 @@ func run() -> void:
 		press(KEY_ESCAPE)
 	check(not campaign.modal_open(),"Closing settings did not return control")
 	stand(field.manifest.fire)
-	field.combat.towers[1].install("ballista",1,87.)
+	campaign.run.bone = 1
+	campaign._set_build_mode(true)
+	check(campaign._try_place_ring_slot(0),"The west fence is placed in build mode")
+	campaign._set_build_mode(false,true)
+	press(KEY_TAB)
+	check(not world.in_overview,"Tab does not open the map")
 	check(campaign.begin_night(),"Both first-camp works and the hearth allow nightfall")
 	for i in 10:
 		press(KEY_M)

@@ -34,10 +34,32 @@ func run() -> void:
 		check(verify_moving_target(),"Moving-target scenario reached its final measurement")
 		check(verify_lost_target(),"Lost-target scenario reached its final measurement")
 		check(verify_volley(),"Volley scenario reached its final measurement")
+		verify_daylight()
 	world.free()
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	print("Ember hawk turn: %d failures" % failures)
 	quit(1 if failures else 0)
+
+func verify_daylight() -> void:
+	var campaign = world.campaign
+	field.finish_guard(true)
+	lighting.step(2.*STEP)
+	check(not lighting.marks.flints.any(func(hawk): return hawk.is_visible_in_tree()),
+		"Ending the watch withdraws every hawk before the forge and dawn")
+	campaign.Checkpoint.write_manual(campaign)
+	check(campaign.Checkpoint.restore_manual(campaign), "Restore the daytime camp with the four-hawk loadout")
+	field = campaign.current
+	lighting = campaign.lighting
+	field.step_guard(STEP)
+	lighting.step(2.*STEP)
+	check(not field.night and not field.ended and field.skill("spark") == 6,
+		"The restored daytime camp retains the terminal hawk skill")
+	check(not lighting.marks.flints.any(func(hawk): return hawk.is_visible_in_tree()),
+		"All four hawks stay hidden when exploring a restored daytime camp")
+	field.begin_guard(1)
+	lighting.step(STEP)
+	check(lighting.marks.flints.all(func(hawk): return hawk.is_visible_in_tree()),
+		"All four equipped hawks deploy on the first frame of the next watch")
 
 func advance_display(steps: int) -> void:
 	for i in steps:

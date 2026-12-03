@@ -1,0 +1,87 @@
+extends SceneTree
+## March the left flank, center and right flank through every campaign road.
+const DT := 1. / 30.
+var failures := 0
+var entrances := 0
+var arrivals := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	var profile := OS.get_cache_dir().path_join("valley-roads-%d.save" % OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE", profile)
+	var world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	await physics_frame
+	var campaign = world.campaign
+	if not campaign:
+		push_error("Campaign failed to start")
+		quit(1)
+		return
+	for i in campaign.encounters.size():
+		campaign.select_site(i)
+		var field = campaign.current
+		field.begin_guard(1)
+		field.player = Vector2(9000,9000)
+		# Use each camp's widest actual formation, including the first night's
+		# wider vanguard and the narrow ranks designed for the bridges.
+		var spacing := 0.
+		for row: Array in field.spawner.schedule:
+			if row.size() > 4:
+				spacing = maxf(spacing, absf(float(row[4])))
+		# The three optional camps spawn single-file patrols. Also exercise
+		# their left and right verges at the normal 20-unit reinforcement width.
+		if is_zero_approx(spacing): spacing = 20.
+		for lane in field.paths.size():
+			check_march(field, lane, spacing)
+		field.night = false
+	world.free()
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
+	if entrances != 32: failures += 1
+	print("Campaign roads: %d entrances, %d/%d confirmed hearth hits, %d failures" % [entrances,arrivals,entrances * 3,failures])
+	quit(1 if failures else 0)
+
+func check_march(field, lane: int, spacing: float) -> void:
+	entrances += 1
+	field.combat.clear_enemies()
+	var road: PackedVector2Array = field.paths[lane]
+	var fight = field.combat
+	var schedule: Array = field.spawner.schedule
+	var kinds := [field.CampWaves.C, field.CampWaves.C, field.CampWaves.C]
+	field.spawner.schedule = []
+	for i in kinds.size():
+		field.spawner.schedule.append(field.CampWaves.rank_member(0.,kinds,lane,i,spacing))
+	field.spawner.cursor = 0
+	var length := 0.
+	for j in range(1,road.size()):
+		length += road[j-1].distance_to(road[j])
+	var steps := ceili((length / float(fight.enemy_sys.get_def(kinds[0]).base_speed) * 1.8 + 10.) / DT)
+	var hits := 0
+	for tick in steps:
+		field.spawner.release(tick * DT,field.scheduled_spawn)
+		for foe in fight.enemies:
+			if foe.removed: continue
+			if foe.age == 0. and (foe.lane != lane or foe.position.distance_to(road[0]) > spacing + 1.):
+				failures += 1
+				push_error("%s lane %d spawned outside its entrance" % [field.manifest.id,lane])
+			field.fire_hp = 100.
+			fight.enemy_sys.step_enemy(foe,DT)
+			if field.fire_hp < 100.:
+				# A front-rank monster vacates its spot only after landing a real hit.
+				foe.removed = true
+				hits += 1
+		fight.enemy_sys.space_ground_enemies(DT)
+		if hits == 3: break
+	field.spawner.schedule = schedule
+	arrivals += hits
+	if hits != 3:
+		failures += 1
+		for foe in fight.enemies:
+			if foe.removed: continue
+			var pixel: Vector2 = field.Layout.world_to_pixels(field.xz_origin+foe.position/field.UNITS)
+			push_error("%s lane %d: stalled at %s, waypoint %d/%d" % [field.manifest.id,lane,pixel,foe.waypoint,road.size()])
+	print("%s entrance %d: %d/3 reached and hit the hearth" % [field.manifest.id,lane,hits])

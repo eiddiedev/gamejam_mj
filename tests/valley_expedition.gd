@@ -375,7 +375,9 @@ func verify_north_wall_builds() -> void:
 	camp("obsidian_wall")
 	c.begin_night()
 	var f=c.current
-	for build in ["blade","ring","lamp"]:
+	for fixture: Array in [["blade",false,7], ["blade",true,8], ["ring",false,8], ["lamp",false,8]]:
+		var build: String = fixture[0]
+		var centered: bool = fixture[1]
 		c.legacy.levels = {build:6}
 		c.run.oaths.assign(["DUST"] if build=="blade" else ["MARK"] if build=="ring" else ["MIGHT","MARK"])
 		f.combat.clear_enemies()
@@ -389,11 +391,18 @@ func verify_north_wall_builds() -> void:
 			var foe=f.combat.spawn(0,i%3)
 			var angle: float=lerpf(-1.1,1.1,i/11.) if build=="blade" else i*TAU/12.
 			foe.position=f.player+Vector2.from_angle(angle)*(100.+i%3*7.)
+			if centered and i==6:
+				foe.position = f.player + Vector2.RIGHT * 99.
 			squad.append(foe)
 		if build=="blade":
-			f.combat.slash(true)
+			check(f.combat.slash(true), "Begin a charged cut through the North Wall formation")
+			# Four targets share the 100-unit arc; subpixel rounding must not
+			# pull the strike off the enemy closest to the player's aim (index 6).
+			var expected: Vector2 = f.player.direction_to(squad[6].position)
+			check(f.combat.player_sys.strike_facing.is_equal_approx(expected),
+				"Equal-range targets should lock to the one closest to the facing direction")
 			for frame in 60:
-				f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
+				f.combat.player_sys.tick(1./60.,f.combat.enemies)
 				f.primary.step_waves(1./60.)
 		else:
 			for frame in 300:
@@ -403,8 +412,9 @@ func verify_north_wall_builds() -> void:
 					for foe in squad:
 						if not foe.removed: f.combat.enemy_sys.step_enemy(foe,1./60.)
 		var kills:=squad.filter(func(foe):return foe.removed).size()
-		print("North wall ",build,": ",kills,"/12")
-		check(kills>=8,"A completed %s should clear the dense formation"%build)
+		var label := build + (" (center target)" if centered else " (split center)" if build=="blade" else "")
+		print("North wall ",label,": ",kills,"/12")
+		check(kills>=fixture[2],"A completed %s should clear the dense formation"%label)
 	c.run.oaths.clear()
 
 func verify_bell() -> void:

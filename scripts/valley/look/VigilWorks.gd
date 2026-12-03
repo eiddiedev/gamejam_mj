@@ -74,6 +74,13 @@ func populate(budget: BuildBudget = null) -> void:
 		if budget: await budget.checkpoint()
 		var spec: Array = field.manifest.sites[i]
 		var station := _anchor(spec[0],field.slot_points[i],spec[5])
+		if spec[4] == "ring_gate":
+			# Lay both footings against the sampled bank, slope or bridge tread.
+			var axis: Vector2 = Vector2(station.basis.x.x,station.basis.x.z) * (1.56 * field.UNITS)
+			var left: Vector3 = field.floor_at(field.slot_points[i] - axis)
+			var right: Vector3 = field.floor_at(field.slot_points[i] + axis)
+			station.rotate_object_local(Vector3.BACK,atan2(right.y-left.y,3.12))
+			station.position.y = (left.y + right.y) * .5 - .06
 		var height: float = spec[7]
 		var stone := _stone(CAMP_TINT[field.biome])
 		var scores := Brush.new()
@@ -146,6 +153,10 @@ func populate(budget: BuildBudget = null) -> void:
 			station.add_child(ghost)
 		var collider := _blocker(station,Vector3(3.65 if is_ring else 3.38,1.32,.44),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
 		if collider:
+			var rail := collider.get_child(0).shape as BoxShape3D
+			var slot = field.combat.towers[i]
+			slot.rail_half_span = Vector2(station.basis.x.x,station.basis.x.z) * rail.size.x * .5 * field.UNITS
+			slot.rail_half_depth = rail.size.z * .5 * field.UNITS
 			# Fence geometry casts no shadow in the watcher’s lantern beam.
 			station.get_child(0).layers = field.RAIL_RENDER_LAYER
 			equipment.layers = field.RAIL_RENDER_LAYER

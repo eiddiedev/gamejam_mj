@@ -285,7 +285,7 @@ func _input(event: InputEvent) -> void:
 				_cancel_hold()
 			return
 	elif event is InputEventMouseButton:
-		if not event.pressed or event.button_index not in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		if not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 	elif event is InputEventScreenTouch or event is InputEventJoypadButton:
 		if not event.pressed:
@@ -297,7 +297,7 @@ func _input(event: InputEvent) -> void:
 		finish()
 		return
 	if phase == Phase.TITLE:
-		if event is InputEventKey and event.keycode not in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+		if event is InputEventKey and event.keycode not in [KEY_ENTER, KEY_KP_ENTER]:
 			return
 		finish()
 		return

@@ -158,8 +158,9 @@ func build(index: int, kind: String) -> bool:
 	slot.install(kind, rank, data.health_at(rank) * hp_scale)
 	refresh_links()
 	battle.play_cue("wall")
-	var purpose: String = battle.fixture_purpose(index) if battle.has_method("fixture_purpose") else "等级 %d" % rank
-	battle.announce("%s已修复 · %s" % [battle.support_name[index], purpose])
+	if slot.site_trait != "ring_gate":
+		var purpose: String = battle.fixture_purpose(index) if battle.has_method("fixture_purpose") else "等级 %d" % rank
+		battle.announce("%s已修复 · %s" % [battle.support_name[index], purpose])
 	combat.add_ring(slot.position, 36.0, FIELD_GOLD, 0.52)
 	return true
 
@@ -591,7 +592,7 @@ func hit_barricade(slot: Slot, foe: Enemy) -> void:
 	if slot.will_time > 0.0 or foe.removed:
 		return
 	slot.health = maxf(0.0, slot.health - foe.power * (3.0 if foe.kind == Enemy.COLOSSUS else 1.0))
-	combat.add_shot(foe.position, slot.position, Color("#be8a6f"), 0.12)
+	combat.add_shot(foe.position, slot.rail_contact(foe.position), Color("#be8a6f"), 0.12)
 	if slot.health <= 0.0:
 		var will: Dictionary = oath_book.on_barricade_break(combat.owned_oaths(), slot.will_used)
 		if will.is_empty():

@@ -74,6 +74,43 @@ func tick() -> void:
 	present()
 
 
+func check_sword_lock(field) -> void:
+	var fight = field.combat
+	var actor: PlayerCombat = fight.player_sys
+	var original_travel: Vector2 = world.walker.travel
+	world.walker.travel = Vector2.ZERO
+	field.aim = Vector2.RIGHT
+	var rear = fight.spawn(fight.Enemy.CRAWLER, 0)
+	var front = fight.spawn(fight.Enemy.CRAWLER, 0)
+	var hidden = fight.spawn(fight.Enemy.SHADE, 0)
+	rear.position = field.player + Vector2.LEFT * 40.
+	front.position = field.player + Vector2.RIGHT * 65.
+	hidden.position = field.player + Vector2.UP * 25.
+	hidden.lit = false
+	key(KEY_J)
+	check(actor.strike_facing.dot(Vector2.LEFT) > .999, "J turns the sword toward the nearest visible enemy behind the watcher")
+	var rear_hp: float = rear.health
+	for i in 66: actor.tick(DT, fight.enemies)
+	check(rear.health < rear_hp and front.health == front.max_health, "The locked light attack hits its selected target")
+	mouse(true)
+	for i in 30: actor.tick(DT, fight.enemies)
+	rear.position = field.player + Vector2.LEFT * 190.
+	front.position = field.player + Vector2.DOWN * 36.
+	mouse(false)
+	check(actor.strike_heavy and actor.strike_facing.dot(Vector2.DOWN) > .999, "A charged mouse attack chooses the nearest target on release")
+	for i in 90: actor.tick(DT, fight.enemies)
+	front.position = field.player + Vector2.DOWN * 230.
+	hidden.position = field.player + Vector2.RIGHT * 30.
+	field.aim = Vector2.RIGHT
+	var hidden_hp: float = hidden.health
+	check(field.sword_lock_direction(Vector2.UP,92.).is_equal_approx(Vector2.UP), "An unseen shade or an enemy outside sword reach cannot turn the blade")
+	key(KEY_J)
+	for i in 90: actor.tick(DT, fight.enemies)
+	check(hidden.health < hidden_hp and not hidden.lit, "A manually aimed sword can still strike an unseen shade")
+	fight.clear_enemies()
+	world.walker.travel = original_travel
+
+
 func run() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
@@ -92,7 +129,8 @@ func run() -> void:
 	key(KEY_E)
 	present()
 	check(figure.layer.action == &"Pickup", "Successful pickup reaches the character rig")
-	world.walker.place_at(field.manifest.sites[0][1])
+	campaign.run.embers = 40
+	world.walker.place_at(field.manifest.sites[2][1])
 	campaign.step(DT)
 	right_click(true)
 	present()
@@ -134,6 +172,7 @@ func run() -> void:
 	campaign.current.combat.towers[0].install("barricade",1,160.)
 	campaign.current.combat.towers[1].install("ballista",1,160.)
 	check(campaign.begin_night(), "Night starts at the hearth")
+	check_sword_lock(field)
 	for fps in [30, 60]:
 		check_keyboard_facing_and_mouse_ignored(fps, false)
 		check_keyboard_facing_and_mouse_ignored(fps, true)

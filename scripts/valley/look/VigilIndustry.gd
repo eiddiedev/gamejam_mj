@@ -73,8 +73,15 @@ func dress_workyard(w,house: Node3D) -> void:
 			var link := axle.lerp(foot,(i+.5)/5.)
 			timber.block(link,.29,.23,.26,.2,OAK,.035,.05,false)
 	else:
-		var outlet: Vector3 = house.to_local(w.sites[0].anchor.global_position)
-		Devices.beam(timber,Vector3(2.2,.46,.45),outlet+Vector3.UP*.25,.32,IRON)
+		# The buried air duct crosses underneath the camp fence.
+		var mouth := Vector3(2.2,.46,.45)
+		var elbow := mouth + Vector3.RIGHT*.42
+		Devices.beam(timber,mouth,elbow,.32,IRON)
+		Devices.beam(timber,elbow,elbow-Vector3.UP*.56,.32,IRON)
+		var intake := Brush.new()
+		Devices.beam(intake,Vector3(0,.24,0),Vector3(-.52,.24,0),.29,IRON)
+		Devices.beam(intake,Vector3(-.52,.24,0),Vector3(-.52,-.12,0),.29,IRON)
+		w._mesh(w.sites[0].anchor,intake,w.paint)
 		var cart=w._anchor("翻倒的炭车",f.to_field(f.manifest.cache[1][0])+Vector2(48.,18.),-.45)
 		var wagon:=Brush.new()
 		for i in 5:

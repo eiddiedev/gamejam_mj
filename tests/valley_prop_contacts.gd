@@ -11,6 +11,8 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	var profile := OS.get_cache_dir().path_join("vigil-contacts-%d.save" % OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE",profile)
 	stage = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(stage)
 	stage.set_process(false)
@@ -61,10 +63,84 @@ func run() -> void:
 		var top: Vector3 = stash.position
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top + Vector3.UP, top - Vector3.UP))
 		check(not hit.is_empty() and absf(hit.position.y - top.y) < 0.14, "%s lid has no foothold" % stash.id)
+	await verify_camp_fences()
+	verify_legacy_fences()
 	await verify_west_fence()
-	print("Prop contacts: west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
+	print("Prop contacts: 73 fences in 11 camps, west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
 	stage.free()
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if failures else 0)
+
+func verify_camp_fences() -> void:
+	var campaign = stage.campaign
+	var space := walker.get_world_3d().direct_space_state
+	var body := BoxShape3D.new()
+	body.size = Vector3(3.63,1.02,1.24)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = body
+	query.collision_mask = 1
+	query.exclude = [walker.get_rid()]
+	var counts := [7,7,6,7,7,5,6,7,7,7,7]
+	var total := 0
+	for i in campaign.encounters.size():
+		var f = campaign.encounters[i]
+		var work = campaign.works[i]
+		campaign.select_site(i)
+		walker.place_at(f.manifest.fire)
+		stage.focus = walker.position
+		stage.update_camera(1.)
+		await physics_frame
+		check(f.ring_slot_indices.size() == counts[i], "%s changed saved ring sectors" % f.manifest.id)
+		for slot_id in f.ring_slot_indices:
+			total += 1
+			var site = work.sites[slot_id]
+			var anchor: Node3D = site.anchor
+			var pose := anchor.global_transform
+			var where := "%s/%s" % [f.manifest.id, anchor.name]
+			query.transform = pose * Transform3D(Basis.IDENTITY,Vector3.UP*.86)
+			check(space.intersect_shape(query,1).is_empty(), where + " crosses terrain or scenery")
+			var center := pose * Vector3(0,.65,0)
+			var screen: Vector2 = stage.guide_camera.unproject_position(center)
+			check(campaign._ring_slot_under_mouse(screen) == slot_id, where + " cannot be selected at the visible fence")
+			for end: float in [-1.56,1.56]:
+				var foot := pose * Vector3(end,0,0)
+				var terrain: Vector3 = f.floor_at(f.field_point(foot))
+				check(absf(terrain.y - foot.y) < .32 and f.River.depth_at(terrain) < .62, where + " has an unsupported foot")
+			for across: float in [-1.2,0,1.2]:
+				var tip := pose * Vector3(across,1.03,0)
+				var ray := PhysicsRayQueryParameters3D.create(tip + stage.FIELD_DIRECTION * 8.,tip,1,[walker.get_rid()])
+				check(space.intersect_ray(ray).is_empty(), where + " is covered by nearby scenery")
+		for spec: Array in f.manifest.sites:
+			check(spec[4] != "gate" or spec[0] == "bridge_chain", "Duplicate passive fence: " + str(spec[0]))
+	check(total == 73, "Expected 73 measured ring slots across eleven camps")
+	campaign.select_site(0)
+	walker.place_at(campaign.current.manifest.fire)
+	stage.focus = walker.position
+	stage.update_camera(1.)
+
+func verify_legacy_fences() -> void:
+	var campaign = stage.campaign
+	var clean: Dictionary = campaign.Checkpoint.build_snapshot(campaign,"day")
+	var old := clean.duplicate(true)
+	for f in campaign.encounters:
+		var rows := []
+		for id in f.legacy_tower_ids:
+			rows.append(["",0,0.,0.,false,false])
+		for i in f.base_site_count:
+			var id: String = f.legacy_tower_ids[i]
+			if id.begins_with("ring_rail_"):
+				rows[i] = ["barricade",2,91.,180.,false,false]
+				rows[f.legacy_tower_ids.rfind(id)] = ["barricade",1,110.,110.,false,false]
+		old.sites[f.manifest.id].towers = rows
+	campaign.legacy.checkpoint = old
+	campaign.Checkpoint.restore(campaign,true)
+	for f in campaign.encounters:
+		for i in f.base_site_count:
+			if not f.legacy_tower_ids[i].begins_with("ring_rail_"): continue
+			var wall = f.combat.towers[i]
+			check(wall.level == 2 and wall.health == 91., "%s lost its legacy fence" % f.manifest.id)
+	campaign.legacy.checkpoint = clean
+	campaign.Checkpoint.restore(campaign,true)
 
 func verify_west_fence() -> void:
 	var campaign = stage.campaign
@@ -80,7 +156,9 @@ func verify_west_fence() -> void:
 	check(await walk_to(center + normal * 1.5, false), "Unbuilt west fence blocks its empty span")
 	campaign.run.bone = 50
 	campaign.run.embers = 50
-	check(campaign.repair_installation(0), "Failed to build the west fence from beside it")
+	campaign._set_build_mode(true)
+	check(campaign._try_place_ring_slot(0), "Failed to build the west fence from beside it")
+	campaign._set_build_mode(false)
 	for side: float in [-1, 1]:
 		await start_on_ground(center + normal * side * 1.5)
 		await walk_to(center - normal * side * 1.5, false)
@@ -108,7 +186,9 @@ func verify_west_fence() -> void:
 	await stand_still()
 	await start_on_ground(center)
 	check(walker.position.distance_to(center) < .14, "Could not stand between the broken fence posts")
-	check(campaign.repair_installation(0), "Failed to rebuild the destroyed west fence")
+	campaign._set_build_mode(true)
+	check(campaign._try_place_ring_slot(0), "Failed to rebuild the destroyed west fence")
+	campaign._set_build_mode(false)
 	await stand_still()
 	var exit_side := normal if (walker.position - center).dot(normal) >= 0. else -normal
 	check(await walk_to(center + exit_side * 1.5, false), "Rebuilding the west fence trapped its builder")
@@ -152,6 +232,8 @@ func swing_across_rail(field, center: Vector3, forward: Vector3, heavy: bool, so
 	var heavy_only = training_foe(combat, origin + direction * (3.07 * field.UNITS))
 	var distant = training_foe(combat, origin + direction * (4.2 * field.UNITS))
 	var behind = training_foe(combat, origin - direction * (1.0 * field.UNITS))
+	behind.kind = combat.Enemy.SHADE
+	behind.lit = false
 	near_foe.kind = combat.Enemy.SHADE
 	near_foe.lit = false
 	check(field.light_manager.light_blocked(origin,near_foe.position) == solid_wall,"Lantern crosses the fence but stops at solid stone")

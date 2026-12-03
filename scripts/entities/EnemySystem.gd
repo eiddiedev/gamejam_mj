@@ -293,28 +293,15 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 		return
 	var target := walker_guide(foe)
 	var direction := foe.position.direction_to(target)
-	# Primary objective: assault barricades (including campfire ring walls) and the campfire.
-	var best := -1
-	var best_dist := INF
-	for index in range(tower_sys.towers.size()):
-		var slot := tower_sys.towers[index]
-		if slot.kind != "barricade" or slot.level <= 0 or slot.health <= 0.0 or slot.site_trait == "clutch":
-			continue
-		var lure := 78.0 if slot.site_trait == "ring_gate" else Towers.BARRICADE_LURE
-		var here := foe.position.distance_to(slot.position)
-		if here < lure and here < best_dist and direction.dot(foe.position.direction_to(slot.position)) > -0.35:
-			best = index
-			best_dist = here
-	if best >= 0:
-		if foe.cooldown <= 0.0:
-			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[best].position, best)
+	if assault_blocking_wall(foe, direction):
 		return
 	# If not provoked, only attack the player when the player physically blocks the monster's forward path.
 	if foe.aggro_player <= 0.0 and battle.has_local_watcher() and not (foe.kind == Enemy.SHADE and not foe.lit):
 		var to_player: Vector2 = battle.player - foe.position
 		var p_dist_sq := to_player.length_squared()
 		var intercept_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 44.0
-		if p_dist_sq <= intercept_range ** 2 and (p_dist_sq <= 22.0 ** 2 or direction.dot(to_player.normalized()) > 0.25):
+		var intercept_direction := foe.facing if foe.is_ossuary_champion() else direction
+		if p_dist_sq <= intercept_range ** 2 and (p_dist_sq <= 22.0 ** 2 or intercept_direction.dot(to_player.normalized()) > 0.25):
 			var across: Vector2 = combat.move_in_world(foe.position, to_player, 1.5)
 			if across.distance_squared_to(battle.player) <= 10.0 ** 2:
 				if foe.cooldown <= 0.0:
@@ -339,28 +326,68 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 		reconnect_walker(foe)
 
 
+func assault_blocking_wall(foe: Enemy, direction: Vector2) -> bool:
+	var best := -1
+	var best_dist := INF
+	for index in range(tower_sys.towers.size()):
+		var slot := tower_sys.towers[index]
+		if slot.kind != "barricade" or slot.level <= 0 or slot.health <= 0.0 or slot.site_trait == "clutch":
+			continue
+		var here := foe.position.distance_squared_to(slot.position)
+		if not slot.rail_half_span.is_zero_approx():
+			var reach := foe.radius + 20.0
+			if here > (slot.rail_half_span.length() + slot.rail_half_depth + reach) ** 2:
+				continue
+			if direction.is_zero_approx() or not slot.rail_in_front(foe.position, direction, reach):
+				continue
+			here = foe.position.distance_squared_to(slot.rail_contact(foe.position))
+		elif here >= Towers.BARRICADE_LURE ** 2 or direction.dot(foe.position.direction_to(slot.position)) <= -0.35:
+			continue
+		if here < best_dist:
+			best = index
+			best_dist = here
+	if best >= 0:
+		if foe.cooldown <= 0.0:
+			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[best].rail_contact(foe.position), best)
+		return true
+	return false
+
+
 func walker_guide(foe: Enemy) -> Vector2:
 	if not foe.lane_detour.is_empty():
-		if foe.position.distance_squared_to(foe.lane_detour[0]) <= 0.25 ** 2:
+		var next := foe.lane_detour[1] if foe.lane_detour.size() > 1 else foe.path[mini(foe.lane_resume + 1, foe.path.size() - 1)]
+		if passed_corner(foe, foe.lane_detour[0], next):
 			foe.lane_detour.remove_at(0)
 			if foe.lane_detour.is_empty():
 				foe.waypoint = foe.lane_resume
 		if not foe.lane_detour.is_empty():
 			return foe.lane_detour[0]
 	var target := foe.path[foe.waypoint]
-	if foe.waypoint < foe.path.size() - 1 and foe.position.distance_squared_to(target) <= 8.0 ** 2:
+	if foe.waypoint < foe.path.size() - 1:
 		var next := foe.path[foe.waypoint + 1]
-		if combat.move_in_world(foe.position, next - foe.position, foe.radius).distance_squared_to(next) < 0.25 ** 2:
+		if passed_corner(foe, target, next):
 			foe.waypoint += 1
 			return next
 	return target
+
+
+func passed_corner(foe: Enemy, corner: Vector2, next: Vector2) -> bool:
+	var distance := foe.position.distance_squared_to(corner)
+	if distance <= .25 ** 2:
+		# Commit to a blocked next leg at its turn so the walker can reach the rail.
+		return true
+	if distance > (foe.radius + 4.) ** 2:
+		return false
+	# Crowds can spread to either side of a road sample. Keep a tight bend
+	# until the next leg is physically open from this monster's actual position.
+	return combat.move_in_world(foe.position, next - foe.position, foe.radius).distance_squared_to(next) < .25 ** 2
 
 
 func reconnect_walker(foe: Enemy) -> void:
 	if not battle.has_method("find_motion_path"):
 		return
 	var from := foe.position
-	for next_index in range(foe.waypoint, mini(foe.waypoint + 4, foe.path.size())):
+	for next_index in range(foe.waypoint, foe.path.size()):
 		var target := foe.path[next_index]
 		if target.distance_squared_to(from) < 0.30 ** 2:
 			continue
@@ -379,14 +406,18 @@ func steer_at_watcher(foe: Enemy, speed: float, delta: float) -> bool:
 	if foe.kind == Enemy.SHADE and not foe.lit:
 		return false
 	var distance := foe.position.distance_squared_to(origin)
-	var strike_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 43.
-	if foe.cooldown <= 0.0 and distance <= strike_range ** 2:
-		var across: Vector2 = combat.move_in_world(foe.position, origin - foe.position, 1.5)
-		if across.distance_squared_to(origin) <= 10.0 ** 2:
-			prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, origin)
-			return true
 	var chase_limit := 142.0 if foe.aggro_player > 0.0 else 77.0
-	if distance <= chase_limit ** 2 and distance > 25.0 ** 2 and foe.position.distance_squared_to(battle.fire_point) > 26.0 ** 2:
+	if distance > chase_limit ** 2:
+		return false
+	var across: Vector2 = combat.move_in_world(foe.position, origin - foe.position, 1.5)
+	var clear_run := across.distance_squared_to(origin) <= 10.0 ** 2
+	var strike_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 43.
+	if clear_run and foe.cooldown <= 0.0 and distance <= strike_range ** 2:
+		prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, origin)
+		return true
+	if not clear_run and assault_blocking_wall(foe, foe.position.direction_to(origin)):
+		return true
+	if distance > 25.0 ** 2 and foe.position.distance_squared_to(battle.fire_point) > 26.0 ** 2:
 		var desired := foe.position.move_toward(origin, speed * 0.90 * delta)
 		var motion := desired - foe.position
 		var destination: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
@@ -456,10 +487,11 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 			combat.enemy_contact.emit(fire, foe.facing, heavy)
 		Enemy.TARGET_WALL:
 			var slot := tower_sys.towers[foe.attack_slot]
-			var wall_reach := 84.0 if slot.site_trait == "ring_gate" else 52.0
-			if slot.kind == "barricade" and slot.level > 0 and slot.health > 0.0 and foe.position.distance_to(slot.position) <= wall_reach:
+			var contact := slot.rail_contact(foe.position)
+			var reach := 52.0 if slot.rail_half_span.is_zero_approx() else foe.radius + 25.0
+			if slot.kind == "barricade" and slot.level > 0 and slot.health > 0.0 and foe.position.distance_squared_to(contact) <= reach ** 2:
 				tower_sys.hit_barricade(slot, foe)
-				combat.enemy_contact.emit(slot.position, foe.facing, heavy)
+				combat.enemy_contact.emit(contact, foe.facing, heavy)
 	foe.attack_target = Enemy.TARGET_NONE
 	return true
 

@@ -36,12 +36,12 @@ const OSSUARY_BEATS := [
 # Reinforcements leave each site's actual entrances at these seconds. The main
 # watch below still supplies its local specialists, warning, boss and dawn patrol.
 const REINFORCEMENTS := {
-	# Mass the kiln road for the bellows; pairs of smaller units use the side slope.
-	"charcoal_kilns":[[2,0,COLUMN],[15,1,ESCORT],[29,0,COLUMN],[46,2,ESCORT],
-		[59,0,COLUMN],[75,1,FOOT],[88,2,ESCORT],[101,0,COLUMN],[104,1,FOOT],
-		[119,0,COLUMN],[134,1,ESCORT],[150,2,COLUMN],[164,0,COLUMN],[181,1,ESCORT],
-		[198,0,COLUMN],[208,2,FOOT],[223,1,ESCORT],[239,0,COLUMN],[255,2,ESCORT],
-		[267,0,COLUMN],[272,1,FOOT],[287,0,COLUMN],[303,2,ESCORT],[314,1,FOOT]],
+	# Alternate the two kiln roads covered by the bellows.
+	"charcoal_kilns":[[2,0,COLUMN],[15,1,ESCORT],[29,0,COLUMN],[46,1,ESCORT],
+		[59,0,COLUMN],[75,1,FOOT],[88,1,ESCORT],[101,0,COLUMN],[104,1,FOOT],
+		[119,0,COLUMN],[134,1,ESCORT],[150,1,COLUMN],[164,0,COLUMN],[181,1,ESCORT],
+		[198,0,COLUMN],[208,1,FOOT],[223,1,ESCORT],[239,0,COLUMN],[255,1,ESCORT],
+		[267,0,COLUMN],[272,1,FOOT],[287,0,COLUMN],[303,1,ESCORT],[314,1,FOOT]],
 	# Distant flanks march ahead of the stair column. Leave the bell master's approach open.
 	"sandstone":[[1,1,COLUMN],[8,0,ESCORT],[22,2,COLUMN],[38,0,COLUMN],
 		[50,1,ESCORT],[65,2,COLUMN],[77,0,FOOT],[91,1,ESCORT],[102,0,COLUMN],
@@ -89,8 +89,8 @@ const BEATS := {
 	"fallen_king":FIRST_BEATS,
 	"ossuary_hunt":OSSUARY_BEATS,
 	"charcoal_kilns":[[.01,0,FOOT],[.10,1,[C,S,C]],[.20,0,[C,C,C,M]],[.31,0,[C,C,C,C,C,C]],
-		[.33,1,[C,C,S]],[.47,2,[C,S,C,M]],[.58,0,[C,C,G,C,C]],[.69,3,[S,C,S,C]],
-		[.79,0,[C,C,C,C,C,C]],[.83,1,[S,C,C,C]],[.90,2,FOOT]],
+		[.33,1,[C,C,S]],[.47,1,[C,S,C,M]],[.58,0,[C,C,G,C,C]],[.69,3,[S,C,S,C]],
+		[.79,0,[C,C,C,C,C,C]],[.83,1,[S,C,C,C]],[.90,1,FOOT]],
 	"sandstone":[[.01,0,FOOT],[.10,3,[S,C,M,C]],[.19,1,[C,C,G,C]],[.31,0,[C,C,C,C,C,C]],
 		[.34,1,FOOT],[.47,3,[H,S,C]],[.56,2,[G,C,C]],[.65,0,[B],true],
 		[.67,0,FOOT],[.77,1,[C,S,C,S,C]],[.87,3,[M,C,C,H,C]]],
@@ -117,7 +117,7 @@ const BEATS := {
 const WARNINGS := {
 	"fallen_king":[.81,"最后一波逼近了。先截住西路爬尸，再回火边拦下飞蛾。"],
 	"ossuary_hunt":[.276,"骨缝里有脚步声。举灯照住颌北入口，把影潜者引向颅前。"],
-	"charcoal_kilns":[.285,"尸群正挤进窑道。等它们聚齐再鼓风，留心侧坡。"],
+	"charcoal_kilns":[.285,"尸群将沿西南、东北两条窑道进营。等敌人聚在一条路上，朝那条路鼓风。"],
 	"sandstone":[.285,"风沙里有步兵列队。先守住石阶，听见钟声再出击。"],
 	"watermill":[.435,"水面传来翅声。噬火蛾将飞越水轮，回到引航灯旁。"],
 	"root_keep":[.265,"西道先响，侧道随后。用吊桥改变来路，守住水门。"],
@@ -140,7 +140,8 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	var opening := camp == "fallen_king"
 	var ranked_packs := PACK_SALVAGE.has(camp)
 	var result: Array = []
-	var side := rng.randi_range(0,2)
+	var lane_count: int = field.paths.size()
+	var side := rng.randi_range(0,lane_count-1)
 	var march: Array = BEATS[camp]
 	for i in march.size():
 		var beat: Array = march[i]
@@ -183,7 +184,7 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		var start: float = beat[0] if opening else beat[0] * field.watch_length
 		if not ranked_packs and start-previous > 23.:
 			var at := (start + previous)*.5
-			var lane: int = (side + i)%3
+			var lane: int = (side + i)%lane_count
 			var mix := [C,S,C,M]
 			if camp == "watermill" and beat[0] == .465:
 				previous = start

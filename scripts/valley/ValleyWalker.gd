@@ -31,12 +31,17 @@ var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
 var coyote_left := 0.0
 var jump_buffer := 0.0
+var climb_requested := false
 
 func request_jump() -> bool:
-	if reading_atlas:
+	if reading_atlas or climbing.state != Climbing.State.FREE:
 		return false
 	jump_buffer = 0.16
 	return true
+
+func request_climb() -> void:
+	if not reading_atlas:
+		climb_requested = true
 
 func _ready() -> void:
 	name = "Watcher"
@@ -63,6 +68,7 @@ func place_at(pixel: Vector2) -> void:
 
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()
+	climb_requested = false
 	coyote_left = 0.0
 	jump_buffer = 0.0
 	combat_motion = Vector3.ZERO
@@ -84,18 +90,20 @@ func _physics_process(delta: float) -> void:
 	if reading_atlas:
 		travel = Vector2.ZERO
 	elif input_enabled:
-		var right := float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
-		var down := float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+		var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+		var down := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
 	previous_feet = global_position - combat_motion
 	previous_heading = heading
 	previous_step_offset = visual_step_offset
 	visual_step_offset = move_toward(visual_step_offset, 0.0, delta * 3.1)
 	combat_motion = Vector3.ZERO
+	var climb_now := climb_requested and not reading_atlas
+	climb_requested = false
 	if climbing.state != Climbing.State.FREE:
 		taking_step = false
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
-		if jump_buffer > 0.0 and climbing.state == Climbing.State.WALL:
+		if climb_now and climbing.state == Climbing.State.WALL:
 			climbing.release(not axes.is_zero_approx())
 		else:
 			climbing.advance(axes, delta)
@@ -133,16 +141,15 @@ func _physics_process(delta: float) -> void:
 		coyote_left = 0.14
 	else:
 		coyote_left = maxf(0.0, coyote_left - delta)
+	if climb_now and climbing.try_grab(Vector3(sin(heading), 0, cos(heading))):
+		jump_buffer = 0.0
+		coyote_left = 0.0
+		taking_step = false
+		heading = atan2(-climbing.normal.x, -climbing.normal.z)
+		return
 	if jump_buffer > 0.0:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
 		if coyote_left > 0.0:
-			var facing := Vector3(sin(heading), 0, cos(heading))
-			if climbing.try_grab(facing):
-				jump_buffer = 0.0
-				coyote_left = 0.0
-				taking_step = false
-				heading = atan2(-climbing.normal.x, -climbing.normal.z)
-				return
 			velocity.y = JUMP_VELOCITY
 			floor_snap_length = 0.0
 			climbing.jump_in_flight = true
@@ -272,13 +279,20 @@ func face_point(point: Vector3) -> void:
 		heading = atan2(offset.x, offset.z)
 
 
+func ground_combat_motion(motion: Vector3) -> Vector3:
+	if is_on_floor():
+		var up := get_floor_normal()
+		if up.y >= cos(floor_max_angle):
+			motion.y = -(up.x * motion.x + up.z * motion.z) / up.y
+	return motion
+
 func apply_combat_motion(motion: Vector3) -> Vector3:
 	if climbing.state != Climbing.State.FREE:
 		return global_position
 	var wanted := global_position + motion
 	if can_wade_to(Vector2(wanted.x,wanted.z)):
 		var start := global_position
-		move_and_collide(motion)
+		move_and_collide(ground_combat_motion(motion))
 		combat_motion += global_position - start
 	return global_position
 

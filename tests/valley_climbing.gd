@@ -96,7 +96,7 @@ func wall_travel() -> void:
 	await tick(Vector2.UP, 32)
 	check(walker.climbing.state == Climb.State.FREE and walker.is_on_floor(), "Walking against stone keeps ground locomotion")
 	check(not ring.visible, "Full stamina hides the ring")
-	walker.request_jump()
+	walker.request_climb()
 	await tick()
 	check(walker.climbing.state == Climb.State.WALL, "A ground press grabs the high wall")
 	walker.camera_yaw = -.67
@@ -141,7 +141,7 @@ func inclined_wall() -> void:
 	var stone := block(Vector3(3, 4, 2), foot + slope * Vector3(0,2,-1))
 	stone.basis = slope
 	await spawn(20, .28)
-	walker.request_jump()
+	walker.request_climb()
 	await tick(Vector2.UP, 60)
 	var start := walker.position
 	check(walker.climbing.state == Climb.State.WALL and start.y > GROUND+.95 and start.z < -.12, "Inclined rock lifts and carries the capsule inward")
@@ -165,7 +165,7 @@ func inclined_wall() -> void:
 
 func exhaust_and_recover() -> void:
 	await spawn(10, .34)
-	walker.request_jump()
+	walker.request_climb()
 	await tick()
 	var low_visible := false
 	var warning_min := 1.0
@@ -181,7 +181,7 @@ func exhaust_and_recover() -> void:
 	check(low_visible and walker.climbing.exhausted and walker.climbing.stamina == 0.0 and walker.climbing.state == Climb.State.FREE, "Climbing exhausts the ring and releases the wall")
 	check(warning_max - warning_min > .20, "Low stamina pulses through the warning colours")
 	var y := walker.position.y
-	walker.request_jump()
+	walker.request_climb()
 	await tick(Vector2.UP, 9)
 	check(walker.position.y < y-.10 and walker.climbing.state == Climb.State.FREE and walker.climbing.stamina == 0.0, "No midair refill or regrab after exhaustion")
 	for i in 160:
@@ -189,12 +189,12 @@ func exhaust_and_recover() -> void:
 		if walker.is_on_floor():
 			break
 	check(walker.climbing.exhausted and walker.climbing.stamina < .1, "Landing starts recovery with the exhaustion lock held")
-	walker.request_jump()
+	walker.request_climb()
 	await tick()
 	check(walker.climbing.state == Climb.State.FREE, "Recovery lock also rejects an immediate grounded regrab")
 	await tick(Vector2.ZERO, 160)
 	check(not walker.climbing.exhausted and walker.climbing.stamina == 1.0 and not ring.visible, "Ground recovery fills the ring and fades it out")
-	walker.request_jump()
+	walker.request_climb()
 	await tick()
 	check(walker.climbing.state == Climb.State.WALL, "Recovered walker can grab again")
 	await tick(Vector2.UP, 25)
@@ -210,23 +210,23 @@ func jump_and_release() -> void:
 	check(walker.climbing.state == Climb.State.WALL, "Jumping into a wall catches it without a second press")
 	var energy := walker.climbing.stamina
 	var at := walker.position
-	walker.request_jump()
+	walker.request_climb()
 	await tick()
 	await tick(Vector2.ZERO, 6)
 	check(walker.climbing.state == Climb.State.FREE and walker.position.y < at.y-.06 and is_equal_approx(energy, walker.climbing.stamina), "Stationary release falls without paying for a kick")
 	await spawn(10, .35)
-	walker.request_jump()
+	walker.request_climb()
 	await tick(Vector2.UP, 34)
 	at = walker.position
 	energy = walker.climbing.stamina
-	walker.request_jump()
+	walker.request_climb()
 	await tick(Vector2.UP)
 	await tick(Vector2.ZERO, 6)
 	check(walker.position.z > at.z+.23 and walker.position.y > at.y+.20 and is_equal_approx(energy-walker.climbing.stamina, Climb.KICK_COST), "Directional release kicks away with a discrete stamina cost")
 
 func low_ledge(x: float, height: float) -> void:
 	await spawn(x, .34)
-	walker.request_jump()
+	walker.request_climb()
 	var start := walker.position
 	await tick()
 	check(walker.climbing.state == Climb.State.MANTLING and walker.position.distance_to(start) < .005, "Active %.2fm ledge starts without teleporting" % height)
@@ -251,7 +251,7 @@ func prohibited_surfaces() -> void:
 	block(Vector3(1, 4, 4), Vector3(edge + .36, GROUND+2, 0))
 	await spawn(edge - .51, 0)
 	walker.heading = PI/2
-	walker.request_jump()
+	walker.request_climb()
 	await tick(Vector2.RIGHT, 20)
 	check(walker.climbing.state == Climb.State.FREE and walker.position.x < edge, "Cannot attach to or cross the map perimeter")
 	var wet := Walker.Layout.pixels_to_world(Vector2(1262, 655))

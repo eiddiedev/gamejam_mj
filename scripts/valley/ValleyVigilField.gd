@@ -73,9 +73,9 @@ var optional := false
 var decks := PackedVector3Array()
 var base_site_count := 0
 var ring_slot_indices: Array[int] = []
+var legacy_tower_ids: Array[String] = []
 var ring_gateway_world := Vector3.INF
 var ring_gateway_yaw := 0.0
-var omni_paths: Array[PackedVector2Array] = []
 const RING_RADIUS_M := 4.45
 const RING_SECTORS := 8
 
@@ -96,6 +96,7 @@ func _append_ring_barricade_slots() -> void:
 	var raw_sites: Array = manifest.sites
 	base_site_count = raw_sites.size()
 	ring_slot_indices.clear()
+	legacy_tower_ids.clear()
 	var uses: Dictionary = manifest.get("uses", {}).duplicate()
 	var entry_dir := Vector2(-1.0, 0.0)
 	if manifest.has("entries") and not manifest.entries.is_empty():
@@ -106,33 +107,30 @@ func _append_ring_barricade_slots() -> void:
 	var gate_xz := xz_origin + Vector2(cos(base_angle), sin(base_angle)) * RING_RADIUS_M
 	ring_gateway_world = Vector3(gate_xz.x, Relief.height_at(gate_xz), gate_xz.y)
 	ring_gateway_yaw = atan2(-cos(base_angle), -sin(base_angle))
-	for k in range(1, RING_SECTORS):
-		var ang := base_angle + float(k) * (TAU / float(RING_SECTORS))
-		var outward := Vector2(cos(ang), sin(ang))
-		var chosen_xz := Vector2.INF
-		for try_r: float in [RING_RADIUS_M, RING_RADIUS_M + 0.85, RING_RADIUS_M - 0.65]:
-			var pos_xz := xz_origin + outward * try_r
-			var pos_3d := Vector3(pos_xz.x, Relief.height_at(pos_xz), pos_xz.y)
-			if River.depth_at(pos_3d) > River.WADE_LIMIT:
-				continue
-			var too_close := false
-			for existing: Array in raw_sites:
-				var ex_xz := Layout.pixels_to_world(existing[1])
-				if ex_xz.distance_squared_to(pos_xz) < 1.55 * 1.55:
-					too_close = true
-					break
-			if not too_close:
-				chosen_xz = pos_xz
-				break
-		if chosen_xz == Vector2.INF:
+	var old_rails: Dictionary = manifest.get("old_rails", {})
+	var replacement_slots := {}
+	for i in base_site_count:
+		var id: String = raw_sites[i][0]
+		if old_rails.has(id):
+			var sector: int = old_rails[id]
+			replacement_slots[sector] = i
+			legacy_tower_ids.append("ring_rail_%d" % sector)
+		else:
+			legacy_tower_ids.append(id)
+	for sector in range(1, RING_SECTORS):
+		var plot: Vector3 = manifest.ring_plots[sector - 1]
+		if plot == Vector3.ZERO:
 			continue
-		var slot_px := Layout.world_to_pixels(chosen_xz)
-		var yaw := atan2(-outward.x, -outward.y)
-		var slot_id := "ring_rail_%d" % k
-		raw_sites.append([slot_id, slot_px, "barricade", "环营围栏", "ring_gate", yaw, "", 0.0])
-		uses[slot_id] = "环营预设防线，四面拦截来敌并留出进出豁口"
-		ring_slot_indices.append(raw_sites.size() - 1)
-	manifest["sites"] = raw_sites
+		var id := "ring_rail_%d" % sector
+		var row := [id, Vector2(plot.x,plot.y), "barricade", "环营围栏", "ring_gate", plot.z, "", 0.]
+		var index: int = replacement_slots.get(sector, raw_sites.size())
+		if index == raw_sites.size():
+			raw_sites.append(row)
+		else:
+			raw_sites[index] = row
+		legacy_tower_ids.append(id)
+		ring_slot_indices.append(index)
+		uses[id] = "拦住撞上这段围栏的地面敌人。"
 	manifest["uses"] = uses
 
 func ring_progress() -> Vector2i:
@@ -221,9 +219,10 @@ func fixture_purpose(index: int) -> String:
 	var uses: Dictionary = manifest.get("uses", {})
 	if uses.has(spec[0]): return uses[spec[0]]
 	match spec[4]:
-		"kiln": return "取出干柴，带回营火添火。"
-		"alarm": return "敲响警钟，查明敌人从哪条路逼近。"
-		"sluice": return "开闸放水，照出水道里的影潜者。"
+		"kiln": return "守夜时保持炉火点燃，可持续产出余烬。"
+		"alarm": return "敌人靠近时自动响铃，提示来袭方向。"
+		"capstan": return "自动拉住最近的地面敌人，让它暂时无法移动。"
+		"sluice": return "开闸冲退附近的地面敌人，让影潜者显形。"
 	match spec[2]:
 		"barricade": return "挡住撞上这段防线的地面敌人。"
 		"ballista": return "自动向射程内被照亮的敌人放箭。"
@@ -272,48 +271,8 @@ func install_lanes() -> void:
 	# crossed take the west tread, while the foot route through the ward remains.
 	if manifest.has("lever"):
 		detours.assign([paths[0],paths[0],paths[0]])
-	_build_omni_paths()
-
-func _build_omni_paths() -> void:
-	omni_paths.clear()
-	const DIRECTIONS := 12
-	for d in DIRECTIONS:
-		var ang := float(d) * (TAU / float(DIRECTIONS)) + 0.14
-		var dir := Vector2(cos(ang), sin(ang))
-		var start_r := 0.0
-		for probe in range(21, 11, -1):
-			var pt := dir * float(probe) * UNITS
-			if can_walk(pt):
-				start_r = float(probe)
-				break
-		if start_r < 12.0:
-			continue
-		var lane := PackedVector2Array()
-		var steps := maxi(5, int(ceil(start_r / 2.2)))
-		var dry_ok := true
-		for s in range(steps):
-			var frac := 1.0 - float(s) / float(steps)
-			var pt := dir * (start_r * frac * UNITS)
-			if not can_walk(pt):
-				# Try slight tangential nudge around a narrow pond or bank.
-				var left_pt := pt + dir.orthogonal() * (1.8 * UNITS)
-				var right_pt := pt - dir.orthogonal() * (1.8 * UNITS)
-				if can_walk(left_pt):
-					pt = left_pt
-				elif can_walk(right_pt):
-					pt = right_pt
-				else:
-					dry_ok = false
-					break
-			lane.append(pt)
-		if not dry_ok or lane.size() < 3:
-			continue
-		lane.append(Vector2.ZERO)
-		omni_paths.append(lane)
 
 func enemy_path(lane: int) -> PackedVector2Array:
-	if lane >= 100 and not omni_paths.is_empty():
-		return omni_paths[posmod(lane - 100, omni_paths.size())]
 	var index := posmod(lane,paths.size())
 	return detours[index] if detour_open and index > 0 else paths[index]
 
@@ -331,6 +290,31 @@ func motion_against_world(start: Vector2, motion: Vector2, _radius: float, airbo
 	if River.depth_at(floor_at(finish)) > River.WADE_LIMIT:
 		return start
 	return finish
+
+# The camera is fixed: select a direction once per swing, including buffered combo hits.
+func sword_lock_direction(facing: Vector2, reach: float) -> Vector2:
+	var best_distance := INF
+	var best_alignment := -2.
+	var result := facing
+	for foe in combat.enemies:
+		if foe.removed or foe.health <= 0. or (foe.kind == combat.Enemy.SHADE and not foe.lit):
+			continue
+		var delta: Vector2 = foe.position - player
+		var distance := delta.length()
+		if distance < .01: continue
+		var bearing := delta / distance
+		var contact_distance := maxf(0., distance - foe.radius) if foe.kind == combat.Enemy.HERALD else distance
+		if contact_distance > reach: continue
+		var alignment := bearing.dot(facing)
+		if is_finite(best_distance) and is_equal_approx(contact_distance,best_distance):
+			if alignment <= best_alignment: continue
+		elif contact_distance > best_distance:
+			continue
+		if sword_reaches(player, player + bearing * minf(reach,distance)):
+			result = bearing
+			best_distance = contact_distance
+			best_alignment = alignment
+	return result
 
 func sword_reaches(origin: Vector2, target: Vector2) -> bool:
 	if origin.is_equal_approx(target):
@@ -362,7 +346,7 @@ func preview_watcher_motion(start: Vector2, motion: Vector2, _radius: float) -> 
 	var target: Vector3 = walker.global_position + step
 	if not walker.can_wade_to(Vector2(target.x, target.z)):
 		return start
-	var hit: KinematicCollision3D = walker.move_and_collide(step, true)
+	var hit: KinematicCollision3D = walker.move_and_collide(walker.ground_combat_motion(step), true)
 	return field_point(walker.global_position + hit.get_travel()) if hit else start + motion
 
 
@@ -375,7 +359,57 @@ func can_walk(at: Vector2) -> bool:
 	return River.depth_at(floor_at(at)) <= River.WADE_LIMIT
 
 func find_motion_path(from: Vector2, to: Vector2, radius: float, airborne := false) -> PackedVector2Array:
-	return PackedVector2Array([to]) if motion_against_world(from,to-from,radius,airborne).is_equal_approx(to) else PackedVector2Array()
+	if airborne or ground_leg_clear(from, to, radius):
+		return PackedVector2Array([to])
+	if not can_walk(to):
+		return PackedVector2Array()
+	# A road sample can be inside a tree, jawbone, or an installed gate. Rejoin
+	# farther along the same road instead of searching for an unreachable point.
+	var space := stage.get_world_3d().direct_space_state
+	var query := PhysicsPointQueryParameters3D.new()
+	query.position = floor_at(to, .37)
+	query.collision_mask = 1
+	query.exclude = [stage.walker.get_rid()]
+	if not space.intersect_point(query, 1).is_empty():
+		return PackedVector2Array()
+	# Search only when a moving monster has actually stalled. Check every edge
+	# against the same terrain and colliders that will govern walking that edge.
+	const CELL := UNITS * .75
+	const MAX_RADIUS := 12
+	var open: Array[Vector2i] = [Vector2i.ZERO]
+	var parent: Dictionary[Vector2i, Vector2i] = {Vector2i.ZERO: Vector2i.ZERO}
+	var cursor := 0
+	while cursor < open.size():
+		var cell := open[cursor]
+		cursor += 1
+		var at := from + Vector2(cell) * CELL
+		if cell != Vector2i.ZERO and ground_leg_clear(at, to, radius):
+			var path := PackedVector2Array([to])
+			while cell != Vector2i.ZERO:
+				path.push_back(from + Vector2(cell) * CELL)
+				cell = parent[cell]
+			path.reverse()
+			return path
+		for step: Vector2i in [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+			var next := cell + step
+			if parent.has(next) or absi(next.x) > MAX_RADIUS or absi(next.y) > MAX_RADIUS:
+				continue
+			var end := from + Vector2(next) * CELL
+			if motion_against_world(at, end - at, radius).is_equal_approx(end):
+				parent[next] = cell
+				open.append(next)
+	return PackedVector2Array()
+
+func ground_leg_clear(from: Vector2, to: Vector2, radius: float) -> bool:
+	# A long chord can hit a hill or miss a river; walk its grade as the foe does.
+	var steps := maxi(1, ceili(from.distance_to(to) / UNITS))
+	var at := from
+	for i in range(1, steps + 1):
+		var end := from.lerp(to, float(i) / steps)
+		if not motion_against_world(at, end - at, radius).is_equal_approx(end):
+			return false
+		at = end
+	return true
 
 func pace_factor(at: Vector2) -> float:
 	for patch: Array in manifest.get("mud",[]):
@@ -474,8 +508,6 @@ func step_guard(delta: float) -> void:
 	player = field_point(stage.walker.global_position)
 	still = still+delta if player.distance_squared_to(previous_player)<.16 else 0.
 	previous_player = player
-	if not night and skill("spark") > 0:
-		primary.steer_hawks(delta)
 	if night:
 		var prior_age := night_age
 		delta = minf(delta,maxf(0.,watch_length-night_age))
@@ -735,7 +767,7 @@ func prepare_sign(number: int) -> void:
 func sign_text() -> String:
 	var offset: Vector2 = paths[main_lane][0]
 	var bearing := ("东" if offset.x>0. else "西") if absf(offset.x)>absf(offset.y) else ("南" if offset.y>0. else "北")
-	return bearing+"侧"+["泥地留下沉重拖痕","废灯罩上沾满蛾粉","碎石上有两列细长足印"][threat]
+	return ["地面敌人将从%s侧进攻。","噬火蛾将从%s侧飞向营火。","影潜者将从%s侧进攻，举灯可让它们显形。"][threat] % bearing
 
 # Keep ranks separated along the road. They converge on their ordinary attack targets.
 func place_rank_member(foe, lateral: float) -> void:
@@ -752,13 +784,7 @@ func place_rank_member(foe, lateral: float) -> void:
 
 func scheduled_spawn(kind: int,lane: int) -> void:
 	var row: Array = spawner.schedule[spawner.cursor] if spawner.cursor < spawner.schedule.size() else []
-	var actual_lane := lane
-	var keep_road: bool = ((teaching_watch() and night_age < 12.0)
-		or (manifest.id == "high_bridge" and lane == 0)
-		or (manifest.has("lever") and detour_open))
-	if not keep_road and not omni_paths.is_empty():
-		actual_lane = 100 + posmod(spawner.cursor * 5 + lane * 3 + kind, omni_paths.size())
-	var foe = combat.spawn(kind,actual_lane)
+	var foe = combat.spawn(kind,lane)
 	if not foe: return
 	foe.receipt = str(spawner.cursor)
 	# Distribute ordinary salvage over a group. Bosses keep their own spoils.
@@ -767,7 +793,7 @@ func scheduled_spawn(kind: int,lane: int) -> void:
 	var boss_entry := false
 	if not row.is_empty():
 		boss_entry = row.size() > 3 and row[3] == true
-		if keep_road and row.size() > 4:
+		if row.size() > 4:
 			place_rank_member(foe, row[4])
 		if row.size() > 5:
 			foe.reward = row[5]
@@ -1031,9 +1057,9 @@ func sound_bridge_alarm(lane: int) -> void:
 	stage.campaign.notice("桥头警钟",["西北桥头出现敌影","东北桥头出现敌影","西南桥脚出现敌影"][lane],"bridge_bell",2,"bridge_bell")
 
 func machine_hint() -> String:
-	if machine_wait>0.: return "机关回息  %d 秒"%ceili(machine_wait)
+	if machine_wait>0.: return "%d 秒后可再次启动"%ceili(machine_wait)
 	if manifest.id == "high_bridge": return "右键  落下西北桥头链闸"
-	return "右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "右键  接合水轮 · 回拖粮链"
+	return "右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "右键  启动水轮，向后拖拽敌人"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false
@@ -1053,7 +1079,7 @@ func operate_industry() -> bool:
 	channel = machine_lane()
 	work_pulse = 0.
 	play_cue("burn" if hot else "wall")
-	announce("热浪沿窑道涌出" if hot else "水轮咬合，粮链开始回拖")
+	announce("风箱已喷火，灼烧窑道上的敌人" if hot else "水轮已启动，向后拖拽栈道上的敌人")
 	return true
 
 func _step_machine(delta: float) -> void:

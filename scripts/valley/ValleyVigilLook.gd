@@ -286,7 +286,7 @@ func draw_effects(delta: float = 0.0) -> void:
 	var original: bool = Engine.get_meta("vigil_original_feedback", false)
 	if original:
 		orbit.clear_transients()
-	if (marks.missile_marks.is_empty() and field.primary.waves.is_empty() and not field.arsenal.active() and field.bone_drops.is_empty() and field.skill("spark") == 0 and field.combat.enemies.is_empty() and not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and orbit.imprints.is_empty() and field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
+	if (marks.missile_marks.is_empty() and field.primary.waves.is_empty() and not field.arsenal.active() and field.bone_drops.is_empty() and field.skill("spark") == 0 and field.combat.enemies.is_empty() and not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and orbit.imprints.is_empty() and field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.effects_layer.spirits.is_empty()):
 		return
 	writing_strokes = false
 	marks.draw()
@@ -343,8 +343,6 @@ func draw_effects(delta: float = 0.0) -> void:
 				var a := Vector2.from_angle(i*TAU/24.)*radius
 				var b := Vector2.from_angle((i+1)*TAU/24.)*radius
 				stroke(center+Vector3(a.x,0,a.y),center+Vector3(b.x,0,b.y),.035,paint)
-	for link: Dictionary in field.combat.links:
-		stroke(screen_floor(link.from,.70),screen_floor(link.to,.70),.047,Color("#ffc879c9"))
 	for spirit: Dictionary in field.combat.effects_layer.spirits:
 		stroke(screen_floor(spirit.tail,.52),screen_floor(spirit.at,.64),.063,Color("#ff974fdd"))
 	marks.elements.finish_frame()

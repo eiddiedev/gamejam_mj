@@ -388,15 +388,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_zoom = clampf(target_zoom*pow(.88,steps),MIN_ZOOM,MAX_ZOOM)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_SPACE, KEY_C:
+			KEY_C:
+				if not campaign or campaign.survey:
+					walker.request_climb()
+			KEY_SPACE:
 				if not campaign or campaign.survey:
 					walker.request_jump()
-			KEY_M, KEY_TAB:
+			KEY_M:
 				set_atlas_open(not in_overview)
 			KEY_F2:
 				if not campaign or campaign.survey:
 					set_terrain_only(not terrain_only)
-			KEY_H, KEY_F1:
+			KEY_F1:
 				help_left = 12.0
 			KEY_F10:
 				power_saver = not power_saver
@@ -407,9 +410,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_1,KEY_2,KEY_3,KEY_4:
 				if not campaign or campaign.survey:
 					move_to_camp(event.physical_keycode-KEY_1)
-			KEY_ESCAPE:
-				if in_overview:
-					set_atlas_open(false)
 
 func set_atlas_open(open: bool, sound := true) -> void:
 	if open and campaign and campaign.modal_open(): return
@@ -491,10 +491,10 @@ func make_hud(fires: Node3D) -> void:
 func update_hints() -> void:
 	var terrain_hint := "显示景观" if terrain_only else "单看地形"
 	if in_overview:
-		controls.text = "Tab / M / Esc  收起地图"
+		controls.text = "M  收起地图"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 统一交互   F 提灯   B 归火   Enter 守夜   Tab/M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 拾取   右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
 	else:
-		controls.text = "WASD / 方向键  行走     Space / C  跳爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
+		controls.text = "WASD 行走     Space 跳跃     C 攀爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:
 		controls.text += "   F10  " + ("省电 30 帧" if power_saver else "切换省电模式")

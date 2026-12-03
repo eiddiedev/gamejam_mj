@@ -404,12 +404,12 @@ func _atlas_input(event: InputEvent) -> void:
 		var at: Vector2 = frame.position + event.position
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			zoom_at(at, pow(1.35 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1./1.35,maxf(0.15,event.factor)))
-		elif event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
+		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				dragging = true
 				drag_distance = 0.
 			else:
-				if dragging and drag_distance < 4. and event.button_index == MOUSE_BUTTON_LEFT and is_layer_visible("camps"):
+				if dragging and drag_distance < 4. and is_layer_visible("camps"):
 					for i in camp_ids.size():
 						if camp_buttons[i].visible and not camp_buttons[i].disabled and (at.distance_to(map_pin(i)) < 14. or camp_buttons[i].get_rect().has_point(at)):
 							_choose_camp(i)
