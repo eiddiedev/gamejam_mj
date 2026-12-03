@@ -71,7 +71,7 @@ func _ready() -> void:
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	dispatch = Atlas.label(bulletin,"",Rect2(25,46,538,43),16,PAPER)
+	dispatch = Atlas.label(bulletin,"",Rect2(14,46,560,43),16,PAPER,true)
 	dispatch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bulletin.hide()
 	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,148,680,36))

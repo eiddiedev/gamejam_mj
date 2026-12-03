@@ -118,7 +118,8 @@ func _setup_prep_tip() -> void:
 	prep_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prep_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	prep_tip.text = "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌"
-	prep_tip.add_theme_font_size_override("font_size", 18)
+	prep_tip.add_theme_font_override("font", preload("res://heading.tres"))
+	prep_tip.add_theme_font_size_override("font_size", 19)
 	prep_tip.add_theme_color_override("font_color", Color("#f2dcb0"))
 	prep_tip.add_theme_color_override("font_outline_color", Color("#120e0be6"))
 	prep_tip.add_theme_constant_override("outline_size", 4)
@@ -136,7 +137,8 @@ func _setup_skip_hint() -> void:
 	skip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	skip_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	skip_hint.text = "长按 Enter 跳过动画"
-	skip_hint.add_theme_font_size_override("font_size", 16)
+	skip_hint.add_theme_font_override("font", preload("res://heading.tres"))
+	skip_hint.add_theme_font_size_override("font_size", 17)
 	skip_hint.add_theme_color_override("font_color", Color("#aaaaaa"))
 	skip_hint.add_theme_color_override("font_outline_color", Color("#171310dd"))
 	skip_hint.add_theme_constant_override("outline_size", 3)

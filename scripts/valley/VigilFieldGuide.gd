@@ -109,7 +109,7 @@ func close_story() -> void:
 		campaign._returning_manual = true
 		campaign._open_journal()
 	elif not campaign.current.night and campaign.active == 0 and campaign.cleared_sites.is_empty():
-		campaign.notice("白昼整备", "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌。", "", 3, "day_prep_tip")
+		campaign.notice("白昼整备", "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌", "", 3, "day_prep_tip")
 
 func update_route() -> void:
 	if campaign == null: return
