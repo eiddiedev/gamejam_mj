@@ -23,10 +23,17 @@ func run() -> void:
 		quit(1)
 		return
 	for i in campaign.encounters.size():
+		var hearth: Vector3 = campaign.encounters[i].floor_at(Vector2.ZERO,.11)
+		world.walker.place_at_world(hearth)
+		world.focus = world.walker.position
+		world.update_camera(1.)
 		campaign.select_site(i)
 		var field = campaign.current
+		if not world.camera.is_position_in_frustum(hearth) or not world.guide_camera.is_position_in_frustum(hearth):
+			failures += 1
+			push_error("%s: the real campaign camera must frame the defended hearth" % field.manifest.id)
 		field.begin_guard(1)
-		field.player = Vector2(9000,9000)
+		field.refresh_lights()
 		# Use each camp's widest actual formation, including the first night's
 		# wider vanguard and the narrow ranks designed for the bridges.
 		var spacing := 0.
@@ -59,15 +66,29 @@ func check_march(field, lane: int, spacing: float) -> void:
 	var length := 0.
 	for j in range(1,road.size()):
 		length += road[j-1].distance_to(road[j])
-	var steps := ceili((length / float(fight.enemy_sys.get_def(kinds[0]).base_speed) * 1.8 + 10.) / DT)
+	var speed: float = fight.enemy_sys.get_def(kinds[0]).base_speed
+	var steps := ceili((length / speed * 1.8 + 45.) / DT)
+	var outward := road[1].direction_to(road[0])
 	var hits := 0
+	var spawned := 0
 	for tick in steps:
 		field.spawner.release(tick * DT,field.scheduled_spawn)
+		if tick == 15 and spawned < kinds.size():
+			failures += 1
+			push_error("%s lane %d: only %d/3 scheduled enemies could enter from their road" % [field.manifest.id,lane,spawned])
+			break
 		for foe in fight.enemies:
 			if foe.removed: continue
-			if foe.age == 0. and (foe.lane != lane or foe.position.distance_to(road[0]) > spacing + 1.):
-				failures += 1
-				push_error("%s lane %d spawned outside its entrance" % [field.manifest.id,lane])
+			if foe.age == 0.:
+				spawned += 1
+				var offset: Vector2 = foe.position - road[0]
+				var shoulder: float = absf(offset.dot(outward.orthogonal()))
+				if foe.lane != lane or offset.dot(outward) < -1. or shoulder > spacing + .55 * field.UNITS + 1.:
+					failures += 1
+					push_error("%s lane %d: enemy appeared outside its entrance corridor at %s" % [field.manifest.id,lane,foe.position])
+				if not field.outside_spawn_view(foe.position) or field.light_manager.strength_at(foe.position) > 0.:
+					failures += 1
+					push_error("%s lane %d: enemy appeared on camera or in a light" % [field.manifest.id,lane])
 			field.fire_hp = 100.
 			fight.enemy_sys.step_enemy(foe,DT)
 			if field.fire_hp < 100.:

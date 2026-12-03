@@ -295,6 +295,8 @@ func _spawn_broken_pillar(xz: Vector2, yaw: float) -> void:
 	col.shape = cyl
 	col.position.y = 0.92
 	body.add_child(col)
+	# Keep the blocking face vertical where the leaning stone meets sloping ground.
+	col.global_rotation = Vector3(0.0, yaw, 0.0)
 	_add_box(body, Vector3(0.96, 0.28, 0.96), Vector3(0.0, 0.14, 0.0), Vector3.ZERO, _mat_stone)
 	_add_cyl(body, 0.36, 0.40, 1.65, 8, Vector3(0.0, 1.02, 0.0), _mat_stone)
 

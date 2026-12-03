@@ -19,12 +19,16 @@ if $classic; then
   trial_dir=$(mktemp -d "${TMPDIR:-/tmp}/nightwatch-classic.XXXXXX")
   trap 'rm -rf -- "$trial_dir"' EXIT
   git archive "$revision" scripts scenes tools/valley/feedback_trial.gd project.godot display.tres heading.tres typeface.tres | tar -x -C "$trial_dir"
-  for dir in assets audio art; do ln -s "$repo/$dir" "$trial_dir/$dir"; done
+  # The importer can update resource sidecars; keep these writes in the trial.
+  for dir in assets audio art; do cp -cR "$repo/$dir" "$trial_dir/$dir"; done
   cp "$repo/tools/valley/"{horde_trial,profile_feedback}.gd "$trial_dir/tools/valley/"
   cp "$repo/scenes/valley/HordeTrial.tscn" "$trial_dir/scenes/valley/"
   cp "$repo/tools/valley/河谷战役试玩.command" "$trial_dir/tools/valley/"
-  # Resource UIDs/imports are portable between these copies of the same art assets.
-  if [[ -d "$repo/.godot" ]]; then cp -cR "$repo/.godot" "$trial_dir/.godot"; fi
+  # Compiled assets can be reused. The class index must match the old scripts.
+  if [[ -d "$repo/.godot/imported" ]]; then
+    mkdir -p "$trial_dir/.godot"
+    cp -cR "$repo/.godot/imported" "$trial_dir/.godot/imported"
+  fi
   cd "$trial_dir"
 fi
 runner="$PWD/tools/valley/河谷战役试玩.command"

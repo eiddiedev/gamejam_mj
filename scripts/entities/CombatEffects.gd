@@ -2,7 +2,6 @@ class_name CombatEffects
 extends Node2D
 
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
-const PITCH := Color("#101d26")
 
 var combat: Node2D
 var effects: Array[Dictionary] = []
@@ -12,7 +11,6 @@ var spirits: Array[Dictionary] = []
 func setup(owner_combat: Node2D) -> void:
 	combat = owner_combat
 	name = "Combat effects"
-	z_index = 2
 
 
 func add_ring(origin: Vector2, radius: float, tint: Color, duration: float) -> void:
@@ -71,26 +69,3 @@ func step(delta: float, enemies: Array[Enemy]) -> void:
 		effects[i].left -= delta
 		if effects[i].left <= 0.0:
 			effects.remove_at(i)
-
-
-func _draw() -> void:
-	for spirit in spirits:
-		var tail: Vector2 = spirit.tail
-		var tip: Vector2 = spirit.at
-		var amber := Color(1.0, 0.59, 0.29, clampf(spirit.left * 2.0, 0.0, 0.95))
-		draw_line(tail, tip, amber, 2.4, true)
-		draw_circle(tip, 3.5, amber.lightened(0.24), true, -1.0, true)
-	for effect in effects:
-		var remain: float = clampf(effect.left / effect.duration, 0.0, 1.0)
-		var tint := Color(effect.tint, remain * 0.89)
-		var a: Vector2 = effect.a
-		if effect.has("b"):
-			var b: Vector2 = effect.b
-			var rise := Vector2(0.0, -9.0)
-			var end := a.lerp(b, minf(1.0, (1.0 - remain) * 2.8 + 0.15))
-			draw_line(a + rise, end + rise, Color(PITCH, remain * 0.72), 5.3, true)
-			draw_line(a + rise, end + rise, tint, 2.5, true)
-			draw_circle(end + rise, 3.1, tint, true, -1.0, true)
-		else:
-			var radius: float = effect.radius * lerpf(1.0, 0.24, remain)
-			draw_arc(a, radius, 0.0, TAU, 36, tint, 2.3, true)

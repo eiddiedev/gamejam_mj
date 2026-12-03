@@ -172,6 +172,7 @@ func verify_walk_back_to_camp() -> void:
 	world.walker.place_at_world(hunt.floor_at(approach * (c.HEARTH_REACH + 22.),.11))
 	c.step(.02)
 	check(c.active == 2, "Passing outside the fire's interaction radius keeps the current camp")
+	c.notice("旧窑风箱", "灰炭窑场的机关提示。", "", 2, "kiln_machine")
 	world.walker.input_enabled = false
 	world.walker.travel = -approach
 	for frame in 36:
@@ -182,6 +183,7 @@ func verify_walk_back_to_camp() -> void:
 	world.walker.input_enabled = true
 	world.walker.travel = Vector2.ZERO
 	check(c.current == hunt and c.chapter == 2 and c.works[1].usable and not c.works[2].usable, "The walk from the kilns activates the hunt and preserves progress")
+	check(c.notice_key != "kiln_machine" and c.notice_queue.all(func(item): return item.key != "kiln_machine"), "Walking to another camp expires the former camp instructions")
 	check(hunt.field_point(world.walker.position).length() > 40., "Recognition leaves the walker at the edge of the campfire")
 	press_camp_key(KEY_T)
 	check(c.build_mode and c.works[1].build_mode and not c.works[2].build_mode, "T shows only the local hunt's building slots")

@@ -33,8 +33,8 @@ var elite_times: Array[float] = []
 var control_seconds := 0.
 var damage_received := 0.
 var previous_hp := 100.
-var formation_chooser := OptionButton.new()
-var seed_chooser := OptionButton.new()
+var formation_chooser: OptionButton
+var seed_chooser: OptionButton
 var shake := true
 var serial := 0
 var reinforce_left := 4.
@@ -57,6 +57,8 @@ func make_controls() -> void:
 		for title in TITLES: chooser.add_item(title)
 	chooser.item_selected.connect(func(index: int): preset = index; start_trial.call_deferred())
 	if not classic:
+		formation_chooser = OptionButton.new()
+		seed_chooser = OptionButton.new()
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--preset="): preset = clampi(arg.get_slice("=",1).to_int(),0,TITLES.size()-1)
 			if arg.begins_with("--formation="): formation = clampi(arg.get_slice("=",1).to_int(),0,FORMATIONS.size()-1)

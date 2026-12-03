@@ -1,6 +1,6 @@
 extends RefCounted
 
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")

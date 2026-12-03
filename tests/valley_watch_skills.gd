@@ -20,17 +20,17 @@ func verify_opening(campaign) -> void:
 	check(campaign.begin_night(), "Start first watch at the defended hearth")
 	for tick in 26:
 		field.step_guard(1./60.)
-	check(combat.count_enemies() == 3, "Three crawlers reach the near approach in the opening half second")
+	check(combat.count_enemies() == 3, "Three crawlers enter the western approach in the opening half second")
 	var row := []
 	for foe in combat.enemies:
 		row.append(foe.position)
-		check(foe.kind == combat.Enemy.CRAWLER and foe.position.distance_to(Vector2.ZERO) > 220.,
-			"The first patrol has to walk in from outside the camp")
+		check(foe.kind == combat.Enemy.CRAWLER and field.outside_spawn_view(foe.path[0]) and field.light_manager.strength_at(foe.path[0]) <= 0.0,
+			"The vanguard starts offscreen and in darkness")
 	if row.size() == 3:
 		check(row[0].distance_to(row[2]) > 42., "The opening row must fill the road side by side: %s" % [row])
 		var left: PackedVector2Array = combat.enemies[0].path
 		var right: PackedVector2Array = combat.enemies[2].path
-		check(left[5].distance_to(right[5]) > 42., "The front rank stays abreast down the approach")
+		check(left[0].distance_to(right[0]) > 42., "The front rank stays abreast down the approach")
 	combat.clear_enemies()
 	for spaced in [false, true]:
 		var foe = combat.spawn(combat.Enemy.CRAWLER,0)
@@ -133,6 +133,7 @@ func verify_early_packs(field, challenge: bool) -> void:
 	for road: PackedVector2Array in field.paths:
 		check(road[0].length() > 220., "Enemies enter along a camp road outside the defenses")
 		check(road[-1].is_equal_approx(field.fire_point), "Each road leads to the hearth")
+	check(field.paths.size() >= 3, "The camp has multiple approach roads")
 
 const LATE_PATROL_BUDGET := {
 	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],

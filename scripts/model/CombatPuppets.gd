@@ -36,9 +36,6 @@ var actors: Dictionary = {}
 var fallen: Array[Dictionary] = []
 var echoes: Echoes
 var lantern_asset: PackedScene
-var lantern_mount: Node3D
-var sword_mount: Node3D
-var draw_local_watcher := true
 # The hidden rest rigs own the immutable meshes. Each live rig owns its paint
 # and foot pins; neither a hit flash nor a planted foot can affect a sibling.
 var enemy_templates := {}
@@ -49,25 +46,19 @@ var frost_veins: NoiseTexture2D
 var prepare_blocker_faces: Callable
 const SPARES_PER_KIND := 2
 
-func setup(model: Node3D, level: Node2D, include_watcher := true) -> void:
-	draw_local_watcher = include_watcher
+func setup(model: Node3D, level: Node2D) -> void:
 	name = "Articulated combat figures"
 	floor_model = model
 	battle = level
 	if ResourceLoader.exists(LANTERN_PATH):
 		lantern_asset = load(LANTERN_PATH) as PackedScene
 	var combat = battle.combat
-	combat.watcher.draw_body = false
 	combat.moth_contact.connect(release_moth_on_contact)
 	combat.enemy_felled.connect(_remember_fall)
 	if battle.has_method("skill"):
 		echoes = Echoes.new()
 		add_child(echoes)
 		echoes.setup(battle)
-	for support in combat.towers:
-		support.hide()
-	if combat.ally != null:
-		combat.ally.draw_body = false
 	sync(0.0)
 	set_process(true)
 
@@ -117,24 +108,12 @@ func sync(delta: float) -> void:
 				_release_rig(rig)
 			actors.erase(source)
 	step_fallen(delta)
-	if draw_local_watcher:
-		var watcher: Watcher = combat.watcher
-		var player_rig := use_actor(watcher, -1)
-		lantern_mount = player_rig.lantern
-		sword_mount = player_rig.sword
-		(player_rig.root as Node3D).visible = battle.has_local_watcher()
-		if battle.has_local_watcher():
-			pose_watcher(watcher, player_rig, battle.player, delta, false)
-		else:
-			player_rig.placed = false
-			player_rig.reset_feet = true
 	var ally: Watcher = combat.ally
 	if ally != null:
-		pose_watcher(ally, use_actor(ally, -2), ally.position, delta, true)
+		pose_ally(ally, use_actor(ally, -2), delta)
 	for enemy: Enemy in combat.enemies:
 		if enemy.removed:
 			continue
-		enemy.draw_body = false
 		var rig := use_actor(enemy, enemy.kind)
 		if not enemy.boss_title.is_empty() and not rig.has("boss_crowned"):
 			_crown_boss_rig(enemy, rig)
@@ -412,8 +391,8 @@ func bone_segment(mesh: Builder, a: Vector3, b: Vector3, wide: float, thin: floa
 		PackedFloat32Array([wide, thin, thin * 1.03, wide * 0.90]), tint, 6, 0.03)
 
 func make_biped(kind: int) -> Dictionary:
-	var actor_name: String = "守夜人" if kind == -1 else "助战巡夜人" if kind == -2 else Enemy.NAMES[kind]
-	var scale_factor := (1.13 if kind == -1 else 1.0) if kind < 0 else float(ENEMY_SCALES[kind])
+	var actor_name: String = "助战巡夜人" if kind < 0 else Enemy.NAMES[kind]
+	var scale_factor := 1.0 if kind < 0 else float(ENEMY_SCALES[kind])
 	var rig := puppet_root(actor_name, scale_factor)
 	var root: Node3D = rig.root
 	var paint: StandardMaterial3D = rig.material
@@ -748,96 +727,50 @@ func place(rig: Dictionary, point: Vector2, facing: Vector2, height: float, delt
 	return (rig.velocity as Vector3).length()
 
 
-func pose_watcher(watcher: Watcher, rig: Dictionary, point: Vector2, delta: float, ally: bool) -> void:
-	watcher.draw_body = false
-	var combat = battle.combat
-	var attacking := watcher.swing > 0.0
-	var frozen: bool = not ally and combat.hit_pause > 0.0
-	var facing: Vector2 = combat.strike_facing if attacking and not ally else watcher.aim
-	var speed := place(rig, point, facing, 0.018, delta)
+func pose_ally(ally: Watcher, rig: Dictionary, delta: float) -> void:
+	var speed := place(rig, ally.position, ally.aim, 0.018, delta)
 	var stride: float = rig.stride
 	var gait := smoothstep(0.13, 3.35, speed)
-	var chamber := smoothstep(0.09, 0.42, watcher.charge)
-	var chambered := chamber
-	var recovery := 0.0
-	var impact := 0.0
-	var sweep := 0.0
-	var side := -1.0 if not ally and combat.combo == 2 else 1.0
-	var heavy: bool = not ally and (combat.strike_heavy if attacking else watcher.charge > 0.09)
-	if attacking:
-		if ally:
-			sweep = smoothstep(0.0, 0.92, 1.0 - watcher.swing / 0.23)
-			impact = sin(sweep * PI)
-		else:
-			var clock: float = combat.strike_clock
-			var timing: Vector3 = combat.strike_timing
-			chambered = 1.0 if heavy else smoothstep(0.0,timing.x,clock)
-			sweep = clampf((clock - timing.x) / timing.y,0.0,1.0)
-			recovery = smoothstep(timing.x+timing.y, combat.strike_total, clock)
-			impact = smoothstep(0.0,0.54,sweep)
-	var thrust := impact * (1.0 - recovery)
-	var load := chambered if ally else chambered * (1.0 - impact) * (1.0 - recovery)
-	var weight := 0.0 if ally else 1.0 if heavy else 0.37
-	var pelvis := Vector3(side * (0.032 * load - 0.037 * thrust) * weight, 0.0,
-		(-0.058 * load + 0.082 * thrust) * weight)
-	var tired := smoothstep(1.67,1.85,watcher.injury)
-	var hips := 0.501 - gait * 0.048 - thrust*0.018 - weight * (0.053 * load + 0.075 * thrust)
+	var sweep := smoothstep(0.0, 0.92, 1.0 - ally.swing / 0.23) if ally.swing > 0.0 else 0.0
+	var thrust := sin(sweep * PI)
+	var hips := 0.501 - gait * 0.048 - thrust * 0.018
 	var torso: Node3D = rig.chest
-	torso.position.x = pelvis.x
-	torso.position.y = hips + 0.08 + gait * absf(sin(stride)) * 0.021 - tired*0.026
-	torso.position.z = pelvis.z + 0.07*thrust - 0.038*load
-	torso.rotation = Vector3(0.10*gait - load*(0.18 + 0.14*weight) + thrust*(0.38 + 0.24*weight) - tired*0.23,
-		side * (thrust*(0.43 + 0.18*weight) - load*(0.37 + 0.24*weight)) + sin(stride)*gait*0.09,
-		sin(stride)*gait*0.085 + tired*0.17 + side * (load*0.09 + thrust*0.13)*weight)
+	torso.position = Vector3(0.0, hips + 0.08 + gait * absf(sin(stride)) * 0.021, 0.07 * thrust)
+	torso.rotation = Vector3(0.10 * gait + 0.38 * thrust,
+		0.43 * thrust + sin(stride) * gait * 0.09, sin(stride) * gait * 0.085)
 	var head: Node3D = rig.head
-	head.rotation.x = -torso.rotation.x*0.47 + (sin(watcher.clock*2.7)*0.025)*(1.0-gait)
-	head.rotation.y = -torso.rotation.y*0.54
+	head.rotation.x = -torso.rotation.x * 0.47 + sin(ally.clock * 2.7) * 0.025 * (1.0 - gait)
+	head.rotation.y = -torso.rotation.y * 0.54
 	var cloth: Node3D = rig.capes
-	var slack := gait * (0.20 + 0.09*sin(stride-0.5))
-	cloth.rotation.x = 0.06 + slack - load*0.10*weight + thrust*(0.16 + 0.21*weight)
-	cloth.rotation.z = sin(stride+0.9)*0.14*gait + side*thrust*(0.27 + 0.16*weight)
-	plant_legs(rig, hips, speed, delta if not frozen else 0.0, pelvis)
-	var arms: Array = rig.arms
-	var elbows: Array = rig.elbows
-	arms[0].rotation = Vector3(-0.50 + sin(stride)*0.14*gait - load*0.18 + thrust*weight*0.25,
-		-0.06 - load*weight*0.16, -0.29-thrust*(0.13 + 0.16*weight))
-	elbows[0].rotation.x = -0.51 - 0.13*load
-	var lamp: Node3D = rig.lantern
-	lamp.rotation = Vector3(0.80 - sin(stride-0.38)*0.18*gait,0.0,sin(stride+0.4)*gait*0.15)
-	pose_sword_arm(rig, chambered, sweep, recovery, side, heavy, gait, stride)
-	flash(rig,tired)
+	var slack := gait * (0.20 + 0.09 * sin(stride - 0.5))
+	cloth.rotation.x = 0.06 + slack + thrust * 0.16
+	cloth.rotation.z = sin(stride + 0.9) * 0.14 * gait
+	plant_legs(rig, hips, speed, delta)
+	rig.arms[0].rotation = Vector3(-0.50 + sin(stride) * 0.14 * gait, -0.06, -0.29)
+	rig.elbows[0].rotation.x = -0.51
+	rig.lantern.rotation = Vector3(0.80 - sin(stride - 0.38) * 0.18 * gait, 0.0, sin(stride + 0.4) * gait * 0.15)
+	pose_ally_sword(rig, sweep, gait, stride)
+	flash(rig, 0.0)
 
 
-func pose_sword_arm(rig: Dictionary, draw: float, sweep: float, recovery: float, side: float,
-		heavy: bool, gait: float, stride: float) -> void:
+func pose_ally_sword(rig: Dictionary, sweep: float, gait: float, stride: float) -> void:
 	var root: Node3D = rig.root
-	var cut_angle := lerpf(0.54, side * -1.34, draw)
+	var cut_angle := 0.54
 	if sweep > 0.0:
 		if sweep < 0.54:
-			cut_angle = side * lerpf(-1.34,0.0,ease(sweep / 0.54,1.62))
+			cut_angle = lerpf(-1.34, 0.0, ease(sweep / 0.54, 1.62))
 		else:
-			cut_angle = side * lerpf(0.0,1.51,ease((sweep-0.54)/0.46,0.59))
-	cut_angle = lerpf(cut_angle,0.54,recovery)
-	var radial := Vector3(sin(cut_angle),0.0,cos(cut_angle))
-	var pull := draw*(1.0-sweep)*(1.0-recovery)
-	var sweep_fold := sin(sweep*PI)*(1.0-recovery)
-	var cut_weight := smoothstep(0.17, 0.66, sweep) * (1.0-recovery) if heavy else 0.0
-	var hand := Vector3(0.24, 0.71 + pull*(0.50 if heavy else 0.24) + sweep_fold*0.07 - cut_weight*0.105,
-		0.03 + cut_weight*0.069)
-	hand += radial*(0.19+0.10*sweep_fold)
-	hand.z += sin(stride-0.2)*gait*0.04*(1.0-draw)
-	var arms: Array = rig.arms
-	var elbows: Array = rig.elbows
-	var shoulder: Node3D = arms[1]
-	var elbow: Node3D = elbows[1]
+			cut_angle = lerpf(0.0, 1.51, ease((sweep - 0.54) / 0.46, 0.59))
+	var radial := Vector3(sin(cut_angle), 0.0, cos(cut_angle))
+	var fold := sin(sweep * PI)
+	var hand := Vector3(0.24, 0.71 + fold * 0.07, 0.03) + radial * (0.19 + 0.10 * fold)
+	hand.z += sin(stride - 0.2) * gait * 0.04
 	var chest: Node3D = rig.chest
 	var destination := chest.to_local(root.to_global(hand))
-	solve_hinge(shoulder,elbow,destination,Vector3(0.67,-0.58,-0.31),ARM_LENGTH,FOREARM_LENGTH)
-	var slope := lerpf(0.44,1.51 if heavy else 0.42,pull)-sweep_fold*(0.89 if heavy else 0.28)
-	var upward := (radial + Vector3.UP*slope).normalized()
+	solve_hinge(rig.arms[1], rig.elbows[1], destination, Vector3(0.67, -0.58, -0.31), ARM_LENGTH, FOREARM_LENGTH)
+	var upward := (radial + Vector3.UP * (0.44 - fold * 0.28)).normalized()
 	var cross := Vector3.UP.cross(upward).normalized()
-	var sword: Node3D = rig.sword
-	sword.global_basis = root.global_basis * Basis(cross,upward,cross.cross(upward))
+	rig.sword.global_basis = root.global_basis * Basis(cross, upward, cross.cross(upward))
 
 
 func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:

@@ -37,6 +37,7 @@ var guide_camera := Camera3D.new()
 var hud := CanvasLayer.new()
 var stamina_ring := preload("res://scripts/valley/ValleyStaminaRing.gd").new()
 var location_name := Label.new()
+var coordinates_label := Label.new()
 var controls := Label.new()
 var focus := Vector3.ZERO
 var zoom_size := DEFAULT_ZOOM
@@ -310,7 +311,9 @@ func _process(delta: float) -> void:
 		campaign.present(delta)
 	else:
 		walker.figure.present_pose(delta)
-	var pos2 := Vector2(walker.position.x,walker.position.z)
+	var feet := walker.global_position
+	coordinates_label.text = "坐标   X %.2f   Y %.2f   Z %.2f" % [feet.x, feet.y, feet.z]
+	var pos2 := Vector2(feet.x, feet.z)
 	var p := Layout.world_to_pixels(pos2)
 	var which := 0
 	var best := INF
@@ -442,6 +445,13 @@ func make_hud(fires: Node3D) -> void:
 	location_name.add_theme_color_override("font_outline_color",Color("#162019"))
 	location_name.add_theme_constant_override("outline_size",4)
 	location_name.position = Vector2(26,20)
+	location_name.add_child(coordinates_label)
+	coordinates_label.position = Vector2(0, 70)
+	coordinates_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coordinates_label.add_theme_font_size_override("font_size", 15)
+	coordinates_label.add_theme_color_override("font_color", Color("#f3e8cb"))
+	coordinates_label.add_theme_color_override("font_outline_color", Color("#162019"))
+	coordinates_label.add_theme_constant_override("outline_size", 4)
 	hud.add_child(trail_guide)
 	var starts: Array = START_PIXELS.duplicate()
 	var titles: Array = Layout.CAMP_NAMES.duplicate()

@@ -48,7 +48,7 @@ func place(w) -> void:
 	w._mesh(linkage,lever,w.paint)
 	for lane in (1 if mill else 2):
 		var line := Brush.new()
-		var route: PackedVector2Array = f.paths[lane]
+		var route: PackedVector2Array = f.machine_channel(lane)
 		var end: Vector3 = f.floor_at(route[-1])
 		for i in range(3,route.size()-6,3):
 			var here: Vector3 = f.floor_at(route[i],.015)

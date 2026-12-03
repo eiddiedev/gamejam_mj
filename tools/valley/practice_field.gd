@@ -28,6 +28,16 @@ func prepare(owner_stage: Node3D) -> void:
 		paths.append(PackedVector2Array([home, Vector2(home.x,0.)]))
 		occupants.append(null)
 		respawn_left.append(-1.)
+	navigation.setup(self)
+
+func spawn_route(lane: int, _radius: float, _flying: bool, _siege := false, _lateral := 0.0) -> PackedVector2Array:
+	return paths[clampi(lane, 0, paths.size() - 1)]
+
+func find_motion_path(from: Vector2, to: Vector2, _radius: float, _airborne := false) -> PackedVector2Array:
+	return PackedVector2Array([from, to])
+
+func assault_path(from: Vector2, _lane: int, _radius: float, _siege := false) -> PackedVector2Array:
+	return PackedVector2Array([from, player])
 
 func start_drill() -> void:
 	fire_point = Vector2(2000,2000)
@@ -112,7 +122,7 @@ func step_guard(delta: float) -> void:
 			foe.acting = false
 			foe.position = foe.position.move_toward(homes[i],delta * 118.)
 		else:
-			foe.path[1] = player
+			foe.path = PackedVector2Array([foe.position, player])
 			foe.waypoint = 1
 	# The herald keeps its real summons in combat. Leaving its station clears the adds.
 	for minion in combat.enemies:
@@ -122,7 +132,7 @@ func step_guard(delta: float) -> void:
 			minion.removed = true
 		else:
 			minion.reward = Vector2i.ZERO
-			minion.path[1] = player
+			minion.path = PackedVector2Array([minion.position, player])
 			minion.waypoint = 1
 	_advance_skills(delta)
 	arsenal.advance(delta)

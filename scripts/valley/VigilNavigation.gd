@@ -1,0 +1,304 @@
+extends RefCounted
+## Coordinates and radii are in combat units. Each camp samples only the tiles
+## requested by a route, after its 3D scenery has entered the physics world.
+const River := preload("res://scripts/valley/ValleyWater.gd")
+const CELL := 24.0
+const TILE := 12
+const WALL_WEIGHT := 4.5
+const RAIL_DEPTH_M := 0.44
+const INVALID_CELL := Vector2i(2147483647, 2147483647)
+
+# A thin collider may separate two walkable cell centres. Remember such
+# edges when validating a route so the next search can go around either end.
+class TerrainGrid extends AStarGrid2D:
+	var blocked_edges := {}
+
+	func _compute_cost(a: Vector2i, b: Vector2i) -> float:
+		if blocked_edges.has(Vector4i(a.x, a.y, b.x, b.y)):
+			return INF
+		return Vector2(a).distance_to(Vector2(b))
+
+	func block_edge(a: Vector2i, b: Vector2i) -> void:
+		blocked_edges[Vector4i(a.x, a.y, b.x, b.y)] = true
+		blocked_edges[Vector4i(b.x, b.y, a.x, a.y)] = true
+
+class Map:
+	var grid := TerrainGrid.new()
+	var wall_weight := WALL_WEIGHT
+	var sampled := {}
+	var components: Dictionary[Vector2i, int] = {}
+	var full := false
+	var radius: float
+
+var field: Node2D
+var region := Rect2i(-64, -64, 129, 129)
+var maps := {}
+var revision := 0
+var wall_mask := 0
+var wall_segments := {}
+var sphere := SphereShape3D.new()
+var probe := PhysicsShapeQueryParameters3D.new()
+var excludes: Array[RID] = []
+
+func setup(owner_field: Node2D) -> void:
+	field = owner_field
+	for road: PackedVector2Array in field.paths:
+		for point in road:
+			region = region.expand(cell_at(point) + Vector2i.ONE * 3)
+			region = region.expand(cell_at(point) - Vector2i.ONE * 3)
+	probe.shape = sphere
+	probe.collision_mask = 1
+	excludes.append(field.stage.walker.get_rid())
+	probe.exclude = excludes
+
+func exclude_rail(body: StaticBody3D) -> void:
+	# Destructible rails are represented by the weighted footprints below.
+	excludes.append(body.get_rid())
+	probe.exclude = excludes
+
+func invalidate_terrain() -> void:
+	maps.clear()
+	revision += 1
+
+func rail_dimensions(trait_name: String) -> Vector3:
+	return Vector3(3.65 if trait_name == "ring_gate" else 3.38, 1.32, RAIL_DEPTH_M)
+
+func sync_walls() -> void:
+	var mask := 0
+	for i in field.combat.towers.size():
+		var slot = field.combat.towers[i]
+		if slot.kind == "barricade" and slot.site_trait in ["gate", "ring_gate"] and slot.level > 0 and (slot.health > 0.0 or slot.will_time > 0.0):
+			mask |= 1 << i
+	if mask == wall_mask:
+		return
+	var changed := wall_mask ^ mask
+	wall_mask = mask
+	for i in field.combat.towers.size():
+		if (changed & (1 << i)) == 0:
+			continue
+		var slot = field.combat.towers[i]
+		var yaw: float = field.manifest.sites[i][5]
+		var half_length: float = rail_dimensions(slot.site_trait).x * 0.5 * field.UNITS
+		var half_span := Vector2(cos(yaw), -sin(yaw)) * half_length
+		if mask & (1 << i):
+			slot.rail_half_span = half_span
+			slot.rail_half_depth = RAIL_DEPTH_M * 0.5 * field.UNITS
+			wall_segments[i] = PackedVector2Array([slot.position - half_span, slot.position + half_span])
+		else:
+			wall_segments.erase(i)
+		for map: Map in maps.values():
+			var extent: Vector2 = half_span.abs() + Vector2.ONE * (map.radius + CELL)
+			var lo := cell_at(slot.position - extent)
+			var hi := cell_at(slot.position + extent)
+			for y in range(lo.y, hi.y + 1):
+				for x in range(lo.x, hi.x + 1):
+					var id := Vector2i(x, y)
+					if map.grid.is_in_boundsv(id):
+						set_weight(map, id)
+	revision += 1
+
+func wall_on_segment(a: Vector2, b: Vector2, radius: float) -> int:
+	var first := -1
+	var nearest := INF
+	for i: int in wall_segments:
+		var rail: PackedVector2Array = wall_segments[i]
+		var pair := Geometry2D.get_closest_points_between_segments(a, b, rail[0], rail[1])
+		if pair[0].distance_squared_to(pair[1]) <= (radius + RAIL_DEPTH_M * 0.5 * field.UNITS) ** 2:
+			var distance := a.distance_squared_to(pair[0])
+			if distance < nearest:
+				first = i
+				nearest = distance
+	return first
+
+func pursuit_distance(start: Vector2, route: PackedVector2Array, radius: float) -> float:
+	var length := 0.0
+	var prior := start
+	var previous_wall := -1
+	for point in route:
+		length += prior.distance_to(point)
+		var wall := wall_on_segment(prior, point, radius)
+		if wall >= 0 and wall != previous_wall:
+			length += CELL * (WALL_WEIGHT - 1.0)
+		previous_wall = wall
+		prior = point
+	return length
+
+func set_weight(map: Map, id: Vector2i) -> void:
+	var p := Vector2(id) * CELL
+	map.grid.set_point_weight_scale(id, map.wall_weight if wall_on_segment(p, p, map.radius + CELL * 0.25) >= 0 else 1.0)
+
+func cell_at(p: Vector2) -> Vector2i:
+	return Vector2i((p / CELL).round())
+
+func prepare_probe(radius: float) -> void:
+	var metres := maxf(0.025, radius / field.UNITS)
+	if not is_equal_approx(sphere.radius, metres):
+		sphere.radius = metres
+	probe.motion = Vector3.ZERO
+
+func walkable(p: Vector2, radius: float) -> bool:
+	var feet: Vector3 = field.floor_at(p)
+	if River.depth_at(feet) > River.WADE_LIMIT:
+		return false
+	prepare_probe(radius)
+	probe.transform.origin = feet + Vector3.UP * (sphere.radius + 0.34)
+	return field.stage.get_world_3d().direct_space_state.intersect_shape(probe, 1).is_empty()
+
+func clear_segment(a: Vector2, b: Vector2, radius: float) -> bool:
+	prepare_probe(radius)
+	var lift := Vector3.UP * (sphere.radius + 0.34)
+	var prior: Vector3 = field.floor_at(a) + lift
+	var space: PhysicsDirectSpaceState3D = field.stage.get_world_3d().direct_space_state
+	# Drape the sweep over the terrain and check water between the endpoints.
+	var steps := maxi(1, ceili(a.distance_to(b) / (CELL * 0.5)))
+	for i in range(1, steps + 1):
+		var feet: Vector3 = field.floor_at(a.lerp(b, float(i) / steps))
+		if River.depth_at(feet) > River.WADE_LIMIT:
+			return false
+		var next := feet + lift
+		probe.transform.origin = prior
+		probe.motion = next - prior
+		if space.cast_motion(probe)[0] < 1.0:
+			return false
+		prior = next
+	return true
+
+func map_for(radius: float, siege: bool) -> Map:
+	var key := Vector2i(ceili(radius), int(siege))
+	if maps.has(key):
+		return maps[key]
+	var map := Map.new()
+	map.radius = key.x
+	map.wall_weight = 2.6 if siege else WALL_WEIGHT
+	map.grid.region = region
+	map.grid.cell_size = Vector2.ONE * CELL
+	map.grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	map.grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	map.grid.update()
+	map.grid.fill_solid_region(region, true)
+	maps[key] = map
+	return map
+
+func sample(map: Map, area: Rect2i) -> void:
+	var bounds := area.intersection(region)
+	if not bounds.has_area():
+		return
+	var low := Vector2i((Vector2(bounds.position) / TILE).floor())
+	var high := Vector2i((Vector2(bounds.end - Vector2i.ONE) / TILE).floor())
+	for ty in range(low.y, high.y + 1):
+		for tx in range(low.x, high.x + 1):
+			var tile := Vector2i(tx, ty)
+			if map.sampled.has(tile):
+				continue
+			map.sampled[tile] = true
+			var cells := Rect2i(tile * TILE, Vector2i.ONE * TILE).intersection(region)
+			for y in range(cells.position.y, cells.end.y):
+				for x in range(cells.position.x, cells.end.x):
+					var id := Vector2i(x, y)
+					if walkable(Vector2(id) * CELL, map.radius):
+						map.grid.set_point_solid(id, false)
+						if wall_mask:
+							set_weight(map, id)
+
+func connected_cell(map: Map, p: Vector2) -> Vector2i:
+	var center := cell_at(p)
+	var best := INVALID_CELL
+	var shortest := INF
+	for y in range(center.y - 1, center.y + 2):
+		for x in range(center.x - 1, center.x + 2):
+			var id := Vector2i(x, y)
+			var at := Vector2(id) * CELL
+			var distance := at.distance_squared_to(p)
+			if distance < shortest and region.has_point(id) and not map.grid.is_point_solid(id) and clear_segment(p, at, map.radius):
+				best = id
+				shortest = distance
+	return best
+
+func path(a: Vector2, b: Vector2, radius: float, siege := false) -> PackedVector2Array:
+	sync_walls()
+	if not region.has_point(cell_at(a)) or not region.has_point(cell_at(b)):
+		return []
+	if not walkable(a, radius) or not walkable(b, radius):
+		return []
+	if wall_on_segment(a, b, radius) < 0 and clear_segment(a, b, radius):
+		return [b]
+	var map := map_for(radius, siege)
+	var area := Rect2i(cell_at(a), Vector2i.ONE).expand(cell_at(b)).grow(5)
+	sample(map, area)
+	var start := connected_cell(map, a)
+	var goal := connected_cell(map, b)
+	if start == INVALID_CELL or goal == INVALID_CELL:
+		return []
+	if not map.components.is_empty() and map.components[start] != map.components[goal]:
+		return []
+	var raw := checked_grid_path(map, start, goal)
+	if raw.is_empty() and not map.full:
+		sample(map, region)
+		map.full = true
+		raw = checked_grid_path(map, start, goal)
+	if raw.is_empty():
+		if map.components.is_empty():
+			index_components(map)
+		return []
+	raw.append(b)
+	return pull_string(a, raw, radius)
+
+# With corner cutting disabled, every legal diagonal has a four-connected
+# alternative in the solid-cell mask. Index this conservative connectivity
+# once, so fallback candidates on a disconnected riverbank fail cheaply.
+func index_components(map: Map) -> void:
+	var component := 0
+	for y in range(region.position.y, region.end.y):
+		for x in range(region.position.x, region.end.x):
+			var start := Vector2i(x, y)
+			if map.grid.is_point_solid(start) or map.components.has(start):
+				continue
+			component += 1
+			var pending: Array[Vector2i] = [start]
+			map.components[start] = component
+			while not pending.is_empty():
+				var at: Vector2i = pending.pop_back()
+				for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+					var next := at + step
+					if region.has_point(next) and not map.grid.is_point_solid(next) and not map.components.has(next):
+						map.components[next] = component
+						pending.append(next)
+
+func checked_grid_path(map: Map, start: Vector2i, goal: Vector2i) -> PackedVector2Array:
+	while true:
+		var route := map.grid.get_point_path(start, goal)
+		if route.is_empty():
+			return []
+		var valid := true
+		for i in range(1, route.size()):
+			if not clear_segment(route[i-1], route[i], map.radius):
+				var a := cell_at(route[i-1])
+				var b := cell_at(route[i])
+				if map.grid.blocked_edges.has(Vector4i(a.x, a.y, b.x, b.y)):
+					return []
+				map.grid.block_edge(a, b)
+				valid = false
+		if valid:
+			return route
+	return []
+
+func pull_string(start: Vector2, raw: PackedVector2Array, radius: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	var anchor := start
+	var i := 0
+	while i < raw.size():
+		# The adjacent grid edge is already verified. Pull only across open
+		# ground so a shortcut cannot undo a weighted detour through a gap.
+		var lo := i
+		var hi := raw.size() - 1
+		while lo < hi:
+			var mid := ceili((lo + hi) * 0.5)
+			if wall_on_segment(anchor, raw[mid], radius) < 0 and clear_segment(anchor, raw[mid], radius):
+				lo = mid
+			else:
+				hi = mid - 1
+		anchor = raw[lo]
+		if not anchor.is_equal_approx(start) or lo == raw.size() - 1:
+			result.append(anchor)
+		i = lo + 1
+	return result

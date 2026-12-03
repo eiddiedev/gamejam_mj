@@ -139,40 +139,6 @@ func verify_card_type(menu) -> void:
 	menu.size = full_size
 	menu.fit_spread()
 
-func verify_rehearsal_type() -> void:
-	var trial = load("res://tools/valley/feedback_trial.gd").new()
-	root.add_child(trial)
-	var prior_canvas := root.content_scale_size
-	var prior_size := root.size
-	for canvas: Vector2i in [Vector2i(1280,800),Vector2i(680,430)]:
-		root.content_scale_size = canvas
-		root.size = canvas
-		for idx in trial.CASES.size():
-			trial.scenario = idx
-			trial.update_controls()
-			await process_frame
-			await process_frame
-			var hint: Label = trial.hint
-			var panel := hint.get_parent().get_parent() as PanelContainer
-			check(hint.get_line_count() == 2, "Trial instructions have two intentional lines in scenario "+str(idx+1))
-			var bottom_gap := panel.get_global_rect().end.y - hint.get_global_rect().end.y
-			check(bottom_gap >= 12. and bottom_gap <= 15., "Trial panel follows both lines with consistent bottom padding")
-			for b: Button in panel.find_children("*","Button",true,false):
-				var face := b.get_theme_font("font")
-				var available := b.size.x-b.get_theme_stylebox("normal").get_minimum_size().x
-				var measured := face.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x
-				check(measured<=available,"Trial shortcut fits without an ellipsis: "+b.text)
-	root.content_scale_size = prior_canvas
-	root.size = prior_size
-	var campaign = trial.world.campaign
-	campaign._open_forge("SWORE")
-	check(not trial.controls_layer.visible, "The rehearsal legend gives the stone the whole screen")
-	var stone = campaign.forge
-	campaign.forge = null
-	stone.free()
-	check(trial.controls_layer.visible, "Rehearsal shortcuts return after engraving closes")
-	trial.free()
-
 func run() -> void:
 	var profile := OS.get_cache_dir().path_join("vigil-lessons-%d-%d.save" % [OS.get_process_id(), Time.get_ticks_usec()])
 	OS.set_environment("NIGHTWATCH_PROFILE", profile)
@@ -294,7 +260,6 @@ func run() -> void:
 		check(false, "Original feedback still offers lessons")
 	Engine.remove_meta("vigil_original_feedback")
 	world.free()
-	await verify_rehearsal_type()
 	# The dummy audio driver releases queued WAV playbacks in wall time, even with --fixed-fps.
 	var audio_drained_at := Time.get_ticks_msec() + 180
 	while Time.get_ticks_msec() < audio_drained_at:

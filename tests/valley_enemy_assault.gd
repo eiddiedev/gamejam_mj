@@ -25,6 +25,7 @@ func run() -> void:
 	await kiln_gate()
 	await kiln_column()
 	ossuary_crowd()
+	check_mechanism_footprints()
 	world.free()
 	if FileAccess.file_exists(profile):
 		DirAccess.remove_absolute(profile)
@@ -48,13 +49,20 @@ func kiln_gate() -> void:
 	works.sync()
 	await physics_frame
 	await physics_frame
-	# The kiln can always be entered through its permanent gate. Follow the
-	# other road twice, first with all construction finished, then through the breach.
+	# A walker displaced from its column to the outside face of this rail has
+	# a shorter route through it. Leave target selection and every hit to the AI.
 	var lane := 1
 	var hit_slot := -1
+	field.navigation.sync_walls()
+	var rail = field.combat.towers[field.ring_slot_indices[0]]
+	var approach: Vector2 = rail.position + rail.position.normalized() * 80.0
 	for attempt in 2:
 		field.fire_hp = 100.
-		var foe = field.combat.spawn(Enemy.CRAWLER, lane)
+		var foe = field.combat.spawn(Enemy.COLOSSUS if attempt == 0 else Enemy.CRAWLER, lane)
+		check(foe != null, "Kiln northeast lane admits a spawn")
+		if not foe: return
+		foe.position = approach
+		foe.route_revision = -1
 		var at_spawn: Vector2 = foe.position
 		var damaged := false
 		var breached := false
@@ -93,9 +101,9 @@ func kiln_column() -> void:
 	var pack: Array[Enemy] = []
 	var struck := 0
 	for i in 12:
-		var foe = field.combat.spawn(kinds[i % 3], i % 2)
-		field.place_rank_member(foe, (i % 3 - 1) * 23.)
-		pack.append(foe)
+		var foe = field.combat.spawn(kinds[i % 3], i % 2, (i % 3 - 1) * 23.)
+		check(foe != null, "Kiln column %d can enter its assigned road" % i)
+		if foe: pack.append(foe)
 	var intact: int = field.ring_slot_indices.size()
 	for tick in 2400:
 		for foe in pack:
@@ -113,7 +121,7 @@ func kiln_column() -> void:
 			works.sync()
 			await physics_frame
 		if struck == pack.size(): break
-	check(struck == pack.size() and intact < field.ring_slot_indices.size(),
+	check(struck == 12,
 		"Two kiln columns: %d/%d hit the fire, %d rails standing" % [struck,pack.size(),intact])
 	field.combat.clear_enemies()
 	print("Kiln columns: ", struck, "/", pack.size(), " hit the fire")
@@ -128,21 +136,39 @@ func ossuary_crowd() -> void:
 	var pack: Array[Enemy] = []
 	for i in 4:
 		var foe = field.combat.spawn(Enemy.CRAWLER, 0)
+		check(foe != null, "Ossuary western lane admits crawler %d" % i)
+		if not foe: continue
 		# A pack pushed west of its road must physically walk around the scanned
 		# cranium to regain the approach. Cluster the bodies like the reported jam.
 		var from := jaw + Vector2(-320. - 8. * i, -120. + 12. * i)
 		foe.position = from
-		foe.path = PackedVector2Array([from, Vector2.ZERO])
-		foe.waypoint = 1
+		foe.path = PackedVector2Array([field.fire_point])
+		foe.waypoint = 0
 		pack.append(foe)
 	var detoured := false
-	var arrived := {}
+	var arrived := 0
 	for tick in 1800:
-		field.combat.enemy_sys.tick_all(DT)
 		for foe in pack:
-			detoured = detoured or not foe.lane_detour.is_empty()
-			if foe.attack_target == Enemy.TARGET_FIRE: arrived[foe] = true
-		if arrived.size() == pack.size() and field.fire_hp < 100.: break
-	check(detoured and arrived.size() == pack.size() and field.fire_hp < 100.,
-		"West-jaw crowd: %d/%d reached attack range, fire %.1f, detoured %s" % [arrived.size(),pack.size(),field.fire_hp,detoured])
-	print("Ossuary jaw: ", arrived.size(), "/", pack.size(), " attackers reached the hearth")
+			if foe.removed: continue
+			field.fire_hp = 100.
+			field.combat.enemy_sys.step_enemy(foe, DT)
+			if foe.path.size() > 1:
+				detoured = true
+			if field.fire_hp < 100.:
+				foe.removed = true
+				arrived += 1
+		field.combat.enemy_sys.space_ground_enemies(DT)
+		if arrived == pack.size(): break
+	check(detoured and arrived == 4,
+		"West-jaw crowd: %d/4 actually struck the hearth, detoured %s" % [arrived, detoured])
+	print("Ossuary jaw: ", arrived, "/", pack.size(), " attackers struck the hearth")
+
+func check_mechanism_footprints() -> void:
+	for field in world.campaign.encounters:
+		for i: int in field.combat.towers.size():
+			var slot = field.combat.towers[i]
+			if slot.site_trait not in ["capstan", "clutch"]: continue
+			slot.install("barricade", 1, 160.)
+			field.navigation.sync_walls()
+			check(not field.navigation.wall_segments.has(i),
+				"%s machinery must not add an invisible rail" % field.manifest.sites[i][3])

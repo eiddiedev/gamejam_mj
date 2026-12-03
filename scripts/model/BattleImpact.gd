@@ -229,7 +229,7 @@ func kick(direction: Vector2, force: float) -> void:
 	camera_velocity += direction * force * 15.0
 
 func shear(_where: Vector2, _direction: Vector2, heavy: bool) -> void:
-	var wide: bool = combat.battle.has_method("skill") and combat.battle.skill("blade")>=2
+	var wide: bool = combat.battle.skill("blade")>=2
 	play_voice(air,"shear" if heavy or wide else "swish")
 
 func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: bool, heavy: bool) -> void:
@@ -329,8 +329,8 @@ func herald_cast(where: Vector2, doused: PackedVector2Array) -> void:
 	rite_voice.volume_db = lerpf(-24.0,-13.0,force)
 	play_voice(rite_voice,"rite")
 
-func moth_contact(where: Vector2, direction: Vector2, destination: int, _moth: Node2D) -> void:
-	var point := moth_impact_origin(where, destination)
+func moth_contact(where: Vector2, direction: Vector2, _destination: int, _moth: Node2D) -> void:
+	var point: Vector3 = landscape.screen_floor(where, 0.85)
 	var incoming := Vector3(direction.x,0.0,direction.y).normalized()
 	for index in range(11):
 		emit_fragment(point,index,true,incoming * 1.1 + Vector3.UP * 0.56)
@@ -346,20 +346,6 @@ func moth_contact(where: Vector2, direction: Vector2, destination: int, _moth: N
 		feedback_left = 0.052
 	play_voice(contact,"moth")
 
-func moth_impact_origin(where: Vector2, destination: int) -> Vector3:
-	var field = combat.battle
-	if field.scenery == null:
-		return landscape.screen_floor(where,0.85)
-	if destination == combat.MothDestination.LANTERN:
-		var lamp: Node3D = field.scenery.puppets.lantern_mount
-		if is_instance_valid(lamp):
-			return to_local(lamp.to_global(Vector3(0.0,-0.14,0.0)))
-	elif destination == combat.MothDestination.BRAZIER:
-		var index: int = field.slot_points.find(where)
-		if index >= 0:
-			var bowl: Node3D = field.scenery.reliquary.cradles[index]
-			return to_local(bowl.to_global(Vector3.UP*0.49))
-	return landscape.screen_floor(where,0.43)
 
 func play_voice(player: AudioStreamPlayer, title: String) -> void:
 	if mixer:

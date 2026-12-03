@@ -156,7 +156,6 @@ func verify_early_loadout() -> void:
 		return
 	var fight = field.combat
 	fight.player_hp = fight.player_hp_max
-	field.paused = false
 	position_player(arena)
 	foe.facing = -approach
 	var actor = fight.player_sys

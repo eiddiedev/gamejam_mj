@@ -134,7 +134,7 @@ func bind(attached: Node2D) -> void:
 	figures = Figures.new()
 	add_child(figures)
 	figures.prepare_blocker_faces = valley.occlusion_view.picker.prepare_faces
-	figures.setup(self,field,false)
+	figures.setup(self,field)
 	valley.walker.figure.equip_sword(figures)
 	impact = Impact.new()
 	add_child(impact)
@@ -167,7 +167,7 @@ func step(delta: float) -> void:
 		stars = smoothstep(0.0, valley.campaign.DAWN_SECONDS, valley.campaign.dawn_left)
 	else:
 		stars = move_toward(stars,float(field.night),delta/2.8)
-	var flash: float = field.weather_left
+	var flash: float = field.hazards.weather_left
 	var is_night: bool = field.night
 	var biome: int = field.biome if is_night else valley.nearest
 	var night_sky := is_night or at_forge

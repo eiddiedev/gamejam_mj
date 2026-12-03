@@ -17,4 +17,7 @@ fi
 if [[ -z "${DOTNET_ROOT:-}" && -x "$HOME/.dotnet/dotnet" ]]; then
   export DOTNET_ROOT="$HOME/.dotnet"
 fi
+if [[ -n "${DOTNET_ROOT:-}" && -x "$DOTNET_ROOT/dotnet" ]]; then
+  export PATH="$DOTNET_ROOT:$PATH"
+fi
 exec "$runner" --path "$PWD" "$@"

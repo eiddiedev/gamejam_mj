@@ -32,6 +32,12 @@ const WOODS := [
 	[1034,905,94,79,16],[1240,831,104,52,18],[1339,683,65,122,23],[1305,526,71,70,12],
 	[871,432,103,57,18],[698,369,64,57,10],[621,242,83,40,12],[531,207,54,38,8]
 ]
+# Keep the original undergrowth and forest seed. Move these four tall trunks
+# to the forest edge so their crowns clear the kiln and ferry barricades.
+const CAMP_EDGE_TREES := {
+	Vector2i(325,658):Vector2(352,690), Vector2i(318,684):Vector2(355,712),
+	Vector2i(420,926):Vector2(363,961), Vector2i(435,948):Vector2(391,925)
+}
 const FIXED_CANOPY := [
 	Vector2(365,801),Vector2(424,776),Vector2(454,816),Vector2(348,878),
 	Vector2(304,811),Vector2(299,737),Vector2(334,705),Vector2(395,657),Vector2(458,663)]
@@ -175,7 +181,11 @@ func _plant(p:Vector2,size:float,bare:bool,trees:PackedVector2Array) -> void:
 			return
 	trees.append(p)
 	var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled_local(Vector3(size*rng.randf_range(.83,1.10),size*rng.randf_range(.92,1.18),size))
-	var t:=Transform3D(basis,Vector3(p.x,h-.16,p.y))
+	var tree_pos := p
+	var survey_point := Vector2i(px.round())
+	if CAMP_EDGE_TREES.has(survey_point):
+		tree_pos = Layout.pixels_to_world(CAMP_EDGE_TREES[survey_point])
+	var t:=Transform3D(basis,Vector3(tree_pos.x,Relief.height_at(tree_pos)-.16,tree_pos.y))
 	var tone:=Color.from_hsv(rng.randf_range(.17,.28),rng.randf_range(.025,.21),rng.randf_range(.72,.96))
 	_batch("Trunk",t,Color.WHITE)
 	_batch("Branch",t,Color.WHITE)

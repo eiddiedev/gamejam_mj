@@ -349,13 +349,19 @@ func verify_machines() -> void:
 			check(f.operate_industry() and f.channel==lane,"Aiming operates the correct physical lane")
 			var mob=f.combat.spawn(0,lane)
 			var moth=f.combat.spawn(2,lane)
-			mob.position=f.paths[lane][0].lerp(f.paths[lane][-1],.65)
+			var track: PackedVector2Array = f.machine_channel(lane)
+			mob.position=track[roundi((track.size()-1)*.65)]
 			moth.position=mob.position
 			var old: Vector2=mob.position
 			var hp: float=mob.health
 			f._step_machine(.02)
 			if id=="charcoal_kilns": check(mob.health<hp and mob.burned>0.,"Selected duct burns the pack")
-			else: check(mob.position.distance_to(old)>1. and moth.position==old,"Grain chain drags ground enemies only")
+			else:
+				check(mob.position.distance_to(old)>1. and moth.position==old,"Grain chain drags ground enemies only")
+				mob.position=f.paths[lane][0]
+				f.work_pulse=0.
+				f._step_machine(.02)
+				check(mob.position==f.paths[lane][0],"The wheel does not pull monsters on the distant riverbank")
 func verify_boss() -> void:
 	for slain in [false,true]:
 		camp("obsidian_wall")

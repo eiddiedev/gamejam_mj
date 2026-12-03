@@ -25,7 +25,7 @@ godot --headless --path . --import
 godot --path .
 ```
 
-**战斗手感对照试玩**可以从 [macOS 启动器](tools/valley/河谷手感对照试玩.command) 或 [Godot 试玩场景](scenes/valley/FeedbackTrial.tscn) 进入，也可以运行 `godot --path . res://scenes/valley/FeedbackTrial.tscn`。从西路三只爬尸开始，左键轻击、长按松开重斩，夜间 Shift 冲刺。F7 依次切到盾甲近身、成型双环与弩床混战、连续选卡与夜尽铸字。第二段固定动作和敌群，按 Shift 实际冲刺，点「样音」或按 F8 原地切换 A／B，再次冲刺试听。两种破风声的长短、明暗略有不同，点「揭晓样音」查看哪组是正式版。每次启动会随机分配 A／B，F6 重开沿用同一顺序。其余三段可点左侧面板或按 F3 对照原版／新版声画，F6 重开当前段；两版都从相同站位、装备和敌群开始。试玩写入单独的临时存档，退出后清除。
+想单独试战斗，可以打开[巨骨猎场首领试玩](tools/valley/巨骨猎场首领试玩.command)、[全怪物试招场](tools/valley/全怪物试招场.command)或[北墙尸潮对照试玩](tools/valley/北墙尸潮对照试玩.command)。三个入口分别用于体验第二关首领、逐种试招，以及在同一批敌人身上比较配装。
 
 **地编漫游**用 `godot --path . -- --walk-only` 启动。可以带着角色走完整张战役地图，检查道路、碰撞和遮挡。按数字 1–4 跳到四个地貌区，F2 查看裸地形。分发当前战役时，macOS 选择 **macOS Valley Vigil**，Windows 直接选择 **Windows**（已切至 `valley_vigil` 3D 河谷战役入口）。
 
@@ -38,7 +38,7 @@ godot --path .
 1. **拾骨、修栏、修弩。** 从锈剑营火西侧路口沿三段虚线前进。当前一段最亮。按 E 拾起散骨，按 T 进入建造，左键放下西侧围栏。再按 T 退出，找到弩机零件后长按右键修好旧弩床。
 2. **把白天留给准备。** 白天不限时。你可以去取灯油、查支线、试跳台，也可以按 B 回到当前营火。在火旁按 H 留手动存档。
 3. **回火边按 Enter。** 夜战由玩家开启。前三只爬尸从西路入口并排进场，沿路接近围栏。接着转到西路围栏接住援兵。弩床上弦后，桥口会出现影潜者，举灯照出它们，让弩床帮你射击。
-4. **守住营火直到夜尽。** 敌人退去后，画面留在夜色中。第一次守住西路时，旧碑的 SWORD（剑）裂开，变成 SWORE（立下了誓言）。天亮会说明这道誓如何加强弩床。主线首次守成后，角色沿路前往下一座营火，到达时点亮它。途中退出，正式战役会从最近保存的路段接着走。抵达巨骨猎场后仍是白天，备好再按 Enter 开始第二关。
+4. **守住营火直到夜尽。** 敌人退去后，画面留在夜色中。第一次守住西路时，旧碑的 SWORD（剑）裂开，变成 SWORE（立下了誓言）。石碑落定后，屏幕用中文说明这道誓如何加强弩床，点击继续才进入黎明。主线首次守成后，角色沿路前往下一座营火，到达时点亮它。途中退出，正式战役会从最近保存的路段接着走。抵达巨骨猎场后仍是白天，备好再按 Enter 开始第二关。
 
 ## 河谷地图
 
@@ -82,7 +82,7 @@ godot --path .
 
 **光会同时改变敌我双方的目标。** 弩床自动对射程内受光的敌人射击，暗处的影潜者不会被弩床瞄准，手动挥剑仍可击中；提灯能透过围栏。举灯可以把它交给弩床，但更近的灯火也可能把噬火蛾从营地引到你身上。夜里可以轻击衔接连斩，按住左键约 0.42 秒后松开可出重斩，Shift 可以快速拉开距离，冲刺途中仍会受伤。
 
-击杀留下的骨屑会短暂落地，约一秒后自动收回。骨材或余烬入账时，左下角会浮起实际所得数量，并响一声轻响。每场守成结算一次补给。守住普通营地可得基础 16 余烬、9 骨材，精英营地可得基础 28 余烬、13 骨材，再按境域和随身遗物增加。前两关的固定料箱配合当地物资足够把全部设施升到三级。从第三关起，材料优先用于修好机关。三级加固通常需要原先两倍的材料，灰炭窑场的风箱升三级要单独准备 135 余烬。搜完本地物资仍差材料时，顶部会提示总缺口和可重打的营地。完整重守已通关的营地还会额外带回 24 骨材和 24 余烬。已经得到的首通奖励不会重复发放。
+击杀留下的骨屑会短暂落地，约一秒后自动收回。骨材或余烬入账时，左下角会浮起实际所得数量，并响一声轻响。每场守成结算一次补给。守住普通营地可得基础 16 余烬、9 骨材，精英营地可得基础 28 余烬、13 骨材，再按境域和随身遗物增加。前两关的固定料箱和当地物资足够建全一圈一级围栏，并把弩床、灯盆等核心工事升到三级。从第三关起，材料优先用于修好机关。三级加固通常需要原先两倍的材料，灰炭窑场的风箱升三级要单独准备 135 余烬。搜完本地物资仍差材料时，顶部会提示总缺口和可重打的营地。完整重守已通关的营地还会额外带回 24 骨材和 24 余烬。已经得到的首通奖励不会重复发放。
 
 ## 怪物图鉴
 
@@ -247,7 +247,7 @@ godot --path .
 
 角色、遗迹、河床和桥梁都有三维位置和碰撞，正交俯视镜头把它们收进同一幅画面。白天地貌靠色块、植被和道路走向区分。夜间冷色环境光渐暗，火盆、窑口和提灯的暖光标出能作战的地方。树冠、石拱等前景真实挡住角色时，局部渐变为保留底色的细网点。靠脚边的实心巨骨仍能挡路。小地图和展开总图共用实景俯拍，以便对照眼前的路口、河流和地标。
 
-连续摆放围栏时，顶部直接更新已建段数。按 Enter 入夜后，第一条敌情会立即取代白天的建造提示。敌潮预警和首次机关说明按字数留出阅读时间。遇到紧急警报会先报险情，再接着显示被打断的交互说明。雾起、沙暴或北墙裂隙脉冲发生时，会响起风声，屏幕顶部出现带底框的播报牌，说明对本次战斗的影响。守夜倒计时与第几天/第几夜居中，小地图位于右上，余烬和骨材在左下，角色生命、灯油与**已解锁区可拾物资进度圆环**位于右下（平时仅显青铜进度环，鼠标悬浮后显示「本区可拾物资已搜集 XX%（X/Y）」），靠近可交互物后才提示具体操作。玩家可以听连续敲击判断自己是否仍在修缮，听弩弦判断弩床是否找到了亮处的敌人。空挥的破风声和击中骨头或重甲的声音不同，负钟者的第一声钟响给玩家留出打断窗口。
+连续摆放围栏时，底部逐段更新已建数量。拾取、添火和建造回执在顶部短显两秒。若正在播报敌情或说明机关用途，普通回执直接略过。入夜即清除白天提示，守夜结束即清除尚未播完的敌情。敌潮预警和首次机关说明按字数留出阅读时间。遇到紧急警报会先报险情，再接着显示被打断的交互说明。雾起、沙暴或北墙裂隙脉冲发生时，会响起风声，屏幕顶部出现带底框的播报牌，说明对本次战斗的影响。守夜倒计时与第几天/第几夜居中，小地图位于右上，余烬和骨材在左下，角色生命、灯油与**已解锁区可拾物资进度圆环**位于右下（平时仅显青铜进度环，鼠标悬浮后显示「本区可拾物资已搜集 XX%（X/Y）」），靠近可交互物后才提示具体操作。玩家可以听连续敲击判断自己是否仍在修缮，听弩弦判断弩床是否找到了亮处的敌人。空挥的破风声和击中骨头或重甲的声音不同，负钟者的第一声钟响给玩家留出打断窗口。
 
 ## 操作速查
 
@@ -278,26 +278,33 @@ godot --path .
 | --- | --- |
 | 序章、引导与图鉴 | [VigilFieldGuide.gd](scripts/valley/VigilFieldGuide.gd) 根据拾取、修缮、受伤和敌人显形安排提示。[VigilDossier.gd](scripts/valley/VigilDossier.gd) 排版图鉴，图版位于 [river_bestiary.webp](assets/ui/river_bestiary.webp)。 |
 | 营地、设施、物资、来敌路线 | 每站的篝火坐标、零件、设施及入口集中在 [ValleyVigilSites.gd](scripts/valley/ValleyVigilSites.gd)。野外掉落见 [ValleyWildSalvage.gd](scripts/valley/ValleyWildSalvage.gd)，实景奇遇见 [ValleyDiscoveries.gd](scripts/valley/ValleyDiscoveries.gd)。 |
-| 路网、地形、景观碰撞 | [ValleyLayout.gd](scripts/valley/ValleyLayout.gd) 将底图像素换算为世界坐标，每像素 0.30 米。[ValleyTrailGuide.gd](scripts/valley/ValleyTrailGuide.gd) 管路网与导航。战役入口是 [ValleyVigil.tscn](scenes/valley/ValleyVigil.tscn)，与漫游场景共用[已烘焙的地形和地标](scenes/valley/groundwork)。 |
+| 路网、地形、景观碰撞 | [ValleyLayout.gd](scripts/valley/ValleyLayout.gd) 将底图像素换算为世界坐标，每像素 0.30 米。[ValleyTrailGuide.gd](scripts/valley/ValleyTrailGuide.gd) 管路网与导航。项目从 [VigilStartup.tscn](scenes/valley/VigilStartup.tscn) 启动，加载[河谷战役场景](scenes/valley/ValleyVigil.tscn)。战役与漫游共用[已烘焙的地形和地标](scenes/valley/groundwork)。 |
 | 工事模型、植被、光照、遮挡 | 工事摆放与修复外观见 [VigilWorks.gd](scripts/valley/look/VigilWorks.gd)，昼夜过渡见 [ValleyVigilLook.gd](scripts/valley/ValleyVigilLook.gd)，遮挡见 [ValleyOcclusion.gd](scripts/valley/ValleyOcclusion.gd)。[地图模型目录](assets/maps/valley/vigil)包含圆塔、砂岩门、沉船等 Tripo 景观。 |
 | 战役、战斗和成长 | [ValleyVigil.gd](scripts/valley/ValleyVigil.gd) 管整备、行军与结算，[ValleyVigilField.gd](scripts/valley/ValleyVigilField.gd) 管当夜规则。[EnemySystem.gd](scripts/entities/EnemySystem.gd)、[TowerSystem.gd](scripts/entities/TowerSystem.gd) 管理敌人与工事。[VigilWaves.gd](scripts/valley/VigilWaves.gd) 编排河谷各夜的敌潮。[OathDatabase.gd](scripts/autoload/OathDatabase.gd) 与 [RunState.gd](scripts/autoload/RunState.gd) 管誓言与轮回。 |
 | 远征成长、营火存档与新景观 | [VigilLegacy.gd](scripts/valley/VigilLegacy.gd) 管技能、远征种子和击杀记录。[VigilCheckpoint.gd](scripts/valley/VigilCheckpoint.gd) 管营火续玩。[VigilIndustry.gd](scripts/valley/look/VigilIndustry.gd) 把双窑和水磨的轮轴、风箱、道路痕迹接到战场。 |
-| HUD 和音效 | 河谷 HUD 在 [ValleyVigilHUD.gd](scripts/valley/ValleyVigilHUD.gd)，印记与铸誓面板在 [scenes/ui](scenes/ui)，建造、交互与战斗音效由 [BattleAudio.gd](scripts/battle/BattleAudio.gd) 调度。 |
+| HUD 和音效 | 河谷 HUD 在 [ValleyVigilHUD.gd](scripts/valley/ValleyVigilHUD.gd)，界面排版共用 [AtlasUI.gd](scripts/ui/AtlasUI.gd)。石碑演出和誓言说明见 [OathForgeUI.gd](scenes/ui/OathForgeUI.gd)，建造、交互与战斗音效由 [BattleAudio.gd](scripts/valley/BattleAudio.gd) 调度。 |
 
 正式战役使用已烘焙的河谷场景。改动道路或静态地编生成器时，再按[地表与植被说明](scripts/valley/look/ASSET_SOURCES.md)更新道路遮罩，并用图形渲染器运行[场景烘焙工具](tools/valley/bake_stage.gd)。水面、桥材和角色另有[河道素材说明](scripts/valley/crossings/ASSET_SOURCES.md)与[角色素材说明](scripts/valley/watcher/ASSET_SOURCES.md)。
 
-[本轮 26 项改动与实测结果](design/河谷单关与战斗打磨计划.md) 记录了新档、旧档、重守以及同机 30／60 帧的表现。以下回归使用独立存档。
+[本轮 26 项改动与实测结果](design/河谷单关与战斗打磨计划.md) 记录了新档、旧档、重守以及同机 30／60 帧的表现。协作约定见 [AGENTS.md](AGENTS.md)。修改脚本或场景后，先检查资源引用，再用 Godot 运行相关回归。
+
+入口和关卡回归覆盖正式启动、营地切换、围栏、敌潮寻路与守夜结算。
 
 ```sh
+python3 .agents/skills/godot-nodes-scenes/scripts/check_godot_project.py .
+godot --headless --path . --script res://tests/valley_startup.gd -- --test-guide
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_vigil_smoke.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_progression.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_routes.gd
+godot --headless --fixed-fps 60 --path . --script res://tests/valley_enemy_assault.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_ossuary_champion.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_expedition.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_lesson_cards.gd
 godot --headless --fixed-fps 60 --path . --script res://tests/valley_relic_feedback.gd -- --fresh-start
 godot --headless --path . --script res://tests/valley_field_guide.gd -- --test-guide
-godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects
 ```
+
+如需采集 30／60 帧耗时与混音，在图形窗口运行 `godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects`。
 
 ## AI 使用与素材声明（2026 开源游戏开发大赛合规说明）
 

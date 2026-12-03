@@ -9,7 +9,7 @@ class TrialCampaign extends "res://scripts/valley/ValleyVigil.gd":
 
 const Stage := preload("res://scenes/valley/ValleyVigil.tscn")
 const Legacy := preload("res://scripts/valley/VigilLegacy.gd")
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Enemy := preload("res://scripts/entities/EnemyController.gd")
 const CASES := ["西路三只爬尸", "盾甲近身", "双环迎敌", "选本领与铸字"]
 const PROMPTS := [

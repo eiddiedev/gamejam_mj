@@ -5,7 +5,6 @@ const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Slot = preload("res://scripts/entities/TowerController.gd")
 const Towers = preload("res://scripts/entities/TowerSystem.gd")
 const EnemyDef = preload("res://scripts/data/EnemyData.gd")
-const ENEMY_SCENE = preload("res://scenes/entities/EnemyBase.tscn")
 const HERALD_INTERVAL := 10.0
 const HERALD_WARNING := 0.68
 const OSSUARY_SLAM_REACH := 86.
@@ -48,12 +47,13 @@ func setup(owner_combat: Node2D, level: Node2D, oaths: Node, towers_system: Towe
 	first_seen.clear()
 
 
-func spawn(kind: int, lane: int) -> Enemy:
+func spawn(kind: int, lane: int, lateral := 0.0) -> Enemy:
 	var spec := get_def(kind)
-	var foe := ENEMY_SCENE.instantiate() as Enemy
+	var foe := Enemy.new()
 	foe.kind = kind
 	foe.lane = lane
-	foe.path = combat.actor_route(lane, foe.radius)
+	foe.path = battle.spawn_route(lane, foe.radius, kind == Enemy.MOTH, foe.siege, lateral)
+	foe.route_revision = battle.navigation.revision
 	if foe.path.size() < 2:
 		foe.queue_free()
 		return null
@@ -99,25 +99,12 @@ func reroute(lane := -1) -> void:
 	for foe: Enemy in enemies:
 		if foe.removed or foe.kind == Enemy.MOTH or (lane >= 0 and lane != foe.lane):
 			continue
-		var route: PackedVector2Array = combat.actor_route(foe.lane, foe.radius)
-		if route == foe.path or route.size() < 2:
-			continue
-		var best_index := 1
-		var best_distance := INF
-		for i in range(route.size() - 1):
-			var nearby := Geometry2D.get_closest_point_to_segment(foe.position, route[i], route[i + 1])
-			var distance := nearby.distance_squared_to(foe.position)
-			if distance < best_distance:
-				best_distance = distance
-				best_index = i + 1
-		foe.path = route
-		foe.waypoint = best_index
-		foe.lane_detour.clear()
-		foe.lane_stall = 0.0
-		foe.lane_retry = 0.0
+		foe.route_revision = -1
+		foe.decision_left = 0.0
 
 
 func tick_all(delta: float) -> void:
+	battle.navigation.sync_walls()
 	for foe: Enemy in enemies.duplicate():
 		if not foe.removed:
 			step_enemy(foe, delta)
@@ -129,11 +116,6 @@ func prune_removed() -> void:
 		if enemies[i].removed:
 			enemies[i].queue_free()
 			enemies.remove_at(i)
-
-
-func sync_art() -> void:
-	for enemy in enemies:
-		enemy.queue_redraw()
 
 
 func space_ground_enemies(delta: float) -> void:
@@ -166,7 +148,7 @@ func space_ground_enemies(delta: float) -> void:
 			var remaining := need - first.position.distance_to(before)
 			if give_second > 0.0 and remaining > 0.0:
 				second.position = combat.move_in_world(second.position, along * remaining, second.radius)
-		if battle.has_local_watcher() and combat.dash_travel <= 0.0 and first.hit_hold <= 0.0:
+		if combat.dash_travel <= 0.0 and first.hit_hold <= 0.0:
 			var away: Vector2 = first.position - battle.player
 			var overlap := first.radius + 9.0 - away.length()
 			if overlap > 0.0:
@@ -257,7 +239,7 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 		speed *= 1.44
 	if foe.kind != Enemy.MOTH:
 		speed *= battle.pace_factor(foe.position)
-	if battle.crystal_buff_at(foe.position):
+	if battle.hazards.crystal_buff_at(foe.position):
 		speed *= 1.28
 	if motion_delta <= 0.0:
 		return
@@ -277,159 +259,87 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	if foe.kind == Enemy.BELL and toll(foe,motion_delta): return
 	if foe.kind == Enemy.HERALD:
 		herald_cycle(foe, motion_delta)
-	step_walker(foe, speed, motion_delta)
+	step_camp_walker(foe, speed, motion_delta)
 
 
-func step_walker(foe: Enemy, speed: float, delta: float) -> void:
+func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
+	foe.target_lock = maxf(0.0, foe.target_lock - delta)
+	foe.decision_left -= delta
 	if update_enemy_attack(foe, delta):
 		return
-	var origin: Vector2 = battle.fire_point
-	# When provoked by player attacks, prioritize chasing & attacking the player.
-	if foe.aggro_player > 0.0 and steer_at_watcher(foe, speed, delta):
+	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision or (foe.objective == Enemy.TARGET_PLAYER and foe.kind == Enemy.SHADE and not foe.lit):
+		choose_camp_target(foe)
+		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
+	var chase := foe.objective == Enemy.TARGET_PLAYER
+	var focus: Vector2 = battle.player if chase else battle.fire_point
+	var reach := (OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 40.0) if chase else 24.0
+	if foe.position.distance_squared_to(focus) <= reach * reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
+		if foe.cooldown <= 0.0 and (not chase or ((foe.kind != Enemy.SHADE or foe.lit))):
+			prepare_enemy_attack(foe, foe.objective, focus)
 		return
-	if foe.position.distance_squared_to(origin) <= 24.0 ** 2:
+	if speed <= 0.0 or foe.waypoint >= foe.path.size():
+		return
+	var next := foe.path[foe.waypoint]
+	var motion := foe.position.move_toward(next, speed * delta) - foe.position
+	var wall: int = battle.navigation.wall_on_segment(foe.position, foe.position + motion, foe.radius)
+	if wall >= 0:
 		if foe.cooldown <= 0.0:
-			prepare_enemy_attack(foe, Enemy.TARGET_FIRE, origin)
+			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[wall].rail_contact(foe.position), wall)
 		return
-	var target := walker_guide(foe)
-	var direction := foe.position.direction_to(target)
-	if assault_blocking_wall(foe, direction):
-		return
-	# If not provoked, only attack the player when the player physically blocks the monster's forward path.
-	if foe.aggro_player <= 0.0 and battle.has_local_watcher() and not (foe.kind == Enemy.SHADE and not foe.lit):
-		var to_player: Vector2 = battle.player - foe.position
-		var p_dist_sq := to_player.length_squared()
-		var intercept_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 44.0
-		var intercept_direction := foe.facing if foe.is_ossuary_champion() else direction
-		if p_dist_sq <= intercept_range ** 2 and (p_dist_sq <= 22.0 ** 2 or intercept_direction.dot(to_player.normalized()) > 0.25):
-			var across: Vector2 = combat.move_in_world(foe.position, to_player, 1.5)
-			if across.distance_squared_to(battle.player) <= 10.0 ** 2:
-				if foe.cooldown <= 0.0:
-					prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, battle.player)
-				return
-	if speed <= 0.0:
-		return
-	if not direction.is_zero_approx():
-		foe.facing = direction
-	var before := foe.position
-	var requested := before.move_toward(target, speed * delta) - before
-	var moved: Vector2 = combat.move_in_world(before, requested, foe.radius)
-	foe.acting = moved.distance_squared_to(before) > 0.001
-	foe.position = moved
-	foe.lane_retry = maxf(0.0, foe.lane_retry - delta)
-	if moved.distance_to(before) < maxf(0.035, requested.length() * 0.40):
-		foe.lane_stall += delta
-	else:
+	var moved: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
+	foe.acting = not moved.is_equal_approx(foe.position)
+	if foe.acting:
+		foe.facing = foe.position.direction_to(moved)
+		foe.position = moved
 		foe.lane_stall = 0.0
-	if foe.lane_stall >= 0.24 and foe.lane_retry <= 0.0:
-		foe.lane_retry = 0.57
-		reconnect_walker(foe)
-
-
-func assault_blocking_wall(foe: Enemy, direction: Vector2) -> bool:
-	var best := -1
-	var best_dist := INF
-	for index in range(tower_sys.towers.size()):
-		var slot := tower_sys.towers[index]
-		if slot.kind != "barricade" or slot.level <= 0 or slot.health <= 0.0 or slot.site_trait == "clutch":
-			continue
-		var here := foe.position.distance_squared_to(slot.position)
-		if not slot.rail_half_span.is_zero_approx():
-			var reach := foe.radius + 20.0
-			if here > (slot.rail_half_span.length() + slot.rail_half_depth + reach) ** 2:
-				continue
-			if direction.is_zero_approx() or not slot.rail_in_front(foe.position, direction, reach):
-				continue
-			here = foe.position.distance_squared_to(slot.rail_contact(foe.position))
-		elif here >= Towers.BARRICADE_LURE ** 2 or direction.dot(foe.position.direction_to(slot.position)) <= -0.35:
-			continue
-		if here < best_dist:
-			best = index
-			best_dist = here
-	if best >= 0:
-		if foe.cooldown <= 0.0:
-			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[best].rail_contact(foe.position), best)
-		return true
-	return false
-
-
-func walker_guide(foe: Enemy) -> Vector2:
-	if not foe.lane_detour.is_empty():
-		var next := foe.lane_detour[1] if foe.lane_detour.size() > 1 else foe.path[mini(foe.lane_resume + 1, foe.path.size() - 1)]
-		if passed_corner(foe, foe.lane_detour[0], next):
-			foe.lane_detour.remove_at(0)
-			if foe.lane_detour.is_empty():
-				foe.waypoint = foe.lane_resume
-		if not foe.lane_detour.is_empty():
-			return foe.lane_detour[0]
-	var target := foe.path[foe.waypoint]
-	if foe.waypoint < foe.path.size() - 1:
-		var next := foe.path[foe.waypoint + 1]
-		if passed_corner(foe, target, next):
+	else:
+		foe.lane_stall += delta
+	if moved.distance_squared_to(next) < 0.25:
+		foe.waypoint += 1
+	elif foe.waypoint + 1 < foe.path.size() and moved.distance_squared_to(next) <= (foe.radius + 4.0) ** 2:
+		# A shoulder-to-shoulder column can push each walker off the exact corner.
+		# Advance only when the next leg is clear for this body's full width.
+		var after := foe.path[foe.waypoint + 1]
+		if battle.navigation.wall_on_segment(moved, after, foe.radius) < 0 and battle.navigation.clear_segment(moved, after, foe.radius):
 			foe.waypoint += 1
-			return next
-	return target
 
 
-func passed_corner(foe: Enemy, corner: Vector2, next: Vector2) -> bool:
-	var distance := foe.position.distance_squared_to(corner)
-	if distance <= .25 ** 2:
-		# Commit to a blocked next leg at its turn so the walker can reach the rail.
-		return true
-	if distance > (foe.radius + 4.) ** 2:
-		return false
-	# Crowds can spread to either side of a road sample. Keep a tight bend
-	# until the next leg is physically open from this monster's actual position.
-	return combat.move_in_world(foe.position, next - foe.position, foe.radius).distance_squared_to(next) < .25 ** 2
-
-
-func reconnect_walker(foe: Enemy) -> void:
-	if not battle.has_method("find_motion_path"):
-		return
-	var from := foe.position
-	for next_index in range(foe.waypoint, foe.path.size()):
-		var target := foe.path[next_index]
-		if target.distance_squared_to(from) < 0.30 ** 2:
-			continue
-		var route: PackedVector2Array = battle.find_motion_path(from, target, foe.radius)
-		if not route.is_empty():
-			foe.lane_detour = route
-			foe.lane_resume = next_index
-			foe.lane_stall = 0.0
-			return
-
-
-func steer_at_watcher(foe: Enemy, speed: float, delta: float) -> bool:
-	if not battle.has_local_watcher():
-		return false
-	var origin: Vector2 = battle.player
-	if foe.kind == Enemy.SHADE and not foe.lit:
-		return false
-	var distance := foe.position.distance_squared_to(origin)
-	var chase_limit := 142.0 if foe.aggro_player > 0.0 else 77.0
-	if distance > chase_limit ** 2:
-		return false
-	var across: Vector2 = combat.move_in_world(foe.position, origin - foe.position, 1.5)
-	var clear_run := across.distance_squared_to(origin) <= 10.0 ** 2
-	var strike_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 43.
-	if clear_run and foe.cooldown <= 0.0 and distance <= strike_range ** 2:
-		prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, origin)
-		return true
-	if not clear_run and assault_blocking_wall(foe, foe.position.direction_to(origin)):
-		return true
-	if distance > 25.0 ** 2 and foe.position.distance_squared_to(battle.fire_point) > 26.0 ** 2:
-		var desired := foe.position.move_toward(origin, speed * 0.90 * delta)
-		var motion := desired - foe.position
-		var destination: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
-		if destination.is_equal_approx(foe.position):
-			destination = combat.move_in_world(foe.position, Vector2(motion.x, 0.0), foe.radius)
-			destination = combat.move_in_world(destination, Vector2(0.0, motion.y), foe.radius)
-		if not destination.is_equal_approx(foe.position):
-			foe.facing = foe.position.direction_to(origin)
-			foe.position = destination
-			foe.acting = true
-			return true
-	return false
+func choose_camp_target(foe: Enemy) -> void:
+	battle.navigation.sync_walls()
+	var stale: bool = foe.route_revision != battle.navigation.revision or foe.lane_stall > 0.20 or foe.waypoint >= foe.path.size()
+	var chasing := foe.objective == Enemy.TARGET_PLAYER
+	var siege := foe.siege
+	var alert := 85.0 if siege else 178.0 if foe.kind in [Enemy.CRAWLER, Enemy.SHADE] else 130.0
+	var toward_fire := foe.position.distance_to(battle.fire_point)
+	var angry := foe.aggro_player > 0.0
+	var expired := chasing and foe.pursued_anger and not angry
+	var awareness := alert + (96.0 if angry else 0.0)
+	var leash := awareness + (64.0 if chasing else 0.0)
+	var eligible: bool = not expired and (foe.kind != Enemy.SHADE or foe.lit)
+	eligible = eligible and toward_fire > (75.0 if siege else 44.0) and foe.position.distance_to(battle.player) <= leash
+	var pursue := false
+	var player_path := PackedVector2Array()
+	var same_path := chasing and not stale and foe.path[-1].distance_to(battle.player) < 12.0
+	if same_path and not foe.path[-1].is_equal_approx(battle.player):
+		same_path = battle.navigation.walkable(battle.player, foe.radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, foe.radius)
+	if eligible and (chasing or foe.target_lock <= 0.0):
+		player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, foe.radius)
+		var length: float = battle.navigation.pursuit_distance(foe.position, player_path, foe.radius)
+		var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45)
+		var player_score := awareness - length + (48.0 if chasing else 0.0)
+		pursue = not player_path.is_empty() and length <= leash * 1.35 and (player_score >= fire_score or (chasing and foe.target_lock > 0.0))
+	if pursue != chasing:
+		foe.objective = Enemy.TARGET_PLAYER if pursue else Enemy.TARGET_FIRE
+		foe.target_lock = 1.1
+	foe.pursued_anger = pursue and angry
+	if pursue and not same_path:
+		foe.path = player_path
+		foe.waypoint = 0
+	elif not pursue and (chasing or stale):
+		foe.path = battle.assault_path(foe.position, foe.lane, foe.radius, siege)
+		foe.waypoint = 0
+	foe.route_revision = battle.navigation.revision
+	foe.lane_stall = 0.0
 
 
 func prepare_enemy_attack(foe: Enemy, target: int, focus: Vector2, slot := -1) -> void:
@@ -456,7 +366,7 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		return true
 	if foe.tell <= 0.0:
 		return false
-	if foe.attack_target == Enemy.TARGET_PLAYER and (not battle.has_local_watcher() or (foe.kind == Enemy.SHADE and not foe.lit)):
+	if foe.attack_target == Enemy.TARGET_PLAYER and foe.kind == Enemy.SHADE and not foe.lit:
 		foe.tell = 0.0
 		foe.attack_target = Enemy.TARGET_NONE
 		return false
@@ -488,9 +398,10 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		Enemy.TARGET_WALL:
 			var slot := tower_sys.towers[foe.attack_slot]
 			var contact := slot.rail_contact(foe.position)
-			var reach := 52.0 if slot.rail_half_span.is_zero_approx() else foe.radius + 25.0
-			if slot.kind == "barricade" and slot.level > 0 and slot.health > 0.0 and foe.position.distance_squared_to(contact) <= reach ** 2:
+			if slot.kind == "barricade" and slot.level > 0 and slot.health > 0.0 and foe.position.distance_squared_to(contact) <= (foe.radius + 24.0) ** 2:
 				tower_sys.hit_barricade(slot, foe)
+				if slot.health <= 0.0:
+					battle.navigation.sync_walls()
 				combat.enemy_contact.emit(contact, foe.facing, heavy)
 	foe.attack_target = Enemy.TARGET_NONE
 	return true
@@ -508,28 +419,25 @@ func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 	var nearest := foe.position.distance_squared_to(target)
 	var lamp := false
 	var vessel: Slot
-	foe.flight_retry = maxf(0.0, foe.flight_retry - delta)
-	foe.flight_rejection_left = maxf(0.0, foe.flight_rejection_left - delta)
 	for slot in tower_sys.towers:
 		if slot.kind != "brazier" or not slot.lit:
 			continue
 		var distance := foe.position.distance_squared_to(slot.position)
-		if distance < nearest and flight_allowed(foe, slot.position):
+		if distance < nearest:
 			vessel = slot
 			nearest = distance
 			target = slot.position
-	if battle.has_local_watcher() and battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest and flight_allowed(foe, battle.player):
+	if battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest:
 		lamp = true
 		target = battle.player
-	if speed > 0.0 and not advance_moth_flight(foe, target, speed * delta) and (lamp or vessel != null):
-		foe.flight_rejection = target
-		foe.flight_rejection_left = 0.8
-		lamp = false
-		vessel = null
-		target = battle.fire_point
+	if speed > 0.0:
+		var heading := foe.position.direction_to(target)
+		if not heading.is_zero_approx():
+			foe.facing = heading
+		foe.position = foe.position.move_toward(target, speed * delta)
 	var remaining := foe.position.distance_squared_to(target)
 	var heading := foe.position.direction_to(target)
-	var committed := speed > 0.0 and foe.flight_index >= foe.flight_plan.size() - 1 and foe.facing.dot(heading) > 0.72
+	var committed := speed > 0.0 and foe.facing.dot(heading) > 0.72
 	foe.set_meta(&"moth_dive", 1.0 - smoothstep(14.0, 45.0, sqrt(remaining)) if committed else 0.0)
 	if remaining > 14.0 ** 2:
 		return
@@ -548,43 +456,6 @@ func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 		battle.hurt_fire(15.0, true)
 		battle.announce("噬火蛾撞上篝火，火势 -15")
 	combat.moth_contact.emit(target, foe.facing, destination, foe)
-
-
-func flight_allowed(foe: Enemy, target: Vector2) -> bool:
-	return foe.flight_rejection_left <= 0.0 or target.distance_squared_to(foe.flight_rejection) > 32.0 ** 2
-
-
-func advance_moth_flight(foe: Enemy, target: Vector2, travel: float) -> bool:
-	if foe.flight_goal.distance_squared_to(target) > 32.0 ** 2:
-		foe.flight_goal = target
-		foe.flight_plan.clear()
-		foe.flight_index = 0
-		foe.flight_retry = 0.0
-	var guide := target
-	if foe.flight_index < foe.flight_plan.size():
-		while foe.flight_index < foe.flight_plan.size() and foe.position.distance_squared_to(foe.flight_plan[foe.flight_index]) <= 6.0 ** 2:
-			foe.flight_index += 1
-		if foe.flight_index < foe.flight_plan.size():
-			guide = foe.flight_plan[foe.flight_index]
-	var prior := foe.position
-	var motion := prior.move_toward(guide, travel) - prior
-	var moved: Vector2 = combat.move_in_world(prior, motion, foe.radius, true)
-	var nearly_stopped := prior.distance_to(moved) < motion.length() * 0.36
-	if nearly_stopped and foe.flight_retry <= 0.0 and battle.has_method("find_motion_path"):
-		var route: PackedVector2Array = battle.find_motion_path(prior, target, foe.radius, true)
-		foe.flight_retry = 0.35
-		foe.flight_plan = route
-		foe.flight_index = 0
-		if route.is_empty():
-			return false
-		guide = route[0]
-		motion = prior.move_toward(guide, travel) - prior
-		moved = combat.move_in_world(prior, motion, foe.radius, true)
-	foe.position = moved
-	var heading := prior.direction_to(guide)
-	if not heading.is_zero_approx():
-		foe.facing = heading
-	return true
 
 
 func cast_haze(foe: Enemy, delta: float) -> bool:
@@ -642,8 +513,6 @@ func herald_cycle(foe: Enemy, delta: float) -> void:
 		var minion := spawn(Enemy.CRAWLER, foe.lane)
 		if minion != null:
 			minion.receipt = "%s/s%d/%d"%[foe.receipt,foe.summons,i]
-			minion.position = foe.position + Vector2(16.0 * (i * 2 - 1), 12.0)
-			minion.waypoint = mini(foe.waypoint, minion.path.size() - 1)
 	combat.herald_cast.emit(foe.position, affected)
 
 
@@ -651,13 +520,13 @@ func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := fa
 	if foe == null or foe.removed or amount <= 0.0:
 		return
 	var armor := foe.armor if not flame and not ignores_armor else 0.0
-	if not flame and not ignores_armor and battle.crystal_buff_at(foe.position):
+	if not flame and not ignores_armor and battle.hazards.crystal_buff_at(foe.position):
 		armor = minf(0.78, armor + 0.16)
 	var sunder := 1.30 if foe.sundered > 0.0 and not flame else 1.0
 	var multiplier: float = oath_book.damage_modifier(foe.marked > 0.0, foe.wrapped > 0.0, flame)
 	foe.health -= amount * sunder * multiplier * (1.0 - armor)
 	if from_melee:
-		foe.aggro_player = 5.5
+		foe.provoke()
 	if amount >= 2.0:
 		foe.hit = 0.13
 		if not from_melee:
@@ -672,15 +541,12 @@ func enemy_defeated(foe: Enemy) -> void:
 	kills += 1
 	var reward_xp: int = get_def(foe.kind).xp
 	xp += reward_xp
-	if battle.has_method("record_defeat"): battle.record_defeat(foe,reward_xp)
+	battle.record_defeat(foe, reward_xp)
 	combat.enemy_slain.emit(foe.kind, reward_xp, foe.position)
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
-		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
+		battle.night_fraction(), battle.hazards.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
 	battle.run.gain_materials(foe.reward.x * rule.loot_scale, 0)
-	if battle.has_method("drop_bones"):
-		battle.drop_bones(foe.position, foe.reward.y * rule.loot_scale)
-	else:
-		battle.run.gain_materials(0, foe.reward.y * rule.loot_scale)
+	battle.drop_bones(foe.position, foe.reward.y * rule.loot_scale)
 	if rule.fire_heal > 0.0:
 		battle.heal_fire(rule.fire_heal)
 	if battle.run.relics.has("嗜血断刃"):

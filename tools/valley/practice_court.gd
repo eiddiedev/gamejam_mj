@@ -4,7 +4,7 @@ const Field := preload("res://tools/valley/practice_field.gd")
 const Cards := preload("res://tools/valley/practice_cards.gd")
 const Walker := preload("res://scripts/valley/ValleyWalker.gd")
 const Walk := preload("res://scripts/valley/ValleyWalk.gd")
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 
 class CourtCampaign extends "res://scripts/valley/ValleyVigil.gd":
 	func sync_aim_to_facing(_prefer_travel := false) -> void:

@@ -3,6 +3,7 @@ extends Node3D
 const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Mark := preload("res://scripts/valley/look/VigilMark.gd")
 const Brush := preload("res://scripts/model/MeshBuilder.gd")
+const Landmarks := preload("res://scripts/model/WatchLandmarks.gd")
 const Fittings := preload("res://scripts/model/RelicWorks.gd")
 const Devices := preload("res://scripts/model/SiteStructures.gd")
 const CutStone := preload("res://scripts/valley/crossings/cut_stone.gdshader")
@@ -19,7 +20,6 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 const CAMP_TINT := [Color("#707867"),Color("#ae7e51"),Color("#788878"),Color("#929da5")]
 var industry := preload("res://scripts/valley/look/VigilIndustry.gd").new()
 var field: Node2D
-var fittings := Fittings.new()
 var sites: Array[Dictionary] = []
 var caches: Array[Dictionary] = []
 var crystal_meshes: Array[Node3D] = []
@@ -46,7 +46,6 @@ var light_paint := StandardMaterial3D.new()
 static var woodland_meshes := {}
 
 func _ready() -> void:
-	add_child(fittings)
 	paint.vertex_color_use_as_albedo = true
 	paint.vertex_color_is_srgb = true
 	paint.roughness = .96
@@ -151,16 +150,13 @@ func populate(budget: BuildBudget = null) -> void:
 			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ghost.hide()
 			station.add_child(ghost)
-		var collider := _blocker(station,Vector3(3.65 if is_ring else 3.38,1.32,.44),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
+		var collider := _blocker(station,field.navigation.rail_dimensions(spec[4]),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
 		if collider:
-			var rail := collider.get_child(0).shape as BoxShape3D
-			var slot = field.combat.towers[i]
-			slot.rail_half_span = Vector2(station.basis.x.x,station.basis.x.z) * rail.size.x * .5 * field.UNITS
-			slot.rail_half_depth = rail.size.z * .5 * field.UNITS
 			# Fence geometry casts no shadow in the watcher’s lantern beam.
 			station.get_child(0).layers = field.RAIL_RENDER_LAYER
 			equipment.layers = field.RAIL_RENDER_LAYER
 			collider.add_to_group(field.SWORD_THROUGH_RAIL)
+			field.navigation.exclude_rail(collider)
 			collider.collision_layer = 0
 		var light := OmniLight3D.new()
 		light.light_color = Color("#ff9c55")
@@ -281,35 +277,31 @@ func make_pickup(loot: Array) -> Dictionary:
 	return {"mark":mark,"node":pocket,"name":loot[1],"bone":loot[2],"embers":loot[3],"available":true,"point":where,"loose":loose}
 
 func _place_watch_relics() -> void:
-	const Sand := preload("res://scripts/model/Sandstone.gd")
-	const Keep := preload("res://scripts/model/RootKeep.gd")
-	const Wall := preload("res://scripts/model/Obsidian.gd")
 	if field.manifest.id not in ["sandstone","root_keep","obsidian_wall"]:
 		return
-	var model := preload("res://scripts/model/BattleModel.gd").new()
+	var model := Landmarks.new()
 	match field.manifest.id:
 		"sandstone":
-			Sand.sun_obelisk(model,Vector2.ZERO,0.,2.35,.24,Vector2(-.18,.14))
-			Sand.desert_banner(model,Vector2(-16,7),0.,1.32,.18)
+			model.sun_obelisk(Vector2.ZERO,0.,2.35,.24,Vector2(-.18,.14))
+			model.desert_banner(Vector2(-16,7),0.,1.32,.18)
 			_mount_relic(model,"驿道断日碑",Vector2(432,480),.32)
-			Sand.colossus_crest(model,Vector2.ZERO)
+			model.colossus_crest(Vector2.ZERO)
 			_mount_relic(model,"砂岩古冠",Vector2(390,493),-.38)
 		"root_keep":
-			Keep.marsh_cairn(model,Vector2.ZERO,.35)
+			model.marsh_cairn(Vector2.ZERO,.35)
 			_mount_relic(model,"水门界石",Vector2(1184,617),-.26)
 			model.stone(0,0,12,12,2.4,LIMESTONE)
 			model.stone(7,0,23,8,.16,TIMBER,0.,2.32)
-			Keep.hanging_lantern(model,Vector2(13,0),2.32,.50)
+			model.hanging_lantern(Vector2(13,0),2.32,.50)
 			_mount_relic(model,"泊道悬灯",Vector2(1180,611),.72)
 		"obsidian_wall":
-			Wall.frost_monolith(model,Vector2.ZERO,2.15,.28)
+			model.frost_monolith(Vector2.ZERO,2.15,.28)
 			_mount_relic(model,"北墙冰碑",Vector2(922,218),.32)
-			Wall.siege_banner(model,Vector2.ZERO,0.,1.72,.45)
-			Wall.siege_banner(model,Vector2(22,-9),0.,1.38,.30)
+			model.siege_banner(Vector2.ZERO,0.,1.72,.45)
+			model.siege_banner(Vector2(22,-9),0.,1.38,.30)
 			_mount_relic(model,"撤军霜旗",Vector2(925,228),-.40)
-	model.free()
 
-func _mount_relic(model: Node3D,title: String,point: Vector2,yaw: float) -> void:
+func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> void:
 	var anchor := _anchor(title,field.to_field(point),yaw)
 	var surface := _mesh(anchor,model.mesh,paint)
 	surface.position = -model.at(0.,0.)
@@ -637,10 +629,10 @@ func sync(shadowed_lamps := true) -> void:
 					Devices.build_machine(mesh,slot.site_trait,rank,field.biome)
 				else:
 					match slot.kind:
-						"ballista": fittings.bow(mesh,rank)
-						"brazier": fittings.brazier(mesh,rank)
+						"ballista": Fittings.bow(mesh,rank)
+						"brazier": Fittings.brazier(mesh,rank)
 						"barricade": _rail(mesh,rank)
-						"oil": fittings.oil_bed(mesh,rank)
+						"oil": Fittings.oil_bed(mesh,rank)
 			placement.equipment.mesh = _solid_mesh(mesh)
 			if placement.collider:
 				placement.collider.collision_layer = 1 if working else 0
@@ -660,7 +652,9 @@ func sync(shadowed_lamps := true) -> void:
 	if lever:
 		lever.get_child(1).rotation.x = -.8 if field.detour_open else .25
 		crossing_door.get_parent().visible = field.detour_open
-		crossing_door.collision_layer = int(field.detour_open)
+		if crossing_door.collision_layer != int(field.detour_open):
+			crossing_door.collision_layer = int(field.detour_open)
+			field.navigation.invalidate_terrain()
 	if is_instance_valid(gateway_marker):
 		gateway_marker.visible = build_mode and not field.night
 	_refresh_ring_ghosts()
