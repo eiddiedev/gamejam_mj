@@ -6,7 +6,9 @@ const Water = preload("res://scripts/valley/ValleyWater.gd")
 const Figure = preload("res://scripts/valley/SurveyWatcher.gd")
 const MAX_STEP_HEIGHT := .38
 const STEP_CLEARANCE := .014
-const JUMP_VELOCITY := 7.6
+const JUMP_VELOCITY := 5.2
+const JUMP_GRAVITY := 24.0
+const FALL_GRAVITY := 28.0
 const MANTLE_MAX_HEIGHT := 2.05
 var figure := Figure.new()
 var camera_yaw := 0.0
@@ -69,6 +71,7 @@ func place_at_world(feet: Vector3) -> void:
 	visual_step_offset = 0.0
 	previous_step_offset = 0.0
 	figure.global_position = global_position
+	figure.reset_motion()
 	reset_physics_interpolation()
 
 func _physics_process(delta: float) -> void:
@@ -121,7 +124,8 @@ func _physics_process(delta: float) -> void:
 			coyote_left = 0.0
 			jump_buffer = 0.0
 	if not is_on_floor():
-		velocity.y = maxf(-26.0,velocity.y-19.2*delta)
+		var gravity := JUMP_GRAVITY if velocity.y > 0.0 else FALL_GRAVITY
+		velocity.y = maxf(-26.0, velocity.y - gravity * delta)
 		if velocity.y <= 0.0:
 			floor_snap_length = .43
 	elif velocity.y <= 0.0:
@@ -156,7 +160,11 @@ func _physics_process(delta: float) -> void:
 		safe_position = position
 	var step := Vector2(position.x-before.x,position.z-before.z)
 	if step.length() < 1.0:
-		animate(step,delta)
+		if is_on_floor():
+			animate(step,delta)
+		else:
+			taking_step = false
+		figure.pose.probe_ground(self, _pelvis_yaw(heading))
 		if water:
 			water.update_contact(global_position, step, delta)
 
@@ -247,10 +255,12 @@ func animate(step: Vector2, delta: float) -> void:
 	elif _free_aim():
 		heading = atan2(figure.look_direction.x, figure.look_direction.y)
 	var local_step := step.rotated(_pelvis_yaw(heading))
-	figure.animate_walk(step.length(), delta, wading_depth, local_step, travel.is_zero_approx())
+	figure.animate_walk(step.length(), delta, wading_depth, local_step, travel.is_zero_approx(), _pelvis_yaw(heading))
+
+var free_aim_enabled := false
 
 func _free_aim() -> bool:
-	return input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
+	return free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
 
 func _pelvis_yaw(travel_yaw: float) -> float:
 	var focus := figure.action_bearing()
@@ -282,10 +292,10 @@ func render_feet() -> Vector3:
 	return previous_feet.lerp(global_position,fraction) + Vector3.UP*lerpf(previous_step_offset,visual_step_offset,fraction)
 
 func _process(_delta: float) -> void:
-	figure.global_position = render_feet()
 	present_facing()
 
 func present_facing() -> void:
+	figure.global_position = render_feet()
 	# Only travel interpolates between physics samples. Aim belongs to the
 	# current image, including a mouse turn after the most recent physics tick.
 	var travel_yaw := lerp_angle(previous_heading, heading, Engine.get_physics_interpolation_fraction())

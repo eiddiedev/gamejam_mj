@@ -18,6 +18,11 @@ var wick: OmniLight3D
 var in_combat := false
 var layer := Layer.new()
 var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
+var pose := preload("res://scripts/valley/watcher/WatcherPose.gd").new()
+var _traversal_clip: Animation
+var _traversal_time := 0.0
+var _support_fraction := 0.0
+var _stride_changed := false
 var reading_map := false
 var pickup_left := 0.0
 var look_direction := Vector2.ZERO
@@ -58,6 +63,9 @@ func _ready() -> void:
 	skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
 	skeleton.add_child(footwork)
 	skeleton.add_child(layer)
+	pose.layer = layer
+	pose.footwork = footwork
+	skeleton.add_child(pose)
 	_grip = BoneAttachment3D.new()
 	skeleton.add_child(_grip)
 	_grip.bone_name = "Hand.R"
@@ -79,9 +87,12 @@ func _ready() -> void:
 		socket.add_child(wick)
 
 
-func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction := Vector2.DOWN, stopping := false) -> void:
+func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction := Vector2.DOWN, stopping := false, motion_yaw := NAN) -> void:
 	if not _player or delta <= 0.0:
 		return
+	var yaw := rotation.y if is_nan(motion_yaw) else motion_yaw
+	var velocity := local_direction.normalized().rotated(-yaw) * (distance_m / delta)
+	pose.dynamics.motion(velocity, yaw, delta)
 	_previous_distance = _distance
 	_distance += absf(distance_m)
 	_speed = lerpf(_speed, absf(distance_m) / delta, 1.0 - exp(-13.0 * delta))
@@ -91,7 +102,9 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 		_gait = &"Idle"
 	elif depth > (.09 if _gait == &"Wade" else .14):
 		_gait = &"Wade"
-	elif _speed > 4.3 or (_gait == &"Run" and _speed >= 3.9):
+	# Both thresholds sit above the normal 4.25 m/s travel speed so that
+	# releasing sprint returns to the walking cycle while still moving.
+	elif _speed > 4.65 or (_gait == &"Run" and _speed >= 4.4):
 		_gait = &"Run"
 	else:
 		_gait = &"Walk"
@@ -109,7 +122,7 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 			footwork.collect(_player.current_animation_position / _player.current_animation_length)
 		elif next != &"Idle":
 			footwork.resume_travel()
-		var reversed := _cycle_distance > 0.0 and absi(previous_sector - _sector) == 4 and _sector != 0
+		var reversed := _cycle_distance > 0.0 and next != &"Idle" and absi(previous_sector - _sector) == 4
 		var stride_phase := 0.0
 		if _clip != &"Idle" and next != &"Idle":
 			stride_phase = _player.current_animation_position / _player.current_animation_length
@@ -117,24 +130,54 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 			# The same boot stays down at the same offset in the mirrored cycle.
 			var braking_distance := _previous_distance - _presented_distance
 			stride_phase = fposmod(.5 - stride_phase - 2.0 * braking_distance / _cycle_distance, 1.0)
-		_player.play(next, 0.0 if reversed else .16)
+		_stride_changed = true
+		skeleton.reset_bone_poses()
+		_player.play(next, 0.0)
 		if stride_phase > 0.0:
 			_player.seek(stride_phase * _player.get_animation(next).length, true)
 		_clip = next
 		var clip := _player.get_animation(next)
 		_cycle_distance = float(clip.get_meta(&"cycle_distance_m", 0.0))
+		_support_fraction = float(clip.get_meta(&"support_fraction", 0.0))
 		footwork.ankle_centers = clip.get_meta(&"ankle_centers", PackedVector3Array())
 	if _cycle_distance > 0.0:
 		if not local_direction.is_zero_approx():
 			footwork.steer(angle_difference(_sector * PI / 4.0, atan2(local_direction.x, local_direction.y)))
 		return
 	footwork.steer(0.0)
-	if _gait == &"Idle":
-		_player.speed_scale = 1.0
-	elif _gait == &"Run":
-		_player.speed_scale = clampf(_speed * .31, .98, 1.63)
-	else:
-		_player.speed_scale = clampf(_speed * .51, .67, 1.62)
+	_player.speed_scale = 1.0
+
+
+## A retargeted sparse or full-body clip sampled on the traversal controller's clock.
+## Pass null to release back to normal locomotion and actions.
+func set_traversal_action(clip: Animation, time := 0.0) -> void:
+	_traversal_clip = clip
+	_traversal_time = time
+
+
+func set_limb_target(tip: StringName, world_pose: Transform3D, weight := 1.0) -> void:
+	pose.set_limb_target(tip, world_pose, weight)
+
+
+func reset_motion() -> void:
+	if not _player:
+		return
+	pose.reset()
+	_stride_changed = false
+	_traversal_clip = null
+	_speed = 0.0
+	_gait = &"Idle"
+	_clip = &"Idle"
+	_cycle_distance = 0.0
+	_support_fraction = 0.0
+	_previous_distance = 0.0
+	_distance = 0.0
+	_presented_distance = 0.0
+	_player.play(_clip, 0.0)
+	_player.speed_scale = 1.0
+	skeleton.reset_bone_poses()
+	_player.seek(0.0, true)
+
 
 func equip_sword(puppets: Node3D) -> void:
 	if sword:
@@ -181,8 +224,11 @@ func walking_twist(travel_yaw: float) -> float:
 
 
 func present_pose(delta: float) -> void:
+	var previous_action := layer.clip
 	_select_action(delta)
-	var paused_on_contact := in_combat and _fight.hit_pause > 0.0 and not reading_map
+	pose.transition = _stride_changed or previous_action != layer.clip
+	_stride_changed = false
+	var paused_on_contact := in_combat and _fight != null and _fight.hit_pause > 0.0 and not reading_map
 	var recoil := 0.0
 	if paused_on_contact and not Engine.get_meta("vigil_original_feedback", false):
 		recoil = 0.145 if _fight.strike_heavy or _fight.combo == 3 else 0.075
@@ -195,7 +241,13 @@ func present_pose(delta: float) -> void:
 		_player.speed_scale = meters * _player.current_animation_length / (_cycle_distance * delta)
 	_presented_distance = distance
 	_player.advance(0.0 if paused_on_contact else delta)
-	skeleton.advance(delta)
+	pose.supports = 0
+	if _cycle_distance > 0.0:
+		var phase := _player.current_animation_position / _player.current_animation_length
+		for i in 2:
+			if absf(fposmod(phase + i * .5, 1.0) - .25) < _support_fraction * .5:
+				pose.supports |= 1 << i
+	skeleton.advance(0.0 if paused_on_contact else delta)
 	# Resolve the hand socket before this frame's blade trail samples it.
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"]
@@ -224,6 +276,8 @@ func _select_action(delta: float) -> void:
 		layer.sample(&"Hurt", PlayerCombat.INJURY_TIME - _fight.injury)
 	elif in_combat and _fight.charge_started and _fight.dash_travel <= 0.0:
 		layer.sample(&"Charge", _fight.charge_seconds)
+	elif _traversal_clip:
+		layer.sample_clip(_traversal_clip.resource_name, _traversal_clip, _traversal_time)
 	elif work_time >= 0.0:
 		pickup_left = 0.0
 		_stow_age = 0.0

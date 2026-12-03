@@ -480,7 +480,7 @@ func update_hints() -> void:
 	if in_overview:
 		controls.text = "M / Esc  收起地图"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 行走   鼠标 转身   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 营火守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键 攻击   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 营火守夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD / 方向键  行走     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:
