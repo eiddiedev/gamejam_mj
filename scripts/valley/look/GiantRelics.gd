@@ -45,7 +45,7 @@ const GIANT_POIS := [
 	{"id":"mill_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
 	 "action":"按 E 拆下桨木，留作营火柴薪",
 	 "lore":"巨裔渡河长船折断的浸油柏木巨桨；运河木匠曾锯下桨叶修补水门闸板，劈下的干木至今仍是最耐烧的营火柴薪。"},
-	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(952,578),"yaw":-0.25,"embers":4,"bone":0,
+	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(956,580),"yaw":-0.25,"embers":4,"bone":0,
 	 "action":"举灯，长按 E 生火熬汤",
 	 "lore":"铁釜耳环留着城防重链勒痕；当年河城守军击退巨裔后并未熔毁它，而是借这口巨釜替战后灾民熬过三个寒冬。"},
 	{"id":"keep_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":10,
@@ -73,7 +73,7 @@ const GIANT_POIS := [
 const CRACKED_JARS := [
 	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(398,835)},
 	{"id":"jar_ossuary","camp":"ossuary_hunt","pixel":Vector2(276,761)},
-	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(274,642)},
+	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(278,644)},
 	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(438,461)},
 	{"id":"jar_mill","camp":"watermill","pixel":Vector2(782,598)},
 	{"id":"jar_keep","camp":"root_keep","pixel":Vector2(1169,605)},

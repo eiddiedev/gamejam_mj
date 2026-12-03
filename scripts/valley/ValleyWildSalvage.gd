@@ -3,21 +3,21 @@ extends RefCounted
 # Signed yield (bones positive, embers negative), followed by surveyed dry spots
 # around a landmark. Pick a spot once per expedition, shared across all camps.
 const LANDMARKS := [
-	[2, Vector2(289,680), Vector2(301,670)],
+	[2, Vector2(289,680), Vector2(298,677)],
 	[-2, Vector2(785,589), Vector2(797,592)],
-	[3, Vector2(360,850), Vector2(370,833), Vector2(374,847)],
-	[3, Vector2(344,756), Vector2(355,771), Vector2(350,752)],
+	[3, Vector2(382,850), Vector2(370,821), Vector2(381,850)],
+	[3, Vector2(344,756), Vector2(348,774), Vector2(346,754)],
 	[-2, Vector2(294,823), Vector2(285,820), Vector2(266,806)],
 	[2, Vector2(303,791), Vector2(296,786), Vector2(294,826)],
 	[1, Vector2(291,882), Vector2(266,883), Vector2(294,874)],
-	[-3, Vector2(418,910), Vector2(416,910), Vector2(422,905)],
+	[-3, Vector2(393,885), Vector2(391,885), Vector2(397,880)],
 	[2, Vector2(468,889), Vector2(475,887)],
-	[-1, Vector2(498,832), Vector2(502,853), Vector2(510,851)],
-	[-2, Vector2(418,906), Vector2(425,896), Vector2(412,904)],
+	[-1, Vector2(498,832), Vector2(502,853), Vector2(512,855)],
+	[-2, Vector2(393,881), Vector2(392,882), Vector2(392,884)],
 	[1, Vector2(383,489)],
 	[-2, Vector2(426,492), Vector2(434,488), Vector2(434,495)],
 	[2, Vector2(460,481), Vector2(458,495), Vector2(451,496)],
-	[-2, Vector2(1170,632), Vector2(1155,638), Vector2(1177,641)],
+	[-2, Vector2(1170,632), Vector2(1159,638), Vector2(1177,641)],
 	[1, Vector2(1182,632), Vector2(1195,624), Vector2(1189,632)],
 	[2, Vector2(1166,598), Vector2(1174,588), Vector2(1181,597)],
 	[1, Vector2(1112,445)],
@@ -31,7 +31,7 @@ const LANDMARKS := [
 	# Progressive mid/late-biome salvage along R6 south bank, R4 north ridge, R1 canal & North Wall
 	[3, Vector2(610,805), Vector2(624,804)],
 	[-3, Vector2(732,806), Vector2(746,808)],
-	[3, Vector2(834,768), Vector2(850,758)],
+	[3, Vector2(845,757), Vector2(850,758)],
 	[-3, Vector2(510,276), Vector2(525,274)],
 	[3, Vector2(615,286), Vector2(630,288)],
 	[-3, Vector2(726,296), Vector2(742,297)],
@@ -40,7 +40,7 @@ const LANDMARKS := [
 	[3, Vector2(1136,520), Vector2(1144,506)],
 	[-3, Vector2(972,248), Vector2(960,238)],
 	[3, Vector2(890,264), Vector2(878,270)],
-	[-3, Vector2(996,174), Vector2(1010,166)],
+	[-3, Vector2(1004,174), Vector2(1010,166)],
 ]
 
 static func roll(rng := RandomNumberGenerator.new()) -> Array:

@@ -415,16 +415,16 @@ func _ship() -> void:
 func _plant_landmarks() -> void:
 	var borders: Dictionary = {
 		"watermill":[Vector2(795,568),Vector2(800,612)],
-		"charcoal_kilns":[Vector2(282,633),Vector2(330,669)],
-		"fallen_king": [Vector2(366,837),Vector2(437,801),Vector2(353,773),Vector2(344,760)],
-		"sandstone": [Vector2(432,496),Vector2(450,484),Vector2(390,501)],
-		"root_keep": [Vector2(1162,636),Vector2(1150,641),Vector2(1185,651)],
-		"obsidian_wall": [Vector2(886,233),Vector2(947,223),Vector2(936,185),Vector2(949,245)],
-		"wreck": [Vector2(475,927),Vector2(450,923),Vector2(443,891)],
-		"wood_outpost": [Vector2(397,124),Vector2(408,142),Vector2(416,155)],
+		"charcoal_kilns":[Vector2(268,622),Vector2(330,669)],
+		"fallen_king": [Vector2(348,845),Vector2(437,801),Vector2(368,763),Vector2(326,748)],
+		"sandstone": [Vector2(414,512),Vector2(474,488),Vector2(390,501)],
+		"root_keep": [Vector2(1152,655),Vector2(1136,652),Vector2(1196,658)],
+		"obsidian_wall": [Vector2(870,236),Vector2(968,210),Vector2(936,185),Vector2(944,258)],
+		"wreck": [Vector2(475,927),Vector2(450,923),Vector2(434,884)],
+		"wood_outpost": [Vector2(378,120),Vector2(426,138),Vector2(416,155)],
 		"ossuary_hunt": [Vector2(344,780),Vector2(350,827),Vector2(305,798)],
-		"high_bridge": [Vector2(1124,448),Vector2(1146,414),Vector2(1135,399)],
-		"snow_stele": [Vector2(1103,103),Vector2(1116,130),Vector2(1137,123)]
+		"high_bridge": [Vector2(1124,448),Vector2(1146,414),Vector2(1132,384)],
+		"snow_stele": [Vector2(1103,103),Vector2(1106,138),Vector2(1158,128)]
 	}
 	var snow: bool = field.biome==3
 	var file := ROOT+("snow_spruce.glb" if snow else "road_oak.glb")

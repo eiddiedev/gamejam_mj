@@ -36,7 +36,7 @@
   <polyline id="road_t2_r9" points="1080.0,373.0 1082.1,366.8 1084.9,361.3 1088.5,356.8 1092.9,353.0 1098.1,350.1 1104.0,348.0 1110.9,346.2 1117.8,345.3 1124.5,345.5 1131.1,346.7 1137.6,348.8 1144.0,352.0 1149.5,356.9 1154.0,362.3 1157.5,368.3 1160.0,374.7 1161.5,381.6 1162.0,389.0 1158.0,393.7 1154.0,398.3 1150.0,403.0 1146.3,407.3 1142.7,411.7 1139.0,416.0 1132.6,419.0 1125.2,421.3 1117.0,423.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline id="road_t2_r10" points="924.0,209.0 923.0,200.0 924.0,193.0 927.0,186.0 935.0,179.0 945.0,171.0 957.0,166.0 965.8,163.7 973.2,160.9 979.0,157.5 983.2,153.5 986.0,149.0 989.7,145.7 994.6,142.6 1000.6,139.6 1007.7,136.9 1016.0,134.4 1025.4,132.1 1036.0,130.0 1044.8,128.3 1053.1,126.6 1060.9,125.0 1068.3,123.5 1075.1,122.0 1081.6,120.6 1087.5,119.3 1093.0,118.0 1100.2,115.8 1107.4,114.0 1114.6,112.6 1121.8,111.6 1129.0,111.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline id="road_t2_回环A" points="260.0,753.0 276.0,705.0 292.0,668.0 304.0,653.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline id="road_t2_回环B" points="468.0,906.0 442.0,866.0 413.0,819.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline id="road_t2_回环B" points="474.0,904.0 442.0,866.0 413.0,819.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline id="road_t2_回环C" points="391.0,136.0 412.0,248.0 418.0,362.0 412.0,456.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
   <polyline id="road_t2_回环D" points="1123.0,114.0 1042.0,158.0 968.0,196.0 909.0,219.0" fill="none" stroke="#5F92A8" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
 </g>
@@ -72,8 +72,8 @@
   <circle cx="1125.0" cy="421.0" r="3.8" fill="#B8570E"/>
 </g>
 <g id="layer_poi_side_camp">
-  <circle id="poi_wreck" cx="468.0" cy="906.0" r="24.0" fill="#7C52C4" fill-opacity="0.24" stroke="#563296" stroke-width="2.2"/>
-  <circle cx="468.0" cy="906.0" r="3.8" fill="#563296"/>
+  <circle id="poi_wreck" cx="474.0" cy="904.0" r="27.0" fill="#7C52C4" fill-opacity="0.24" stroke="#563296" stroke-width="2.2"/>
+  <circle cx="474.0" cy="904.0" r="3.8" fill="#563296"/>
   <circle id="poi_wood_outpost" cx="391.0" cy="136.0" r="26.7" fill="#7C52C4" fill-opacity="0.24" stroke="#563296" stroke-width="2.2"/>
   <circle cx="391.0" cy="136.0" r="3.8" fill="#563296"/>
   <circle id="poi_snow_stele" cx="1123.0" cy="114.0" r="24.0" fill="#7C52C4" fill-opacity="0.24" stroke="#563296" stroke-width="2.2"/>
@@ -82,14 +82,14 @@
 <g id="layer_poi_npc_quest">
   <circle id="poi_npc_ferryman" cx="554.0" cy="810.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
   <circle cx="554.0" cy="810.0" r="3.2" fill="#A31650"/>
-  <circle id="poi_npc_soupwoman" cx="779.0" cy="809.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
-  <circle cx="779.0" cy="809.0" r="3.2" fill="#A31650"/>
-  <circle id="poi_npc_apprentice" cx="451.0" cy="282.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
-  <circle cx="451.0" cy="282.0" r="3.2" fill="#A31650"/>
-  <circle id="poi_npc_mason" cx="669.0" cy="293.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
-  <circle cx="669.0" cy="293.0" r="3.2" fill="#A31650"/>
-  <circle id="poi_npc_veteran" cx="863.0" cy="641.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
-  <circle cx="863.0" cy="641.0" r="3.2" fill="#A31650"/>
+  <circle id="poi_npc_soupwoman" cx="759.0" cy="818.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
+  <circle cx="759.0" cy="818.0" r="3.2" fill="#A31650"/>
+  <circle id="poi_npc_apprentice" cx="438.0" cy="298.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
+  <circle cx="438.0" cy="298.0" r="3.2" fill="#A31650"/>
+  <circle id="poi_npc_mason" cx="630.0" cy="316.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
+  <circle cx="630.0" cy="316.0" r="3.2" fill="#A31650"/>
+  <circle id="poi_npc_veteran" cx="898.0" cy="680.0" r="17.3" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
+  <circle cx="898.0" cy="680.0" r="3.2" fill="#A31650"/>
 </g>
 <g id="layer_poi_giant_war">
   <circle id="poi_south_jars" cx="390.0" cy="775.0" r="16.0" fill="#E8B71A" fill-opacity="0.34" stroke="#9C7500" stroke-width="1.8"/>
@@ -106,34 +106,34 @@
   <circle id="poi_kiln_wine" cx="296.0" cy="632.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
   <circle id="poi_sand_millstone" cx="376.0" cy="568.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
   <circle id="poi_mill_oar" cx="708.0" cy="582.0" r="14.0" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
-  <circle id="poi_mill_east_cauldron" cx="952.0" cy="578.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
+  <circle id="poi_mill_east_cauldron" cx="956.0" cy="580.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
   <circle id="poi_keep_oar" cx="1158.0" cy="492.0" r="14.0" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
   <circle id="poi_north_millstone" cx="1002.0" cy="298.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
   <circle id="poi_wall_wine" cx="878.0" cy="256.0" r="12.7" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
 </g>
 <g id="layer_poi_creature">
-  <circle id="poi_bio_raven_r6w" cx="278.0" cy="881.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_stag_r6m" cx="665.0" cy="801.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_stag_r4w" cx="289.0" cy="402.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_wisp_r4m" cx="556.0" cy="278.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_raven_r5" cx="481.0" cy="232.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_wisp_lc1" cx="410.0" cy="236.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_stag_lc2" cx="417.0" cy="342.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_raven_r1e" cx="961.0" cy="691.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_wisp_r2" cx="1019.0" cy="658.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <circle id="poi_bio_raven_r3" cx="1076.0" cy="485.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_raven_south" cx="265.0" cy="908.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_raven_nw" cx="493.0" cy="251.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_raven_canal" cx="961.0" cy="691.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_raven_bridge" cx="1092.0" cy="479.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_stag_r6" cx="601.0" cy="772.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_stag_west" cx="331.0" cy="419.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_stag_loop" cx="417.0" cy="349.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_wisp_r4" cx="559.0" cy="296.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_wisp_loopc" cx="415.0" cy="231.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
+  <circle id="poi_wisp_east" cx="1019.0" cy="658.0" r="12.0" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
 </g>
 <g id="layer_poi_action_poi">
-  <circle id="poi_act_reef_r6" cx="358.0" cy="908.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_vine_r6" cx="874.0" cy="744.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_ice_r4w" cx="342.0" cy="308.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_crys_r4e" cx="779.0" cy="298.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_vine_r5" cx="462.0" cy="177.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_pier_r1" cx="631.0" cy="585.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_deck_r9" cx="1154.0" cy="362.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_wall_r11" cx="1123.0" cy="656.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_ice_r10" cx="1036.0" cy="130.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <circle id="poi_act_crys_ld" cx="1046.0" cy="156.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_frost_1" cx="342.0" cy="308.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_frost_2" cx="779.0" cy="298.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_frost_3" cx="1036.0" cy="130.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_frost_4" cx="1046.0" cy="156.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_crate_1" cx="874.0" cy="744.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_brk_crate_2" cx="462.0" cy="173.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_plt_reef_1" cx="315.0" cy="870.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_plt_reef_2" cx="631.0" cy="585.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_plt_reef_3" cx="1174.0" cy="351.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
+  <circle id="poi_plt_reef_4" cx="1123.0" cy="656.0" r="11.3" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
 </g>
 <g id="layer_poi_discovery">
   <circle id="poi_disc_0" cx="406.0" cy="806.0" r="10.3" fill="#2F6FD6" fill-opacity="0.30" stroke="#1B4B9C" stroke-width="1.7"/>
@@ -146,8 +146,8 @@
   <circle id="poi_disc_7" cx="925.0" cy="228.0" r="10.3" fill="#2F6FD6" fill-opacity="0.30" stroke="#1B4B9C" stroke-width="1.7"/>
 </g>
 <g id="layer_poi_spawn">
-  <circle id="poi_spawn_p2" cx="338.0" cy="806.0" r="8.0" fill="#1F262C" fill-opacity="0.95" stroke="#FFFFFF" stroke-width="2.0"/>
-  <circle cx="338.0" cy="806.0" r="3.0" fill="#FFFFFF"/>
+  <circle id="poi_spawn_p2" cx="392.0" cy="818.0" r="8.0" fill="#1F262C" fill-opacity="0.95" stroke="#FFFFFF" stroke-width="2.0"/>
+  <circle cx="392.0" cy="818.0" r="3.0" fill="#FFFFFF"/>
 </g>
 <g id="layer_poi_labels">
   <line x1="444.1" y1="837.1" x2="481.5" y2="858.7" stroke="#B8570E" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
@@ -157,8 +157,9 @@
   <text x="98.3" y="757.4" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#8C1518">2 巨骨猎场 (R11m)</text>
   <rect x="153.1" y="644.8" width="116.6" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#B8570E" stroke-width="1.1"/>
   <text x="156.1" y="657.1" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#8F4008">3 灰炭窑场 (R8.5m)</text>
-  <rect x="337.2" y="394.5" width="134.1" height="17.6" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A61E22" stroke-width="1.1"/>
-  <text x="340.2" y="407.7" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#8C1518">4 风口驿营 (R11.6m)</text>
+  <line x1="412.0" y1="417.3" x2="412.0" y2="404.9" stroke="#A61E22" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="335.9" y="387.4" width="134.1" height="17.6" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A61E22" stroke-width="1.1"/>
+  <text x="338.9" y="400.6" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#8C1518">4 风口驿营 (R11.6m)</text>
   <rect x="707.7" y="619.3" width="116.6" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#B8570E" stroke-width="1.1"/>
   <text x="710.7" y="631.6" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#8F4008">5 断桨水磨 (R8.5m)</text>
   <rect x="1235.3" y="589.2" width="134.1" height="17.6" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A61E22" stroke-width="1.1"/>
@@ -167,78 +168,74 @@
   <text x="1162.3" y="425.1" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#8F4008">7 双像高桥 (R8.5m)</text>
   <rect x="728.9" y="188.8" width="134.1" height="17.6" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A61E22" stroke-width="1.1"/>
   <text x="731.9" y="202.0" font-family="Microsoft YaHei, sans-serif" font-size="13" font-weight="700" fill="#8C1518">8 北墙烽台 (R13.4m)</text>
-  <rect x="497.5" y="903.0" width="106.3" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#563296" stroke-width="1.1"/>
-  <text x="500.5" y="915.3" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#472585">A 废渡口 (R7.2m)</text>
+  <rect x="506.5" y="901.5" width="106.3" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#563296" stroke-width="1.1"/>
+  <text x="509.5" y="913.8" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#472585">A 废渡口 (R8.1m)</text>
   <rect x="252.0" y="127.8" width="106.3" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#563296" stroke-width="1.1"/>
   <text x="255.0" y="140.1" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#472585">B 旧烽火台 (R8m)</text>
   <rect x="1153.0" y="105.8" width="116.6" height="16.4" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#563296" stroke-width="1.1"/>
   <text x="1156.0" y="118.1" font-family="Microsoft YaHei, sans-serif" font-size="12" font-weight="700" fill="#472585">C 雪盆孤碑 (R7.2m)</text>
-  <rect x="496.4" y="770.8" width="115.2" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
-  <text x="499.4" y="782.6" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">NPC1 老渡船匠·寻铃</text>
-  <rect x="715.6" y="832.3" width="126.8" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
-  <text x="718.6" y="844.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">NPC2 熬汤妇人·灯燃灶</text>
-  <rect x="387.6" y="305.3" width="126.8" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
-  <text x="390.6" y="317.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">NPC3 受困学徒·斩冰晶</text>
-  <rect x="605.6" y="253.8" width="126.8" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
-  <text x="608.6" y="265.6" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">NPC4 落单石匠·敲桥桩</text>
-  <line x1="863.0" y1="658.3" x2="863.0" y2="680.3" stroke="#A31650" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="799.6" y="680.3" width="126.8" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
-  <text x="802.6" y="692.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">NPC5 拾荒老兵·灯照牌</text>
-  <line x1="330.0" y1="806.0" x2="310.1" y2="806.0" stroke="#FFFFFF" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="271.2" y="800.5" width="38.9" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#FFFFFF" stroke-width="1.1"/>
-  <text x="274.2" y="812.4" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#1F262C">起点 S</text>
-  <rect x="211.8" y="873.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="214.8" y="884.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鸦·灯引</text>
-  <rect x="639.9" y="770.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="642.9" y="781.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
-  <rect x="222.8" y="394.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="225.8" y="405.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
-  <rect x="530.9" y="294.0" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="533.9" y="304.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">萤火·点灯</text>
-  <line x1="492.7" y1="229.5" x2="501.1" y2="227.8" stroke="#3D7A14" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="501.1" y="213.0" width="50.3" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="504.1" y="224.0" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鸦·灯引</text>
-  <rect x="343.8" y="228.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="346.8" y="239.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">萤火·点灯</text>
-  <rect x="350.8" y="334.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="353.8" y="345.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
-  <line x1="961.0" y1="703.0" x2="961.0" y2="723.0" stroke="#3D7A14" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="935.9" y="723.0" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="938.9" y="734.0" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鸦·灯引</text>
-  <rect x="952.8" y="650.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="955.8" y="661.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">萤火·点灯</text>
-  <rect x="1009.8" y="477.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1012.8" y="488.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鸦·灯引</text>
-  <rect x="327.6" y="923.3" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="330.6" y="934.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·礁石匣</text>
-  <line x1="884.0" y1="749.4" x2="889.9" y2="752.6" stroke="#006D85" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="889.9" y="752.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="892.9" y="763.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·劈藤车</text>
-  <line x1="342.0" y1="296.7" x2="342.0" y2="292.1" stroke="#006D85" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="295.7" y="277.3" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="298.7" y="288.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破冰箱</text>
+  <rect x="499.5" y="773.9" width="85.7" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
+  <text x="502.5" y="785.8" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">旅人1 老渡船匠</text>
+  <rect x="716.2" y="841.3" width="85.7" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
+  <text x="719.2" y="853.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">旅人2 熬汤妇人</text>
+  <rect x="383.7" y="321.3" width="108.7" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
+  <text x="386.7" y="333.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">旅人3 受困守夜学徒</text>
+  <rect x="581.4" y="339.3" width="97.2" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
+  <text x="584.4" y="351.2" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">旅人4 落单老石匠</text>
+  <line x1="898.0" y1="662.7" x2="898.0" y2="615.1" stroke="#A31650" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="843.7" y="599.2" width="108.7" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#A31650" stroke-width="1.1"/>
+  <text x="846.7" y="611.0" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#8C0E42">旅人5 河岸拾荒老兵</text>
+  <line x1="384.2" y1="819.9" x2="355.7" y2="827.0" stroke="#FFFFFF" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="316.9" y="827.0" width="38.9" height="15.9" rx="4" fill="#FFFFFF" fill-opacity="0.93" stroke="#FFFFFF" stroke-width="1.1"/>
+  <text x="319.9" y="838.8" font-family="Microsoft YaHei, sans-serif" font-size="11.5" font-weight="700" fill="#1F262C">起点 S</text>
+  <rect x="239.9" y="924.0" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="242.9" y="935.0" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">渡鸦·灯引</text>
+  <rect x="426.8" y="243.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="429.8" y="254.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">渡鸦·灯引</text>
+  <line x1="961.0" y1="679.0" x2="961.0" y2="659.0" stroke="#3D7A14" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="935.9" y="644.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="938.9" y="655.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">渡鸦·灯引</text>
+  <line x1="1102.5" y1="473.2" x2="1108.4" y2="470.0" stroke="#3D7A14" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="1108.4" y="455.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1111.4" y="466.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">渡鸦·灯引</text>
+  <rect x="575.9" y="741.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="578.9" y="752.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
+  <line x1="331.0" y1="407.0" x2="331.0" y2="379.1" stroke="#3D7A14" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="324.5" y="364.4" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="327.5" y="375.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
+  <rect x="433.0" y="341.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="436.0" y="352.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">白鹿·熄灯</text>
+  <rect x="533.9" y="312.0" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="536.9" y="322.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">灯蛾·点灯</text>
+  <rect x="348.8" y="223.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="351.8" y="234.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">灯蛾·点灯</text>
+  <rect x="1035.0" y="650.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1038.0" y="661.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2F610C">灯蛾·点灯</text>
+  <rect x="267.4" y="294.1" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="270.4" y="305.1" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破寒晶</text>
   <rect x="748.6" y="313.3" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="751.6" y="324.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·斩冰晶</text>
-  <line x1="472.9" y1="173.7" x2="480.5" y2="171.5" stroke="#006D85" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="480.5" y="156.7" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="483.5" y="167.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·劈藤棚</text>
-  <rect x="600.6" y="554.9" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="603.6" y="565.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·断桥墩</text>
-  <rect x="1169.3" y="354.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1172.3" y="365.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·桥下墩</text>
-  <line x1="1111.7" y1="656.0" x2="1100.5" y2="656.0" stroke="#006D85" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="1039.7" y="648.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1042.7" y="659.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·外环壁</text>
+  <text x="751.6" y="324.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破寒晶</text>
   <rect x="1005.6" y="99.9" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1008.6" y="110.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破雪匣</text>
-  <line x1="1056.0" y1="161.4" x2="1061.9" y2="164.6" stroke="#006D85" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="1061.9" y="164.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1064.9" y="175.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·斩晶簇</text>
+  <text x="1008.6" y="110.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破寒晶</text>
+  <rect x="1059.9" y="155.1" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1062.9" y="166.1" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·破寒晶</text>
+  <rect x="889.3" y="736.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="892.3" y="747.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·劈货箱</text>
+  <rect x="431.6" y="142.9" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="434.6" y="153.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">挥剑·劈货箱</text>
+  <rect x="330.3" y="862.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="333.3" y="873.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·古礁台</text>
+  <rect x="600.6" y="554.9" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="603.6" y="565.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·古礁台</text>
+  <rect x="1143.6" y="320.9" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1146.6" y="331.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·古礁台</text>
+  <rect x="1138.3" y="648.6" width="60.8" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1141.3" y="659.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#00596E">跳爬·古礁台</text>
   <rect x="364.9" y="740.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="367.9" y="751.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">巨瓮·跳爬</text>
-  <line x1="346.0" y1="804.7" x2="346.0" y2="824.7" stroke="#136E52" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="320.9" y="824.7" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="323.9" y="835.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">铁釜·灯燃</text>
+  <line x1="333.8" y1="795.5" x2="305.5" y2="803.5" stroke="#136E52" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="255.3" y="803.5" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="258.3" y="814.4" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">铁釜·灯燃</text>
   <line x1="321.1" y1="730.9" x2="326.8" y2="727.6" stroke="#9C7500" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="326.8" y="712.8" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="329.8" y="723.8" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">鸢盾·重斩</text>
@@ -246,22 +243,22 @@
   <text x="273.9" y="611.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">酒桶·挥剑</text>
   <rect x="392.7" y="560.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="395.7" y="571.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">磨盘·磨刃</text>
-  <line x1="358.0" y1="439.3" x2="358.0" y2="435.1" stroke="#9C7500" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="316.0" y="420.4" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="319.0" y="431.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">战号·灯炙</text>
+  <line x1="358.0" y1="464.7" x2="358.0" y2="504.8" stroke="#9C7500" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="308.3" y="504.8" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="311.3" y="515.8" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">战号·灯炙</text>
   <rect x="446.9" y="484.7" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="449.9" y="495.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">铁盔·探查</text>
   <rect x="560.9" y="487.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="563.9" y="498.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">巨瓮·跳爬</text>
   <rect x="682.9" y="549.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="685.9" y="560.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">断桨·劈柴</text>
-  <rect x="926.9" y="546.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="929.9" y="557.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">铁釜·灯燃</text>
+  <rect x="930.9" y="548.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="933.9" y="559.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">铁釜·灯燃</text>
   <line x1="1132.0" y1="592.0" x2="1132.0" y2="595.8" stroke="#9C7500" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="1089.1" y="595.8" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="1092.1" y="606.8" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">鸢盾·重斩</text>
-  <rect x="1132.9" y="459.2" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1135.9" y="470.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">断桨·劈柴</text>
+  <rect x="1132.9" y="510.0" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1135.9" y="521.0" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#0E5942">断桨·劈柴</text>
   <rect x="1032.9" y="310.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="1035.9" y="321.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#785800">战号·灯炙</text>
   <rect x="976.9" y="266.6" width="50.2" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
@@ -277,18 +274,18 @@
   <line x1="450.7" y1="910.9" x2="441.5" y2="911.7" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="393.5" y="911.7" width="48.0" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="396.5" y="922.7" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">余烬营地</text>
-  <line x1="401.3" y1="136.0" x2="421.3" y2="136.0" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="421.3" y="128.6" width="48.0" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="424.3" y="139.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">铸誓祭坛</text>
+  <line x1="389.0" y1="146.1" x2="385.1" y2="165.9" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="337.1" y="165.9" width="48.0" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="340.1" y="176.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">铸誓祭坛</text>
   <line x1="898.7" y1="229.0" x2="853.1" y2="229.0" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="794.6" y="221.6" width="58.5" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="797.6" y="232.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">冻僵的逃兵</text>
   <line x1="430.3" y1="445.0" x2="462.3" y2="445.0" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="462.3" y="437.6" width="58.5" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="465.3" y="448.6" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">断路铁匠铺</text>
-  <line x1="1184.0" y1="627.3" x2="1184.0" y2="647.3" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
-  <rect x="1154.8" y="647.3" width="58.5" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
-  <text x="1157.8" y="658.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">盲眼守灯人</text>
+  <line x1="1192.3" y1="623.2" x2="1213.9" y2="639.6" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
+  <rect x="1213.9" y="639.6" width="58.5" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
+  <text x="1216.9" y="650.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">盲眼守灯人</text>
   <line x1="1117.0" y1="101.7" x2="1117.0" y2="81.7" stroke="#1B4B9C" stroke-width="1" stroke-dasharray="3 2" opacity="0.68"/>
   <rect x="1087.8" y="66.9" width="58.5" height="14.8" rx="3" fill="#F7F5EE" fill-opacity="0.90" stroke="none"/>
   <text x="1090.8" y="77.9" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">无名篝火冢</text>
@@ -297,14 +294,12 @@
   <text x="966.4" y="249.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#184187">极北商旅残车</text>
 </g>
 <g id="layer_road_lengths">
-  <rect x="313.3" y="520.4" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
-  <text x="317.3" y="532.2" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">150m</text>
-  <rect x="907.1" y="637.1" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
-  <text x="911.1" y="648.9" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">221m</text>
+  <rect x="519.6" y="558.4" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
+  <text x="523.6" y="570.1" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">221m</text>
   <rect x="929.7" y="325.0" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
   <text x="933.7" y="336.8" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">157m</text>
-  <rect x="1150.2" y="518.8" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
-  <text x="1154.2" y="530.5" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">101m</text>
+  <rect x="1185.8" y="535.4" width="40.2" height="16.0" rx="4" fill="#FFF8EE" fill-opacity="0.94" stroke="#C98540" stroke-width="1"/>
+  <text x="1189.8" y="547.1" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700" fill="#7A4210">101m</text>
   <rect x="1000.7" y="612.1" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
   <text x="1004.7" y="623.4" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">50m</text>
   <rect x="483.7" y="282.9" width="35.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
@@ -315,8 +310,8 @@
   <text x="493.0" y="817.0" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">268m</text>
   <rect x="1044.4" y="417.9" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
   <text x="1048.4" y="429.2" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">40m</text>
-  <rect x="1112.4" y="323.0" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
-  <text x="1116.4" y="334.3" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">54m</text>
+  <rect x="1119.7" y="367.2" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
+  <text x="1123.7" y="378.5" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">54m</text>
   <rect x="964.7" y="117.1" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
   <text x="968.7" y="128.4" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">73m</text>
   <rect x="375.3" y="262.8" width="29.8" height="15.5" rx="4" fill="#F0F8FB" fill-opacity="0.94" stroke="#7BA8BC" stroke-width="1"/>
@@ -325,10 +320,10 @@
   <text x="1017.5" y="194.4" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#2E5E73">72m</text>
 </g>
 <g id="layer_header">
-  <rect x="14" y="14" width="366" height="92" rx="8" fill="#FFFFFF" fill-opacity="0.95" stroke="#C8C1B0" stroke-width="1.5"/>
-  <text x="28" y="42" font-family="Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#1E2428">《长夜守望者》全图 ≤10s 拓扑图</text>
-  <text x="28" y="66" font-family="Microsoft YaHei, sans-serif" font-size="12" fill="#2F610C" font-weight="700">17/17 路径全部达标：最大无 POI 步程 40.6m（9.6s）</text>
-  <text x="28" y="89" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#6E7780">1448×1086 px · 1 px = 0.30 m · 仅两级实线道路 · 61 处 POI</text>
+  <rect x="14" y="14" width="442" height="92" rx="8" fill="#FFFFFF" fill-opacity="0.95" stroke="#C8C1B0" stroke-width="1.5"/>
+  <text x="28" y="42" font-family="Microsoft YaHei, sans-serif" font-size="19" font-weight="700" fill="#1E2428">《长夜守望者》全图实时拓扑图</text>
+  <text x="28" y="66" font-family="Microsoft YaHei, sans-serif" font-size="12" fill="#2F610C" font-weight="700">61 处 POI（0 处被树遮挡）· 17 条实线路径 · 最大步程 53.0m（12.5s）</text>
+  <text x="28" y="89" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#6E7780">1448×1086 px · 1 px = 0.30 m · 出生点 S 已移至断剑围栏东侧（392, 818）</text>
 </g>
 <g id="layer_scale_bar">
   <rect x="14" y="1002" width="360" height="68" rx="8" fill="#FFFFFF" fill-opacity="0.95" stroke="#C8C1B0" stroke-width="1.5"/>
@@ -352,27 +347,27 @@
   <line x1="1022" y1="789" x2="1424" y2="789" stroke="#DDD7C8" stroke-width="1"/>
   <circle cx="1046" cy="806" r="9.5" fill="#D93B3B" fill-opacity="0.22" stroke="#A61E22" stroke-width="2.6"/>
   <circle cx="1046" cy="806" r="6.5" fill="none" stroke="#A61E22" stroke-width="1" stroke-dasharray="3 2"/>
-  <text x="1070" y="810" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">境域首领主营（2夜 · 大型 R11.0–13.4m）</text>
+  <text x="1070" y="810" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">境域首领主营（T1 · 含首领 R11.0–13.4m）</text>
   <circle cx="1046" cy="830.0" r="8.2" fill="#F08228" fill-opacity="0.24" stroke="#B8570E" stroke-width="2.2"/>
-  <text x="1070" y="834.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">标准主线营地（1夜 · 中型 R8.5–10.8m）</text>
+  <text x="1070" y="834.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">标准主线营地（T2 · 常规 R8.5–10.8m）</text>
   <circle cx="1046" cy="854.0" r="7.4" fill="#7C52C4" fill-opacity="0.24" stroke="#563296" stroke-width="2.2"/>
-  <text x="1070" y="858.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">父亲支线营地（可选 · 中型 R7.2–8.0m）</text>
+  <text x="1070" y="858.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">父亲支线营地（T2 · 可选 R7.2–8.0m）</text>
   <circle cx="1046" cy="878.0" r="6.5" fill="#E03177" fill-opacity="0.28" stroke="#A31650" stroke-width="2.2"/>
   <circle cx="1046" cy="878.0" r="2.4" fill="#A31650"/>
-  <text x="1070" y="882.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">活人 NPC 实景委托（5位 · 非敌对角色 R5.2m）</text>
+  <text x="1070" y="882.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">可交谈旅人（T3 · 5位委托 R5.2m）</text>
   <circle cx="1046" cy="902.0" r="5.8" fill="#E8B71A" fill-opacity="0.34" stroke="#9C7500" stroke-width="1.8"/>
-  <text x="1070" y="906.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">巨裔战争遗物（8处 · 跳爬/重斩/灯炙 R3.8–4.8m）</text>
+  <text x="1070" y="906.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">巨人战争遗物（T3 · 8处 R3.8–4.8m）</text>
   <circle cx="1046" cy="926.0" r="5.4" fill="#22A07A" fill-opacity="0.32" stroke="#136E52" stroke-width="1.8"/>
-  <text x="1070" y="930.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">巨裔生活遗物（8处 · 挥剑/灯燃/磨刃 R3.8–4.2m）</text>
+  <text x="1070" y="930.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">巨人生活遗物（T3 · 8处 R3.8–4.2m）</text>
   <circle cx="1046" cy="950.0" r="5.1" fill="#65B82E" fill-opacity="0.34" stroke="#3D7A14" stroke-width="1.8"/>
-  <text x="1070" y="954.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">活体非敌对生物（10处 · 白鸦/白鹿/萤火 R3.6m）</text>
+  <text x="1070" y="954.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">野生动物（T4 · 10处 渡鸦/白鹿/灯蛾 R3.6m）</text>
   <circle cx="1046" cy="974.0" r="4.8" fill="#00A3C4" fill-opacity="0.30" stroke="#006D85" stroke-width="1.8"/>
-  <text x="1070" y="978.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">动作破障 / 跳爬高台（10处 · 挥剑/跳爬 R3.4m）</text>
+  <text x="1070" y="978.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">路障与跳台（T4 · 10处 挥剑/跳爬 R3.4m）</text>
   <circle cx="1046" cy="998.0" r="4.5" fill="#2F6FD6" fill-opacity="0.30" stroke="#1B4B9C" stroke-width="1.7"/>
-  <text x="1070" y="1002.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">遗迹奇遇 / 幸存者（8处 · G交互 R3.1m）</text>
+  <text x="1070" y="1002.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">遗迹奇遇（8处 · 探索互动 R3.1m）</text>
   <circle cx="1046" cy="1022.0" r="4.2" fill="#1F262C" fill-opacity="0.95" stroke="#FFFFFF" stroke-width="2.0"/>
   <circle cx="1046" cy="1022.0" r="1.9" fill="#FFFFFF"/>
-  <text x="1070" y="1026.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">新局出生点 S（西路三岔路口 R2.4m）</text>
+  <text x="1070" y="1026.0" font-family="Microsoft YaHei, sans-serif" font-size="11" fill="#2A3138">新局出生点 S（断剑围栏与锈剑营火间 R2.4m）</text>
   <text x="1022" y="1066" font-family="Microsoft YaHei, sans-serif" font-size="10.5" fill="#6E7780">交互分工：白昼挥剑破障/砍巨物 · F开/关灯引生物烘灶 · Space跳爬 · NPC委托</text>
 </g>
 </svg>

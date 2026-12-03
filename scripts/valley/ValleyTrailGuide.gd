@@ -552,7 +552,7 @@ func _add_loop_connectors() -> void:
 	# 4 overland 2nd-tier loop trails (回环 A/B/C/D) eliminating dead-end spurs in campaign mode.
 	var loops := [
 		[Vector2(260,753), Vector2(276,705), Vector2(292,668), Vector2(304,653)], # 回环 A: 巨骨猎场 -> 灰炭窑场
-		[Vector2(468,906), Vector2(442,866), Vector2(413,819)],                   # 回环 B: 废渡口 -> 锈剑营火
+		[Vector2(474,904), Vector2(442,866), Vector2(413,819)],                   # 回环 B: 废渡口 -> 锈剑营火
 		[Vector2(391,136), Vector2(412,248), Vector2(418,362), Vector2(412,456)], # 回环 C: 旧烽火台 -> 风口驿营
 		[Vector2(1123,114), Vector2(1042,158), Vector2(968,196), Vector2(909,219)] # 回环 D: 雪盆孤碑 -> 北墙烽台
 	]

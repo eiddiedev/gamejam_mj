@@ -19,7 +19,7 @@ const NPC_SPECS := [
 	 "hint":"去前方金色菱形标记的河岸礁石捞取沉水铜钟（靠近按 E）",
 	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。」（+10 骨材 / +6 余烬）",
 	 "bone":10,"embers":6,"xp":8},
-	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(792,832),"biome":1,"quest":"hearth",
+	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(759,818),"biome":1,"quest":"hearth",
 	 "cloak":Color("#8b5446"),"target_off":Vector2(3.0, -1.5),
 	 "intro":"熬汤妇人护着冷灶叹息：「炭潮了点不着……守夜人，请你开着提灯（F）靠在石灶边替我引燃炭火吧。」",
 	 "hint":"保持提灯开启（F），站在妇人旁的冷石灶边 2 秒引燃炉火",
@@ -68,7 +68,7 @@ const ACTION_SPECS := [
 	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1036,130),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
 	{"id":"brk_frost_4","kind":"frost","title":"北坡寒晶簇","pixel":Vector2(1046,156),"biome":3,"lore":"碎裂的寒晶散发微弱冰气，留下一袋耐烧余烬。"},
 	{"id":"brk_crate_1","kind":"crate","title":"藤缠旧补给箱","pixel":Vector2(874,744),"biome":1,"lore":"当年运河商队弃置的橡木箱，劈开枯藤仍能取出军备。"},
-	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,177),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
+	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,173),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
 	# 4 Jump/Climb Reef & Ruin Platforms (Space/C jump to top -> claim chest!)
 	{"id":"plt_reef_1","kind":"platform","title":"南岸礁石跳台","pixel":Vector2(315,870),"biome":0,"lore":"潮落露出的层叠河礁，登顶可望见废渡口搁浅的补给船。"},
 	{"id":"plt_reef_2","kind":"platform","title":"中滩古礁高台","pixel":Vector2(631,585),"biome":1,"lore":"河湾石柱构成的天然跳台，顶上搁着前人留下的补给匣。"},
