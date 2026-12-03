@@ -853,7 +853,8 @@ func _draw_atlas() -> void:
 			var p: Vector2 = item.world
 			var at := project_atlas(Vector3(p.x,0.,p.y))
 			draw_local_marker(atlas_ink,at,item.layer)
-	var occupied_rects: Array[Rect2] = []
+	var me := project_atlas(feet)
+	var occupied_rects: Array[Rect2] = [Rect2(me - Vector2(18, 30), Vector2(36, 46))]
 	if is_layer_visible("camps"):
 		for i in camp_ids.size():
 			if not camp_buttons[i].visible: continue
@@ -920,7 +921,6 @@ func _draw_atlas() -> void:
 					atlas_ink.draw_rect(Rect2(chosen - Vector2(2, 1), Vector2(tw, th)), Color("#0f1917cc"), true)
 					atlas_ink.draw_string(atlas_font, chosen + Vector2(2, 13), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, st.text)
 	# Bold unmistakable Player Arrow + Halo + "你" badge on Full Atlas
-	var me := project_atlas(feet)
 	atlas_ink.draw_circle(me, 14.0, Color("#fff3c244"), true, -1, true)
 	atlas_ink.draw_arc(me, 12.5, 0.0, TAU, 28, Color("#ffe392"), 1.8, true)
 	var p_arrow := PackedVector2Array()
