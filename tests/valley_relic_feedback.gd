@@ -82,6 +82,18 @@ func run() -> void:
 	var pots := 0
 	for pot: Dictionary in relics.pois:
 		if pot.kind != "cauldron": continue
+		if pot.id == "mill_east_cauldron":
+			# Verify locked grayscale region blocks relic interaction & displays top notice,
+			# then unlock regions before verifying full cooking loop.
+			move_to(pot.position + Vector3.RIGHT*2.8)
+			f.lantern_on = true
+			key(KEY_E,true)
+			c.step(1.6)
+			key(KEY_E,false)
+			check(not pot.collected and c._in_locked_zone, "A cauldron inside a locked grayscale region cannot be cooked until unlocked")
+			c.chapter = 7
+			c._refresh_map_access()
+			c.step(.1)
 		pots += 1
 		check(pot.marker.find_children("*","OmniLight3D",true,false).is_empty() and pot.marker.find_children("*","MeshInstance3D",true,false).is_empty(), "Unlit pot has no beacon")
 		move_to(pot.position + Vector3.RIGHT*2.8)

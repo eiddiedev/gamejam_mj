@@ -76,6 +76,8 @@ var visited_camps: Array[int] = []
 var wood_left := 3
 var wood_carried := 0
 var _tracked_pickups: Array[Dictionary] = []
+var _in_locked_zone := false
+var _locked_tip_cd := 0.0
 
 func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world = valley
@@ -168,9 +170,11 @@ func _apply_camp_state(index: int) -> void:
 	works[index].set_activity(opened,usable and not field.ended)
 	if index == active:
 		for pickup in wild_supplies:
+			var p3: Vector3 = pickup.node.global_position if is_instance_valid(pickup.node) else Vector3.ZERO
+			var unlocked_here: bool = survey or world.trail_guide.point_unlocked(Vector2(p3.x, p3.z))
 			var distance := _pickup_distance_sq(pickup)
 			var tracked_here := _is_pickup_tracked(pickup)
-			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and (distance < 45. ** 2 or tracked_here)
+			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and unlocked_here and (distance < 45. ** 2 or tracked_here)
 			pickup.node.visible = visible_here
 			pickup.mark.show_at(visible_here and (distance < 15. ** 2 or tracked_here),distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2 or tracked_here)
 	var hearth: int = BUILT_IN_HEARTHS.get(field.manifest.id,-1)
@@ -283,6 +287,7 @@ func cancel_pointer_charge() -> void:
 func step(delta: float) -> void:
 	if survey:
 		return
+	_locked_tip_cd = maxf(0.0, _locked_tip_cd - delta)
 	lesson_beat_left = maxf(0., lesson_beat_left - delta)
 	if current.night and lesson_beat_left <= 0. and legacy.pending>0 and not modal_open() and not world.in_overview and not failed and not finished:
 		open_training()
@@ -320,11 +325,20 @@ func step(delta: float) -> void:
 		current.step_guard(delta)
 	if not reading and not failed and not finished and not current.ended and not next_camp:
 		if world.living_world != null:
-			world.living_world.step(delta, world.walker.global_position, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self)
+			var lw_pos: Vector3 = world.walker.global_position if _pos_unlocked(world.walker.global_position) else Vector3(99999.0, 0.0, 99999.0)
+			world.living_world.step(delta, lw_pos, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self)
 			if world.living_world.consume_dirty():
 				var lm: Array[Dictionary] = world.living_world.map_markers()
 				world.minimap.set_living_pois(lm)
 				world.trail_guide.set_living_pois(lm)
+		if not current.night and not current.ended and not next_camp:
+			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
+			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
+				_locked_tip_cd = 4.5
+				notice("未解锁区域", "可自由游览河谷风光，但此地物资与互动需先守住当前营火后开放（按 B 快速归营）", "", 3, "locked_zone")
+			_in_locked_zone = now_locked
+		else:
+			_in_locked_zone = false
 		run_elapsed += delta
 	_step_work(delta,reading)
 	if not reading:
@@ -450,13 +464,21 @@ func _supply_at(index: int) -> Dictionary:
 func _near_supply() -> int:
 	var best := (HAND_REACH/Field.UNITS)**2
 	var index := -1
-	for i in works[active].caches.size()+wild_supplies.size():
+	var local_count := works[active].caches.size()
+	for i in local_count + wild_supplies.size():
 		var supply := _supply_at(i)
+		if i >= local_count and is_instance_valid(supply.node):
+			var sp: Vector3 = supply.node.global_position
+			if not world.trail_guide.point_unlocked(Vector2(sp.x, sp.z)):
+				continue
 		var range_sq := _pickup_distance_sq(supply)
 		if supply.available and supply.get("watch",night_number)==night_number and range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
 			best = range_sq
 			index = i
 	return index
+
+func _pos_unlocked(pos: Vector3) -> bool:
+	return survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide) or world.trail_guide.point_unlocked(Vector2(pos.x, pos.z))
 
 func side_clue_target(index: int) -> Vector3:
 	if index == 8:
@@ -961,15 +983,17 @@ func interact() -> void:
 		unlock_side_clue(side)
 		return
 	if next_camp:
+		if _pos_unlocked(world.walker.global_position):
+			if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
+				return
+			if _try_collect_giant_stash():
+				return
+		return
+	if _pos_unlocked(world.walker.global_position):
 		if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
 			return
 		if _try_collect_giant_stash():
 			return
-		return
-	if world.living_world != null and world.living_world.try_interact_e(world.walker.global_position, self):
-		return
-	if _try_collect_giant_stash():
-		return
 	if current.night and _try_detonate_giant_jar():
 		return
 	var supply := _near_supply()
@@ -1498,6 +1522,10 @@ func _refresh_map_access() -> void:
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
 	world.minimap.set_open_camps(open)
+	if is_instance_valid(world.living_world):
+		world.living_world.sync_region_locks(trail)
+	if is_instance_valid(world.giant_relics):
+		world.giant_relics.sync_region_locks(trail)
 	var marks: Array[Dictionary] = []
 	for i in open:
 		for fixture: Dictionary in works[i].sites:
@@ -1526,6 +1554,7 @@ func _refresh_hud() -> void:
 	var detail := ""
 	var phase := "白天"
 	var side := _near_side()
+	var area_unlocked := _pos_unlocked(world.walker.global_position)
 	var discovery := discoveries.nearest()
 	if failed:
 		phase = "失守"
@@ -1594,7 +1623,7 @@ func _refresh_hud() -> void:
 				action.append("R  吊桥绞盘")
 			if discovery >= 0:
 				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
-			if world.giant_relics != null:
+			if world.giant_relics != null and area_unlocked:
 				var poi_idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
 				if poi_idx >= 0:
 					var gp: Dictionary = world.giant_relics.pois[poi_idx]
@@ -1622,7 +1651,7 @@ func _refresh_hud() -> void:
 						action.append("Space / C  跳跃攀爬巨盾与焦油瓮（登顶按 E 开遗匣）")
 						if detail.is_empty():
 							detail = "按空格或 C 跳上巨盾与逐级升高的油瓮，开启最高瓮顶的发光遗匣"
-			if world.living_world != null:
+			if world.living_world != null and area_unlocked:
 				var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
 				if not l_prompt.is_empty():
 					action.append(str(l_prompt.action))
@@ -1647,7 +1676,7 @@ func _end_cooking() -> void:
 	cooking_poi = -1
 
 func _step_giant_lantern_pois(delta: float) -> void:
-	if world.giant_relics == null or not current.lantern_on or current.oil <= 0.0:
+	if world.giant_relics == null or not current.lantern_on or current.oil <= 0.0 or not _pos_unlocked(world.walker.global_position):
 		_end_cooking()
 		return
 	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
@@ -1670,7 +1699,7 @@ func _step_giant_lantern_pois(delta: float) -> void:
 		_resolve_giant_poi(idx)
 
 func _try_collect_giant_stash() -> bool:
-	if world.giant_relics == null:
+	if world.giant_relics == null or not _pos_unlocked(world.walker.global_position):
 		return false
 	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
 	if idx < 0:
@@ -2027,6 +2056,8 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 
 func _onboarding_step() -> String:
 	if guide.campaign == null: return ""
+	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
+		return "当前处于未解锁区域 · 物资与互动暂未开放（按 B 返回当前营火）"
 	guide.update_route()
 	if not world.trail_guide.lesson_title.is_empty():
 		return world.trail_guide.lesson_title

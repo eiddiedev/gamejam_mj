@@ -1189,3 +1189,25 @@ func restore_snapshot(data: Dictionary) -> void:
 		if act.has("col") and is_instance_valid(act.col):
 			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true
+
+func sync_region_locks(trail) -> void:
+	if trail == null:
+		return
+	for npc: Dictionary in npcs:
+		var ok: bool = trail.point_unlocked(npc.xz)
+		if is_instance_valid(npc.badge):
+			npc.badge.visible = ok
+		if is_instance_valid(npc.ring):
+			npc.ring.visible = ok and npc.state != "done"
+	for animal: Dictionary in creatures:
+		var ok: bool = trail.point_unlocked(animal.xz)
+		if is_instance_valid(animal.badge):
+			animal.badge.visible = ok and not animal.done
+		if is_instance_valid(animal.ring):
+			animal.ring.visible = ok and animal.state == "idle"
+	for act: Dictionary in actions:
+		var ok: bool = trail.point_unlocked(act.xz)
+		if is_instance_valid(act.badge):
+			act.badge.visible = ok and not act.done
+		if act.has("ring") and is_instance_valid(act.ring):
+			act.ring.visible = ok and not act.done

@@ -796,3 +796,13 @@ func poi_markers() -> Array[Dictionary]:
 			"visited": false
 		})
 	return out
+
+func sync_region_locks(trail) -> void:
+	if trail == null:
+		return
+	for item: Dictionary in pois:
+		var ok: bool = trail.point_unlocked(item.world_xz)
+		if is_instance_valid(item.marker):
+			item.marker.visible = ok and not item.collected
+		if is_instance_valid(item.get("badge")):
+			item.badge.visible = ok and not item.collected
