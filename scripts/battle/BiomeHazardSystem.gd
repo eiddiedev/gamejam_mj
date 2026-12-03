@@ -94,7 +94,7 @@ func damage_crystal(index: int, damage: float) -> void:
 		return
 	crystal["hp"] = maxf(0.0, crystal["hp"] - damage)
 	if crystal["hp"] == 0.0:
-		battle.run.bone += 5
+		battle.run.gain_materials(0, 5)
 		battle.announce("裂隙晶簇已摧毁")
 
 

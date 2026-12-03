@@ -14,6 +14,13 @@ const STRIKE_TIMINGS := [
 	Vector3(0.052, 0.113, 0.268),
 ]
 const STRIKE_CROSSING := 0.54
+const FIELD_LIGHT_DAMAGE := [40.,46.,53.]
+const FORGED_LIGHT_DAMAGE := [41.,49.,68.]
+# Target limits by sword rank: opening cuts, third cut, charged heavy.
+const FIELD_TARGET_LIMITS: Array[Vector3i] = [
+	Vector3i(1, 2, 3), Vector3i(1, 2, 3), Vector3i(3, 4, 4),
+	Vector3i(4, 5, 5), Vector3i(4, 5, 6),
+]
 const DASH_TIME := 0.134
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
@@ -101,7 +108,12 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 		combo = 0
 	if charge_started:
 		var was_ready := charge_seconds >= 0.42
-		charge_seconds = minf(1.25, charge_seconds + weighted)
+		var charge_time := weighted
+		if strike_heavy and battle.has_method("skill") and battle.skill("blade") < 2:
+			# Accept the held button during recovery, but only wind the next attack
+			# in the tail of the preceding heavy swing.
+			charge_time = minf(weighted,maxf(0.,.28-slash_left))
+		charge_seconds = minf(1.25, charge_seconds + charge_time)
 		if not was_ready and charge_seconds >= 0.42 and not Engine.get_meta("vigil_original_feedback", false):
 			battle.play_cue("charge_ready")
 	advance_dash(delta)
@@ -152,10 +164,10 @@ func slash(heavy := false) -> bool:
 	var origin: Vector2 = battle.player
 	var mods: Dictionary = oath_book.player_modifiers(combat.owned_oaths(), origin.distance_to(battle.fire_point), battle.fire_hp)
 	strike_timing = STRIKE_TIMINGS[3 if heavy else combo - 1] / float(mods.attack_speed)
-	if battle.has_method("skill") and battle.skill("blade")==3:
-		strike_timing /= 1.36
-		if not heavy:
-			strike_timing /= 1. + .01 * battle.skill_value("blade_quick")
+	if heavy and battle.has_method("skill"):
+		var rank: int = battle.skill("blade")
+		var recovery := .14 if rank < 2 else .07 if rank == 2 else 0.
+		strike_timing.z += recovery/float(mods.attack_speed)
 	strike_total = strike_timing.x + strike_timing.y + strike_timing.z
 	strike_clock = 0.0
 	slash_left = strike_total + (0.08 if heavy else 0.11)
@@ -180,6 +192,42 @@ func player_move_factor() -> float:
 	if strike_clock >= 0.0:
 		return 0.32 if strike_clock <= strike_timing.x + strike_timing.y else 0.72
 	return 1.0
+
+func sword_length_scale() -> float:
+	var rank: int = battle.skill("blade") if battle.has_method("skill") else 0
+	return 1.46 if rank >= 2 else 1.20 if rank == 1 else 1.
+
+func sword_reach(heavy: bool, combo_index: int) -> float:
+	if not battle.has_method("skill"): return 132. if heavy else 102.
+	var base := 124. if heavy else 100. if combo_index == 3 else 92.
+	return base * sword_length_scale()
+
+func sword_cone(heavy: bool, combo_index: int) -> float:
+	if not battle.has_method("skill"): return -.12 if heavy else .24
+	var edge := .14 if heavy else .33 if combo_index == 3 else .50
+	return edge - (.52 if battle.skill("blade") >= 2 else 0.)
+
+func sword_targets(enemies: Array[Enemy], origin: Vector2, aim: Vector2, reach: float, cone: float) -> Array[Enemy]:
+	var targets: Array[Enemy] = []
+	for foe in enemies:
+		if foe.removed: continue
+		var offset := foe.position-origin
+		var distance := offset.length_squared()
+		var contact := foe.position
+		if distance > reach*reach or (distance > 21.**2 and offset.normalized().dot(aim) < cone):
+			if foe.kind != Enemy.HERALD or distance > (reach + foe.radius)**2: continue
+			# The larger herald can meet the outer arc or either side of the swing.
+			var angle := clampf(aim.angle_to(offset), -acos(cone), acos(cone))
+			contact = Geometry2D.get_closest_point_to_segment(foe.position,origin,origin + aim.rotated(angle)*reach)
+			if contact.distance_squared_to(foe.position) > foe.radius**2: continue
+		if combat.sword_reaches(origin,contact): targets.append(foe)
+	if battle.has_method("skill"):
+		# Select the foremost enemies in the aimed direction, independent of spawn order.
+		targets.sort_custom(func(a: Enemy,b: Enemy):
+			var first := a.position-origin
+			var second := b.position-origin
+			return first.length_squared()+1.8*first.cross(aim)**2 < second.length_squared()+1.8*second.cross(aim)**2)
+	return targets
 
 
 func advance_strike(delta: float, enemies: Array[Enemy]) -> void:
@@ -215,17 +263,17 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var aim := strike_facing
 	var mods: Dictionary = oath_book.player_modifiers(combat.owned_oaths(), origin.distance_to(battle.fire_point), battle.fire_hp)
 	var perk: int = battle.perks.get("edge", 0)
-	var hits := [31.0, 38.0, 52.0]
-	var damage: float = (84.0 if strike_heavy else hits[combo - 1]) * mods.melee * (1.0 + 0.22 * perk)
-	var reach := 128.0 if strike_heavy else 90.0
-	var cone := -0.12 if strike_heavy else 0.24
-	var blade_rank := 0
-	if battle.has_method("skill"):
-		blade_rank = battle.skill("blade")
-		damage *= 1. + .05 * battle.skill("blade_temper")
-		if strike_heavy: damage *= 1. + .01 * battle.skill_value("blade_heavy")
-		if blade_rank >= 1: reach *= 1.46
-		if blade_rank >= 2: cone -= .48
+	var campaign := battle.has_method("skill")
+	var rank: int = battle.skill("blade") if campaign else 3
+	var forged: float = 96. if strike_heavy else FORGED_LIGHT_DAMAGE[combo-1]
+	var untrained: float = 82. if strike_heavy else FIELD_LIGHT_DAMAGE[combo-1]
+	var damage: float = lerpf(untrained,forged,clampf((rank-1)*.5,0.,1.)) * mods.melee * (1.0 + 0.22 * perk)
+	var reach := sword_reach(strike_heavy,combo)
+	var cone := sword_cone(strike_heavy,combo)
+	var limit := enemies.size()
+	if campaign:
+		var caps := FIELD_TARGET_LIMITS[clampi(rank, 0, FIELD_TARGET_LIMITS.size() - 1)]
+		limit = caps.z if strike_heavy else (caps.y if combo == 3 else caps.x)
 	if battle.run.relics.has("嗜血断刃"):
 		damage *= 1.40
 	if battle.run.relics.has("重铸铁砧"):
@@ -236,54 +284,56 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var wine_active: bool = battle.get("wine_flame_left") != null and float(battle.get("wine_flame_left")) > 0.0
 	if wine_active:
 		damage *= 1.25
-	var candidates: Array[Dictionary] = []
-	for foe: Enemy in enemies.duplicate():
-		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):
-			continue
-		var offset := foe.position - origin
-		var distance := offset.length_squared()
-		if distance > reach ** 2 or (distance > 21.0 ** 2 and offset.normalized().dot(aim) < cone):
-			continue
-		if not combat.sword_reaches(origin, foe.position):
-			continue
-		candidates.append({"foe": foe, "offset": offset, "dist": distance})
-	if not strike_heavy and candidates.size() > 1:
-		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dist) < float(b.dist))
-		var max_cleave := 4 if blade_rank >= 2 else 2
-		if candidates.size() > max_cleave:
-			candidates.resize(max_cleave)
 	var connected := false
-	var breaks_attack := strike_heavy or combo == 3
+	var hits := 0
 	cut_resolving.emit()
-	for entry: Dictionary in candidates:
-		var foe: Enemy = entry.foe
-		if foe.removed:
-			continue
-		var offset: Vector2 = entry.offset
+	for foe in sword_targets(enemies,origin,aim,reach,cone):
+		if hits >= limit: break
+		if foe.removed: continue
+		var offset := foe.position - origin
 		var push := offset.normalized()
 		if push.is_zero_approx():
 			push = aim
 		var armored := foe.kind in [Enemy.COLOSSUS, Enemy.HERALD] or foe.armor > 0.18
 		var flank: bool = foe.kind == Enemy.COLOSSUS and foe.facing.dot(foe.position.direction_to(origin)) < -0.25
+		var broken_shield := foe.is_ossuary_champion() and foe.sundered > 0.
+		var shielded := foe.is_ossuary_champion() and not flank and not broken_shield
 		foe.velocity_hit = push
-		combat.damage_enemy(foe, damage * (1.35 if flank else 1.0), false, flank, true)
+		var glancing := campaign and rank < 2 and hits > 0
+		var follow_through := 1.0
+		if glancing:
+			follow_through = 0.72 if hits == 1 else 0.42
+		elif hits > 0 and rank == 2:
+			follow_through = 0.88
+		combat.damage_enemy(foe, damage * follow_through * (1.35 if flank else 1.0), false, flank or broken_shield, true)
+		hits += 1
 		if wine_active:
 			foe.burned = maxf(foe.burned, 3.0)
 		var pause := 0.067 if strike_heavy else 0.050 if armored or combo == 3 else 0.038
 		hit_pause = maxf(hit_pause, pause)
-		foe.hit_hold = maxf(foe.hit_hold, pause)
-		foe.knock += push * (34.0 if strike_heavy else 14.0) * (0.38 if armored else 1.0)
-		if breaks_attack:
-			foe.stagger = 0.29 if strike_heavy else 0.15
-			foe.tell = 0.0
-			foe.attack_pose = 0.0
-			foe.attack_target = Enemy.TARGET_NONE
-		combat.melee_contact.emit(foe.position - push * 8.0, push, 1.0 if armored else 0.67, armored, strike_heavy)
-		if foe.kind in [Enemy.HEXER,Enemy.BELL]:
+		if not glancing: foe.hit_hold = maxf(foe.hit_hold, pause)
+		if not glancing and (not shielded or strike_heavy):
+			foe.knock += push * (34.0 if strike_heavy else 14.0) * (0.38 if armored else 1.0)
+			if strike_heavy or combo == 3:
+				foe.stagger = maxf(foe.stagger, 0.29 if strike_heavy else 0.15)
+				foe.tell = 0.0
+				foe.attack_pose = 0.0
+				foe.attack_target = Enemy.TARGET_NONE
+		elif glancing and foe.kind == Enemy.CRAWLER and foe.tell <= 0.:
+			# Loose ranks give ground. Elite infantry resist the shove, and an
+			# enemy already swinging always completes its attack.
+			var brace := .34 if foe.elite else 1.
+			foe.knock += push * (36. if strike_heavy else 12.) * brace
+			foe.stagger = maxf(foe.stagger,(.18 if strike_heavy else .055)*brace)
+		var contact_depth := foe.radius if foe.kind == Enemy.HERALD else 8.0
+		combat.melee_contact.emit(foe.position - push * contact_depth, push, 1.0 if armored else 0.67, armored, strike_heavy)
+		if not glancing and foe.kind in [Enemy.HEXER,Enemy.BELL]:
 			foe.charge = 0.0
 			foe.special = 2.4
 		connected = true
 	cut_resolved.emit()
+	if battle.has_method("release_blade_wave"):
+		battle.release_blade_wave(origin,aim,combo,strike_heavy,connected,damage)
 	battle.damage_crystals_at(origin, aim, reach, damage)
 	if connected:
 		var moment: Dictionary = oath_book.on_player_slash(combat.owned_oaths())
@@ -313,6 +363,7 @@ func dash(enemies: Array[Enemy]) -> bool:
 	dash_extent = distance
 	if boot_rank >= 3:
 		battle.dash_hits.clear()
+		battle.arsenal.start_dash()
 	dash_direction = direction
 	dash_travel = DASH_TIME
 	var perk: int = battle.perks.get("step", 0)
@@ -368,7 +419,9 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 	player_hp = maxf(0.0, player_hp - amount)
 	injury = INJURY_TIME
 	injured.emit()
-	safety_grace = 0.46
+	# Give a new watcher enough time to step out or finish one swing after a
+	# hit while learning to hold the first hearth against the opening ranks.
+	safety_grace = .90 if battle.has_method("teaching_watch") and battle.teaching_watch() else .46
 	var origin: Vector2 = battle.player
 	combat.add_ring(origin, 25.0, Color("#e67261"), 0.28)
 	if strike_clock >= 0.0 and strike_clock < strike_contact_time():

@@ -8,11 +8,12 @@ const COLOSSUS := 3
 const HEXER := 4
 const HERALD := 5
 const BELL := 6
+const HERALD_BODY_SCALE := 2.0
 var receipt := ""
 var boss_title := ""
 var summons := 0
 var rallied := 0.
-var ring_ready := Vector2.ZERO
+var ring_ready := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
 const TARGET_NONE := 0
 const TARGET_PLAYER := 1
 const TARGET_FIRE := 2
@@ -85,13 +86,19 @@ var radius: float:
 	get:
 		if kind == MOTH:
 			return 8.0
-		return 15.0 if kind in [COLOSSUS, HERALD] else 10.0
+		if kind == HERALD:
+			return 15.0 * HERALD_BODY_SCALE
+		return 15.0 if kind == COLOSSUS else 10.0
+
+func is_ossuary_champion() -> bool:
+	return kind == COLOSSUS and not boss_title.is_empty()
 
 func _draw() -> void:
 	if removed or (kind == SHADE and not lit):
 		return
 	if draw_body and kind != MOTH:
-		draw_set_transform(Vector2(0.0, 4.0), 0.0, Vector2(1.0, 0.42))
+		var body_scale := HERALD_BODY_SCALE if kind == HERALD else 1.
+		draw_set_transform(Vector2(0.0, 4.0), 0.0, Vector2(1.0, 0.42) * body_scale)
 		draw_circle(Vector2.ZERO, 16.0 if kind <= SHADE else 23.0, Color("#0a1114a6"), true, -1.0, true)
 		draw_set_transform(Vector2.ZERO)
 	if draw_body:
@@ -101,6 +108,7 @@ func _draw() -> void:
 			draw_walker()
 	if marked > 0.0:
 		var at := Vector2(0.0, -49.0 if kind == COLOSSUS or kind == HERALD else -34.0)
+		if kind == HERALD: at.y *= HERALD_BODY_SCALE
 		draw_polyline([at + Vector2(-3.0, 0.0), at + Vector2(0.0, -3.0), at + Vector2(3.0, 0.0),
 			at + Vector2(0.0, 3.0), at + Vector2(-3.0, 0.0)], GOLD, 1.4, true)
 	if affliction > 0:
@@ -112,6 +120,7 @@ func _draw() -> void:
 			Color("#df82af"), 2.0, true)
 	if hit > 0.0 or kind in [COLOSSUS, HERALD]:
 		var rise := -48.0 if kind in [COLOSSUS, HERALD] else -32.0
+		if kind == HERALD: rise *= HERALD_BODY_SCALE
 		draw_line(Vector2(-16.0, rise), Vector2(16.0, rise), INK, 4.0, true)
 		draw_line(Vector2(-15.0, rise), Vector2(-15.0 + 30.0 * clampf(health / max_health, 0.0, 1.0), rise),
 			Color("#a65a4d") if kind != HERALD else GOLD, 2.0, true)
@@ -138,6 +147,7 @@ func draw_moth() -> void:
 func draw_walker() -> void:
 	var large := kind in [COLOSSUS, HERALD]
 	var scale_factor := 1.45 if large else 1.0
+	if kind == HERALD: scale_factor *= HERALD_BODY_SCALE
 	var sway := sin(age * (5.0 if large else 11.0)) * (2.0 if acting else 0.65)
 	var forward := signf(facing.x) if absf(facing.x) > 0.12 else 1.0
 	draw_set_transform(Vector2(0.0, sway), 0.0, Vector2(forward, 1.0) * scale_factor)

@@ -20,52 +20,52 @@ const GIANT_POIS := [
 	 "action":"登上罐顶，按 E 打开补给匣",
 	 "lore":"追随百米陨王南迁的十五米巨裔工兵曾背负这些铁箍油瓮攻城，守军斩断吊索将其截留，如今反成南谷巡夜跳台。"},
 	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,
-	 "action":"举灯，长按 E 生火熬汤",
+	 "action":"举灯，长按右键 生火熬汤",
 	 "lore":"十五米巨裔部族的随军铁釜，釜底粘着焦黑麦壳与细鱼骨——他们带着老幼翻越冰岭抵达南谷时，早已断粮数日。"},
 	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
-	 "action":"按 E 撬取铆钉，加固下一座围栏",
+	 "action":"右键撬取铆钉，加固下一座围栏",
 	 "lore":"巨裔重步兵护卫百米陨王时遗落的铁铆鸢盾，正面满是石堡重弩凿痕，撬下青铜铆钉仍可加固我们的围栏。"},
 	{"id":"kiln_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(296,632),"yaw":0.82,"embers":10,"bone":0,
-	 "action":"按 E 启封酒桶，备下淬剑烈酒",
+	 "action":"右键启封酒桶，备下淬剑烈酒",
 	 "lore":"巨裔随军木匠箍制的橡木烈酒桶，封蜡烙着古巨文军印；烈酒浇上剑锋，入夜仍能燃起炽烈战火。"},
 	# --- BIOME 1: 蚀沙古台（风口石堡） ---
 	{"id":"sand_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(376,568),"yaw":0.22,"embers":0,"bone":0,
-	 "action":"按 E 磨剑，增强本次远征的剑击",
+	 "action":"右键磨剑，增强本次远征的剑击",
 	 "lore":"巨裔迁徙车队遗落的粗砂石磨，磨盘边缘留着河城孩童战后画下的粉笔跳格——昔日战具曾伴随两代凡人安居。"},
 	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
 	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"十五米号角手在沙暴中遗落的青铜曲号；举灯炙热号腔吹响低鸣，仍能震慑踏夜而来的流亡残兵。"},
 	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
-	 "action":"按 E 搜寻斥候留下的笔记",
+	 "action":"右键搜寻斥候留下的笔记",
 	 "lore":"半埋沙丘的巨裔先锋铁盔，眉庇被守城巨石砸裂；探入盔内仍能拾得旧日战阵留下的守夜历练。"},
 	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(586,522),"yaw":0.44,"embers":12,"bone":6,
 	 "action":"登上罐顶，按 E 打开补给匣",
 	 "lore":"巨裔撤往中滩时遗弃的备用油瓮，瓮壁暗格封着干燥火绒；登顶可纵览两岸铸铁灯柱与河湾暗路。"},
 	# --- BIOME 2: 枯木环堡（运河内城） ---
 	{"id":"mill_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
-	 "action":"按 E 拆下桨木，留作营火柴薪",
+	 "action":"右键拆下桨木，留作营火柴薪",
 	 "lore":"巨裔渡河长船折断的浸油柏木巨桨；运河木匠曾锯下桨叶修补水门闸板，劈下的干木至今仍是最耐烧的营火柴薪。"},
 	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(956,580),"yaw":-0.25,"embers":4,"bone":0,
-	 "action":"举灯，长按 E 生火熬汤",
+	 "action":"举灯，长按右键 生火熬汤",
 	 "lore":"铁釜耳环留着城防重链勒痕；当年河城守军击退巨裔后并未熔毁它，而是借这口巨釜替战后灾民熬过三个寒冬。"},
 	{"id":"keep_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(1132,578),"yaw":0.65,"embers":0,"bone":10,
-	 "action":"按 E 撬取铆钉，加固下一座围栏",
+	 "action":"右键撬取铆钉，加固下一座围栏",
 	 "lore":"盾背内侧刻着北境连年冻灾的记事刻痕——原来驱使巨裔举盾南下的并非贪婪，而是整片冰原熄灭后的求生本能。"},
 	{"id":"keep_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(1158,492),"yaw":0.52,"embers":0,"bone":0,
-	 "action":"按 E 拆下桨木，留作营火柴薪",
+	 "action":"右键拆下桨木，留作营火柴薪",
 	 "lore":"这支巨桨被历代守夜人斜搭在护城河泥湾充当便桥——昔日渡河攻城的船桨，终成今日守护万家灯火的津梁。"},
 	# --- BIOME 3: 黑曜长墙（极北终局） ---
 	{"id":"north_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
 	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"号身上的铭文记载着三百年前迷雾之夜的真相——原初陨王倒下前吹响此号，只为呼唤走散的巨裔子民撤回北山。"},
 	{"id":"north_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
-	 "action":"按 E 磨剑，增强本次远征的剑击",
+	 "action":"右键磨剑，增强本次远征的剑击",
 	 "lore":"父亲北上查探长墙途中曾借这面巨裔石磨砥砺长剑，石沿刻着他常念的守夜箴言：「HOLD UNTIL DAWN」。"},
 	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,
-	 "action":"按 E 启封酒桶，备下淬剑烈酒",
+	 "action":"右键启封酒桶，备下淬剑烈酒",
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},
 	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
-	 "action":"按 E 搜寻斥候留下的笔记",
+	 "action":"右键搜寻斥候留下的笔记",
 	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"}
 ]
 
@@ -330,9 +330,9 @@ func _build_poi(spec: Dictionary) -> void:
 		beam.position.y = 2.85
 		marker.add_child(beam)
 
-	var verb_tag := "【E  采集】" if verb == "salvage" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【按 E 探查】"))
+	var verb_tag := "【右键  采集】" if verb == "salvage" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【右键探查】"))
 	if spec.kind == "cauldron":
-		verb_tag = "举灯，长按 E 生火"
+		verb_tag = "举灯，长按右键 生火"
 	var badge := Label3D.new()
 	badge.font = LABEL_FONT
 	badge.text = str(spec.title).split("·")[0] + "\n" + verb_tag
@@ -418,7 +418,7 @@ func _build_cracked_jar(spec: Dictionary) -> void:
 		"position": Vector3(xz.x, ground_y + 0.85, xz.y),
 		"top": top_pos,
 		"node": group,
-		"detonated": false
+		"hits": 0, "detonated": false
 	})
 
 func _spawn_giant_oil_jar(parent: Node3D, xz: Vector2, radius: float, height: float, yaw: float, tilt: Vector3, cracked: bool) -> Vector3:
@@ -748,6 +748,22 @@ func nearest_cracked_jar(world_pos: Vector3, max_dist := 4.4) -> int:
 			best = i
 	return best
 
+func strike_jar(index: int) -> int:
+	var jar := cracked_jars[index]
+	if jar.detonated: return 0
+	jar.hits += 1
+	if jar.hits < 4:
+		var body: Node3D = jar.node.get_child(0)
+		var tween: Tween = jar.get("rock")
+		if tween: tween.kill()
+		tween = body.create_tween()
+		jar.rock = tween
+		var angle := .055 * float(jar.hits)
+		tween.tween_property(body,"rotation:z",.03 + angle,.05)
+		tween.tween_property(body,"rotation:z",.03 - angle*.65,.09)
+		tween.tween_property(body,"rotation:z",.03,.12)
+	return jar.hits
+
 func detonate_jar(index: int, animate := true) -> Dictionary:
 	if index < 0 or index >= cracked_jars.size() or cracked_jars[index].detonated:
 		return {}
@@ -764,6 +780,10 @@ func detonate_jar(index: int, animate := true) -> Dictionary:
 func reset_cracked_jars() -> void:
 	for jar in cracked_jars:
 		jar.detonated = false
+		jar.hits = 0
+		var tween: Tween = jar.get("rock")
+		if tween: tween.kill()
+		(jar.node.get_child(0) as Node3D).rotation.z = .03
 		var node: Node3D = jar.node
 		if is_instance_valid(node):
 			node.show()

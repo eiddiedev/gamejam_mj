@@ -71,8 +71,8 @@ func start_trial() -> void:
 	for kind in Enemy.NAMES.size():
 		book.journal["foe/%d" % kind] = true
 	if scenario == 2:
-		book.levels = {"ring":3, "ring_spin":3, "ring_catch":3, "blade":2}
-		book.learned = 11
+		book.levels = {"ring":2, "blade":2}
+		book.learned = 4
 	book.save()
 	world = Stage.instantiate()
 	world.campaign_script = TrialCampaign

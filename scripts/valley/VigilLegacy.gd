@@ -2,7 +2,9 @@ extends RefCounted
 
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"],"spark":["DUST","MIGHT","MARK","FIGHT"],"step":["FAST","STOP","NEAR","WRAP"]}
+# Godot dictionaries preserve insertion order, which is also the order of the five slots.
 var levels := {}
+var finale_unlocked := false
 var last_family := ""
 var expedition_picks := 0
 var xp := 0
@@ -34,27 +36,41 @@ func setup() -> void:
 		if file:
 			var data = file.get_var(false)
 			file.close()
-			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4]:
-				for key in ["blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4, 5]:
+				for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 					set(key, data.get(key, get(key)))
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
 				if data.version < 3 and (not checkpoint.is_empty() or learned > 0):
 					journal["oath"] = true
 					if learned > 0: journal["upgrade"] = true
+				if data.version < 5:
+					levels = migrate_levels(levels)
+					for snapshot: Dictionary in [checkpoint, manual_save]:
+						var expedition: Dictionary = snapshot.get("expedition", {})
+						if expedition.has("levels"):
+							expedition.levels = migrate_levels(expedition.levels)
 				if data.version == 1:
 					if learned == 0:
 						last_family = ""
 					bank_experience()
-					save()
+				if data.version < 5: save()
 	if seed_value == 0:
 		seed_value = maxi(1,RandomNumberGenerator.new().randi())
+
+static func migrate_levels(old: Dictionary) -> Dictionary:
+	var ranks := {}
+	for id: String in old:
+		var gear := Lessons.family(id)
+		if gear in Lessons.NAMES and old[id] > 0 and not id.ends_with("_temper"):
+			ranks[gear] = mini(Lessons.MAX_RANK, int(ranks.get(gear, 0)) + int(old[id]))
+	return ranks
 
 func save() -> void:
 	if file_path.is_empty():
 		return
-	var data := {"version":4}
-	for key in ["blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+	var data := {"version":5}
+	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -77,6 +93,7 @@ func record_run(entry: Dictionary) -> void:
 	save()
 
 func new_seed() -> void:
+	finale_unlocked = false
 	seed_value = maxi(1,RandomNumberGenerator.new().randi())
 	claims.clear()
 	checkpoint.clear()
@@ -84,7 +101,7 @@ func new_seed() -> void:
 	expedition_picks = 0
 	last_family = ""
 
-const EXPEDITION_KEYS := ["levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
+const EXPEDITION_KEYS := ["finale_unlocked", "levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
 
 func expedition_snapshot() -> Dictionary:
 	var result := {}
@@ -121,6 +138,10 @@ func threshold() -> int:
 	return mini(160, 74 + 8 * selections)
 
 func bank_experience() -> void:
+	if fully_trained():
+		xp = 0
+		pending = 0
+		return
 	while xp >= threshold():
 		xp -= threshold()
 		pending += 1
@@ -136,19 +157,23 @@ func award(identity: String, amount: int, persist := true) -> void:
 func strength(id: String) -> int:
 	return levels.get(id, 0)
 
+func fully_trained() -> bool:
+	if levels.size() < Lessons.SLOT_COUNT: return false
+	for rank: int in levels.values():
+		if rank < Lessons.MAX_RANK: return false
+	return true
+
 func eligible() -> Array[String]:
 	var pool: Array[String] = []
 	for gear: String in Lessons.FORMS:
-		if strength(gear) < 3:
-			pool.append(gear)
-			continue
-		var branches: Array = Lessons.SIDES[gear]
-		for id: String in branches:
-			if strength(id) < 3:
-				pool.append(id)
-		if strength(branches[0]) == 3 and strength(branches[1]) == 3:
-			pool.append(gear + "_temper")
+		var rank := strength(gear)
+		if rank == 0 and levels.size() >= Lessons.SLOT_COUNT: continue
+		if rank >= (Lessons.MAX_RANK if finale_unlocked else Lessons.MAX_RANK - 1): continue
+		pool.append(gear)
 	return pool
+
+func can_train() -> bool:
+	return pending > 0 and not eligible().is_empty()
 
 func lesson_offers() -> Array[String]:
 	var pool := eligible()
@@ -159,25 +184,25 @@ func lesson_offers() -> Array[String]:
 		pool[i] = pool[j]
 		pool[j] = swap
 	var hand: Array[String] = []
-	var sides: Array = Lessons.SIDES.get(last_family, [])
-	if sides.size() == 2 and sides[0] in pool and sides[1] in pool and strength(sides[0]) + strength(sides[1]) == 0:
-		hand.assign(sides)
-	else:
-		var deepening := ""
+	# Reserve the most advanced evolution, then a held upgrade and a free-slot option.
+	for id in pool:
+		if strength(id) == Lessons.MAX_RANK - 1:
+			hand.append(last_family if last_family in pool and strength(last_family) == Lessons.MAX_RANK - 1 else id)
+			break
+	if last_family in pool and strength(last_family) > 0 and last_family not in hand:
+		hand.append(last_family)
+	if hand.is_empty():
 		for id in pool:
-			if Lessons.family(id) == last_family and (deepening.is_empty() or strength(id) > strength(deepening)):
-				deepening = id
-		if not deepening.is_empty():
-			hand.append(deepening)
+			if strength(id) > 0:
+				hand.append(id)
+				break
 	for id in pool:
-		if Lessons.family(id) != last_family:
+		if strength(id) == 0:
 			hand.append(id)
 			break
 	for id in pool:
-		if hand.size() == 3:
-			break
-		if id not in hand:
-			hand.append(id)
+		if hand.size() == 3: break
+		if id not in hand: hand.append(id)
 	return hand
 
 func learn(id: String) -> bool:
@@ -188,6 +213,9 @@ func learn(id: String) -> bool:
 	pending -= 1
 	learned += 1
 	expedition_picks += 1
+	if fully_trained():
+		pending = 0
+		xp = 0
 	journal["upgrade"] = true
 	save()
 	return true

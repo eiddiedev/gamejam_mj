@@ -764,8 +764,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 						(cr.badge as Label3D).hide()
 						var b_gain: int = 8 + int(cr.biome) * 3
 						var e_gain: int = 4 + int(cr.biome) * 2
-						campaign.run.bone += b_gain
-						campaign.run.embers += e_gain
+						campaign.run.gain_materials(e_gain, b_gain)
 						campaign.current.play_cue("fuel")
 						campaign.announce("%s低首卸下旧鹿角相赠 · 骨材 +%d、余烬 +%d（熄灯慢行方得亲近）" % [str(cr.title), b_gain, e_gain])
 						root.hide()
@@ -821,7 +820,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					if is_instance_valid(cr.shrine_badge):
 						(cr.shrine_badge as Label3D).text = "灯龛已亮"
 					var e_gain: int = 10 + int(cr.biome) * 3
-					campaign.run.embers += e_gain
+					campaign.run.gain_materials(e_gain, 0)
 					campaign.current.oil = 100.0
 					campaign.current.play_cue("burn")
 					campaign.announce("灯蛾群涌入暗灯龛点亮路标 · 余烬 +%d，提灯油回满！" % e_gain)
@@ -854,8 +853,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	npc.state = "done"
 	(npc.ring as Node3D).hide()
 	(npc.badge as Label3D).text = "✓ " + str(npc.title)
-	campaign.run.bone += int(npc.bone)
-	campaign.run.embers += int(npc.embers)
+	campaign.run.gain_materials(int(npc.embers), int(npc.bone))
 	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
 	var qkind := str(npc.quest)
 	if qkind == "hearth":
@@ -879,8 +877,7 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 		(act.col as CollisionShape3D).set_deferred("disabled", true)
 	var b_gain: int = 6 + int(act.biome) * 3
 	var e_gain: int = 6 + int(act.biome) * 3
-	campaign.run.bone += b_gain
-	campaign.run.embers += e_gain
+	campaign.run.gain_materials(e_gain, b_gain)
 	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
 	var verb := "登顶开启" if act.kind == "platform" else "敲开"
 	campaign.announce("%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
@@ -967,8 +964,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 					(cr.extra_node as Node3D).hide()
 				var b_gain: int = 7 + int(cr.biome) * 3
 				var e_gain: int = 7 + int(cr.biome) * 3
-				campaign.run.bone += b_gain
-				campaign.run.embers += e_gain
+				campaign.run.gain_materials(e_gain, b_gain)
 				campaign.current.play_cue("fuel")
 				campaign.announce("开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
 				_markers_dirty = true

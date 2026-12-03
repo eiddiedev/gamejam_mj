@@ -24,7 +24,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 	var relics := {}
 	for item in giants.pois:
 		relics[item.id] = [item.collected, item.hits]
-	var jars: Array = giants.cracked_jars.map(func(jar): return jar.detonated)
+	var jars: Array = giants.cracked_jars.map(func(jar): return 4 if jar.detonated else int(jar.hits))
 	return {"pacing_ver":4,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
 		"hard":c.hard_mode,"watch_serial":c.watch_serial,"cleared":c.cleared_sites,"completed":c.completed_watches,"gained_oath":c.gained_oath,
 		"expedition":c.legacy.expedition_snapshot(),"elapsed":c.run_elapsed,"buffs":buffs,"giants":relics,"jars":jars,
@@ -144,7 +144,10 @@ static func restore(c, rebuild := false) -> void:
 		item.hits = data[1]
 		if data[0]: giants.consume_poi(i, false)
 	for i in mini(giants.cracked_jars.size(), s.get("jars", []).size()):
-		if s.jars[i]: giants.detonate_jar(i, false)
+		var value: Variant = s.jars[i]
+		var hits := (4 if value else 0) if typeof(value) == TYPE_BOOL else clampi(int(value),0,4)
+		giants.cracked_jars[i].hits = hits
+		if hits == 4: giants.detonate_jar(i, false)
 	c.world.living_world.restore_snapshot(s.get("living", {}))
 	c.world.minimap.set_giant_pois(giants.poi_markers())
 	c.world.trail_guide.set_giant_pois(giants.poi_markers())
@@ -166,6 +169,7 @@ static func restore(c, rebuild := false) -> void:
 		c.world.walker.place_at_world(s.feet)
 	c.world.focus = c.world.walker.global_position
 	c.world.update_camera(1.)
+	c.legacy.finale_unlocked = c.chapter >= 4
 	c.select_site(active, phase == "march")
 	for i in c.works.size(): c._apply_camp_state(i)
 	match phase:

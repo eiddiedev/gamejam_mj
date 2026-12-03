@@ -39,6 +39,30 @@ var loot_collected := 0
 var loot_total := 0
 var loot_hovered := false
 var moonlit := false
+signal gain_sound_requested
+var gain_label: Label
+var gain_tween: Tween
+var recent_gain := Vector2i.ZERO
+var gain_stamp := -1000
+
+func show_gain(embers: int, bones: int) -> void:
+	var now := Time.get_ticks_msec()
+	if now - gain_stamp > 300:
+		recent_gain = Vector2i.ZERO
+		gain_sound_requested.emit()
+	gain_stamp = now
+	recent_gain += Vector2i(embers,bones)
+	var parts := PackedStringArray()
+	if recent_gain.y > 0: parts.append("骨材 +%d" % recent_gain.y)
+	if recent_gain.x > 0: parts.append("余烬 +%d" % recent_gain.x)
+	gain_label.text = "　".join(parts)
+	if gain_tween: gain_tween.kill()
+	gain_label.position.y = -55.
+	gain_label.modulate.a = 1.
+	gain_tween = create_tween()
+	gain_tween.tween_property(gain_label,"position:y",-72.,.45).set_trans(Tween.TRANS_SINE)
+	gain_tween.tween_interval(.48)
+	gain_tween.tween_property(gain_label,"modulate:a",0.,.32)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -83,6 +107,9 @@ func _ready() -> void:
 	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-54,164,34))
 	inventory = Atlas.label(pack,"",Rect2(10,5,144,24),14,PAPER,true)
+	gain_label = Atlas.label(pack,"",Rect2(2,-55,260,24),16,GOLD,true)
+	outline(gain_label)
+	RunState.materials_gained.connect(show_gain)
 	inventory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inventory.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rank = Atlas.label(self,"",Rect2(),13,PAPER,true)
@@ -104,7 +131,7 @@ func _ready() -> void:
 	guide_label = Atlas.label(guide_plate,"",Rect2(16,4,648,28),14,GOLD,true)
 	guide_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	guide_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-220,138,440,46))
+	boss_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-220,103,440,46))
 	boss_plate.hide()
 	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -120,6 +147,8 @@ func _ready() -> void:
 	add_child(local_callout)
 	local_callout_label = Atlas.label(local_callout, "", Rect2(10, 4, 260, 26), 14, Color("#ffd8c4"), true)
 	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	local_callout_label.language = "zh_CN"
+	local_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	local_callout.hide()
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
@@ -143,6 +172,8 @@ func _ready() -> void:
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
 func set_notice(title: String, body: String) -> void:
+	headline.language = "zh_CN"
+	dispatch.language = "zh_CN"
 	headline.text = title
 	dispatch.text = body
 	dispatch.visible = not body.is_empty()
@@ -299,7 +330,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	oil.get_node("Readout").text = "灯油     %d / 100" % ceili(oil.value)
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
 	var legacy = field.stage.campaign.legacy
-	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night else ""
+	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
@@ -316,13 +347,14 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 				active_boss = foe
 				break
 	if active_boss != null:
-		boss_plate.visible = not bulletin.visible
+		boss_plate.show()
 		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]
 		boss_bar.max_value = active_boss.max_health
 		boss_bar.value = active_boss.health
 		guide_plate.hide()
 	else:
 		boss_plate.hide()
+	bulletin.position.y = boss_plate.offset_bottom + 6. if boss_plate.visible else 103.
 	var camp = field.stage.campaign
 	if camp.finished or camp.failed:
 		var target_mode: String = "victory" if camp.finished else "defeat"
@@ -362,11 +394,13 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 	local_callout_label.text = text
 	var measured := Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	var w := clampf(measured + 36.0, 148.0, 380.0)
-	local_callout.size = Vector2(w, 34.0)
-	local_callout_label.size = Vector2(w - 20.0, 26.0)
+	local_callout_label.size = Vector2(w - 20., 0.)
+	var h := maxf(34., local_callout_label.get_minimum_size().y + 10.)
+	local_callout.size = Vector2(w,h)
+	local_callout_label.size.y = h - 8.
 	var vp := get_viewport_rect().size
 	var clamped := Vector2(
 		clampf(screen_pos.x + 26.0, 14.0, maxf(14.0, vp.x - w - 14.0)),
-		clampf(screen_pos.y - 42.0, 96.0, maxf(96.0, vp.y - 156.0)))
+		clampf(screen_pos.y - h - 8., 96.0, maxf(96.0, vp.y - 156.0)))
 	local_callout.position = clamped
 	local_callout.show()

@@ -21,6 +21,14 @@ const DOUBLE_EDGED_RELICS := ["重铸铁砧", "嗜血断刃", "焦油灯罩", "�
 
 var relic_defs: Dictionary[String, RelicDef] = {}
 var cycle := 1
+signal materials_gained(ember_amount: int, bone_amount: int)
+
+func gain_materials(ember_amount: int, bone_amount: int) -> void:
+	embers += ember_amount
+	bone += bone_amount
+	if ember_amount > 0 or bone_amount > 0:
+		materials_gained.emit(ember_amount, bone_amount)
+
 var embers := 68
 var bone := 38
 var oaths: Array[String] = []

@@ -372,6 +372,10 @@ func update_camera(delta: float) -> void:
 		camera.global_position += (rig.x*across.x + rig.y*across.y) * zoom_size / 800.0
 	occlusion_view.follow(camera,feet,true,delta)
 
+func _play_map_zoom() -> void:
+	if campaign and not campaign.survey:
+		campaign.current.play_cue("map_zoom")
+
 func _unhandled_input(event: InputEvent) -> void:
 	if campaign and not campaign.survey and campaign.handle(event):
 		get_viewport().set_input_as_handled()
@@ -446,6 +450,8 @@ func make_hud(fires: Node3D) -> void:
 		titles = VigilSites.CAMPS.map(func(site): return site.title)
 	trail_guide.setup(guide_camera,starts,font,titles)
 	trail_guide.close_requested.connect(set_atlas_open.bind(false))
+	trail_guide.zoom_changed.connect(_play_map_zoom)
+	minimap.zoom_changed.connect(_play_map_zoom)
 	trail_guide.filters_changed.connect(func():
 		if campaign and not campaign.survey: campaign.current.play_cue("map_filter"))
 	trail_guide.travel_requested.connect(func(index: int, hard: bool):

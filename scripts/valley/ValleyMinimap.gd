@@ -1,5 +1,6 @@
 extends Control
 
+signal zoom_changed
 signal atlas_requested
 
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
@@ -292,7 +293,10 @@ func _gui_input(event: InputEvent) -> void:
 		var wheel_step: float = event.factor if event.factor > 0.0 else 1.0
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			wheel_step = -wheel_step
+		var previous := view_meters
 		view_meters = clampf(view_meters * pow(ZOOM_STEP, wheel_step), NEAREST_METERS, FARTHEST_METERS)
+		if not is_equal_approx(previous, view_meters):
+			zoom_changed.emit()
 		pixels_per_meter = RADIUS*2./view_meters
 		illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
 		queue_redraw()
@@ -498,6 +502,7 @@ func _draw_tracked_materials() -> void:
 	if tracked_materials.is_empty():
 		return
 	var nearest_outside := Vector2.ZERO
+	var outside_glyph := ""
 	var nearest_outside_col := Color("#6ef2d6")
 	var best_sq := INF
 	for item: Dictionary in tracked_materials:
@@ -524,12 +529,17 @@ func _draw_tracked_materials() -> void:
 				best_sq = d_sq
 				nearest_outside = radial.normalized()
 				nearest_outside_col = beacon
+				outside_glyph = short_glyph
 	if best_sq < INF:
 		var rim := MID + nearest_outside * (RADIUS - 6.0)
 		var ang := nearest_outside.angle()
 		var arrow := PackedVector2Array()
 		for p: Vector2 in [Vector2(7.2, 0), Vector2(-4.8, -4.8), Vector2(-2.2, 0), Vector2(-4.8, 4.8)]:
 			arrow.append(rim + p.rotated(ang))
+		if not outside_glyph.is_empty():
+			var glyph_at := rim - nearest_outside * 14.
+			draw_circle(glyph_at,7.,INK)
+			draw_string(font,glyph_at+Vector2(-5.,4.),outside_glyph,HORIZONTAL_ALIGNMENT_LEFT,-1,10,nearest_outside_col)
 		draw_colored_polygon(arrow, nearest_outside_col)
 		arrow.append(arrow[0])
 		draw_polyline(arrow, INK, 1.3, true)

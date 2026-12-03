@@ -39,6 +39,7 @@ var slabs: Array[Control] = []
 var stone_buttons: Array[Button] = []
 var runes: Array[Button] = []
 var ceremony: Control
+var reading_id := ""
 var ceremony_time := 0.0
 var ceremony_id := ""
 var ceremony_tween: Tween
@@ -261,6 +262,15 @@ func reroll_oaths() -> void:
 	show_offers()
 
 func _input(event: InputEvent) -> void:
+	if visible and not reading_id.is_empty():
+		var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
+		var accept: bool = event is InputEventKey and event.pressed and not event.echo and event.physical_keycode in [KEY_ENTER, KEY_SPACE]
+		if click or accept:
+			get_viewport().set_input_as_handled()
+			var id := reading_id
+			reading_id = ""
+			chosen.emit(id)
+		return
 	if visible and not ceremony_id.is_empty() and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ENTER:
 		get_viewport().set_input_as_handled()
 		finish_inscription()
@@ -400,8 +410,7 @@ func begin_inscription(id: String) -> void:
 		reveal.tween_interval(1.8)
 	reveal.tween_method(func(t: float):
 		inscription.modulate.a = 1.0 - t
-		caption.modulate.a = 1.0 - t
-		set_camp_focus(1.0 - t), 0., 1., .36)
+		caption.modulate.a = 1.0 - t, 0., 1., .36)
 	reveal.tween_callback(finish_inscription)
 
 func finish_inscription() -> void:
@@ -412,7 +421,20 @@ func finish_inscription() -> void:
 	if ceremony_tween:
 		ceremony_tween.kill()
 	forge_sound.stop()
-	chosen.emit(id)
+	ceremony.hide()
+	set_camp_focus(1.)
+	reading_id = id
+	for child in frame.get_children(): child.hide()
+	frame.show()
+	var oath := OathDatabase.get_oath(id)
+	put_text(frame, oath.title, Rect2(100,195,1080,72), 42, SUN, true, true)
+	put_text(frame, "%s（%s） → %s（%s）" % [oath.base,OathDatabase.meaning(oath.base),id,OathDatabase.meaning(id)],
+		Rect2(100,270,1080,54), 24, PAPER, true)
+	put_text(frame, OathDatabase.VOWS[id], Rect2(130,335,1020,60), 24, PAPER, true,true)
+	var effect := put_text(frame, oath.effect, Rect2(235,405,810,110), 22, PAPER, true)
+	effect.language = "zh_CN"
+	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	put_text(frame, "本次远征生效　·　点击继续", Rect2(240,610,800,40), 16, SOFT, true)
 
 func cast_sparks(point: Vector2, tint: Color) -> void:
 	var sparks := CPUParticles2D.new()

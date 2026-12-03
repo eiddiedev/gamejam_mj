@@ -146,6 +146,9 @@ func populate(budget: BuildBudget = null) -> void:
 			station.add_child(ghost)
 		var collider := _blocker(station,Vector3(3.65 if is_ring else 3.38,1.32,.44),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
 		if collider:
+			# Fence geometry casts no shadow in the watcher’s lantern beam.
+			station.get_child(0).layers = field.RAIL_RENDER_LAYER
+			equipment.layers = field.RAIL_RENDER_LAYER
 			collider.add_to_group(field.SWORD_THROUGH_RAIL)
 			collider.collision_layer = 0
 		var light := OmniLight3D.new()

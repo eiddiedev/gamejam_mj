@@ -158,7 +158,8 @@ func build(index: int, kind: String) -> bool:
 	slot.install(kind, rank, data.health_at(rank) * hp_scale)
 	refresh_links()
 	battle.play_cue("wall")
-	battle.announce("%s已修复 · Lv.%d" % [battle.support_name[index], rank])
+	var purpose: String = battle.fixture_purpose(index) if battle.has_method("fixture_purpose") else "等级 %d" % rank
+	battle.announce("%s已修复 · %s" % [battle.support_name[index], purpose])
 	combat.add_ring(slot.position, 36.0, FIELD_GOLD, 0.52)
 	return true
 
@@ -382,7 +383,7 @@ func operate_works(slot: Slot, enemies: Array[Enemy]) -> void:
 	match slot.site_trait:
 		"kiln":
 			if slot.lit:
-				battle.run.embers += 2 + slot.level
+				battle.run.gain_materials(2 + slot.level, 0)
 				slot.cooldown = 12.0
 				combat.add_ring(slot.position, 24.0, FIELD_GOLD, 0.4)
 		"alarm":
@@ -575,7 +576,7 @@ func record_attack(slot: Slot, modifiers: Dictionary, critical: bool, is_lit: bo
 	if not is_salvo:
 		slot.cooldown = 1.2 * modifiers.attack_interval / modifiers.attack_speed
 	var effects_rule: Dictionary = oath_book.on_tower_attack(combat.owned_oaths(), is_lit, critical)
-	battle.run.embers += effects_rule.embers
+	battle.run.gain_materials(effects_rule.embers, 0)
 
 
 func salvo(enemies: Array[Enemy]) -> void:

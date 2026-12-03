@@ -73,11 +73,11 @@ func run() -> void:
 	check(fight.hurt_player(9.0, foe.position), "Starting a sprint grants no damage immunity")
 	actor.dash_travel = 0.0
 	fight.clear_enemies()
-	c.legacy.levels = {"ring":3,"ring_catch":1}
+	c.legacy.levels = {"ring":2}
 	c.skill_debuts["ring"] = "ring"
 	var tip: Vector2 = f.ring_tip(0,f.night_age)
 	var opposite: Vector2 = f.ring_tip(1,f.night_age)
-	check(tip.distance_to(f.player)>114.9 and ((tip+opposite)*.5).distance_to(f.player)<.001,"Twin bands orbit opposite sides at the expanded reach")
+	check(tip.distance_to(f.player)>79.9 and ((tip+opposite)*.5).distance_to(f.player)<.001,"Twin bands orbit opposite sides at the inner reach")
 	foe = fight.spawn(fight.Enemy.CRAWLER,0)
 	foe.max_health = 900.0
 	foe.health = 900.0
@@ -87,7 +87,21 @@ func run() -> void:
 	f._advance_skills(.016)
 	f._advance_skills(.016)
 	c.lighting.step(.016)
-	check(contacts==1 and foe.chill_left>0.0, "Band emits one contact per cooldown and snares the touched foe")
+	check(contacts==1 and foe.health<900., "Band emits one contact per cooldown and damages the touched foe")
+	var orbit = c.lighting.orbit
+	check(orbit.ink.visible_instance_count == 1 and orbit.imprints[0].at.distance_to(tip) < 4.0, "One purple rune opens at the physical ring contact")
+	f.night_age += f.RING_LAP
+	orbit.draw_imprints()
+	foe.position = f.ring_tip(0,f.night_age)
+	foe.ring_ready[0] = 0.
+	foe.health = 1.
+	f._advance_skills(.016)
+	orbit.draw_imprints()
+	check(foe.removed and orbit.ink.visible_instance_count == 1, "A lethal ring cut leaves its rune after the foe is removed")
+	for i in 40: orbit.contact(foe.position,Vector2.RIGHT,foe.position,false)
+	check(orbit.imprints.size() == 1,"Nearby simultaneous cuts share the existing rune")
+	for i in 40: orbit.contact(tip + Vector2.RIGHT*40.*i,Vector2.RIGHT,tip,false)
+	check(orbit.imprints.size() <= orbit.MAX_IMPRINTS,"Six rings cannot overflow the shared decal batch")
 	check(c.lighting.orbit.rings[1].visible and c.lighting.orbit.debut_imprint.visible,"Earned double band appears with a first-use accent")
 	var rendered_tip: Vector3 = c.lighting.orbit.rings[0].position
 	check(rendered_tip.distance_to(f.floor_at(tip,.68))<.001,"Brass mesh is on the combat sample")
@@ -96,7 +110,7 @@ func run() -> void:
 	await check_wall_landing(world,f,direction)
 	f.finish_guard(true)
 	c.lighting.step(.016)
-	check(not c.lighting.orbit.rings[0].visible and c.lighting.orbit.loose_strokes.is_empty(), "Daybreak clears orbit geometry and trails")
+	check(not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and orbit.ink.visible_instance_count == 0, "Daybreak clears orbit geometry, runes and trails")
 	world.free()
 	DirAccess.remove_absolute(profile)
 	print("Sprint and bronze orbit checks finished with %d errors" % failures)

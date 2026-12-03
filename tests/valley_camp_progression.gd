@@ -20,6 +20,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	c = world.campaign
 	await physics_frame
+	verify_starter_stores()
 	var spawn: Vector3 = world.walker.position
 	c.step(3600.)
 	check(not c.current.night and world.walker.position.is_equal_approx(spawn), "Daylight has no time limit or recall")
@@ -42,6 +43,7 @@ func run() -> void:
 	c.current.combat.towers[1].install("ballista",1,140.)
 	for index in c.Sites.MAIN_COUNT:
 		check(c.travel_to_site(index), "Main camp %d is accessible" % index)
+		check(c.legacy.finale_unlocked == (index >= 4), "Terminal ranks open on reaching the fifth main camp")
 		if index == 1:
 			c.run.bone = 37
 			c.legacy.xp = 11
@@ -81,8 +83,6 @@ func run() -> void:
 		var receipt: Dictionary = c.rewarded[key]
 		check("守成火势 %d" % surviving_fire in receipt.summary and "余烬 +%d" % supplies.x in receipt.summary and "骨材 +%d" % supplies.y in receipt.summary, "The record names the unreplenished fire and actual material grants")
 		check(receipt.oath == c.Sites.oath_for(index), "The current watch records its newly forged inscription")
-		if index == 0:
-			check("碑文仍可在手记中重读" in notice_text("oath_settlement"), "The first oath distinguishes lasting archives from expedition effects")
 		if index + 1 < c.Sites.MAIN_COUNT:
 			verify_repair_budget(index + 1, Vector2i(c.run.embers,c.run.bone) - before)
 			check(c.next_camp and c.active == index+1 and origin.distance_to(world.walker.position)<.02 and not c.works[index+1].opened, "First clear starts a walk at the player's feet while the next fire is dark")
@@ -147,6 +147,19 @@ func run() -> void:
 	await process_frame
 	quit(1 if errors else 0)
 
+func verify_starter_stores() -> void:
+	for i in 2:
+		var field = c.encounters[i]
+		var stock := Vector2i(c.run.embers,c.run.bone) if i == 0 else Vector2i.ZERO
+		for row: Array in field.manifest.cache + c.Sites.STARTER_STORES[field.manifest.id]:
+			stock += Vector2i(row[3],row[2])
+		var price := Vector2i.ZERO
+		for slot in field.slot_points.size():
+			var max_level := 1 if slot in field.ring_slot_indices else 3
+			for level in range(1,max_level+1):
+				price += field.combat.tower_sys.cost(field.support_kind[slot],level,slot)
+		check(stock.x >= price.x and stock.y >= price.y, "Fixed supplies fund every core upgrade and the complete first-tier camp perimeter at %s: stock=%s needed=%s" % [field.manifest.title,stock,price])
+
 func verify_repair_budget(index: int, sunrise: Vector2i) -> void:
 	var field = c.encounters[index]
 	var core_fixtures := [[],[0,1],[0,1],[0,1,2],[0,1],[0,4,6],[0,1,2],[0,2,3]]
@@ -162,18 +175,18 @@ func verify_repair_budget(index: int, sunrise: Vector2i) -> void:
 		check(row[6] == "" or row[6] in local_parts, "Core fixture part is present at %s" % field.manifest.title)
 	check(supply.x >= required.x and supply.y >= required.y, "The previous normal victory and local caches fund the next core works at %s" % field.manifest.title)
 
-func notice_text(category: String) -> String:
-	if c.notice_key == category: return c.chronicle.dispatch.text
-	for item: Dictionary in c.notice_queue:
-		if item.key == category: return item.body
-	return ""
-
 func clear_watch() -> bool:
 	c.current.finish_guard(true)
 	if c.retreat_left <= 0.: return false
 	c.step(c.RETREAT_SECONDS)
 	if is_instance_valid(c.forge):
-		c.forge.chosen.emit(c.forced_oath())
+		var page = c.forge
+		page.finish_inscription()
+		check(page.reading_id == c.forced_oath() and c.dawn_left <= 0., "Read this camp’s oath before dawn")
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		page._input(click)
 	if c.dawn_left <= 0.: return false
 	c.step(c.DAWN_SECONDS)
 	await process_frame

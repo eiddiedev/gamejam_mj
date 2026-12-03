@@ -94,7 +94,21 @@ func test_blade(start: Vector2) -> void:
 	var pause_end: float = fight.strike_clock
 	step(0.023)
 	expect(fight.strike_clock == pause_end and touches == 1, "hitstop freezes the sword without double-hitting")
-	expect(level.scenery.impact.camera_offset().length() > 0.1, "confirmed contact drives the presentation impulse")
+	expect(level.scenery.impact.camera_offset().is_zero_approx(), "an ordinary single-target light hit keeps the camera steady")
+	for _i in range(42):
+		step(STEP)
+	level.player = start
+	level.aim = Vector2.RIGHT
+	enemy.position = start + Vector2(67, 0)
+	enemy.knock = Vector2.ZERO
+	var before_heavy := enemy.health
+	expect(fight.slash(true), "a heavy swing starts after light recovery")
+	step(fight.strike_contact_time() - .005)
+	expect(enemy.health == before_heavy and level.scenery.impact.camera_offset().is_zero_approx(),
+		"heavy windup leaves the camera steady until contact")
+	step(.010)
+	expect(enemy.health < before_heavy and touches == 2 and level.scenery.impact.camera_offset().length() > .1,
+		"a confirmed heavy impact shakes the camera once the blade connects")
 	enemy.removed = true
 	for _i in range(35):
 		step(STEP)
@@ -103,6 +117,7 @@ func test_windup(start: Vector2) -> void:
 	level.player = start
 	var enemy: ENEMY = fight.spawn(ENEMY.CRAWLER, 0)
 	enemy.position = start + Vector2(37, 0)
+	fight.damage_enemy(enemy, 1.0, false, false, true)
 	enemy.cooldown = 0.0
 	enemy.speed = 0.0
 	var health: float = fight.player_hp

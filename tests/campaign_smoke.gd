@@ -194,7 +194,11 @@ func test_campaign() -> void:
 	await capture("04-sword-oath")
 	await wait_for_ceremony(func(): return caption.text == "我以此剑，守住下一盏火。")
 	expect(caption.text == "我以此剑，守住下一盏火。", "The first vow remains visible after the final rune")
-	await wait_for_ceremony(func(): return state.oaths.has("SWORE"))
+	await wait_for_ceremony(func(): return forge.reading_id == "SWORE")
+	var read := InputEventMouseButton.new()
+	read.button_index = MOUSE_BUTTON_LEFT
+	read.pressed = true
+	forge._input(read)
 	if not expect(state.oaths.count("SWORE") == 1, "SWORE is granted once without input"):
 		return
 	await process_frame

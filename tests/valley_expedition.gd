@@ -47,7 +47,7 @@ func run() -> void:
 	stand(c.current.manifest.fire)
 	c.run.bone = 80
 	c.run.embers = 70
-	c.legacy.xp = c.legacy.threshold()-2
+	c.legacy.xp = c.legacy.threshold()-1
 	c.pending_cauldron_regen = true
 	c.world.giant_relics.consume_poi(0,false)
 	c.world.living_world.actions[0].done = true
@@ -101,7 +101,9 @@ func run() -> void:
 	skip.physical_keycode = KEY_ENTER
 	skip.pressed = true
 	root.push_input(skip, true)
-	check(c.forge == null and c.dawn_left > 0., "Enter skips the restored automatic ceremony into sunrise")
+	check(is_instance_valid(c.forge) and c.forge.reading_id == "SWORE", "Skipping the ceremony still shows its explanation")
+	read_inscription(c.forge)
+	check(c.forge == null and c.dawn_left > 0., "Clicking the explanation starts sunrise")
 	await reload_world()
 	check(c.dawn_left > 0. and c.run.embers == supplies and c.run.oaths.count("SWORE") == 1, "An earned oath resumes at dawn before supplies")
 	c.step(c.DAWN_SECONDS)
@@ -135,7 +137,9 @@ func run() -> void:
 	c.current.finish_guard(true)
 	c.step(c.RETREAT_SECONDS)
 	await create_timer(12.).timeout
-	check(c.forge == null and c.dawn_left > 0. and "POWER" in c.run.oaths, "An uninterrupted side inscription pays automatically")
+	check(is_instance_valid(c.forge) and c.forge.reading_id == "POWER", "The branch explanation waits until read")
+	read_inscription(c.forge)
+	check(c.forge == null and c.dawn_left > 0. and "POWER" in c.run.oaths, "Acknowledging the side inscription starts sunrise")
 	c.step(c.DAWN_SECONDS)
 	await reload_world()
 	check(c.active == 8 and c.run.blueprints.get("barricade",1)==2 and c.current.skill("blade")==2, "Branch settlement and expedition choices survive reload")
@@ -225,7 +229,7 @@ func verify_exploration_slots() -> void:
 		check(c.begin_night(), "Play the branch from the manual slot")
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
-		if c.forge: c.forge.finish_inscription()
+		if c.forge: read_inscription(c.forge)
 		c.step(c.DAWN_SECONDS)
 		var earned: int = c.run.embers - start_embers
 		check(earned > 0 and c.run.blueprints.barricade == 2, "Wreck settlement grants its materials and exactly the second blueprint tier")
@@ -250,7 +254,7 @@ func verify_exploration_slots() -> void:
 		check(c.current.oil == 45., "The grave charges exactly 40 lamp oil")
 		await reload_world()
 		check(c.current.oil == 45. and is_instance_valid(c.discoveries.overlay) and c.discoveries.overlay.forced == "STOP", "The restored discovery resumes its paid engraving")
-		c.discoveries.overlay.finish_inscription()
+		read_inscription(c.discoveries.overlay)
 		await reload_world()
 		check(c.run.oaths.count("STOP") == 1 and c.discoveries.spent.has(6) and c.current.oil == 45. and c.run.embers == initial_embers, "The settled discovery retains exactly one oath without a second oil charge")
 		if replay == 0:
@@ -273,7 +277,7 @@ func verify_exploration_slots() -> void:
 		check(c.begin_night(), "Start the stored challenge")
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
-		if c.forge: c.forge.finish_inscription()
+		if c.forge: read_inscription(c.forge)
 		c.step(c.DAWN_SECONDS)
 		check(c.legacy.challenges.sandstone.clears == hard_clears + 1, "Rewinding one high watch does not increment the historical count twice")
 		if replay == 0:
@@ -305,13 +309,13 @@ func verify_builds() -> void:
 		var after: float=foe.health
 		f._advance_skills(.016)
 		check(foe.health==after,"Ring contact is debounced per enemy and ring")
-	c.legacy.levels.lamp=3
-	c.legacy.levels.lamp_brand=3
+	c.legacy.levels.lamp=5
 	f.four_way=true
 	f.aim=Vector2.RIGHT
 	f.refresh_lights()
 	for angle: float in f.lamp_fans():
 		check(f.light_manager.is_position_lit(origin+Vector2.RIGHT.rotated(angle)*100.,true),"Four-way lamp illuminates each arm")
+	foe=f.combat.spawn(3,0)
 	foe.position=origin+Vector2.LEFT*100.
 	hp=foe.health
 	f._advance_skills(.5)
@@ -372,9 +376,7 @@ func verify_north_wall_builds() -> void:
 	c.begin_night()
 	var f=c.current
 	for build in ["blade","ring","lamp"]:
-		c.legacy.levels = {build:3}
-		if build=="blade": c.legacy.levels.blade_heavy=3
-		if build=="lamp": c.legacy.levels.lamp_brand=3
+		c.legacy.levels = {build:6}
 		c.run.oaths.assign(["DUST"] if build=="blade" else ["MARK"] if build=="ring" else ["MIGHT","MARK"])
 		f.combat.clear_enemies()
 		stand(f.manifest.fire)
@@ -390,7 +392,9 @@ func verify_north_wall_builds() -> void:
 			squad.append(foe)
 		if build=="blade":
 			f.combat.slash(true)
-			for frame in 36: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
+			for frame in 60:
+				f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
+				f.primary.step_waves(1./60.)
 		else:
 			for frame in 300:
 				f.night_age=(frame+1)/60.
@@ -425,20 +429,22 @@ func verify_bell() -> void:
 func verify_mastery() -> void:
 	var book=c.legacy
 	book.levels.clear()
-	for gear: String in book.Lessons.FORMS:
-		book.levels[gear]=3
-		for technique: String in book.Lessons.SIDES[gear]:
-			book.levels[technique]=3
-	book.learned=45
+	for gear: String in ["blade","ring","lamp","step","bolt"]:
+		book.levels[gear]=6
 	book.pending=0
 	book.xp=book.threshold()-1
 	book.award("test/full",1)
-	var hand_after: Array = book.lesson_offers()
-	check(book.pending==1 and hand_after.size()==3 and hand_after[0].ends_with("_temper"),"Full mastery still offers combat upgrades")
-	check(book.learn(hand_after[0]),"A veteran can take an expedition refinement")
+	check(book.pending==0 and book.lesson_offers().is_empty(),"Fully trained loadout stops offering upgrades")
 	book.last_family="blade"
 	var owned: Array=book.AFFINITY.blade.duplicate()
 	owned.erase("DUST")
 	var hand: Array=book.offers(owned,"","mastery")
 	var reroll: Array=book.offers(owned,"","mastery",hand)
 	check("DUST" in hand and "DUST" in reroll,"Even the last unowned affinity can reappear on reroll")
+
+func read_inscription(page) -> void:
+	page.finish_inscription()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	page._input(click)

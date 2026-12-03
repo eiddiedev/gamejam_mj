@@ -71,7 +71,7 @@ func strength_at(point: Vector2, ignore_occlusion := false) -> float:
 			var facing: Vector2 = source["aim"]
 			if facing.dot(origin.direction_to(point)) < 0.72:
 				continue
-		if not ignore_occlusion and not source.get("ignore_occlusion", false) and is_blocked(origin, point, source.get("height", 0.93)):
+		if not ignore_occlusion and not source.get("ignore_occlusion", false) and light_blocked(origin, point, source.get("height", 0.93)):
 			continue
 		strongest = maxf(strongest, 1.0 - 0.75 * sqrt(distance_sq) / radius)
 	for chain in links:
@@ -79,6 +79,9 @@ func strength_at(point: Vector2, ignore_occlusion := false) -> float:
 		if point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point, chain["from"], chain["to"])) <= width * width:
 			strongest = maxf(strongest, 0.65)
 	return strongest
+
+func light_blocked(a: Vector2, b: Vector2, height := .93) -> bool:
+	return is_blocked(a,b,height)
 
 func is_blocked(a: Vector2, b: Vector2, height := 0.93) -> bool:
 	if a.distance_squared_to(b) < 9.0:

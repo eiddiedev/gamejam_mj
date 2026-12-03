@@ -1,5 +1,6 @@
 extends Control
 
+signal zoom_changed
 signal close_requested
 signal filters_changed
 signal travel_requested(index: int, hard: bool)
@@ -338,8 +339,11 @@ func _update_access_mask() -> void:
 	if access_mask == null: access_mask = ImageTexture.create_from_image(image)
 	else: access_mask.update(image)
 
+func region_at(at: Vector2) -> int:
+	return _owner_at_pixel(Layout.world_to_pixels(at))
+
 func point_unlocked(at: Vector2) -> bool:
-	return not campaign_map or _owner_at_pixel(Layout.world_to_pixels(at)) in unlocked
+	return not campaign_map or region_at(at) in unlocked
 
 func update_camp_preview(i: int) -> void:
 	if not campaign_map or i < 0 or i >= camp_pixels.size(): return
@@ -422,7 +426,10 @@ func zoom_at(at: Vector2, factor: float) -> void:
 	var frame := atlas_rect()
 	var offset := (at-frame.get_center()) / frame.size
 	var fixed_uv := atlas_center + offset / atlas_zoom
+	var previous := atlas_zoom
 	atlas_zoom = clampf(atlas_zoom*factor,1.,8.)
+	if not is_equal_approx(previous, atlas_zoom):
+		zoom_changed.emit()
 	atlas_center = fixed_uv - offset / atlas_zoom
 	_update_atlas_window()
 

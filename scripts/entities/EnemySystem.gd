@@ -8,6 +8,7 @@ const EnemyDef = preload("res://scripts/data/EnemyData.gd")
 const ENEMY_SCENE = preload("res://scenes/entities/EnemyBase.tscn")
 const HERALD_INTERVAL := 10.0
 const HERALD_WARNING := 0.68
+const OSSUARY_SLAM_REACH := 86.
 
 var combat: Node2D
 var battle: Node2D
@@ -312,7 +313,8 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 	if foe.aggro_player <= 0.0 and battle.has_local_watcher() and not (foe.kind == Enemy.SHADE and not foe.lit):
 		var to_player: Vector2 = battle.player - foe.position
 		var p_dist_sq := to_player.length_squared()
-		if p_dist_sq <= 44.0 ** 2 and (p_dist_sq <= 22.0 ** 2 or direction.dot(to_player.normalized()) > 0.25):
+		var intercept_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 44.0
+		if p_dist_sq <= intercept_range ** 2 and (p_dist_sq <= 22.0 ** 2 or direction.dot(to_player.normalized()) > 0.25):
 			var across: Vector2 = combat.move_in_world(foe.position, to_player, 1.5)
 			if across.distance_squared_to(battle.player) <= 10.0 ** 2:
 				if foe.cooldown <= 0.0:
@@ -377,7 +379,8 @@ func steer_at_watcher(foe: Enemy, speed: float, delta: float) -> bool:
 	if foe.kind == Enemy.SHADE and not foe.lit:
 		return false
 	var distance := foe.position.distance_squared_to(origin)
-	if foe.cooldown <= 0.0 and distance <= 43.0 ** 2:
+	var strike_range := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 43.
+	if foe.cooldown <= 0.0 and distance <= strike_range ** 2:
 		var across: Vector2 = combat.move_in_world(foe.position, origin - foe.position, 1.5)
 		if across.distance_squared_to(origin) <= 10.0 ** 2:
 			prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, origin)
@@ -404,12 +407,17 @@ func prepare_enemy_attack(foe: Enemy, target: int, focus: Vector2, slot := -1) -
 	if not direct.is_zero_approx():
 		foe.facing = direct
 	foe.tell_span = 0.50 if heavy else 0.295 if foe.kind == Enemy.SHADE else 0.35
-	foe.tell = foe.tell_span
 	foe.attack_recovery = 0.41 if heavy else 0.27
+	var warning_radius := 37.0 if heavy else 28.0
+	if foe.is_ossuary_champion():
+		foe.tell_span = .76
+		foe.attack_recovery = .72
+		warning_radius = OSSUARY_SLAM_REACH
+	foe.tell = foe.tell_span
 	foe.attack_target = target
 	foe.attack_slot = slot
 	if target == Enemy.TARGET_PLAYER:
-		combat.add_ring(foe.position, 37.0 if heavy else 28.0, Color("#ce705c"), foe.tell)
+		combat.add_ring(foe.position, warning_radius, Color("#ce705c"), foe.tell)
 
 
 func update_enemy_attack(foe: Enemy, delta: float) -> bool:
@@ -435,6 +443,8 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		Enemy.TARGET_PLAYER:
 			var origin: Vector2 = battle.player
 			var reach := 61.0 if heavy else 44.0
+			if foe.is_ossuary_champion():
+				reach = OSSUARY_SLAM_REACH
 			if attack_reaches(foe, origin, reach):
 				var damage := 11.0 if foe.kind <= Enemy.SHADE else 19.0
 				if combat.hurt_player(damage * (1.0 + 0.08 * float(battle.run.cycle - 1)), foe.position):
@@ -634,11 +644,11 @@ func enemy_defeated(foe: Enemy) -> void:
 	combat.enemy_slain.emit(foe.kind, reward_xp, foe.position)
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
 		battle.night_fraction(), battle.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
-	battle.run.embers += foe.reward.x * rule.loot_scale
+	battle.run.gain_materials(foe.reward.x * rule.loot_scale, 0)
 	if battle.has_method("drop_bones"):
 		battle.drop_bones(foe.position, foe.reward.y * rule.loot_scale)
 	else:
-		battle.run.bone += foe.reward.y * rule.loot_scale
+		battle.run.gain_materials(0, foe.reward.y * rule.loot_scale)
 	if rule.fire_heal > 0.0:
 		battle.heal_fire(rule.fire_heal)
 	if battle.run.relics.has("嗜血断刃"):

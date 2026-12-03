@@ -24,10 +24,13 @@ func verify_opening(campaign) -> void:
 	var row := []
 	for foe in combat.enemies:
 		row.append(foe.position)
-		check(foe.kind == combat.Enemy.CRAWLER and foe.position.distance_to(field.player) <= 102.,
-			"The vanguard is within reach of an unupgraded light swing")
+		check(foe.kind == combat.Enemy.CRAWLER and foe.position.distance_to(Vector2.ZERO) > 220.,
+			"The first patrol has to walk in from outside the camp")
 	if row.size() == 3:
 		check(row[0].distance_to(row[2]) > 42., "The opening row must fill the road side by side: %s" % [row])
+		var left: PackedVector2Array = combat.enemies[0].path
+		var right: PackedVector2Array = combat.enemies[2].path
+		check(left[5].distance_to(right[5]) > 42., "The front rank stays abreast down the approach")
 	combat.clear_enemies()
 	for spaced in [false, true]:
 		var foe = combat.spawn(combat.Enemy.CRAWLER,0)
@@ -45,22 +48,146 @@ func verify_opening(campaign) -> void:
 		combat.clear_enemies()
 	field.night = false
 
+func verify_blade_contacts(campaign) -> void:
+	var field = campaign.current
+	var actor = field.combat.player_sys
+	var original: Dictionary = campaign.legacy.levels.duplicate()
+	for spec: Array in [[0,1,false,1],[0,3,false,2],[0,1,true,3],[1,1,false,1],
+			[2,1,false,3],[3,1,false,4],[4,1,true,6]]:
+		var rank: int = spec[0]
+		campaign.legacy.levels = {"blade":rank} if rank > 0 else {}
+		field.combat.clear_enemies()
+		for i in 7:
+			# Spawn the farthest candidate first to expose any reliance on spawn order.
+			var foe = field.combat.spawn(field.CampWaves.C,0)
+			foe.position = field.player + Vector2.LEFT*(71.-5.*i)
+			foe.health = 500.
+		field.aim = Vector2.LEFT
+		actor.combo = spec[1]-1
+		actor.combo_left = 1.
+		check(actor.slash(spec[2]),"The staged sword strike can begin")
+		for tick in 78: actor.tick(1./60.,field.combat.enemies)
+		var touched: int = field.combat.enemies.filter(func(foe): return foe.health < 500.).size()
+		check(touched == spec[3] and field.combat.enemies.back().health < 500.,
+			"Sword rank %d reaches the nearest foe and %d total targets, got %d" % [rank,spec[3],touched])
+	# Another weapon can defeat the nearest foe during the wind-up. The light cut
+	# still connects with the living enemy behind it when the blade arrives.
+	campaign.legacy.levels = {}
+	field.combat.clear_enemies()
+	var first = field.combat.spawn(field.CampWaves.C,0)
+	var next = field.combat.spawn(field.CampWaves.C,0)
+	first.position = field.player+Vector2.LEFT*38.
+	next.position = field.player+Vector2.LEFT*51.
+	var hp: float = next.health
+	check(actor.slash(),"Start a light finisher alongside an automatic weapon")
+	field.combat.damage_enemy(first,500.,true,true)
+	for tick in 78: actor.tick(1./60.,field.combat.enemies)
+	check(next.health < hp,"A passive kill during the wind-up never consumes the next light cut")
+	field.combat.clear_enemies()
+	var row := []
+	for i in 3:
+		var foe = field.combat.spawn(field.CampWaves.C,0)
+		foe.position = field.player+Vector2.LEFT*(40.+i*12.)
+		foe.health = 500.
+		foe.tell = .3
+		foe.attack_target = foe.TARGET_PLAYER
+		row.append(foe)
+	check(actor.slash(true),"Start a heavy cut into a braced row")
+	for tick in 18:
+		actor.tick(1./60.,field.combat.enemies)
+		if actor.hit_pause > 0.: break
+	check(row[0].tell == 0. and row[1].tell > 0. and row[2].tell > 0.,
+		"An untrained heavy interrupts the foremost swing while the rear attackers finish")
+	var primary_loss: float = 500.-row[0].health
+	check(is_equal_approx(500.-row[1].health,primary_loss*.72) and is_equal_approx(500.-row[2].health,primary_loss*.42),
+		"A basic heavy loses force across the row")
+	actor.start_charge()
+	while actor.slash_left > .28: actor.tick(1./60.,field.combat.enemies)
+	check(actor.charge_started and actor.charge_seconds < .03,"A buffered heavy waits for the previous blade to recover")
+	actor.cancel_charge()
+	field.combat.clear_enemies()
+	campaign.legacy.levels = original
+
+func verify_early_packs(field, challenge: bool) -> void:
+	var opening: bool = field.manifest.id == "fallen_king"
+	var arrivals: Array = field.spawner.schedule
+	var budget := Vector2i.ZERO
+	var previous := 0.
+	var longest_gap := 0.
+	var lanes := {}
+	for event: Array in arrivals:
+		var at: float = event[0]
+		longest_gap = maxf(longest_gap,at-previous)
+		previous = at
+		lanes[event[2]] = true
+		if event[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M]:
+			check(event.size() == 6, "Ordinary early pack members have an assigned salvage share")
+			if event.size() == 6: budget += event[5]
+	var expected := Vector2i(34,45) if challenge else Vector2i(24,31)
+	if not opening: expected = Vector2i(21,28) if challenge else Vector2i(16,21)
+	check(budget == expected, "Early pack salvage budget stays fixed for this difficulty")
+	check(lanes.size() == 3 and longest_gap < 17., "Early packs rotate through all approaches without a long pause")
+	if not challenge:
+		check(arrivals.size() >= (140 if opening else 180) and arrivals.size() <= (170 if opening else 220),
+			"The first two watches have their intended troop density")
+	var flank := false
+	for road: PackedVector2Array in field.omni_paths:
+		check(road[0].length() > 220., "Enemies enter along the road outside the camp")
+		for other: PackedVector2Array in field.omni_paths:
+			if road[0].normalized().dot(other[0].normalized()) < -.48: flank = true
+	check(flank, "The camp has approaches from opposing sides of the hearth")
+
+const LATE_PATROL_BUDGET := {
+	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
+	"watermill":[Vector2i(20,29),Vector2i(26,34)], "root_keep":[Vector2i(20,28),Vector2i(26,31)],
+	"high_bridge":[Vector2i(21,31),Vector2i(26,36)], "obsidian_wall":[Vector2i(22,29),Vector2i(25,34)]
+}
+
+func verify_late_packs(field, challenge: bool) -> void:
+	var schedule: Array = field.spawner.schedule
+	var per_minute: float = schedule.size()*60./field.watch_length
+	check(per_minute >= 40., "Later main watches sustain the density of the ossuary")
+	var budget := Vector2i.ZERO
+	var wings := 0
+	for row: Array in schedule:
+		if row[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M] and not row[3]:
+			check(row.size() == 6, "Each later ordinary troop carries its assigned salvage share")
+			if row.size() == 6: budget += row[5]
+		if field.manifest.id == "watermill" and row[0] >= field.watch_length*.435 and row[0] < field.watch_length*.62:
+			wings += 1
+	check(budget == LATE_PATROL_BUDGET[field.manifest.id][int(challenge)],field.manifest.id+" retains its ordinary watch salvage")
+	if field.manifest.id == "watermill":
+		check(wings >= 35, "Several flocks cross the waterwheel through the warned moth wave")
+
 func run() -> void:
+	var profile := OS.get_cache_dir().path_join("watch-skills-%d.save"%OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE",profile)
 	var world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
+	var background: Callable = world.set_foreground.bind(false)
+	if root.focus_exited.is_connected(background): root.focus_exited.disconnect(background)
+	world.set_foreground(true)
 	world.set_process(false)
 	world.set_physics_process(false)
 	world.walker.set_physics_process(false)
 	await physics_frame
 	var campaign = world.campaign
+	campaign.guide.close_story()
+	campaign.guide.enabled = false
+	await physics_frame
 	campaign.legacy.seed_value = 31847
 	verify_opening(campaign)
+	verify_blade_contacts(campaign)
 	for field in campaign.encounters:
 		for challenge in [false,true]:
 			campaign.hard_mode = challenge
 			field.begin_guard(1)
 			var name_id: String = field.manifest.id
 			check(field.spawner.schedule.size() > 38, name_id+" has real groups")
+			if name_id in ["fallen_king","ossuary_hunt"]:
+				verify_early_packs(field,challenge)
+			if name_id in LATE_PATROL_BUDGET:
+				verify_late_packs(field,challenge)
 			var last := -1.
 			var bosses := 0
 			var pure := 0
@@ -114,18 +241,19 @@ func run() -> void:
 	world.walker.place_at(f.manifest.fire)
 	f.player = f.field_point(world.walker.global_position)
 	f.aim = Vector2.RIGHT
-	campaign.legacy.levels = {"ring":3,"ring_spin":3}
+	campaign.legacy.levels = {"ring":4}
 	f.ring_contact.connect(func(_a,_b,_c,_d): contacts += 1)
 	var foe = f.combat.spawn(0,0)
-	foe.position = f.player + Vector2.RIGHT*32.
+	foe.position = f.player + Vector2.RIGHT*21.
 	foe.health = 1000.
 	var departed := false
 	for i in 66:
 		f.night_age += 1./60.
 		f._advance_skills(1./60.)
 		departed = departed or f.chase_phase == 1
-		check(absf(f.ring_tip(1,f.night_age).distance_to(f.player)-115.) < .1,"Second ring stays on guard")
+		check(absf(f.ring_tip(1,f.night_age).distance_to(f.player)-113.) < .1,"Second ring stays on guard")
 	check(departed and contacts == 1 and f.chase_phase == 0,"Late ring strikes once and returns")
+	check(campaign.lighting.orbit.imprints.any(func(mark): return mark.style == .5),"The inward chase strikes its own rune on contact")
 	foe.kind = 1
 	foe.lit = false
 	for i in 120:
@@ -160,7 +288,7 @@ func run() -> void:
 		f.night_age += 1./60.
 		f._advance_skills(1./60.)
 	check(f.chase_phase == 0,"Killing a pursued foe cannot strand the ring")
-	campaign.legacy.levels = {"lamp":3,"lamp_frost":3,"lamp_brand":1}
+	campaign.legacy.levels = {"lamp":6}
 	f.lantern_on = true
 	f.oil = 100.
 	foe = f.combat.spawn(0,0)
@@ -178,7 +306,7 @@ func run() -> void:
 	for i in 78:
 		f.night_age += 1./60.
 		f._advance_skills(1./60.)
-	check(foe.frozen_left >= 1.5,"Sustained rank-three frost freezes a normal enemy")
+	check(foe.frozen_left >= 1.5,"Sustained terminal frost freezes a normal enemy")
 	campaign.lighting.step(.016)
 	check(campaign.lighting.effects.get_surface_count() > 0,"Live burn and frost produce combat geometry")
 	f.lantern_on = false
@@ -203,12 +331,13 @@ func run() -> void:
 	f.spark_wait = 0.
 	f.advance_spark(.01)
 	campaign.lighting.step(.016)
-	check(f.spark_charge > 0. and campaign.lighting.marks.emitter.visible,"Visible shoulder flint charges against its target")
+	check(not f.primary.charges.is_empty() and campaign.lighting.marks.emitter.visible,"Visible shoulder flint charges against its target")
 	f.advance_spark(.23)
-	check(f.spark_flying and f.spark_position.distance_to(f.spark_muzzle()) < .1 and f.spark_position != f.player,"First projectile leaves the nozzle")
+	check(f.primary.bolts.size()==1 and f.primary.bolts[0].at.distance_to(f.primary.mount(0)) <= 10.1 and f.primary.bolts[0].at != f.player,"First projectile leaves the nozzle")
 	campaign.lighting.step(.016)
 	for i in 22: f.advance_spark(1./60.)
-	check(foe.health < 600. and not f.spark_flying,"Travel ends in an actual target impact")
+	check(foe.health < 600. and f.primary.bolts.is_empty(),"Travel ends in an actual target impact")
+	verify_terminal_arms(f,campaign,foe)
 	var bone: int = f.run.bone
 	f.drop_bones(f.player,3)
 	f.step_bone_drops(.4)
@@ -217,5 +346,54 @@ func run() -> void:
 	f.step_bone_drops(.6)
 	check(f.run.bone == bone+3 and f.bone_drops.is_empty(),"Auto collection awards the drop once")
 	world.free()
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	print("Themed watches and late skills: %d errors" % failures)
 	quit(1 if failures else 0)
+
+func verify_terminal_arms(f,c,foe) -> void:
+	for rank in range(1,7):
+		c.legacy.levels = {"ring":rank,"spark":rank,"blade":rank}
+		check(f.ring_count()==[1,2,4,4,6,6][rank-1],"Earned orbit count at rank %d"%rank)
+		check(f.primary.spark_count()==[1,2,3,3,4,4][rank-1],"Earned flint count at rank %d"%rank)
+		f.release_blade_wave(f.player,Vector2.RIGHT,3,false,false,50.)
+		check(f.primary.waves.size()==(3 if rank>=5 else 1 if rank>=3 else 0),"Third slash front count at rank %d"%rank)
+		f.primary.waves.clear()
+		f.release_blade_wave(f.player,Vector2.RIGHT,1,true,false,90.)
+		check(f.primary.waves.size()==int(rank>=4),"Heavy sweep front at rank %d"%rank)
+		f.primary.waves.clear()
+	foe.position = f.player + Vector2.RIGHT*195.
+	foe.health = 1000.
+	f.release_blade_wave(f.player,Vector2.RIGHT,1,true,false,100.)
+	f.primary.step_waves(.10)
+	c.lighting.step(.016)
+	check(c.lighting.marks.blade_surface.get_surface_count()==1,"One local shader crescent follows the physical heavy front")
+	for tick in 60: f.primary.step_waves(1./60.)
+	check(foe.health<1000. and foe.health>=906. and f.primary.waves.is_empty(),"Terminal wave pierces once and expires")
+	# The positive-x spoke extends 156 units, then returns over this enemy.
+	var age: float = f.RING_LAP
+	f.ring_origin = f.player
+	foe.position = f.player+Vector2.RIGHT*165.
+	foe.health = 1000.
+	for tick in 44:
+		f.night_age = age + (tick+1)/60.
+		f._advance_skills(1./60.)
+	var loss: float = 1000.-foe.health
+	check(is_equal_approx(loss,2.*48.*1.45),"Release and recall deal exactly one spoke hit per leg")
+	check(c.lighting.orbit.imprints.any(func(mark): return mark.style == 1.),"The terminal spoke stamps its split seal on a real hit")
+	f.primary.charges.clear()
+	f.primary.bolts.clear()
+	f.primary.next_flint = 0
+	f.primary.salvo_due = false
+	for n in 4:
+		check(f.shoot_spark() and f.primary.charges.size()==1 and f.primary.charges[0].stone==n,"Each of four flints takes its firing turn")
+		f.primary.charges.clear()
+	var volley_hits: Array[float] = []
+	f.weapon_impact.connect(func(_dir, force): volley_hits.append(force))
+	check(f.shoot_spark() and f.primary.charges.size()==4,"A complete four-stone rotation primes a simultaneous volley")
+	f.advance_spark(.23)
+	check(f.primary.bolts.size()==4 and f.primary.charges.is_empty(),"Four charged flints release physical projectiles together")
+	c.lighting.step(.016)
+	check(c.lighting.marks.flints[3].visible and c.lighting.orbit.rings[5].visible,"All four flints and six cast rings are rendered")
+	check(volley_hits.is_empty(), "Releasing the volley leaves the camera steady until contact")
+	for frame in 31: f.primary.step_bolts(1./60.)
+	check(volley_hits.size() == 1, "Four projectiles piercing the target share one camera accent")

@@ -18,6 +18,12 @@ func key(code: Key, down: bool) -> void:
 	event.pressed = down
 	world.campaign.handle(event)
 
+func right_click(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = down
+	world.campaign.handle(event)
+
 func move_to(point: Vector3) -> void:
 	world.walker.place_at(world.campaign.Layout.world_to_pixels(Vector2(point.x,point.z)))
 	world.campaign.current.player = world.campaign.current.field_point(world.walker.global_position)
@@ -101,26 +107,26 @@ func run() -> void:
 		f.oil = 55.
 		c.step(2.)
 		check(not pot.collected,"Passing an illuminated pot cannot consume it")
-		key(KEY_E,true)
+		right_click(true)
 		c.step(.9)
-		key(KEY_E,false)
+		right_click(false)
 		c.step(1.)
 		check(not pot.collected and pot.heat == 0.,"Releasing E cancels cooking")
-		key(KEY_E,true)
+		right_click(true)
 		move_to(pot.position + Vector3.RIGHT*15.)
 		c.step(.1)
 		move_to(pot.position + Vector3.RIGHT*2.8)
 		c.step(2.)
 		check(not pot.collected, "Walking out and back while holding E cannot cook")
-		key(KEY_E,false)
-		key(KEY_E,true)
+		right_click(false)
+		right_click(true)
 		c.step(1.55)
-		key(KEY_E,false)
+		right_click(false)
 		check(pot.collected and f.oil == 100. and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
 		f.oil = 68.
-		key(KEY_E,true)
+		right_click(true)
 		c.step(2.)
-		key(KEY_E,false)
+		right_click(false)
 		check(f.oil == 68., "A cooked pot cannot grant a second recovery")
 	check(pots == 2, "Both campsite cooking pots verified")
 	relics.reset_all_pois()
@@ -137,7 +143,7 @@ func run() -> void:
 		check(npc.state == "done" and c.wood_carried == wood_before + 1 and not c.pending_cauldron_regen, "The woman's cold hearth has its own lamp quest and firewood reward")
 		for item: Dictionary in relics.pois:
 			if item.kind == "cauldron": check(not item.collected, "The quest cannot use up a campsite pot")
-	for kind in ["mouse_light","mouse_heavy","key","interact"]:
+	for kind in ["mouse_light","mouse_heavy","key"]:
 		var jar: Dictionary = relics.cracked_jars[0]
 		f.night = true
 		move_to(jar.position + Vector3.RIGHT*2.)
@@ -150,23 +156,25 @@ func run() -> void:
 		move_to(jar.position + Vector3.RIGHT*2.)
 		f.aim = offset
 		f.combat.player_sys.reset_cooldowns()
-		if kind == "interact":
-			key(KEY_E,true)
-			key(KEY_E,false)
-		elif kind == "key":
-			key(KEY_J,true)
-		else:
-			world.update_camera(0.)
-			var click := InputEventMouseButton.new()
-			click.button_index = MOUSE_BUTTON_LEFT
-			click.position = world.guide_camera.unproject_position(jar.position)
-			click.pressed = true
-			c.handle(click)
-			if kind == "mouse_heavy":
-				for i in 60: f.combat.tick(1./60.)
-			click.pressed = false
-			c.handle(click)
-		for i in 50: f.combat.tick(1./60.)
+		right_click(true)
+		right_click(false)
+		check(jar.hits == 0, "Interact cannot prime a jar")
+		for hit in range(1,5):
+			if kind == "key":
+				key(KEY_J,true)
+			else:
+				world.update_camera(0.)
+				var click := InputEventMouseButton.new()
+				click.button_index = MOUSE_BUTTON_LEFT
+				click.position = world.guide_camera.unproject_position(jar.position)
+				click.pressed = true
+				c.handle(click)
+				if kind == "mouse_heavy":
+					for i in 60: f.combat.tick(1./60.)
+				click.pressed = false
+				c.handle(click)
+			for i in 50: f.combat.tick(1./60.)
+			check(jar.detonated == (hit == 4), "Only the fourth sword strike ignites the jar")
 		check(jar.detonated,"Actual oil vessel ignites via "+kind)
 		f.oil = 50.
 		c._detonate_jar_index(0)
@@ -181,8 +189,11 @@ func run() -> void:
 		close_foe.health = 100.
 		close_foe.position = center + Vector2.RIGHT * f.UNITS * 6.
 		far_foe.position = center + Vector2.RIGHT * f.UNITS * 8.
-		key(KEY_E,true)
-		key(KEY_E,false)
+		f.aim = f.player.direction_to(center)
+		for hit in 4:
+			f.combat.player_sys.reset_cooldowns()
+			key(KEY_J,true)
+			for tick in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
 	world.free()

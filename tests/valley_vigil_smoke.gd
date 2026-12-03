@@ -96,7 +96,7 @@ func verify_preparation() -> void:
 		if pickup.bone == 0: continue
 		var point: Vector3 = pickup.node.global_position
 		place(Layout.world_to_pixels(Vector2(point.x,point.z)))
-		check(campaign._near_supply()==i+layout.size() and campaign.collect(i+layout.size()),"Wild bones can be found and gathered at the scenery")
+		check(campaign._near_supply()==i+campaign.works[0].caches.size() and campaign.collect(i+campaign.works[0].caches.size()),"Wild bones can be found and gathered at the scenery")
 		if campaign.run.bone >= 6: break
 	place(field.manifest.sites[1][1])
 	check(campaign.repair_installation(1),"Bone bow could not be repaired using its local part")

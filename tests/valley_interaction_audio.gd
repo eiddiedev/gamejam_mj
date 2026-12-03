@@ -4,6 +4,12 @@ var world
 var campaign
 var errors := 0
 
+func right_click(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = down
+	campaign.handle(event)
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -71,7 +77,8 @@ func run() -> void:
 	await create_timer(.14).timeout
 	mix.clear_buffer()
 	press(KEY_E)
-	check(voice_playing("wood"),"Picking up bones did not start an audio voice")
+	check("骨材 +1" in campaign.chronicle.gain_label.text and campaign.chronicle.gain_label.modulate.a > 0., "The collected bone floats above the stockpile")
+	check(voice_playing("pickup"),"Picking up bones did not start an audio voice")
 	var start := Time.get_ticks_msec()
 	while Time.get_ticks_msec()-start < 260:
 		await process_frame
@@ -83,25 +90,25 @@ func run() -> void:
 	stand(field.manifest.sites[0][1])
 	var bones: int = campaign.run.bone
 	campaign.run.embers = 0
-	send_key(KEY_E,true)
+	right_click(true)
 	check(voice_playing("hammer"),"Holding E should start hammering")
 	campaign.step(.95)
 	check(campaign.chronicle.work_bar.visible and field.combat.towers[0].level == 0,"Incomplete work must show progress")
-	send_key(KEY_E,false)
+	right_click(false)
 	campaign.step(2.)
 	check(campaign.run.bone == bones and field.combat.towers[0].level == 0,"Cancelled work consumed materials")
-	send_key(KEY_E,true)
+	right_click(true)
 	for i in 149: campaign.step(1./60.)
 	check(field.combat.towers[0].level == 0,"Holding less than 2.5 seconds completed an installation")
 	campaign.step(.02)
-	send_key(KEY_E,false)
+	right_click(false)
 	check(voice_playing("wall") and field.combat.towers[0].level == 1 and campaign.run.bone == bones-8,"Fence completion must consume only bone and play construction audio")
 	campaign.run.embers = 55
 	campaign.run.bone = 0
 	stand(field.manifest.sites[2][1])
-	send_key(KEY_E,true)
+	right_click(true)
 	for i in 151: campaign.step(1./60.)
-	send_key(KEY_E,false)
+	right_click(false)
 	check(field.combat.towers[2].level == 1 and campaign.run.embers == 42,"Lamp installation should consume only embers")
 	var late = campaign.encounters[campaign.Sites.index_of("high_bridge")].combat.tower_sys
 	check(late.cost("barricade",2,0).x == 0 and late.cost("barricade",3,0).x > 0 and late.cost("barricade",3,0).y > 0,"Only the final chain gate upgrade needs both materials")
@@ -211,6 +218,9 @@ func check_sword_and_mix(field, mix: AudioEffectCapture) -> void:
 	field.aim = Vector2.RIGHT
 	var actor = field.combat.player_sys
 	actor.reset_cooldowns()
+	# The untrained sword can finish two enemies with its third light strike.
+	actor.combo = 2
+	actor.combo_left = 1.
 	for lateral in [-6, 6]:
 		var foe = field.combat.spawn(0, 0)
 		foe.position = field.player + Vector2(25, lateral)
@@ -243,6 +253,41 @@ func check_sword_and_mix(field, mix: AudioEffectCapture) -> void:
 	check(pixel_shift >= 4., "The first camp double kill visibly displaces a world anchor")
 	impact.step(.17)
 	check(impact.kill_left == 0., "The kill accent settles within its short envelope")
+	impact.clear_impulse()
+	for area_elite in [false, true]:
+		field.elite = area_elite
+		var ordinary = field.combat.spawn(0, 0)
+		ordinary.position = field.player + Vector2(22, 0)
+		field.combat.damage_enemy(ordinary, 9999., true, true)
+		check(impact.camera_offset().is_zero_approx(), "Automatic ordinary kills leave the camera steady, including at elite camps")
+	field.elite = false
+	var champion = field.combat.spawn(field.combat.Enemy.HERALD, 0)
+	champion.position = field.player + Vector2(48, 0)
+	field.combat.damage_enemy(champion, 9999., true, true)
+	check(impact.kill_left > 0., "An automatic boss kill still gets its single accent")
+	impact.shake_enabled = false
+	check(impact.camera_offset().is_zero_approx(), "Shake can be disabled for the horde comparison")
+	impact.shake_enabled = true
+	impact.clear_impulse()
+	impact.weapon_touch(Vector2.RIGHT, 6.)
+	impact.step(.04)
+	var remaining: float = impact.kill_left
+	impact.weapon_touch(Vector2.DOWN, 9.)
+	impact.weapon_touch(Vector2.LEFT, 4.)
+	check(impact.kill_left == remaining and impact.kill_kick.is_equal_approx(Vector2.UP * 9.),
+		"Only the strongest overlapping weapon contact drives the existing camera envelope")
+	impact.step(.18)
+	impact.weapon_touch(Vector2.RIGHT, 7.)
+	check(impact.kill_left == 0., "Repeated contacts leave a quiet interval after the first kick")
+	impact.clear_impulse()
+	var fracture_at: Vector2 = field.player + Vector2.RIGHT * 20.
+	for i in 2: impact.fracture_touch(fracture_at, 0)
+	check(impact.kill_left == 0., "Two isolated fragments are quiet")
+	impact.fracture_touch(fracture_at, 0)
+	check(impact.kill_left > 0., "Three simultaneous shatters accent the group")
+	impact.clear_impulse()
+	impact.fracture_touch(fracture_at, 3)
+	check(impact.kill_left > 0., "Newly igniting a cluster gives a single contact beat")
 	impact.clear_impulse()
 	for player in audio.cue_pool: player.stop()
 	await create_timer(.12).timeout

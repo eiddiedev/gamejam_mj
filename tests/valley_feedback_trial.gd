@@ -103,15 +103,48 @@ func play_reward_case(trial) -> void:
 		check(false, "The short playable night reaches the forge")
 		return
 	check(c.forge.forging and c.forge.stone_buttons.is_empty(), "First stone runs automatically")
-	# Let the full real reward sequence run. No simulated click advances the first oath.
+	# Let the inscription finish before acknowledging the full-screen explanation.
 	await create_timer(3.55).timeout
 	check(c.forge.ceremony.get_node("InscriptionCaption").text == "剑", "Old word is explained before the stone breaks")
 	await create_timer(c.forge.Inscription.IMPACT+.05).timeout
 	check(c.forge.ceremony.get_node("InscriptionCaption").text == "立下了誓言", "The new word has a Chinese meaning at impact")
 	await create_timer(c.forge.Inscription.FINISH-c.forge.Inscription.IMPACT+2.2).timeout
+	check(is_instance_valid(c.forge) and c.forge.reading_id == "SWORE", "The finished inscription waits for the player to read its effect")
+	var read := InputEventMouseButton.new()
+	read.button_index = MOUSE_BUTTON_LEFT
+	read.pressed = true
+	root.push_input(read,true)
+	read.pressed = false
+	root.push_input(read,true)
 	check(c.forge == null and c.run.oaths.count("SWORE") == 1 and c.dawn_left>0. and not c.next_camp, "Inscription commits once and returns to the brightening valley")
 	c.step(c.DAWN_SECONDS)
 	check(c.next_camp and c.active == 1 and not c.works[1].opened and not c.current.night, "Dawn starts the trip to the next unlit fire")
+
+func check_northern_horde() -> void:
+	var original_profile := OS.get_environment("NIGHTWATCH_PROFILE")
+	var trial = load("res://tools/valley/horde_trial.gd").new()
+	root.add_child(trial)
+	var field = trial.world.campaign.current
+	check(paused and field.night and field.combat.count_enemies() == 48, "Northern trial waits with all 48 enemies staged")
+	check(field.ring_count() == 6 and field.primary.spark_count() == 4, "Showcase has six rings and four shoulder flints")
+	var first: Vector2 = field.combat.enemies[0].position
+	trial.engage()
+	check(not paused, "Engage releases the encounter")
+	for i in 15: field.combat.enemies[i].removed = true
+	trial.world.set_foreground(true)
+	trial._physics_process(4.)
+	check(field.combat.count_enemies() == 41, "Four seconds adds eight replacements, bounded at 48")
+	trial.shake_button.button_pressed = false
+	trial.preset = 10
+	trial.start_trial()
+	field = trial.world.campaign.current
+	check(trial.world.campaign.legacy.levels.keys() == trial.LOADOUTS[10], "Each restart equips only the chosen five-slot build")
+	check(field.combat.enemies[0].position.is_equal_approx(first) and field.combat.count_enemies() == 48, "Same formation after switching builds")
+	check(not trial.world.campaign.lighting.impact.shake_enabled, "Shake preference survives restart")
+	var path: String = trial.profile
+	trial.engage()
+	trial.free()
+	check(OS.get_environment("NIGHTWATCH_PROFILE") == original_profile and not FileAccess.file_exists(path), "Horde profile is isolated and removed on exit")
 
 func run() -> void:
 	var previous := OS.get_environment("NIGHTWATCH_PROFILE")
@@ -147,6 +180,7 @@ func run() -> void:
 	await play_reward_case(trial)
 	trial.free()
 	check(OS.get_environment("NIGHTWATCH_PROFILE") == previous and not FileAccess.file_exists(path), "Exit restores the previous profile and removes the trial save")
+	check_northern_horde()
 	# The dummy mixer runs on wall time even when --fixed-fps simulates minutes in seconds.
 	var mixer_settled_at := Time.get_ticks_msec() + 300
 	while Time.get_ticks_msec() < mixer_settled_at:

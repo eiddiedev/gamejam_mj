@@ -11,21 +11,83 @@ const KING := Foe.HERALD
 const FOOT := [C,C,C,C]
 const SHADOW := [S,S,S,S,S,S]
 const AIR := [M,M,M,M,M,M]
+const COLUMN := [C,C,C,C,C,C,C,C]
+const ESCORT := [C,C,S,C,C,S]
 # Three-minute opening watch. Times are seconds from lighting the hearth.
 const FIRST_SHADE := 29.
 const FIRST_BEATS := [
-	[.2,0,[C,C,C]], [2.5,0,[C,C,C]], [12.,2,[C,C,C]], [21.,0,[C,C]],
-	[FIRST_SHADE,1,[S,S,S]], [40.,0,FOOT], [49.,1,[C,S,C]],
-	[62.,2,FOOT], [75.,0,[C,C,C,C,C]], [86.,1,[M,M,C]],
-	[97.,2,[S,C,S,C]], [108.,3,[C,C,C]], [120.,0,[C,C,C,C,C]],
-	[131.,1,[M,S,M,C]], [143.,2,FOOT], [154.,0,[C,C,C,C,C]],
-	[159.,1,[S,C,S,C]], [164.,2,[M,M,C]]]
+	[.2,0,[C,C,C]], [2.5,0,FOOT], [6.5,2,FOOT], [17.,0,COLUMN], [23.,1,FOOT],
+	[FIRST_SHADE,1,[S,S,S,S]], [37.,0,COLUMN], [41.,2,FOOT],
+	[50.,1,ESCORT], [56.,0,COLUMN], [61.,2,FOOT], [71.,0,COLUMN], [74.,2,[C,C,C,C,C]],
+	[84.,1,[M,M,C,C,C]], [89.,2,COLUMN], [99.,0,ESCORT], [104.,2,FOOT],
+	[114.,0,COLUMN], [118.,3,ESCORT], [128.,1,[M,S,M,C,C]], [135.,2,COLUMN],
+	[144.,0,COLUMN], [148.,2,ESCORT], [156.,0,COLUMN], [163.,2,[M,M,C,C,M]]]
+# Northern shadows own the warned section. The south and east columns regroup
+# before the champion, then return in two-sided sorties through dawn.
+const OSSUARY_BEATS := [
+	[.005,2,COLUMN], [.021,1,FOOT], [.061,0,ESCORT], [.099,0,COLUMN], [.108,2,FOOT],
+	[.147,2,COLUMN], [.167,1,ESCORT], [.199,0,COLUMN], [.226,2,COLUMN], [.247,0,FOOT],
+	[.300,1,SHADOW], [.338,1,SHADOW], [.372,1,[S,S,S,S,S,S,S,S]], [.411,1,SHADOW],
+	[.451,1,[S,S,S,S,S,S,S,S]], [.487,1,SHADOW], [.508,1,SHADOW],
+	[.520,0,COLUMN], [.539,2,ESCORT], [.573,3,ESCORT], [.605,0,COLUMN], [.620,2,FOOT],
+	[.655,1,ESCORT], [.68,0,[G],true], [.685,2,FOOT], [.722,0,COLUMN], [.744,1,ESCORT],
+	[.780,2,COLUMN], [.812,3,ESCORT], [.844,0,COLUMN], [.862,2,FOOT],
+	[.898,1,ESCORT], [.927,0,COLUMN], [.948,2,FOOT]]
+# Reinforcements leave each site's actual entrances at these seconds. The main
+# watch below still supplies its local specialists, warning, boss and dawn patrol.
+const REINFORCEMENTS := {
+	# Mass the kiln road for the bellows; pairs of smaller units use the side slope.
+	"charcoal_kilns":[[2,0,COLUMN],[15,1,ESCORT],[29,0,COLUMN],[46,2,ESCORT],
+		[59,0,COLUMN],[75,1,FOOT],[88,2,ESCORT],[101,0,COLUMN],[104,1,FOOT],
+		[119,0,COLUMN],[134,1,ESCORT],[150,2,COLUMN],[164,0,COLUMN],[181,1,ESCORT],
+		[198,0,COLUMN],[208,2,FOOT],[223,1,ESCORT],[239,0,COLUMN],[255,2,ESCORT],
+		[267,0,COLUMN],[272,1,FOOT],[287,0,COLUMN],[303,2,ESCORT],[314,1,FOOT]],
+	# Distant flanks march ahead of the stair column. Leave the bell master's approach open.
+	"sandstone":[[1,1,COLUMN],[8,0,ESCORT],[22,2,COLUMN],[38,0,COLUMN],
+		[50,1,ESCORT],[65,2,COLUMN],[77,0,FOOT],[91,1,ESCORT],[102,0,COLUMN],
+		[114,2,COLUMN],[129,0,COLUMN],[147,1,ESCORT],[158,2,COLUMN],[174,0,COLUMN],
+		[185,1,FOOT],[201,2,ESCORT],[214,0,COLUMN],[233,1,ESCORT],[245,0,COLUMN],
+		[256,2,ESCORT],[270,1,COLUMN],[284,0,COLUMN],[301,2,ESCORT],[314,0,COLUMN],
+		[329,0,FOOT]],
+	# Stop ground reinforcements before the mill warning. Wings cross the wheel
+	# for the entire feature; ground troops return behind it from the sluice.
+	"watermill":[[2,0,COLUMN],[18,1,ESCORT],[32,2,COLUMN],[49,0,COLUMN],
+		[63,1,ESCORT],[78,2,COLUMN],[91,0,COLUMN],[107,1,FOOT],[116,0,COLUMN],
+		[132,2,ESCORT],[145,0,COLUMN],[161,2,AIR],[179,2,AIR],[197,1,AIR],[208,2,[M,M,M,M]],
+		[218,2,AIR],[231,0,COLUMN],[244,1,ESCORT],[258,2,COLUMN],[273,0,COLUMN],
+		[286,1,ESCORT],[300,2,COLUMN],[313,0,COLUMN],[322,1,FOOT],[336,2,COLUMN],
+		[345,0,ESCORT]],
+	# The west road and postern converge near the gate. Launch its long detour
+	# early, offsetting short-route ranks so the lever can separate them.
+	"root_keep":[[1,1,COLUMN],[3,0,ESCORT],[17,2,COLUMN],[32,1,ESCORT],
+		[45,0,COLUMN],[58,2,COLUMN],[71,1,ESCORT],[76,0,FOOT],[83,0,COLUMN],[96,2,COLUMN],
+		[105,0,COLUMN],[112,1,FOOT],[127,2,ESCORT],[144,1,COLUMN],[154,0,ESCORT],
+		[168,2,COLUMN],[181,1,COLUMN],[196,0,COLUMN],[209,2,ESCORT],[222,1,COLUMN],
+		[237,0,COLUMN],[248,2,FOOT],[263,1,COLUMN],[279,0,ESCORT],[291,2,COLUMN],
+		[304,1,COLUMN],[318,0,ESCORT],[335,2,COLUMN],[352,0,COLUMN]],
+	# Keep the bridgeheads distinct. Foot soldiers on the west tread alternate
+	# with shadows by the eastern alarm and oil trough.
+	"high_bridge":[[2,0,COLUMN],[12,1,ESCORT],[28,0,COLUMN],[45,1,COLUMN],
+		[58,0,ESCORT],[74,1,COLUMN],[88,0,COLUMN],[104,1,ESCORT],[116,0,COLUMN],
+		[130,1,ESCORT],[142,0,COLUMN],[148,1,FOOT],[162,1,COLUMN],[178,0,COLUMN],
+		[192,1,ESCORT],[207,0,COLUMN],[220,1,COLUMN],[237,0,COLUMN],[251,1,ESCORT],
+		[263,0,COLUMN],[280,1,ESCORT],[292,0,COLUMN],[307,1,COLUMN],[324,0,ESCORT],
+		[339,1,COLUMN],[351,0,COLUMN],[361,1,FOOT],[375,0,COLUMN]],
+	# Foot columns screen the casters and bell. Stagger both gates around the
+	# herald's entrance, then commit the last ranks down the short snow stair.
+	"obsidian_wall":[[1,1,COLUMN],[4,2,ESCORT],[19,0,COLUMN],[31,2,COLUMN],
+		[46,1,ESCORT],[62,0,COLUMN],[74,2,COLUMN],[85,2,FOOT],[88,1,ESCORT],[103,0,COLUMN],
+		[118,2,COLUMN],[128,1,ESCORT],[143,0,COLUMN],[158,2,ESCORT],[172,0,COLUMN],
+		[183,1,COLUMN],[198,2,COLUMN],[213,0,COLUMN],[227,1,ESCORT],[240,2,COLUMN],
+		[253,0,FOOT],[268,1,ESCORT],[281,2,COLUMN],[295,0,COLUMN],[308,1,ESCORT],
+		[323,2,COLUMN],[337,0,COLUMN],[349,1,ESCORT],[365,2,COLUMN],[378,0,COLUMN],
+		[390,1,ESCORT],[404,2,COLUMN]]
+}
 # A beat specifies time as a fraction of the watch, approach, and marching order.
 # Lane 3 is the night's seeded side route. Marked bosses have their own timed entry.
 const BEATS := {
 	"fallen_king":FIRST_BEATS,
-	"ossuary_hunt":[[.015,2,FOOT],[.12,3,[C,S,C]],[.23,0,FOOT],[.31,1,[S,S,S]],[.36,1,SHADOW],
-		[.48,1,[S,S,S]],[.58,3,FOOT],[.68,0,[G],true],[.72,0,FOOT],[.82,2,[C,C,S,S,C]],[.90,3,FOOT]],
+	"ossuary_hunt":OSSUARY_BEATS,
 	"charcoal_kilns":[[.01,0,FOOT],[.10,1,[C,S,C]],[.20,0,[C,C,C,M]],[.31,0,[C,C,C,C,C,C]],
 		[.33,1,[C,C,S]],[.47,2,[C,S,C,M]],[.58,0,[C,C,G,C,C]],[.69,3,[S,C,S,C]],
 		[.79,0,[C,C,C,C,C,C]],[.83,1,[S,C,C,C]],[.90,2,FOOT]],
@@ -68,9 +130,15 @@ const WARNINGS := {
 const WATCH_XP := {"fallen_king":124,"ossuary_hunt":106,"charcoal_kilns":111,"sandstone":115,
 	"watermill":128,"root_keep":139,"high_bridge":157,"obsidian_wall":169,
 	"wreck":82,"wood_outpost":102,"snow_stele":122}
+# Ember and bone budgets for ordinary troops, on normal and hard watches.
+const PACK_SALVAGE := {
+	"fallen_king":[Vector2i(24,31),Vector2i(34,45)],
+	"ossuary_hunt":[Vector2i(16,21),Vector2i(21,28)]
+}
 static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	var camp: String = field.manifest.id
 	var opening := camp == "fallen_king"
+	var ranked_packs := PACK_SALVAGE.has(camp)
 	var result: Array = []
 	var side := rng.randi_range(0,2)
 	var march: Array = BEATS[camp]
@@ -88,6 +156,8 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 			var at: float = beat[0] if opening else field.watch_length * beat[0]
 			if opening and i == 0:
 				result.append([at + .09 * j, C, lane, false, float(j - 1) * 34.])
+			elif ranked_packs and kinds.size() >= 3:
+				result.append(rank_member(at,kinds,lane,j,23.))
 			else:
 				result.append([at + .42 * j,kinds[j],lane,beat.size() > 3])
 		if hard and camp == "ossuary_hunt" and beat.size() > 3:
@@ -111,22 +181,19 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	for i in march.size():
 		var beat: Array = march[i]
 		var start: float = beat[0] if opening else beat[0] * field.watch_length
-		if start-previous > 23.:
+		if not ranked_packs and start-previous > 23.:
 			var at := (start + previous)*.5
 			var lane: int = (side + i)%3
 			var mix := [C,S,C,M]
-			if (camp == "ossuary_hunt" and beat[0] == .31) or (camp == "watermill" and beat[0] == .465):
+			if camp == "watermill" and beat[0] == .465:
 				previous = start
 				continue
-			if camp == "ossuary_hunt" and at > .28*field.watch_length and at < .55*field.watch_length:
-				mix = [S,S,S]
-				lane = 1
-			elif camp == "watermill" and at > .445*field.watch_length and at < .68*field.watch_length:
+			if camp == "watermill" and at > .445*field.watch_length and at < .68*field.watch_length:
 				mix = [M,M,M]
 				lane = 2
 			elif camp == "snow_stele" and at > .34*field.watch_length and at < .47*field.watch_length:
 				mix = [S,S,S]
-			for j in (2 if camp in ["ossuary_hunt","wreck"] else 3+int(field.biome >= 2)):
+			for j in (2 if camp == "wreck" else 3+int(field.biome >= 2)):
 				result.append([at+.49*j,mix[(j+i)%mix.size()],lane,false])
 		previous = start
 	# Keep a last, fast-arriving squad in play near dawn even on short approach routes.
@@ -141,9 +208,73 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		var travel := maxf(4., distances[row[2]] / speed + 5.)
 		row[0] = minf(row[0], field.watch_length - travel + fmod(float(row[0]), 1.))
 	result.sort_custom(func(a,b): return a[0] < b[0])
+	if ranked_packs:
+		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
+	elif REINFORCEMENTS.has(camp):
+		reinforce(field,result,distances)
 	return result
 
+static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: float) -> Array:
+	var rank_start := j - j % 3
+	var width := mini(3,kinds.size()-rank_start)
+	var lateral := (j % 3 - (width - 1) * .5) * spacing
+	return [at + floori(j/3.) * .84 + (j % 3) * .12,kinds[j],lane,false,lateral]
+
+static func patrol_salvage(cursor: int) -> Vector2i:
+	return Vector2i(int(cursor%4 == 0),int(cursor%3 == 0))
+
+static func reinforce(field, schedule: Array, distances: Array[float]) -> void:
+	# The authored watch has already been sorted, so its original cursor-based
+	# drops can be recovered exactly, including those of a marked shade boss.
+	var budget := Vector2i.ZERO
+	for i in schedule.size():
+		var original: Array = schedule[i]
+		if original[1] not in [C,S,M]: continue
+		var share := patrol_salvage(i)
+		if original[3]:
+			original.append(0.)
+			original.append(share)
+		else:
+			budget += share
+	var camp: String = field.manifest.id
+	var spacing := 12. if camp in ["high_bridge","root_keep","obsidian_wall","sandstone"] else 20.
+	for group: Array in REINFORCEMENTS[camp]:
+		var lane: int = group[1]
+		var kinds: Array = group[2]
+		var speed: float = field.combat.enemy_sys.get_def(kinds[0]).base_speed
+		var latest: float = field.watch_length - distances[lane]/speed - 9.
+		var at := minf(group[0],latest)
+		for j in kinds.size():
+			schedule.append(rank_member(at,kinds,lane,j,spacing))
+	schedule.sort_custom(func(a,b): return a[0] < b[0])
+	distribute_salvage(schedule,budget)
+
+# Share each watch's materials across the ordinary troops, excluding marked bosses.
+static func distribute_salvage(schedule: Array, budget: Vector2i) -> void:
+	var ordinary := schedule.filter(func(row): return row[1] in [C,S,M] and not row[3])
+	var previous := Vector2i.ZERO
+	for i in ordinary.size():
+		var row: Array = ordinary[i]
+		var share := float(i+1)/ordinary.size()
+		var cumulative := Vector2i(roundi(share*budget.x),roundi(share*budget.y))
+		if row.size() < 5: row.append(0.)
+		row.append(cumulative-previous)
+		previous = cumulative
+
 static func xp_shares(field, schedule: Array) -> PackedInt32Array:
+	if field.manifest.id == "fallen_king":
+		# Give the first two choices while there is still a watch to fight with
+		# them. Both are financed by the original 124 XP.
+		var opening := PackedInt32Array()
+		var paid := 0
+		for n in range(1,schedule.size()+1):
+			var cumulative: int
+			if n <= 32: cumulative = roundi(42.*n/32.)
+			elif n <= 76: cumulative = 42 + roundi(80.*(n-32)/44.)
+			else: cumulative = 122 + roundi((WATCH_XP.fallen_king-122.)*(n-76)/(schedule.size()-76))
+			opening.append(cumulative-paid)
+			paid = cumulative
+		return opening
 	var reward := PackedInt32Array()
 	var budget: int = WATCH_XP[field.manifest.id]
 	var total := 0
