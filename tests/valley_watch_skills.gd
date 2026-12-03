@@ -39,7 +39,7 @@ func verify_opening(campaign) -> void:
 			cuts += 1
 			for tick in (84 if spaced else 32):
 				combat.player_sys.tick(1./60., combat.enemies)
-		check(cuts == (3 if spaced else 2), "Full-health crawler needs two combo hits or three separated openers")
+		check(cuts == 3, "Full-health crawler needs three light hits so skills and heavy swings matter")
 		print("First-watch sword: ", cuts, " light hits, combo reset between swings: ", spaced)
 		for tick in 84: combat.player_sys.tick(1./60.,combat.enemies)
 		combat.clear_enemies()

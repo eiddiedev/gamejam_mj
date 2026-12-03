@@ -1063,6 +1063,9 @@ func _start_work(index: int) -> void:
 			need_parts.append("余烬 ×%d" % (price.x - run.embers))
 		if price.y > run.bone:
 			need_parts.append("骨材 ×%d" % (price.y - run.bone))
+		if slot.level >= 1 and not cleared_sites.has(current.manifest.id):
+			_show_missing_callout(index, "缺 %s · 一级已够守首夜，高阶留待日后回防高难再升" % " / ".join(need_parts))
+			return
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
 		var marked := _track_missing_material(kind, "", price)
 		if marked > 0:
@@ -1552,7 +1555,8 @@ func _refresh_hud() -> void:
 	chronicle.bulletin.visible = notice_left > 0.
 	var action := PackedStringArray()
 	var detail := ""
-	var phase := "白天"
+	var day_no: int = active + 1 if active < Sites.MAIN_COUNT else clampi(chapter + 1, 1, Sites.MAIN_COUNT)
+	var phase := ("第 %d 天 · 白天" % day_no) if active < Sites.MAIN_COUNT else ("第 %d 天 · 支线" % day_no)
 	var side := _near_side()
 	var area_unlocked := _pos_unlocked(world.walker.global_position)
 	var discovery := discoveries.nearest()
@@ -1565,7 +1569,7 @@ func _refresh_hud() -> void:
 		phase = "黎明"
 		action.append("Enter  开启下一轮永夜巡守")
 	elif next_camp:
-		phase = "白天 · 行军"
+		phase = "第 %d 天 · 行军" % day_no
 		detail = "正沿路前往" + str(current.manifest.title)
 	else:
 		if current.night:

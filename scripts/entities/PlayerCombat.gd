@@ -157,7 +157,7 @@ func slash(heavy := false) -> bool:
 			strike_timing /= 1. + .01 * battle.skill_value("blade_quick")
 	strike_total = strike_timing.x + strike_timing.y + strike_timing.z
 	strike_clock = 0.0
-	slash_left = strike_total + 0.026
+	slash_left = strike_total + (0.08 if heavy else 0.11)
 	watcher.strike_direction = strike_facing
 	watcher.strike_duration = strike_total
 	return true
@@ -214,16 +214,17 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var aim := strike_facing
 	var mods: Dictionary = oath_book.player_modifiers(combat.owned_oaths(), origin.distance_to(battle.fire_point), battle.fire_hp)
 	var perk: int = battle.perks.get("edge", 0)
-	var hits := [41.0, 49.0, 68.0]
-	var damage: float = (96.0 if strike_heavy else hits[combo - 1]) * mods.melee * (1.0 + 0.22 * perk)
-	var reach := 132.0 if strike_heavy else 102.0
+	var hits := [31.0, 38.0, 52.0]
+	var damage: float = (84.0 if strike_heavy else hits[combo - 1]) * mods.melee * (1.0 + 0.22 * perk)
+	var reach := 128.0 if strike_heavy else 90.0
 	var cone := -0.12 if strike_heavy else 0.24
+	var blade_rank := 0
 	if battle.has_method("skill"):
-		var blade: int = battle.skill("blade")
+		blade_rank = battle.skill("blade")
 		damage *= 1. + .05 * battle.skill("blade_temper")
 		if strike_heavy: damage *= 1. + .01 * battle.skill_value("blade_heavy")
-		if blade >= 1: reach *= 1.46
-		if blade >= 2: cone -= .48
+		if blade_rank >= 1: reach *= 1.46
+		if blade_rank >= 2: cone -= .48
 	if battle.run.relics.has("嗜血断刃"):
 		damage *= 1.40
 	if battle.run.relics.has("重铸铁砧"):
@@ -234,8 +235,7 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var wine_active: bool = battle.get("wine_flame_left") != null and float(battle.get("wine_flame_left")) > 0.0
 	if wine_active:
 		damage *= 1.25
-	var connected := false
-	cut_resolving.emit()
+	var candidates: Array[Dictionary] = []
 	for foe: Enemy in enemies.duplicate():
 		if foe.removed or (foe.kind == Enemy.SHADE and not foe.lit):
 			continue
@@ -245,6 +245,20 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 			continue
 		if not combat.sword_reaches(origin, foe.position):
 			continue
+		candidates.append({"foe": foe, "offset": offset, "dist": distance})
+	if not strike_heavy and candidates.size() > 1:
+		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dist) < float(b.dist))
+		var max_cleave := 4 if blade_rank >= 2 else 2
+		if candidates.size() > max_cleave:
+			candidates.resize(max_cleave)
+	var connected := false
+	var breaks_attack := strike_heavy or combo == 3
+	cut_resolving.emit()
+	for entry: Dictionary in candidates:
+		var foe: Enemy = entry.foe
+		if foe.removed:
+			continue
+		var offset: Vector2 = entry.offset
 		var push := offset.normalized()
 		if push.is_zero_approx():
 			push = aim
@@ -257,11 +271,12 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		var pause := 0.067 if strike_heavy else 0.050 if armored or combo == 3 else 0.038
 		hit_pause = maxf(hit_pause, pause)
 		foe.hit_hold = maxf(foe.hit_hold, pause)
-		foe.knock += push * (38.0 if strike_heavy else 18.0) * (0.38 if armored else 1.0)
-		foe.stagger = 0.29 if strike_heavy else 0.15
-		foe.tell = 0.0
-		foe.attack_pose = 0.0
-		foe.attack_target = Enemy.TARGET_NONE
+		foe.knock += push * (34.0 if strike_heavy else 14.0) * (0.38 if armored else 1.0)
+		if breaks_attack:
+			foe.stagger = 0.29 if strike_heavy else 0.15
+			foe.tell = 0.0
+			foe.attack_pose = 0.0
+			foe.attack_target = Enemy.TARGET_NONE
 		combat.melee_contact.emit(foe.position - push * 8.0, push, 1.0 if armored else 0.67, armored, strike_heavy)
 		if foe.kind in [Enemy.HEXER,Enemy.BELL]:
 			foe.charge = 0.0

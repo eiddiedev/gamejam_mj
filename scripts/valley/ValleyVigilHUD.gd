@@ -43,7 +43,7 @@ func _ready() -> void:
 	emblem.position = Vector2(42,36)
 	clock.add_child(emblem)
 	emblem.draw.connect(draw_emblem)
-	phase_text = Atlas.label(clock,"",Rect2(78,8,208,35),25,PAPER,true,true)
+	phase_text = Atlas.label(clock,"",Rect2(74,9,212,35),22,PAPER,true,true)
 	chapter = Atlas.label(clock,"",Rect2(79,44,205,24),14,Atlas.MUTED)
 	hearth = gauge(clock,"营火",Rect2(22,69,248,4),Color("#ffae51"))
 	var watcher := Control.new()
@@ -212,7 +212,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		moonlit = field.night
 		emblem.queue_redraw()
 	phase_text.text = mode
-	chapter.text = "%s  ·  火势 %d" % [field.manifest.title,ceili(field.fire_hp)]
+	var day_label := ("第 %d 夜  ·  " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
+	chapter.text = "%s%s  ·  火势 %d" % [day_label, field.manifest.title, ceili(field.fire_hp)]
 	if marching:
 		chapter.text = "返回营地" if opened else "前方营火未燃"
 	hearth.visible = not marching
