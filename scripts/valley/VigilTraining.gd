@@ -63,7 +63,7 @@ func refresh(first := false) -> void:
 	for i in order.size():
 		add_offer(order[i], i)
 	if not campaign.legacy.journal.has("upgrade"):
-		var tip := Atlas.label(panel, "习得的本领会保留到下次远征。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
+		var tip := Atlas.label(panel, "本次远征可选五件装备。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	presenting = not original
@@ -93,32 +93,31 @@ func draw_slots() -> void:
 	rack.name = "Equipment"
 	var title := Atlas.label(rack, "已习得", Rect2(11, 6, 70, 36), 16, Atlas.MUTED, true)
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var index := 0
-	for gear: String in Lessons.NAMES:
-		var total := 0
-		for id: String in book.levels:
-			if Lessons.family(id) == gear:
-				total += book.strength(id)
+	var owned: Array = book.levels.keys()
+	for index in Lessons.SLOT_COUNT:
+		var gear: String = owned[index] if index < owned.size() else ""
+		var total: int = book.strength(gear)
 		var slot := Atlas.panel(rack, Rect2(88 + 52 * index, 5, 46, 38), Color("#111714"), Color("#514c3c"))
-		slot.name = gear
+		slot.name = gear if total > 0 else "Empty%d" % index
 		if total > 0:
 			slot.mouse_filter = Control.MOUSE_FILTER_PASS
 			slot.tooltip_text = "%s · %d 级" % [Lessons.NAMES[gear], total]
 			var icon := Glyph.new()
 			icon.equipment = gear
+			icon.rank = total
 			icon.small = true
-			icon.position = Vector2(22, 18)
+			icon.position = Vector2(18, 17)
 			slot.add_child(icon)
 			var level := Atlas.label(slot, str(total), Rect2(29, 21, 14, 14), 11, Atlas.CREAM, true)
 			level.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		index += 1
+
 
 func add_offer(id: String, index: int) -> void:
 	var family := Lessons.family(id)
 	var rank: int = campaign.legacy.strength(id) + 1
 	var title: String = Lessons.card(id, rank)[0]
 	var effect := Lessons.choice_effect(id, rank)
-	var b := Atlas.button(panel, "", Rect2(22 + 268 * index, 118, CARD_W, CARD_H), choose.bind(id))
+	var b := Atlas.button(panel, "", Rect2(22 + 134 * (3-order.size()) + 268 * index, 118, CARD_W, CARD_H), choose.bind(id))
 	cards[id] = b
 	b.accessibility_name = "%d，%s。%s，第 %d 级" % [index + 1, title, effect, rank]
 	for state in ["normal", "hover", "pressed"]:
@@ -127,7 +126,6 @@ func add_offer(id: String, index: int) -> void:
 		b.add_theme_stylebox_override(state, ink)
 	var glyph := Glyph.new()
 	glyph.equipment = family
-	glyph.technique = id
 	glyph.rank = rank
 	glyph.position = Vector2(CARD_W * .5, 122)
 	b.add_child(glyph)
@@ -137,6 +135,9 @@ func add_offer(id: String, index: int) -> void:
 	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	Atlas.fill(b, Rect2(32, 259, CARD_W-64, 1), Color("#8f805955"))
 	var rank_text := "第 %d 级" % rank
+	if rank == 5:
+		var preview := "%s · %s" % [Lessons.card(id, 6)[0], "终阶已开放" if campaign.legacy.finale_unlocked else "解锁第五关后可选"]
+		centered(b, preview, 239, 18, 12, Atlas.GOLD)
 	var rank_line := centered(b, rank_text, 263, 29, 16, Atlas.GOLD, true)
 	rank_line.name = "Rank"
 
@@ -182,7 +183,7 @@ func choose(id: String) -> void:
 func finish_choice() -> void:
 	if is_queued_for_deletion() or campaign.training != self:
 		return
-	if campaign.legacy.pending > 0:
+	if campaign.legacy.can_train():
 		refresh()
 	else:
 		campaign.training = null

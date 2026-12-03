@@ -1,77 +1,173 @@
 extends Node3D
-## One shoulder mesh and batched, actor-relative strokes for living status effects.
-const Builder := preload("res://scripts/model/MeshBuilder.gd")
-var emitter := MeshInstance3D.new()
-var coal := MeshInstance3D.new()
-var glow := StandardMaterial3D.new()
+## Shoulder-mounted fire hawks and batched, actor-relative strokes for status effects.
+const Hawk := preload("res://scripts/valley/look/EmberHawk.gd")
+const Arms := preload("res://scripts/valley/VigilPrimaryArms.gd")
+var elements := preload("res://scripts/valley/look/VigilElementMarks.gd").new()
+var emitter: Hawk
+var flints: Array[Hawk] = []
+var blade_surface := ImmediateMesh.new()
+var blade_view := MeshInstance3D.new()
+var blade_material := ShaderMaterial.new()
+var missile_marks: Array[Dictionary] = []
 var field: Node2D
 var look: Node3D
 
 func setup(renderer: Node3D, level: Node2D) -> void:
+	blade_material.shader = preload("res://scripts/valley/look/vigil_crescent.gdshader")
+	blade_view.mesh = blade_surface
+	blade_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(blade_view)
+	add_child(elements)
+	elements.setup()
 	look = renderer
 	field = level
-	var art := Builder.new()
-	var bronze := Color("#bf9254")
-	var soot := Color("#35353a")
-	for side in [-1.,1.]:
-		var rail: float = side * .13
-		art.tube([Vector3(rail,-.06,-.21),Vector3(rail*1.35,.01,-.06),Vector3(rail,.08,.13),Vector3(rail*.68,.015,.24)],
-			[.036,.035,.029,.027],bronze,6)
-		art.tube([Vector3(rail,-.06,-.21),Vector3(rail*.20,.12,-.11)], [.039,.018],bronze,5)
-	art.tube([Vector3(0,-.02,-.19),Vector3(0,.025,-.07),Vector3(0,.065,.10),Vector3(0,.02,.18)],
-		[.055,.132,.114,.055],soot,5,.67)
-	art.tube([Vector3(0,.015,.11),Vector3(0,.015,.19),Vector3(0,.015,.25)],
-		[.062,.081,.040],bronze,8)
-	emitter.mesh = art.build()
-	var aged := StandardMaterial3D.new()
-	aged.vertex_color_use_as_albedo = true
-	aged.cull_mode = BaseMaterial3D.CULL_DISABLED
-	aged.metallic = .48
-	aged.roughness = .58
-	emitter.material_override = aged
-	emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(emitter)
-	var core := SphereMesh.new()
-	core.radius = .086
-	core.height = .20
-	core.radial_segments = 7
-	core.rings = 3
-	coal.mesh = core
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	coal.material_override = glow
-	coal.position = Vector3(0,.076,.035)
-	coal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	emitter.add_child(coal)
-	emitter.hide()
+	field.missile_contact.connect(mark_missile_hit)
+	var parts := Hawk.build_parts()
+	for i in Arms.FLINT_OFFSETS.size():
+		var hawk := Hawk.new()
+		hawk.assemble(parts)
+		hawk.hide()
+		add_child(hawk)
+		flints.append(hawk)
+	emitter = flints[0]
 
-func place_emitter() -> float:
-	emitter.visible = field.skill("spark") > 0 and not field.ended
-	if not emitter.visible: return 0.
-	var age: float = field.clock
-	var charge := 1.-float(field.spark_charge)/.22 if field.night and field.spark_charge > 0. else 0.
-	var lift := 1.29 + .073*sin(age*2.15)
-	emitter.position = look.screen_floor(field.spark_mount(),lift)
-	emitter.position.y = field.stage.walker.render_feet().y+lift
-	var dir: Vector2 = field.spark_heading if field.night and (field.spark_charge > 0. or field.spark_flying) else field.aim
-	emitter.rotation = Vector3(.09*sin(age*2.),atan2(dir.x,dir.y),.10*cos(age*2.1))
-	coal.scale = Vector3.ONE*(.8+.85*charge)
-	glow.albedo_color = Color("#c87840").lerp(Color("#fff0af"),charge)
-	return lift
+func place_emitter() -> void:
+	elements.begin_frame(field.night_age)
+	if not field.night or field.ended:
+		missile_marks.clear()
+	else:
+		while not missile_marks.is_empty():
+			var elapsed: float = field.night_age - missile_marks.front().time
+			if elapsed >= 0. and elapsed <= .34: break
+			missile_marks.pop_front()
+	if blade_surface.get_surface_count()>0: blade_surface.clear_surfaces()
+	var count: int = field.primary.spark_count() if not field.ended else 0
+	for i in flints.size():
+		var hawk := flints[i]
+		hawk.visible = i < count
+		if not hawk.visible: continue
+		var phase: float = field.clock*5.4+i*1.8
+		var lift := 1.33+.052*sin(phase)+(.14 if i>=2 else 0.)
+		var point: Vector2 = field.primary.mount(i)
+		hawk.position = look.screen_floor(point,lift)
+		hawk.position.y = field.stage.walker.render_feet().y+lift
+		var heat := 0.
+		for charge in field.primary.charges:
+			if charge.stone==i and is_instance_valid(charge.target):
+				heat = clampf(1.-float(charge.left)/Arms.SPARK_WINDUP,0.,1.)
+				break
+		hawk.rotation = Vector3(.045*sin(phase),PI*.5-field.primary.hawk_angle(i),.07*cos(phase)+field.primary.hawk_bank(i))
+		hawk.pose(phase,heat)
 
-func draw(shoulder_height: float) -> void:
-	if emitter.visible and field.spark_flying and is_instance_valid(field.spark_target):
-		var at: Vector2 = field.spark_position
-		var toward: Vector2 = at.direction_to(field.spark_target.position)
-		var scalar := 1.-clampf(at.distance_to(field.spark_departure)/95.,0.,1.) if field.spark_hits.is_empty() else 0.
-		var height := lerpf(.73,shoulder_height,scalar)
+func draw_blade_front(wave: Dictionary) -> void:
+	var subdivisions := 12 if look.valley.power_saver else 22
+	var dir := Vector2(wave.dir)
+	var axis := Vector3(dir.x,0.,dir.y)
+	var age := float(wave.age)
+	var fade := (1.-smoothstep(.7,1.,age))*.95
+	blade_surface.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,blade_material)
+	var previous := Vector3.ZERO
+	var back := Vector3.ZERO
+	for i in range(subdivisions+1):
+		var side := float(i)*2./subdivisions-1.
+		var bulge := maxf(0.,1.-side*side)
+		var pos := preload("res://scripts/valley/VigilPrimaryArms.gd").front(wave,age,side)
+		var edge: Vector3 = look.screen_floor(pos,.51+.35*bulge)
+		var breadth := 1.84 if wave.terminal else .98 if wave.heavy else .72
+		var inner := edge - axis * (.035 + bulge * breadth) + Vector3.UP * (.14 * bulge)
+		blade_surface.surface_set_color(Color(1.,age,0.,fade))
+		blade_surface.surface_set_uv(Vector2((side+1.)*.5,0.))
+		blade_surface.surface_add_vertex(edge)
+		blade_surface.surface_set_uv(Vector2((side+1.)*.5,1.))
+		blade_surface.surface_add_vertex(inner)
+		if i>0:
+			look.stroke(previous,edge,.025+bulge*(.085 if wave.terminal else .04),Color("#e6f4ff",fade))
+			if i%3==0 and age > .08:
+				var drift := .5 + .5 * sin(i * 7.3 + age * 6.)
+				var fleck := inner - axis * (.14 + age * .55 + drift * .28)
+				var torn := (inner - back) * .32
+				look.effect_triangle(fleck-torn,fleck+torn,fleck-axis*(.16+.48*bulge),Color("#aac9ff",fade*(.38+.38*drift)))
+		previous = edge
+		back = inner
+	blade_surface.surface_end()
+	if wave.terminal:
+		# Newly exposed ground spits chips up in sequence beneath the advancing blade.
+		for i in (8 if look.valley.power_saver else 16):
+			var t := age-i/18.
+			if t<0. or t>.39: continue
+			var flight := t/.39
+			var flank := -1. if i%2 else 1.
+			var spread := dir.orthogonal()*flank*(6.+27.*flight)
+			var foot: Vector3 = look.screen_floor(wave.origin + dir*(24.+wave.distance*i/18.) + spread,.06)
+			var chip := foot + Vector3.UP*sin(PI*flight)*(.3+i%4*.15)
+			var across := axis.cross(Vector3.UP)*.09
+			look.effect_triangle(chip-across,chip+across,chip+Vector3.UP*.19+axis*.1,Color("#b5946e",1.-flight))
+			look.stroke(foot,chip,.027,Color("#afcff5",1.-flight))
+
+func mark_missile_hit(at: Vector2, direction: Vector2, ember: bool, heavy: bool) -> void:
+	if not field.night: return
+	for i in range(missile_marks.size()-1,-1,-1):
+		var prev := missile_marks[i]
+		if field.night_age - prev.time > .075: break
+		if prev.ember == ember and at.distance_squared_to(prev.at) < 24.**2:
+			prev.heavy = prev.heavy or heavy
+			return
+	if missile_marks.size() >= 12: missile_marks.pop_front()
+	missile_marks.append({"at":at,"center":look.screen_floor(at,.71),"time":field.night_age,
+		"axis":Vector3(direction.x,0.,direction.y),"ember":ember,"heavy":heavy})
+
+func draw_missile_hit(hit: Dictionary) -> void:
+	var t := clampf((float(field.night_age)-float(hit.time))/.34,0.,1.)
+	var spread := 1. - (1.-t)*(1.-t)
+	var center: Vector3 = hit.center
+	var axis: Vector3 = hit.axis
+	var side := axis.cross(Vector3.UP)
+	var ink := Color("#852e43") if hit.ember else Color("#254873")
+	var glow := Color("#ff9953") if hit.ember else Color("#8be3fc")
+	var scale_factor := 1.55 if hit.heavy else 1.
+	var facing: Vector3 = look.camera.global_basis.x
+	# A short white fracture gives way to pieces that travel past the hit body.
+	if t < .27:
+		var flash := (1.-t/.27)*scale_factor
+		var crossbar := side*.13*flash
+		look.effect_triangle(center-crossbar,center+crossbar,center+axis*.80*flash,Color("#fff2d7",.95))
+	var count := 7 if hit.heavy else 4
+	for i in count:
+		var angle := TAU*float(i)/count + sin(center.x*1.3+center.z)*.7
+		var ray := (axis*.85+side*cos(angle)*.92+Vector3.UP*(.18+sin(angle)*.68)).normalized()
+		var tip := center+ray*(.12+spread*(.85+.22*(i%3)))*scale_factor
+		tip.y -= .22*t*t
+		var across := facing*(.024+.041*(1.-t))*scale_factor
+		var tail := tip-ray*(.10+.45*(1.-t))*scale_factor
+		look.effect_triangle(tip,tail-across*1.6,tail+across*1.6,Color(ink,1.-t))
+		look.effect_triangle(tip,tail,tail+across,Color(glow,1.-t*t))
+
+func draw() -> void:
+	for hit in missile_marks:
+		draw_missile_hit(hit)
+	for wave in field.primary.waves:
+		draw_blade_front(wave)
+	for bolt in field.primary.bolts:
+		var at: Vector2 = bolt.at
+		var dir: Vector2 = bolt.dir
+		var height := .74 if bolt.branch else lerpf(1.35,.74,clampf(at.distance_to(bolt.start)/92.,0.,1.))
 		var head: Vector3 = look.screen_floor(at,height)
-		var tail: Vector3 = look.screen_floor(at-toward*22.,height+.035)
-		look.stroke(tail,head,.057,Color("#ffc16e"))
-		look.stroke(tail.lerp(head,.65),head+.085*Vector3(toward.x,0,toward.y),.085,Color("#fff0b1"))
+		var axis := Vector3(dir.x,0.,dir.y)
+		var side := axis.cross(Vector3.UP)
+		var width := .19 if bolt.salvo else .105
+		var tail := head-axis*(1.95 if bolt.salvo else 1.08 if not bolt.branch else .54)
+		# A layered kite head and a forked, tapered tail keep sparks legible among ring wakes.
+		look.effect_triangle(tail,head-side*width,head+side*width,Color("#d03b26",.78))
+		look.effect_triangle(head-side*width,head+side*width,head+axis*.27,Color("#ffdca8"))
+		look.effect_triangle(tail.lerp(head,.27),head+axis*.16,head+side*width*.41,Color("#ff713a"))
+		if bolt.salvo:
+			var flicker := sin(float(field.night_age)*50.+at.x*.13)*.07
+			look.effect_triangle(head-axis*.21,tail-axis*.28+side*(flicker+.14),head+side*width,Color("#e65426",.58))
+			look.effect_triangle(head+axis*.12,head-axis*.47+Vector3.UP*.13,head-side*width*.83,Color("#ffe2ab"))
 	for foe in field.combat.enemies:
 		if foe.removed or (foe.kind == field.combat.Enemy.SHADE and not foe.lit):
 			continue
-		if foe.lamp_brand_left <= 0. and foe.lamp_frost_left <= 0. and foe.frozen_left <= 0. and foe.thaw_left <= 0.: continue
+		if foe.burned <= 0. and foe.lamp_brand_left <= 0. and foe.lamp_frost_left <= 0. and foe.frozen_left <= 0. and foe.thaw_left <= 0.: continue
 		draw_affliction(foe)
 	for drop: Dictionary in field.bone_drops:
 		var t: float = drop.age
@@ -83,24 +179,4 @@ func draw(shoulder_height: float) -> void:
 			look.stroke(center+d*.035,center+d*(.14+i*.035),.037,Color("#eeddb7"))
 
 func draw_affliction(foe) -> void:
-	var body: Vector3 = look.screen_floor(foe.position,.50 if foe.kind == field.combat.Enemy.MOTH else .12)
-	var size := 1.42 if foe.kind in [field.combat.Enemy.COLOSSUS,field.combat.Enemy.HERALD] or not foe.boss_title.is_empty() else 1.
-	if foe.lamp_brand_left > 0.:
-		for i in 3:
-			var t := fposmod(float(field.night_age)*2.4 + i*.37,1.)
-			var a := i*2.15+t*.9
-			var flame := body + Vector3(cos(a)*.21,.15+t*.48,sin(a)*.21)*size
-			var tip := flame+Vector3(.08*sin(a+t*4.),(.28-.12*t)*size,.07*cos(a))
-			var tint := Color("#ff943c")
-			tint.a = minf(1.,float(foe.lamp_brand_left)*4.)*(1.-.35*t)
-			look.stroke(flame,tip,.071*(1.-.42*t),tint)
-			look.stroke(flame,flame.lerp(tip,.54),.034,Color("#ffe59e", tint.a))
-	if foe.lamp_frost_left > 0. or foe.frozen_left > 0. or foe.thaw_left > 0.:
-		var frost := 1. if foe.frozen_left > 0. else clampf(float(foe.frost_exposure)/1.2,.15,1.)
-		var thaw := 1.-float(foe.thaw_left)/.28 if foe.thaw_left > 0. else 0.
-		for i in (5 if frost > .65 or foe.thaw_left > 0. else 2):
-			var d := Vector3(cos(i*2.4),0,sin(i*2.4))
-			var foot := body + d*(.21+thaw*.55)*size + Vector3.UP*(.15+fmod(i*.28,.66)-thaw*.13)*size
-			var tip := foot + (d*.11+Vector3.UP*(.13+.29*frost-thaw*.22))*size
-			look.stroke(foot,tip,.032+.037*frost,Color("#b4e7ef",1.-thaw))
-			look.stroke(foot.lerp(tip,.48),tip + d*.08,.023,Color("#e5f6f1",1.-thaw))
+	elements.draw_actor(look,foe,look.figures.actors.get(foe,{}))

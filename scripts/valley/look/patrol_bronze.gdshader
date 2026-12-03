@@ -3,6 +3,7 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 
 // A worn rim catches a moving streak even outside the reach of the lantern.
 // Inlay geometry supplies the angular breaks, so both sides read at combat zoom.
+instance uniform float blade_heat = 0.;
 varying vec3 cast_position;
 
 void vertex() {
@@ -19,5 +20,5 @@ void fragment() {
 	ALBEDO = alloy;
 	METALLIC = 0.36;
 	ROUGHNESS = 0.32;
-	EMISSION = 0.16 * alloy + vec3(1.0, 0.81, 0.45) * highlight;
+	EMISSION = 0.16 * alloy + vec3(1.0, 0.81, 0.45) * highlight + vec3(0.72, 0.19, 1.45) * blade_heat * lip;
 }

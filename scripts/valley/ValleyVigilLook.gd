@@ -43,12 +43,14 @@ func setup(world: Node3D) -> void:
 	torch.spot_angle = 47.
 	torch.spot_angle_attenuation = .91
 	torch.spot_range = 5.4
+	torch.shadow_caster_mask &= ~preload("res://scripts/valley/ValleyVigilField.gd").RAIL_RENDER_LAYER
 	torch.shadow_enabled = true
 	torch.shadow_bias = .12
 	torch.shadow_blur = 1.28
 	add_child(torch)
 	torch.hide()
 	lamp_camp = OmniLight3D.new()
+	lamp_camp.shadow_caster_mask = torch.shadow_caster_mask
 	lamp_camp.light_color = torch.light_color
 	lamp_camp.omni_attenuation = 1.23
 	lamp_camp.light_specular = .76
@@ -137,6 +139,9 @@ func bind(attached: Node2D) -> void:
 	impact = Impact.new()
 	add_child(impact)
 	impact.setup(self,field.combat,field.audio_sys)
+	field.blade_wave_impact.connect(impact.blade_wave_touch)
+	field.weapon_impact.connect(impact.weapon_touch)
+	field.element_fracture.connect(impact.fracture_touch)
 	valley.occlusion_view.picker.triangles_for(impact.fragments[0].body.mesh)
 	impact.hide()
 	figures.hide()
@@ -198,9 +203,9 @@ func step(delta: float) -> void:
 		var quad := squall.mesh as QuadMesh
 		quad.size = Vector2(.19,.052) if sand else Vector2(.095,.085)
 	var lantern_lit: bool = night_sky and field.lantern_on and field.oil>0.
-	var icy: bool = field.skill("lamp_frost") > 0
-	var fiery: bool = field.skill("lamp_brand") > 0
-	var tint := Color("#e5b3a6") if icy and fiery else (Color("#a5d9dc") if icy else (Color("#ff995b") if fiery else Color("#ffbc73")))
+	var icy: bool = field.skill("lamp") >= 4
+	var fiery: bool = field.skill("lamp") >= 5
+	var tint := Color("#aba8ed") if icy and fiery else (Color("#9dccf1") if icy else Color("#ffbc73"))
 	var lamp_pulse: float = 1. + .036*sin(field.clock*8.1) + .019*sin(field.clock*15.7)
 	torch.light_energy = 5.4*lamp_pulse
 	lamp_camp.light_energy = 3.7*lamp_pulse
@@ -242,7 +247,7 @@ func step(delta: float) -> void:
 	valley.walker.figure.set_battle_pose(is_night,field.combat)
 	valley.walker.present_facing()
 	valley.walker.figure.present_pose(delta)
-	if is_night: valley.walker.figure.sword.scale.y = 1.46 if field.skill("blade")>0 else 1.
+	if is_night: valley.walker.figure.sword.scale.y = field.combat.player_sys.sword_length_scale()
 	valley.occlusion_view.actor = valley.walker.figure
 	if is_night:
 		impact.show()
@@ -274,17 +279,18 @@ func draw_effects(delta: float = 0.0) -> void:
 	if effects.get_surface_count() > 0:
 		effects.clear_surfaces()
 	var active: Array = field.combat.effects_layer.effects
-	var lift := marks.place_emitter()
+	marks.place_emitter()
 	if not field.night:
 		orbit.clear_transients()
 		return
 	var original: bool = Engine.get_meta("vigil_original_feedback", false)
 	if original:
 		orbit.clear_transients()
-	if (field.bone_drops.is_empty() and field.skill("spark") == 0 and field.combat.enemies.is_empty() and not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
+	if (marks.missile_marks.is_empty() and field.primary.waves.is_empty() and not field.arsenal.active() and field.bone_drops.is_empty() and field.skill("spark") == 0 and field.combat.enemies.is_empty() and not orbit.rings[0].visible and orbit.loose_strokes.is_empty() and orbit.imprints.is_empty() and field.ring_count()==0 and not field.combat.blade_is_released() and field.echo_age < 0. and active.is_empty() and field.combat.links.is_empty() and field.combat.effects_layer.spirits.is_empty()):
 		return
 	writing_strokes = false
-	marks.draw(lift)
+	marks.draw()
+	if field.arsenal.active(): preload("res://scripts/valley/look/VigilArsenalMarks.gd").draw(self)
 	if not original:
 		orbit.draw(delta)
 	for i in (field.ring_count() if original else 0):
@@ -297,8 +303,8 @@ func draw_effects(delta: float = 0.0) -> void:
 		stroke(screen_floor(field.ring_tip(i,field.night_age-.17),.66),center,.06,Color("#d6924b95"))
 	if original and field.skill("blade")>0 and field.combat.blade_is_released():
 		var heavy: bool = field.combat.strike_heavy
-		var arc := acos((-.12 if heavy else .24)-(.48 if field.skill("blade")>=2 else 0.))
-		var dir: Vector2 = field.combat.strike_facing*(132. if heavy else 102.)*1.46
+		var arc := acos(field.combat.player_sys.sword_cone(heavy,field.combat.combo))
+		var dir: Vector2 = field.combat.strike_facing*field.combat.player_sys.sword_reach(heavy,field.combat.combo)
 		for i in 18:
 			var p: Vector2 = field.player+dir.rotated(lerpf(-arc,arc,i/18.))
 			var q: Vector2 = field.player+dir.rotated(lerpf(-arc,arc,(i+1)/18.))
@@ -316,6 +322,13 @@ func draw_effects(delta: float = 0.0) -> void:
 				stroke(previous,next,.12*(1.-.58*fraction),color)
 			previous = next
 	for entry: Dictionary in active:
+		match entry.get("element",&""):
+			&"shatter":
+				marks.elements.draw_shatter(self,entry)
+				continue
+			&"transfer":
+				marks.elements.draw_transfer(self,entry)
+				continue
 		var paint: Color = entry.tint
 		paint.a *= clampf(entry.left/entry.duration,0.,1.)*.82
 		if entry.has("b"):
@@ -334,7 +347,17 @@ func draw_effects(delta: float = 0.0) -> void:
 		stroke(screen_floor(link.from,.70),screen_floor(link.to,.70),.047,Color("#ffc879c9"))
 	for spirit: Dictionary in field.combat.effects_layer.spirits:
 		stroke(screen_floor(spirit.tail,.52),screen_floor(spirit.at,.64),.063,Color("#ff974fdd"))
+	marks.elements.finish_frame()
 	if writing_strokes: effects.surface_end()
+
+func effect_triangle(a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
+	if not writing_strokes:
+		effects.surface_begin(Mesh.PRIMITIVE_TRIANGLES,traces)
+		writing_strokes = true
+	effects.surface_set_color(color)
+	effects.surface_add_vertex(a)
+	effects.surface_add_vertex(b)
+	effects.surface_add_vertex(c)
 
 func stroke(a: Vector3,b: Vector3,width: float,color: Color) -> void:
 	var line := b-a

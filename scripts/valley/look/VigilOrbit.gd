@@ -7,13 +7,17 @@ const EDGE := Color("#ae8050")
 const INLAY := Color("#35504b")
 const TAIL_SAMPLES := 8
 const MAX_STROKES := 80
+const MAX_IMPRINTS := 14
 
 var look: Node3D
 var field: Node2D
 var rings: Array[MeshInstance3D] = []
-var histories: Array = [[], []]
-var next_sample := PackedFloat64Array([0.0, 0.0])
+var histories: Array = [[], [], [], [], [], []]
+var next_sample := PackedFloat64Array([0.,0.,0.,0.,0.,0.])
 var loose_strokes: Array[Dictionary] = []
+var imprints: Array[Dictionary] = []
+var ink := MultiMesh.new()
+var stamp_serial := 0
 var debut_ring := -1
 var debut_left := 0.0
 var debut_imprint: MeshInstance3D
@@ -21,8 +25,22 @@ var debut_imprint: MeshInstance3D
 func setup(renderer: Node3D, attached: Node2D) -> void:
 	look = renderer
 	field = attached
+	var sheet := QuadMesh.new()
+	var pigment := ShaderMaterial.new()
+	pigment.shader = preload("res://scripts/valley/look/ring_cut_rune.gdshader")
+	sheet.material = pigment
+	ink.transform_format = MultiMesh.TRANSFORM_3D
+	ink.use_custom_data = true
+	ink.mesh = sheet
+	ink.instance_count = MAX_IMPRINTS
+	ink.visible_instance_count = 0
+	var ink_view := MultiMeshInstance3D.new()
+	ink_view.name = "RingCutRunes"
+	ink_view.multimesh = ink
+	ink_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ink_view)
 	var mesh := cast_ring()
-	for i in 3:
+	for i in 7:
 		var prop := MeshInstance3D.new()
 		prop.mesh = mesh
 		prop.name = "FireRing%d" % i
@@ -30,7 +48,7 @@ func setup(renderer: Node3D, attached: Node2D) -> void:
 		prop.set_meta("occlusion_opaque", true)
 		prop.hide()
 		add_child(prop)
-		if i < 2:
+		if i < 6:
 			rings.append(prop)
 		else:
 			debut_imprint = prop
@@ -87,6 +105,8 @@ func clear_transients() -> void:
 		history.clear()
 	next_sample.fill(0.0)
 	loose_strokes.clear()
+	imprints.clear()
+	ink.visible_instance_count = 0
 	debut_left = 0.0
 
 func begin_debut(which: int) -> void:
@@ -101,17 +121,43 @@ func add_streak(a: Vector3,b: Vector3,width: float,color: Color,life: float) -> 
 	loose_strokes.append({"a":a,"b":b,"width":width,"color":color,"life":life,"total":life})
 
 func contact(at: Vector2,tangent: Vector2,target: Vector2,snared: bool) -> void:
-	var center: Vector3 = look.screen_floor(at,.63)
-	var along := Vector3(tangent.x,0,tangent.y)
-	for i in 3:
-		var dir := along.rotated(Vector3.UP,(i-1)*.38)
-		var offset := dir * (.07+.045*i)
-		add_streak(center+offset, center+offset+dir*(.23+.06*i)+Vector3.UP*(.09+.045*i),.025,ENGRAVED,.10+.024*i)
-	if snared:
-		var foot: Vector3 = look.screen_floor(target,.10)
-		for i in 2:
-			var d := along.rotated(Vector3.UP,i*1.6)
-			add_streak(foot-d*.23,foot+d*.23+Vector3.UP*.11,.033,Color("#a9c8b6"),.25)
+	var burst: bool = field.spoke_phase(field.night_age) >= 0.
+	# Close contacts share one impression, without repeatedly resetting its life.
+	# A returning spoke or a pursuit can still leave its own distinct cut.
+	var style := 1.0 if burst else (0.5 if snared else 0.0)
+	for mark in imprints:
+		var elapsed: float = field.night_age - mark.born
+		if mark.style == style and elapsed >= 0. and elapsed < .13 and at.distance_squared_to(mark.at) < 30.0 ** 2:
+			return
+	var budget := 8 if look.valley.power_saver else MAX_IMPRINTS
+	if imprints.size() >= budget:
+		imprints.pop_front()
+	var origin: Vector3 = look.screen_floor(at,.72)
+	var direction := tangent if not tangent.is_zero_approx() else at.direction_to(target)
+	stamp_serial += 1
+	imprints.append({"at":at,"origin":origin,"direction":Vector3(direction.x,0.,direction.y),
+		"born":field.night_age,"duration":.57 if burst else (.51 if snared else .45),
+		"style":style,"variation":fposmod(stamp_serial*.381966,1.)})
+
+func draw_imprints() -> void:
+	if imprints.is_empty():
+		return
+	var camera_axes: Basis = look.camera.global_basis.orthonormalized()
+	for i in range(imprints.size()-1,-1,-1):
+		var mark := imprints[i]
+		var elapsed: float = field.night_age - mark.born
+		if elapsed >= mark.duration or elapsed < 0.:
+			imprints.remove_at(i)
+	for i in imprints.size():
+		var mark := imprints[i]
+		var span := 3.55 + float(mark.style)*.94
+		var direction: Vector3 = mark.direction
+		var bearing := atan2(direction.dot(camera_axes.y),direction.dot(camera_axes.x))
+		var pose := Transform3D(camera_axes.scaled_local(Vector3.ONE*span),mark.origin+camera_axes.z*.17)
+		ink.set_instance_transform(i,pose)
+		var phase: float = (field.night_age-mark.born)/mark.duration
+		ink.set_instance_custom_data(i,Color(phase,mark.variation,mark.style,fposmod(bearing/TAU,1.)))
+	ink.visible_instance_count = imprints.size()
 
 func dash_start(at: Vector2,dir: Vector2, first_use: bool) -> void:
 	var center: Vector3 = look.screen_floor(at,.07)
@@ -139,25 +185,55 @@ func dash_end(at: Vector2,dir: Vector2) -> void:
 func draw(delta: float) -> void:
 	var age: float = field.night_age
 	var count: int = field.ring_count()
+	draw_imprints()
 	for i in rings.size():
 		var prop := rings[i]
 		prop.visible = i < count
 		if not prop.visible: continue
 		var tip: Vector2 = field.ring_tip(i,age)
 		prop.position = look.screen_floor(tip,.68)
-		prop.rotation = Vector3(.42, -age*(4.8+.03*float(field.skill_value("ring_spin"))) + PI*i,.22)
+		prop.rotation = Vector3(.42, -age*5.7 + PI*i,.22)
+		var releasing: bool = field.spoke_phase(age) >= 0.
+		var samples := TAIL_SAMPLES if releasing else 5
+		if look.valley.power_saver: samples = maxi(2,samples/2)
 		var history: Array = histories[i]
 		if age >= next_sample[i]:
 			next_sample[i] = age + .026
 			history.push_front(prop.position)
-			if history.size() > TAIL_SAMPLES: history.pop_back()
+			history.resize(mini(history.size(),samples))
+		var wake := Color("#975ae4") if i % 2 == 0 else Color("#ce93fa")
 		var head := prop.position
+		# A brass ring sheds two curved edge wakes; its center and open hole stay clear.
+		prop.set_instance_shader_parameter("blade_heat",1. if releasing else .12)
 		for j in history.size():
-			var fraction := 1.0-float(j+1)/(TAIL_SAMPLES+1)
-			var tint := Color("#e7af60")
-			tint.a = fraction*fraction*.65
-			look.stroke(head,history[j],.075*fraction,tint)
-			head = history[j]
+			var rear: Vector3 = history[j]
+			var travel := head-rear
+			if travel.length_squared() < .0004: continue
+			var side := travel.normalized().cross(Vector3.UP)
+			var strength := 1.-float(j)/(samples+1)
+			if releasing:
+				for wing: float in [-1.,1.]:
+					var flare := .25*strength
+					var lip := head + side*wing*flare
+					var tail := rear + side*wing*flare*.63
+					var color := Color(wake,strength*strength*.68)
+					look.effect_triangle(lip,lip-side*wing*.13*strength,tail,color)
+					if j<3: look.stroke(lip,tail,.025*strength,Color("#f5dfff",strength*.9))
+			else:
+				var rim := side * .22
+				# Ink behind the polished edge keeps the wake legible on lit stone.
+				look.effect_triangle(head+rim,head+rim-side*.17*strength,rear+rim*.86,Color("#321c4b",strength*.77))
+				look.stroke(head+rim, rear+rim,.058*strength,Color(wake,strength*strength*.84))
+				if j < 3: look.stroke(head+rim*1.17,rear+rim*1.17,.018*strength,Color("#eed6ff",strength*.83))
+			head = rear
+		var turn: float = field.spoke_phase(age)
+		if turn>.38 and turn<.65:
+			var t := (turn-.38)/.27
+			var tangent := Vector3(cos(age*4.+i),0.,sin(age*4.+i))
+			for k in 2:
+				var axis := tangent.rotated(Vector3.UP,k*2.4)
+				var chip := prop.position+axis*(.26+t*.77)+Vector3.UP*(.1+.27*sin(t*PI))
+				look.stroke(chip,chip+axis*.13,.021,Color("#e5c0ff",1.-t))
 	debut_left = maxf(0.0, debut_left-delta)
 	debut_imprint.visible = debut_left > 0.0 and debut_ring >= 0 and debut_ring < count
 	if debut_imprint.visible:

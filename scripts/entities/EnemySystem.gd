@@ -7,6 +7,7 @@ const Towers = preload("res://scripts/entities/TowerSystem.gd")
 const EnemyDef = preload("res://scripts/data/EnemyData.gd")
 const HERALD_INTERVAL := 10.0
 const HERALD_WARNING := 0.68
+const OSSUARY_SLAM_REACH := 86.
 
 var combat: Node2D
 var battle: Node2D
@@ -271,7 +272,7 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	var chase := foe.objective == Enemy.TARGET_PLAYER
 	var focus: Vector2 = battle.player if chase else battle.fire_point
-	var reach := 40.0 if chase else 24.0
+	var reach := (OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 40.0) if chase else 24.0
 	if foe.position.distance_squared_to(focus) <= reach * reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
 		if foe.cooldown <= 0.0 and (not chase or ((foe.kind != Enemy.SHADE or foe.lit))):
 			prepare_enemy_attack(foe, foe.objective, focus)
@@ -341,12 +342,17 @@ func prepare_enemy_attack(foe: Enemy, target: int, focus: Vector2, slot := -1) -
 	if not direct.is_zero_approx():
 		foe.facing = direct
 	foe.tell_span = 0.50 if heavy else 0.295 if foe.kind == Enemy.SHADE else 0.35
-	foe.tell = foe.tell_span
 	foe.attack_recovery = 0.41 if heavy else 0.27
+	var warning_radius := 37.0 if heavy else 28.0
+	if foe.is_ossuary_champion():
+		foe.tell_span = .76
+		foe.attack_recovery = .72
+		warning_radius = OSSUARY_SLAM_REACH
+	foe.tell = foe.tell_span
 	foe.attack_target = target
 	foe.attack_slot = slot
 	if target == Enemy.TARGET_PLAYER:
-		combat.add_ring(foe.position, 37.0 if heavy else 28.0, Color("#ce705c"), foe.tell)
+		combat.add_ring(foe.position, warning_radius, Color("#ce705c"), foe.tell)
 
 
 func update_enemy_attack(foe: Enemy, delta: float) -> bool:
@@ -372,6 +378,8 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		Enemy.TARGET_PLAYER:
 			var origin: Vector2 = battle.player
 			var reach := 61.0 if heavy else 44.0
+			if foe.is_ossuary_champion():
+				reach = OSSUARY_SLAM_REACH
 			if attack_reaches(foe, origin, reach):
 				var damage := 11.0 if foe.kind <= Enemy.SHADE else 19.0
 				if combat.hurt_player(damage * (1.0 + 0.08 * float(battle.run.cycle - 1)), foe.position):
@@ -532,7 +540,7 @@ func enemy_defeated(foe: Enemy) -> void:
 	combat.enemy_slain.emit(foe.kind, reward_xp, foe.position)
 	var rule: Dictionary = oath_book.on_enemy_killed(combat.owned_oaths(), battle.fire_hp,
 		battle.night_fraction(), battle.hazards.is_harsh_weather(), foe.burned > 0.0 or foe.lamp_brand_left > 0.0)
-	battle.run.embers += foe.reward.x * rule.loot_scale
+	battle.run.gain_materials(foe.reward.x * rule.loot_scale, 0)
 	battle.drop_bones(foe.position, foe.reward.y * rule.loot_scale)
 	if rule.fire_heal > 0.0:
 		battle.heal_fire(rule.fire_heal)

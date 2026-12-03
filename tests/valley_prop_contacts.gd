@@ -169,6 +169,9 @@ func swing_across_rail(field, center: Vector3, forward: Vector3, heavy: bool, so
 	var heavy_only = training_foe(combat, origin + direction * (3.07 * field.UNITS))
 	var distant = training_foe(combat, origin + direction * (4.2 * field.UNITS))
 	var behind = training_foe(combat, origin - direction * (1.0 * field.UNITS))
+	near_foe.kind = combat.Enemy.SHADE
+	near_foe.lit = false
+	check(field.light_manager.light_blocked(origin,near_foe.position) == solid_wall,"Lantern crosses the fence but stops at solid stone")
 	near_foe.facing = -direction
 	check(not combat.enemy_sys.attack_reaches(near_foe, origin, 90.0), "A crawler could attack back through the rail")
 	check(combat.move_in_world(near_foe.position, origin - near_foe.position, near_foe.radius).is_equal_approx(near_foe.position),

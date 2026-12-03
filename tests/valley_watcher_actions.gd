@@ -7,6 +7,12 @@ var errors := 0
 const DT := 1.0 / 60.0
 
 
+func right_click(down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = down
+	campaign.handle(event)
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -88,13 +94,13 @@ func run() -> void:
 	check(figure.layer.action == &"Pickup", "Successful pickup reaches the character rig")
 	world.walker.place_at(field.manifest.sites[0][1])
 	campaign.step(DT)
-	key(KEY_E)
+	right_click(true)
 	present()
 	check(figure.layer.action == &"RepairStart", "Starting work reaches for the tool")
 	campaign.step(.3)
 	present()
 	check(figure.layer.action == &"Repair" and figure._hammer.visible, "Holding work equips the hammer")
-	key(KEY_E, false)
+	right_click(false)
 	present()
 	check(figure.layer.action == &"RepairEnd", "Ending work lowers the hammer")
 	for i in 12: present()

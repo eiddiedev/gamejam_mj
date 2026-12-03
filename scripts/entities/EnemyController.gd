@@ -8,11 +8,12 @@ const COLOSSUS := 3
 const HEXER := 4
 const HERALD := 5
 const BELL := 6
+const HERALD_BODY_SCALE := 2.0
 var receipt := ""
 var boss_title := ""
 var summons := 0
 var rallied := 0.
-var ring_ready := Vector2.ZERO
+var ring_ready := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
 const TARGET_NONE := 0
 const TARGET_PLAYER := 1
 const TARGET_FIRE := 2
@@ -80,7 +81,12 @@ var radius: float:
 	get:
 		if kind == MOTH:
 			return 8.0
-		return 15.0 if kind in [COLOSSUS, HERALD] else 10.0
+		if kind == HERALD:
+			return 15.0 * HERALD_BODY_SCALE
+		return 15.0 if kind == COLOSSUS else 10.0
+
+func is_ossuary_champion() -> bool:
+	return kind == COLOSSUS and not boss_title.is_empty()
 
 func provoke() -> void:
 	if aggro_player <= 0.0:

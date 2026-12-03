@@ -6,6 +6,7 @@ const DRONE_RATE := 22050
 const DRONE_SECONDS := 8.0
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
+	"map_zoom": -17., "pickup": -12.,
 	"skip_hint": -13.0,
 	"map_open": -13., "map_close": -14., "map_filter": -17., "map_travel": -12.,
 	"page_turn": -15., "ui_back": -17., "ui_confirm": -14.,
@@ -39,7 +40,7 @@ const CUE_GAIN_DB := {
 	"dawn": -12.0,
 	"lost": -12.0,
 }
-const PITCHED_CUES := ["wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
+const PITCHED_CUES := ["map_zoom", "pickup", "wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
 const CUE_COOLDOWN_MS := 45
 const VOICE_PRIORITY := {
 	"jaw_strike": 5, "jar_burst": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,

@@ -238,7 +238,7 @@ func test() -> void:
 	check_map_input()
 	check_bulletins()
 	world.walker.global_position = c.works[0].caches[1].node.global_position
-	c.interact()
+	c.pick_up()
 	check(c.run.bone==8 and guide.route_kind=="fence","Pickup changes the route")
 	var f = c.current
 	world.walker.global_position = f.floor_at(f.slot_points[0])

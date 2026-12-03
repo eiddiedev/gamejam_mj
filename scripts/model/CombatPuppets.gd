@@ -3,6 +3,7 @@ extends Node3D
 const Builder = preload("res://scripts/model/MeshBuilder.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
+const Echoes := preload("res://scripts/model/EnemyEchoes.gd")
 
 const BONE := Color("#d9cdab")
 const WEATHERED := Color("#9c8c72")
@@ -11,7 +12,9 @@ const TEAL := Color("#547d79")
 const BRASS := Color("#bd8b50")
 const EMBER := Color("#ed915f")
 const STEEL := Color("#9ebabc")
-const ENEMY_SCALES := [1.0, 0.97, 0.89, 1.60, 1.14, 1.76, 1.38]
+const ENEMY_SCALES := [1.0, 0.97, 0.89, 1.60, 1.14, 1.76 * Enemy.HERALD_BODY_SCALE, 1.38]
+const WOUND_FLASH := [Color("#f6e7cd"), Color("#c8bcff"), Color("#ffb271"),
+	Color("#ffd2af"), Color("#f3b6ee"), Color("#ffb1c3"), Color("#ffe0a1")]
 const LANTERN_PATH := "res://assets/props/watch_lantern.glb"
 const THIGH_LENGTH := 0.247
 const SHIN_LENGTH := 0.256
@@ -31,6 +34,7 @@ var floor_model: Node3D
 var battle: Node2D
 var actors: Dictionary = {}
 var fallen: Array[Dictionary] = []
+var echoes: Echoes
 var lantern_asset: PackedScene
 # The hidden rest rigs own the immutable meshes. Each live rig owns its paint
 # and foot pins; neither a hit flash nor a planted foot can affect a sibling.
@@ -38,6 +42,7 @@ var enemy_templates := {}
 var boss_aura_template: Node3D
 var spare_rigs := {}
 var next_warm_kind := 0
+var frost_veins: NoiseTexture2D
 var prepare_blocker_faces: Callable
 const SPARES_PER_KIND := 2
 
@@ -50,6 +55,10 @@ func setup(model: Node3D, level: Node2D) -> void:
 	var combat = battle.combat
 	combat.moth_contact.connect(release_moth_on_contact)
 	combat.enemy_felled.connect(_remember_fall)
+	if battle.has_method("skill"):
+		echoes = Echoes.new()
+		add_child(echoes)
+		echoes.setup(battle)
 	sync(0.0)
 	set_process(true)
 
@@ -76,9 +85,16 @@ func _remember_fall(foe: Node2D) -> void:
 	if heading.is_zero_approx():
 		heading = battle.player.direction_to(foe.position)
 	actors[foe].fall_direction = Vector3(heading.x, 0.0, heading.y)
+	if echoes: echoes.start_echo(foe,actors[foe],Echoes.BREAK)
 
 func sync(delta: float) -> void:
 	var combat = battle.combat
+	var show_echoes: bool = echoes != null and not Engine.get_meta("vigil_original_feedback", false)
+	if show_echoes:
+		echoes.begin_frame(delta)
+	elif echoes and echoes.visible:
+		echoes.clear()
+	if echoes: echoes.visible = show_echoes
 	for source in actors.keys():
 		if not is_instance_valid(source) or source is Enemy and source.removed:
 			var rig: Dictionary = actors[source]
@@ -102,8 +118,11 @@ func sync(delta: float) -> void:
 		if not enemy.boss_title.is_empty() and not rig.has("boss_crowned"):
 			_crown_boss_rig(enemy, rig)
 		pose_enemy(enemy, rig, delta)
+		if show_echoes: echoes.observe(enemy,rig)
+	if show_echoes: echoes.finish_frame()
 
 func clear_night_actors() -> void:
+	if echoes: echoes.clear()
 	for source in actors.keys():
 		if not is_instance_valid(source) or source is Enemy:
 			_release_rig(actors[source])
@@ -200,7 +219,7 @@ func _release_rig(rig: Dictionary) -> void:
 		var aura: Node3D = rig.boss_aura
 		root.remove_child(aura)
 		aura.queue_free()
-	for key in ["boss_aura","boss_crowned","moth_dive","rake_feet","reveal"]:
+	for key in ["boss_aura","boss_crowned","moth_dive","rake_feet","reveal","frost","scorch","fall_direction","echo_hp","echo_cooldown"]:
 		rig.erase(key)
 	var rest: Dictionary = enemy_templates[rig.kind]
 	for key in ["stride","last","velocity","pace_peak","placed","reset_feet"]:
@@ -212,6 +231,7 @@ func _release_rig(rig: Dictionary) -> void:
 		if copy is GeometryInstance3D: copy.cast_shadow = original.cast_shadow
 	if rest.has("feet"): rig.feet = [FootPin.new(),FootPin.new()]
 	var paint: StandardMaterial3D = rig.material
+	paint.albedo_texture = null
 	paint.albedo_color = rest.material.albedo_color
 	paint.transparency = rest.material.transparency
 	paint.emission = rest.material.emission
@@ -768,8 +788,12 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 			rig.reset_feet = true
 	if not root.visible:
 		return
+	paint_status(enemy,rig,delta)
 	if enemy.frozen_left > 0.:
-		root.position = floor_model.screen_floor(enemy.position, .014)
+		# Hold the struck pose and altitude, including a moth caught in flight.
+		if not rig.placed:
+			place(rig,enemy.position,enemy.facing,.70 if enemy.kind==Enemy.MOTH else .014,0.)
+		flash(rig,enemy.hit/.13)
 		return
 	if rig.has("boss_aura"):
 		(rig.boss_aura as Node3D).rotation.y = fposmod((rig.boss_aura as Node3D).rotation.y + delta * 0.95, TAU)
@@ -1062,9 +1086,57 @@ func segment_basis(downward: Vector3) -> Basis:
 	return Basis(left,pole,left.cross(pole).normalized())
 
 
+func frost_texture() -> NoiseTexture2D:
+	if frost_veins: return frost_veins
+	var cells := FastNoiseLite.new()
+	cells.noise_type = FastNoiseLite.TYPE_CELLULAR
+	cells.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+	cells.frequency = .067
+	cells.domain_warp_enabled = true
+	cells.domain_warp_amplitude = 4.
+	var colors := Gradient.new()
+	colors.colors = PackedColorArray([Color("#e9fbff"),Color("#8cccf7"),Color("#75a7d9"),Color("#a8d6ed")])
+	colors.offsets = PackedFloat32Array([0.,.12,.29,1.])
+	frost_veins = NoiseTexture2D.new()
+	frost_veins.width = 128
+	frost_veins.height = 128
+	frost_veins.seamless = true
+	frost_veins.color_ramp = colors
+	frost_veins.noise = cells
+	return frost_veins
+
+func paint_status(enemy: Enemy, rig: Dictionary, delta: float) -> void:
+	var frost := 1. if enemy.frozen_left>0. else maxf(enemy.thaw_left/.28,
+		.28+enemy.frost_exposure*.49 if enemy.lamp_frost_left>0. else 0.)
+	var scorch := move_toward(float(rig.get("scorch",0.)),1. if maxf(enemy.burned,enemy.lamp_brand_left)>0. else 0.,delta*3.)
+	if frost<=0. and scorch<=0. and not rig.has("scorch"): return
+	var paint: StandardMaterial3D = rig.material
+	var opacity := paint.albedo_color.a
+	var body := Color.WHITE.lerp(Color("#805f58"),scorch).lerp(Color("#a5ddff"),frost)
+	body.a = opacity
+	paint.albedo_color = body
+	if frost>0. and not paint.albedo_texture:
+		paint.uv1_triplanar = true
+		paint.uv1_scale = Vector3.ONE*2.
+		paint.albedo_texture = frost_texture()
+	elif frost<=0. and paint.albedo_texture:
+		paint.albedo_texture = null
+	if frost<=0. and scorch<=0.:
+		rig.erase("frost")
+		rig.erase("scorch")
+	else:
+		rig.frost = frost
+		rig.scorch = scorch
+
 func flash(rig: Dictionary, fraction: float) -> void:
 	var paint: StandardMaterial3D = rig.material
 	var base_em := Color("#4f231b") if rig.has("boss_crowned") else Color("#273643")
 	var base_e := 0.22 if rig.has("boss_crowned") else 0.11
-	paint.emission = base_em.lerp(Color("#ec9c63"),clampf(fraction*0.83,0.0,1.0))
+	if rig.has("scorch"):
+		base_em = base_em.lerp(Color("#ac422d"),rig.scorch).lerp(Color("#6ab8f7"),rig.frost)
+		base_e += rig.frost*.29
+	var flash_color := Color("#f7e5cb")
+	if echoes and echoes.visible and rig.has("kind"):
+		flash_color = WOUND_FLASH[rig.kind]
+	paint.emission = base_em.lerp(flash_color,clampf(fraction*0.83,0.0,1.0))
 	paint.emission_energy_multiplier = base_e + 0.28*clampf(fraction,0.0,1.0)

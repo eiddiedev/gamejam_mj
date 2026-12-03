@@ -145,6 +145,9 @@ func populate(budget: BuildBudget = null) -> void:
 			station.add_child(ghost)
 		var collider := _blocker(station,field.navigation.rail_dimensions(spec[4]),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
 		if collider:
+			# Fence geometry casts no shadow in the watcher’s lantern beam.
+			station.get_child(0).layers = field.RAIL_RENDER_LAYER
+			equipment.layers = field.RAIL_RENDER_LAYER
 			collider.add_to_group(field.SWORD_THROUGH_RAIL)
 			field.navigation.exclude_rail(collider)
 			collider.collision_layer = 0

@@ -5,7 +5,7 @@ const Prologue := preload("res://scripts/valley/VigilPrologue.gd")
 enum RegionalPage { BROKEN_SWORD = 7, DUNE_BELL, DROWNED_TIDE }
 const REGIONAL_PAGES := {
 	RegionalPage.BROKEN_SWORD: {"site":"ossuary_hunt","kind":Enemy.COLOSSUS,"title":"断剑骸将",
-		"text":["巨骨猎场的断链还挂在这位先锋身上。残盾护着胸口，他会迎着路障抬手砸下。","等他抬臂，绕到持盾手的另一侧砍背。修好颌骨鸣索后，也可拉响它使骸将失衡。"]},
+		"text":["巨骨猎场的断链还挂在这位先锋身上。他举起断剑时，正面轻砍会撞上残盾，接着他会朝面前砸下。","举剑时绕到背后，能躲开下砸，也能砍中护甲的缺口。蓄力重斩可以打断他，拉响颌骨鸣索则能震开残盾，趁他站不稳时追砍。"]},
 	RegionalPage.DUNE_BELL: {"site":"sandstone","kind":Enemy.BELL,"title":"鸣钟沙主",
 		"text":["风口驿营里，沙主双手托起铜钟。第一声响时，身旁的残兵便会加速冲锋。","看他的手。钟口还悬在头顶时贴身出剑，就能打断号令。"]},
 	RegionalPage.DROWNED_TIDE: {"site":"root_keep","kind":Enemy.SHADE,"title":"渡潮影魁",
@@ -131,7 +131,7 @@ func update_route() -> void:
 			stops.append(fence)
 			if goal.is_empty():
 				goal = "fence"
-				action = "长按 E 修西路骨围栏"
+				action = "长按右键 修西路骨围栏"
 		if not has_bow:
 			if not c.has_part("弩机零件"):
 				stops.append(c.works[0].caches[0].node.global_position)
@@ -152,7 +152,7 @@ func update_route() -> void:
 				stops.append(bow)
 				if goal.is_empty():
 					goal = "bow"
-					action = "长按 E 修旧弩床"
+					action = "长按右键 修旧弩床"
 		if stops.is_empty() and goal.is_empty():
 			goal = "hearth"
 			action = "先沿路搜集物资、加固工事；备妥后回营火按 Enter 入夜"

@@ -25,7 +25,7 @@ const CAMPS := [
 		1:[Vector2(265,714),Vector2(267,728),Vector2(261,740),Vector2(260,753)],
 		2:[Vector2(283,806),Vector2(275,791),Vector2(269,771),Vector2(260,753)]},
 	 "echo_origin":Vector2(236,750),
-	 "uses":{"rib_cord":"用旧军绳接上下颌。夜里按 R 叩骨，使靠近颅骨的地面敌人硬直","rib_rail":"用散骨补上肩侧缺口，挡住南路","rib_bowl":"在颌北避风处照出绕行的暗影"},
+	 "uses":{"rib_cord":"夜里右键拉绳，震晕巨骨旁的地面敌人，打断它们的攻击。","rib_rail":"用散骨补上肩侧缺口，挡住南路","rib_bowl":"在颌北避风处照出绕行的暗影"},
 	 "story":"儿时父亲曾带你在这具百米陨王肋骨下扎营北望。捡回肩旁旧军绳接上颌骨鸣索，夜里拉响骨鸣震退来敌，迎战巨裔先锋副将「断剑骸将」。",
 	 "sites":[
 		["rib_cord",Vector2(251,751),"barricade","颌骨鸣索","capstan",1.1,"旧军绳",0.],
@@ -39,7 +39,7 @@ const CAMPS := [
 	 "industry":"bellows","building":Vector2(286,649),
 	 "story":"河谷炭工借十五米巨裔军团遗落的铁箍油瓮改建双窑，平日烧炭炼焦油，战时鼓风成火墙。找回风箱皮，亲手把热浪送进窑道。",
 	 "sites":[["kiln_bellows",Vector2(297,655),"brazier","旧窑风箱","bellows",0.,"风箱皮",0.],["kiln_gate",Vector2(312,641),"barricade","运炭车挡","gate",.7,"",0.]],
-	 "uses":{"kiln_bellows":"夜里按 R 鼓风，朝面向的窑道送出热浪","kiln_gate":"拖住从背坡逼近的地面敌人"},
+	 "uses":{"kiln_bellows":"夜里右键鼓风，朝面向的窑道送出热浪","kiln_gate":"拖住从背坡逼近的地面敌人"},
 	 "cache":[[Vector2(294,669),"风箱皮",2,3],[Vector2(319,629),"炭工的遗炭",0,9]]},
 	{"id":"sandstone","salvage_piles":2,"title":"风口驿营","biome":1,"nights":1,"fire":Vector2(412,456),
 	 "entries":[Vector2(406,507),Vector2(354,485),Vector2(450,507)],
@@ -60,7 +60,7 @@ const CAMPS := [
 	 "industry":"clutch","building":Vector2(754,573),
 	 "story":"运河镇的碾粮水磨，也是阻敌的绞盘机关。接回木齿让水轮重新转动，开闸把河岸敌群拖回下游。",
 	 "sites":[["mill_clutch",Vector2(760,582),"barricade","水轮离合绞盘","clutch",.4,"木齿",0.],["mill_lamp",Vector2(775,599),"brazier","磨工引航灯","beacon",0.,"",0.]],
-	 "uses":{"mill_clutch":"夜里按 R 开闸，水流拖慢河岸地面敌人","mill_lamp":"点亮南岸，引出暗影"},
+	 "uses":{"mill_clutch":"夜里右键开闸，水流拖慢河岸地面敌人","mill_lamp":"点亮南岸，引出暗影"},
 	 "cache":[[Vector2(781,586),"木齿",8,4],[Vector2(794,600),"搁浅的磨工货箱",12,8]]},
 	{"id":"root_keep","salvage_piles":2,"title":"水门营火","biome":2,"nights":1,"fire":Vector2(1191,598),
 	 "entries":[Vector2(1151,621),Vector2(1121,538),Vector2(1174,566)],
@@ -136,6 +136,15 @@ const CAMPS := [
 		["stele_hearth",Vector2(1131,115),"brazier","供火盆","kiln",0.,"",0.]],
 	 "cache":[[Vector2(1093,118),"旧誓匣",8,14],[Vector2(1068,124),"锁冻木柴",0,24],[Vector2(1036,130),"碑脚旧军骨",18,4]]}
 ]
+
+const STARTER_STORES := {
+	"fallen_king": [
+		[Vector2(377,815),"西路修栅料箱",48,20],
+		[Vector2(342,777),"弩手的备用物资",46,31]],
+	"ossuary_hunt": [
+		[Vector2(274,780),"猎人的修桩料箱",33,20],
+		[Vector2(261,733),"旧营地的储备",34,36]]
+}
 
 # Supply tuple: atlas point, readable name, bone, embers, optional deck.
 # Fixture tuple: stable id, atlas point, rule, readable name, trait, yaw, local part, elevation.

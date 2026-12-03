@@ -1,0 +1,61 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tools/valley/practice_court.gd" id="1"]
+[ext_resource type="Shader" path="res://tools/valley/practice_floor.gdshader" id="2"]
+
+[sub_resource type="Environment" id="Dusk"]
+background_mode = 1
+background_color = Color(0.093,0.115,0.128,1)
+ambient_light_source = 2
+ambient_light_color = Color(0.76,0.82,0.88,1)
+ambient_light_energy = 0.77
+reflected_light_source = 1
+glow_enabled = true
+glow_intensity = 0.62
+glow_strength = 0.81
+
+[sub_resource type="ShaderMaterial" id="FloorMaterial"]
+shader = ExtResource("2")
+
+[sub_resource type="BoxMesh" id="CourtStone"]
+size = Vector3(80,1,65)
+material = SubResource("FloorMaterial")
+
+[sub_resource type="BoxShape3D" id="StoneShape"]
+size = Vector3(80,1,65)
+
+[node name="PracticeCourt" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Dusk" type="WorldEnvironment" parent="."]
+environment = SubResource("Dusk")
+
+[node name="Moonlight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-54,-34,0)
+light_color = Color(0.79,0.86,0.99,1)
+light_energy = 1.55
+shadow_enabled = true
+directional_shadow_max_distance = 55.0
+
+[node name="SideLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-20,124,0)
+light_color = Color(1,0.77,0.58,1)
+light_energy = 0.56
+
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0,23.5,0)
+
+[node name="Stone" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("CourtStone")
+
+[node name="Collision" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("StoneShape")
+
+[node name="FieldCamera" type="Camera3D" parent="."]
+projection = 1
+size = 18.0
+current = true
+
+[node name="StableAim" type="Camera3D" parent="."]
+projection = 1
+size = 18.0

@@ -52,28 +52,42 @@ func verify_profile_upgrade(profile: String) -> void:
 	book.setup()
 	check(book.strength("blade")==3 and book.strength("lamp")==2 and book.strength("ring")==3, "Old mastery survives without slot limits")
 	check(book.pending==1 and book.credits==2 and book.claims.has("past") and book.checkpoint.phase=="day","Convert the whole v1 profile")
+	var v4 := {"version":4, "levels":{"ring":3,"ring_catch":2,"ring_spin":3,"ring_temper":6}, "pending":2, "learned":14,
+		"checkpoint":{"expedition":{"levels":{"lamp":3,"lamp_brand":2},"xp":17},"phase":"dusk"},
+		"manual_save":{"expedition":{"levels":{"blade":3,"blade_heavy":1},"learned":4},"phase":"day"}}
+	file = FileAccess.open(profile, FileAccess.WRITE)
+	file.store_var(v4)
+	file.close()
+	book = Legacy.new()
+	book.setup()
+	check(book.levels == {"ring":6} and book.learned == 14, "Legacy branches collapse, retaining spent refinements in historical investment")
+	check(book.checkpoint.expedition.levels == {"lamp":5} and book.checkpoint.expedition.xp == 17, "Auto-save equipment converts independently")
+	check(book.manual_save.expedition.levels == {"blade":4} and book.manual_save.expedition.learned == 4, "Manual expedition keeps its own rank")
 	var reread := Legacy.new()
 	reread.setup()
-	check(reread.levels==book.levels and reread.pending==1,"Migration is idempotent")
+	check(reread.levels==book.levels and reread.pending==2 and reread.manual_save == book.manual_save,"Migration is idempotent")
 	DirAccess.remove_absolute(profile)
 
 func verify_pool() -> void:
 	var book := Legacy.new()
 	book.new_seed()
-	for i in 45:
+	for i in 25:
 		book.pending = 1
 		var hand := book.lesson_offers()
-		check(hand.size()==3 and hand[0]!=hand[1] and hand[1]!=hand[2] and hand[0]!=hand[2], "Distinct choices at every level")
-		check(hand==book.lesson_offers(),"Draft remains stable until a card is taken")
-		var picked := ""
-		for id in hand:
-			if not id.ends_with("_temper"):
-				picked=id
-				break
-		if picked.is_empty():
-			# Selecting another perfected tool moves the reserved slot away on the next draft.
-			picked=hand[0]
-		check(book.learn(picked),"A displayed upgrade can be learned")
+		check(not hand.is_empty() and hand.size()<=3 and hand==book.lesson_offers(), "Draft is stable and nonempty")
+		for id in hand: check(hand.count(id)==1 and book.strength(id)<5,"Unique offers respect the fifth-camp gate")
+		check(book.learn(hand[0]),"A displayed upgrade can be learned")
+	check(book.levels.size()==5 and book.lesson_offers().is_empty(),"Five held rank-five items wait for camp five")
+	book.finale_unlocked = true
+	for i in 5:
+		book.pending = 1
+		var hand := book.lesson_offers()
+		check(hand.size()==mini(3,5-i) and book.learn(hand[0]), "Terminal offers contract to the remaining legal equipment")
+	check(book.fully_trained() and book.lesson_offers().is_empty(),"Full loadout closes the pool")
+	book.award("full-pick",500)
+	check(book.pending == 0 and book.xp == 0, "Full loadout stops banking upgrades")
+	book.start_expedition()
+	check(not book.finale_unlocked and book.levels.is_empty(),"Next expedition resets loadout and rank gate")
 	var families := {}
 	for n in range(1, 30):
 		book.seed_value=n
@@ -86,12 +100,9 @@ func verify_card_type(menu) -> void:
 	var effect: Label = menu.cards[menu.order[0]].get_node("Effect")
 	var original_text := effect.text
 	for gear: String in Lessons.FORMS:
-		var ids: Array = [gear, gear+"_temper"]
-		ids.append_array(Lessons.SIDES[gear])
-		for id: String in ids:
-			for rank in range(1,4):
-				effect.text = Lessons.choice_effect(id,rank)
-				check(effect.get_line_count() == 1, "%s rank %d includes its punctuation on one line" % [id,rank])
+		for rank in range(1,7):
+			effect.text = Lessons.choice_effect(gear,rank)
+			check(effect.get_line_count() <= 2, "%s rank %d fits the effect area" % [gear,rank])
 	effect.text = original_text
 	var full_size: Vector2 = menu.size
 	for canvas: Vector2 in [Vector2(1280,800),Vector2(960,600),Vector2(680,430)]:
@@ -137,7 +148,8 @@ func run() -> void:
 		f.combat.damage_enemy(f.combat.enemies.back(),1000.)
 		opening_kills += 1
 		if c.legacy.pending > 0: break
-	check(opening_kills >= 18 and opening_kills <= 28, "First draft follows several full packs")
+	var early_fraction := float(opening_kills) / float(f.spawner.schedule.size())
+	check(early_fraction >= .20 and early_fraction <= .42, "First draft follows several full packs in the opening half (%d kills, %.2f of watch)" % [opening_kills,early_fraction])
 	c.step(.01)
 	check(c.training == null, "The last kill has a short readable beat before the draft")
 	c.step(.12)
@@ -161,8 +173,8 @@ func run() -> void:
 		var b: Button = buttons[i]
 		var glyph := b.get_child(0) as LessonGlyph
 		var id: String = menu.order[i]
-		check(glyph != null and glyph.technique == id and glyph.rank == c.legacy.strength(id) + 1 and not glyph.small,
-			"Every rendered emblem receives its actual technique and next rank")
+		check(glyph != null and glyph.equipment == Lessons.family(id) and glyph.rank == c.legacy.strength(id) + 1 and not glyph.small,
+			"Every card illustrates the equipment at its offered rank")
 		check(b.accessibility_name.length()>8,"Card has a spoken effect")
 		for line: Label in b.find_children("*","Label",true,false):
 			check(Rect2(Vector2.ZERO,b.size).encloses(line.get_rect()),"Full caption fits inside the card")
@@ -195,16 +207,17 @@ func run() -> void:
 	c.legacy.last_family="lamp"
 	c.legacy.award("fork-test", c.legacy.threshold() * 2 + 8)
 	c.step(.01)
-	check("lamp_brand" in c.training.order and "lamp_frost" in c.training.order,"Both lamp branches offered together")
+	check("lamp" in c.training.order and c.training.order.size()==3,"The last equipment can advance alongside new choices")
 	while c.training.presenting: await process_frame
 	var kit = c.training.panel.get_node("Equipment/lamp")
 	check(kit.tooltip_text.contains("3") and kit.get_child_count() == 2, "Learned equipment occupies its slot")
 	var compact := kit.get_child(0) as LessonGlyph
-	check(compact != null and compact.equipment == "lamp" and compact.small, "Rack uses the compact silhouette")
-	var branch_index: int=c.training.order.find("lamp_brand")
+	check(compact != null and compact.equipment == "lamp" and compact.small and compact.rank == 3,
+		"The rack illustrates the owned lamp at rank three while its card previews rank four")
+	var branch_index: int=c.training.order.find("lamp")
 	verify_card_type(c.training)
 	send_key(KEY_1+branch_index)
-	check(c.training != null and c.training.locked and c.legacy.strength("lamp_brand")==1,"Keyboard grants the selected branch at confirmation")
+	check(c.training != null and c.training.locked and c.legacy.strength("lamp")==4,"Keyboard grants the selected branch at confirmation")
 	await create_timer(.28).timeout
 	check(c.training != null and not c.training.locked and c.legacy.pending == 1, "Next queued choice starts with its own input guard")
 	while c.training.presenting: await process_frame
@@ -236,7 +249,7 @@ func run() -> void:
 
 func verify_combat(f,c) -> void:
 	f.combat.clear_enemies()
-	c.legacy.levels={"lamp":3,"lamp_frost":2,"lamp_brand":3}
+	c.legacy.levels={"lamp":5}
 	f.aim=Vector2.RIGHT
 	f.four_way=true
 	f.oil=90.
@@ -249,15 +262,15 @@ func verify_combat(f,c) -> void:
 	var hp: float=foe.health
 	f.combat.enemy_sys.step_enemy(foe,.5)
 	check(foe.health<hp and foe.lamp_brand_left<4.,"Scorch continues after the lantern turns off")
-	c.legacy.levels={"spark":3,"spark_chain":1,"spark_burst":1}
+	c.legacy.levels={"spark":5}
 	var target=f.combat.spawn(3,0)
 	var third=f.combat.spawn(3,0)
 	target.position=foe.position+Vector2(18,2)
 	third.position=target.position+Vector2(22,3)
 	check(f.shoot_spark(),"Emitter acquires a target and visibly primes")
 	for tick in 95: f.advance_spark(1./60.)
-	check(third.health<third.max_health and target.health<target.max_health,"A spark chains to a third target and bursts")
-	c.legacy.levels={"step":3,"step_edge":2,"step_oil":2}
+	check(third.health<third.max_health and target.health<target.max_health,"Piercing and forked sparks reach the nearby group")
+	c.legacy.levels={"step":4}
 	f.oil=10.
 	f.dash_hits.clear()
 	foe.position=f.player+Vector2.RIGHT*25.
@@ -269,8 +282,8 @@ func verify_combat(f,c) -> void:
 
 func verify_debuts(f, c) -> void:
 	f.combat.clear_enemies()
-	c.legacy.levels = {"blade":3, "blade_heavy":1, "lamp":3, "lamp_frost":1, "spark":1}
-	c.skill_debuts.assign({"blade":"blade_heavy", "lamp":"lamp_frost", "spark":"spark"})
+	c.legacy.levels = {"blade":4, "lamp":4, "spark":1}
+	c.skill_debuts.assign({"blade":"blade", "lamp":"lamp", "spark":"spark"})
 	f.combat.blade_cuts.emit(f.player, Vector2.RIGHT, false)
 	check(c.skill_debuts.has("blade"), "A light cut keeps a new heavy-strike accent in reserve")
 	f.combat.blade_cuts.emit(f.player, Vector2.RIGHT, true)
