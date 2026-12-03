@@ -2007,7 +2007,11 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 func _onboarding_step() -> String:
 	if guide.campaign == null: return ""
 	guide.update_route()
-	return world.trail_guide.lesson_title
+	if not world.trail_guide.lesson_title.is_empty():
+		return world.trail_guide.lesson_title
+	if is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
+		return "先趁白天沿路搜集物资、修缮工事；备妥后回营火按 Enter 入夜"
+	return ""
 
 func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished:
