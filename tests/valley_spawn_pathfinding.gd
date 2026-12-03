@@ -1,0 +1,382 @@
+extends SceneTree
+
+const Enemy := preload("res://scripts/entities/EnemyController.gd")
+const River := preload("res://scripts/valley/ValleyWater.gd")
+var world
+var field
+var failures := 0
+var checks := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, detail: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error(detail)
+
+func run() -> void:
+	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	field = world.campaign.current
+	await physics_frame
+	for test in [test_spawns, test_farthest_spawn, test_navigation, test_targets, test_moths, test_water, test_bridge, test_all_camps]:
+		check(await test.call() == true, "%s finished" % test.get_method())
+	world.queue_free()
+	await process_frame
+	print("Valley enemy spawning and navigation: %d checks, %d failed" % [checks, failures])
+	quit(1 if failures else 0)
+
+func focus_camera(at: Vector2) -> void:
+	world.focus = field.floor_at(at)
+	world.update_camera(0.0)
+
+func check_hidden(foe: Enemy, label: String, at := Vector2.INF) -> void:
+	check(foe != null, label + " spawned")
+	if not foe:
+		return
+	if not at.is_finite():
+		at = foe.position
+	for camera: Camera3D in [world.camera, world.guide_camera]:
+		var screen := camera.get_viewport().get_visible_rect().grow(field.SPAWN_MARGIN)
+		var point: Vector3 = field.floor_at(at)
+		check(camera.is_position_behind(point) or not screen.has_point(camera.unproject_position(point)), label + " outside camera margin")
+	check(field.light_manager.strength_at(at) <= 0.0, label + " in darkness")
+	check(River.depth_at(field.floor_at(at)) <= River.WADE_LIMIT and field.navigation.walkable(at, foe.radius), label + " on clear ground")
+
+func test_spawns() -> bool:
+	field.begin_guard(1)
+	var entry: Vector2 = field.enemy_path(0)[0]
+	focus_camera(entry)
+	for tick in 26:
+		field.step_guard(1.0 / 60.0)
+	check(field.combat.enemies.size() == 3, "All three scheduled tutorial crawlers entered")
+	for foe: Enemy in field.combat.enemies:
+		check_hidden(foe, "tutorial vanguard", foe.path[0])
+		check(foe.lane == 0 and foe.position.normalized().dot(entry.normalized()) > 0.8, "Vanguard extrapolates along the western road")
+	field.combat.clear_enemies()
+	focus_camera(Vector2.ZERO)
+	var sources: Array[Dictionary] = [{"position":entry, "radius":220.0, "ignore_occlusion":true}]
+	var links: Array[Dictionary] = []
+	field.light_manager.set_sources(sources, links)
+	check(field.light_manager.strength_at(entry) > 0.0 and field.outside_spawn_view(entry), "Authored entry is offscreen but illuminated")
+	var boss: Enemy = field.combat.spawn(Enemy.HERALD, 0)
+	check_hidden(boss, "lit entry replacement")
+	if not boss:
+		return false
+	boss.position = Vector2.ZERO
+	boss.special = 0.0
+	field.combat.enemy_sys.herald_cycle(boss, 0.01)
+	check(field.combat.enemies.size() == 3, "Herald summoned two crawlers")
+	for foe: Enemy in field.combat.enemies:
+		if foe != boss:
+			check_hidden(foe, "herald minion")
+	var moth: Enemy = field.combat.spawn(Enemy.MOTH, 0)
+	check_hidden(moth, "moth")
+	field.combat.clear_enemies()
+	# The atlas covers the entire camp. Keep the receipt pending and retry
+	# after returning to field view, including on the first tutorial beat.
+	field.begin_guard(1)
+	world.set_atlas_open(true)
+	field.step_guard(0.42)
+	check(field.spawner.cursor == 0 and field.combat.count_enemies() == 0, "No legal cell defers the wave without consuming a receipt")
+	world.set_atlas_open(false)
+	focus_camera(Vector2.ZERO)
+	field.step_guard(1.01)
+	check(field.spawner.cursor == 3 and field.combat.count_enemies() == 3, "Deferred tutorial wave retries exactly once")
+	field.combat.clear_enemies()
+	field.night = false
+	return true
+
+func test_farthest_spawn() -> bool:
+	# Keep a small camp patch in view of the navigation grid but entirely
+	# outside the camera. All authored/radial samples fall beyond this patch.
+	var nav = field.navigation
+	var original: Rect2i = nav.region
+	nav.region = Rect2i(0, -3, 15, 7)
+	nav.invalidate_terrain()
+	focus_camera(Vector2(-950, 40))
+	field.player = Vector2(-700, 65)
+	var empty: Array[Dictionary] = []
+	field.light_manager.set_sources(empty, empty)
+	var farthest := -1.0
+	for y in range(nav.region.position.y, nav.region.end.y):
+		for x in range(nav.region.position.x, nav.region.end.x):
+			var p: Vector2 = Vector2(x, y) * nav.CELL
+			if field.outside_spawn_view(p) and nav.walkable(p, 8.0):
+				farthest = maxf(farthest, p.distance_squared_to(field.player))
+	var moth: Enemy = field.combat.spawn(Enemy.MOTH, 0)
+	check_hidden(moth, "fallback")
+	if moth:
+		check(is_equal_approx(moth.position.distance_squared_to(field.player), farthest), "Fallback picks the farthest eligible cell")
+	nav.region = original
+	nav.invalidate_terrain()
+	focus_camera(Vector2.ZERO)
+	field.combat.clear_enemies()
+	return true
+
+func add_box(at: Vector2, size: Vector3, yaw := 0.0) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	body.add_child(shape)
+	body.position = field.floor_at(at, 0.75)
+	body.rotation.y = yaw
+	world.add_child(body)
+	return body
+
+func route_crosses_rail(start: Vector2, route: PackedVector2Array, radius: float) -> bool:
+	var prior := start
+	for p in route:
+		if field.navigation.wall_on_segment(prior, p, radius) >= 0:
+			return true
+		prior = p
+	return false
+
+func test_navigation() -> bool:
+	# The eastern segment has clear ground on both sides of the built rail.
+	var index: int = field.ring_slot_indices[2]
+	var slot = field.combat.towers[index]
+	var rail: Vector2 = slot.position
+	var outward := rail.normalized()
+	var side := outward.orthogonal()
+	var a := rail + outward * 84.0
+	var b := rail - outward * 72.0
+	var yaw: float = field.manifest.sites[index][5]
+	var route: PackedVector2Array = field.find_motion_path(a, b, 10.0)
+	check(route == PackedVector2Array([b]), "Open terrain pulls to one straight segment")
+	var block := add_box(rail, Vector3(2.4, 4.0, 0.55), yaw)
+	await physics_frame
+	field.navigation.invalidate_terrain()
+	route = field.find_motion_path(a, b, 10.0)
+	check(route.size() >= 2 and route[-1].is_equal_approx(b), "Layer-1 obstacle produces a complete detour")
+	var pursuit: Enemy = field.combat.spawn(Enemy.CRAWLER, 0)
+	if not pursuit:
+		return false
+	pursuit.position = a
+	field.player = b
+	field.combat.damage_enemy(pursuit, 1.0, false, false, true)
+	for i in 360:
+		field.combat.enemy_sys.step_enemy(pursuit, 1.0 / 60.0)
+		if pursuit.attack_target == Enemy.TARGET_PLAYER:
+			break
+	check(pursuit.objective == Enemy.TARGET_PLAYER and pursuit.attack_target == Enemy.TARGET_PLAYER, "A provoked crawler follows the detour into attack range")
+	field.combat.clear_enemies()
+	var prior := a
+	for p in route:
+		var ray := PhysicsRayQueryParameters3D.create(field.floor_at(prior, 0.55), field.floor_at(p, 0.55), 1, [world.walker.get_rid()])
+		check(world.get_world_3d().direct_space_state.intersect_ray(ray).is_empty(), "Smoothed segment stays outside solid geometry")
+		prior = p
+	block.free()
+	await physics_frame
+	field.navigation.invalidate_terrain()
+	slot.install("barricade", 1, 2.0)
+	world.campaign.works[0].sync()
+	await physics_frame
+	route = field.find_motion_path(a, b, 10.0)
+	check(not route.is_empty() and not route_crosses_rail(a, route, 10.0), "A nearby opening beats breaching an isolated ring rail")
+	var map = field.navigation.map_for(10.0, false)
+	var cell: Vector2i = field.navigation.cell_at(rail)
+	check(not map.grid.is_point_solid(cell) and map.grid.get_point_weight_scale(cell) > 1.0, "Built rail is expensive and traversable")
+	var left := add_box(rail + side * 226.0, Vector3(8.0, 5.0, 0.62), yaw)
+	var right := add_box(rail - side * 226.0, Vector3(8.0, 5.0, 0.62), yaw)
+	await physics_frame
+	field.navigation.invalidate_terrain()
+	route = field.find_motion_path(a, b, 10.0)
+	check(not route.is_empty() and route_crosses_rail(a, route, 10.0), "A long detour makes breaching the rail cheaper")
+	var foe: Enemy = field.combat.spawn(Enemy.COLOSSUS, 0)
+	if not foe:
+		return false
+	foe.position = a
+	foe.route_revision = -1
+	foe.cooldown = 0
+	field.player = Vector2(5000, 5000)
+	for i in 580:
+		field.combat.enemy_sys.step_enemy(foe, 1.0 / 60.0)
+		if slot.level == 0:
+			break
+	check(slot.level == 0, "A walker physically reaches and destroys the blocking fence")
+	route = field.find_motion_path(a, b, 10.0)
+	check(route == PackedVector2Array([b]) and field.navigation.map_for(10.0, false).grid.get_point_weight_scale(cell) == 1.0, "Destruction immediately restores the straight route and normal weight")
+	world.campaign.works[0].sync()
+	field.combat.clear_enemies()
+	left.free()
+	right.free()
+	await physics_frame
+	field.navigation.invalidate_terrain()
+	return true
+
+func test_targets() -> bool:
+	var system = field.combat.enemy_sys
+	var foe: Enemy = field.combat.spawn(Enemy.CRAWLER, 0)
+	if not foe:
+		return false
+	var at := Vector2(-560, -40)
+	foe.position = at
+	field.player = at + Vector2.RIGHT * 500.0
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_FIRE, "Distant watcher leaves the hearth as objective")
+	field.player = at + Vector2.RIGHT * 150.0
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_PLAYER, "Crawler acquires a reachable nearby watcher without taking damage")
+	for distance in [185.0, 171.0, 190.0, 176.0]:
+		field.player = at + Vector2.RIGHT * distance
+		system.step_camp_walker(foe, 0, 0.6)
+		check(foe.objective == Enemy.TARGET_PLAYER, "Alert-boundary oscillation preserves pursuit")
+	field.player = at + Vector2.RIGHT * 350.0
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_FIRE, "Breaking the leash resumes assault")
+	field.player = at + Vector2.RIGHT * 100.0
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_FIRE, "Switch cooldown prevents immediate reacquisition")
+	foe.kind = Enemy.BELL
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_FIRE, "Siege walker ignores a watcher that attracts a crawler")
+	system.damage_enemy(foe, 1.0, false, false, true)
+	system.step_camp_walker(foe, 0, 0.6)
+	check(foe.objective == Enemy.TARGET_PLAYER, "Player melee provokes the siege walker")
+	foe.aggro_player = 0.01
+	system.step_enemy(foe, 0.6)
+	check(foe.objective == Enemy.TARGET_FIRE, "Expired provocation returns to the hearth")
+	foe.kind = Enemy.SHADE
+	foe.lit = true
+	system.step_camp_walker(foe, 0, 1.2)
+	check(foe.objective == Enemy.TARGET_PLAYER, "Revealed shade pursues")
+	foe.lit = false
+	system.step_camp_walker(foe, 0, 0.02)
+	check(foe.objective == Enemy.TARGET_FIRE and foe.attack_target != Enemy.TARGET_PLAYER, "Concealment immediately drops pursuit")
+	foe.kind = Enemy.CRAWLER
+	foe.position = Vector2.LEFT * 34.0
+	field.player = foe.position + Vector2.RIGHT * 60.0
+	foe.aggro_player = 5.5
+	system.step_camp_walker(foe, 0, 1.2)
+	check(foe.objective == Enemy.TARGET_FIRE, "A walker at the hearth commits even when angry")
+	# Put the player inside an actual layer-1 obstacle.
+	foe.position = at
+	field.player = at + Vector2.RIGHT * 110.0
+	var box := add_box(field.player, Vector3(1.8, 4, 1.8))
+	await physics_frame
+	system.step_camp_walker(foe, 0, 1.2)
+	check(foe.objective == Enemy.TARGET_FIRE, "Unreachable watcher cannot draw aggro")
+	box.free()
+	# A long solid wall leaves a possible but prohibitively long chase.
+	foe.aggro_player = 0.0
+	var partition := add_box(at.lerp(field.player, 0.5), Vector3(0.6, 5.0, 10.0))
+	await physics_frame
+	field.navigation.invalidate_terrain()
+	var around: PackedVector2Array = field.find_motion_path(at, field.player, foe.radius)
+	var length := 0.0
+	var from := at
+	for p in around:
+		length += from.distance_to(p)
+		from = p
+	system.step_camp_walker(foe, 0, 1.2)
+	check(length > 260.0 and foe.objective == Enemy.TARGET_FIRE, "Reachable watcher with an excessive detour loses to the hearth")
+	partition.free()
+	field.navigation.invalidate_terrain()
+	field.combat.clear_enemies()
+	return true
+
+func test_moths() -> bool:
+	field.night = true
+	var bowl = field.combat.towers[2]
+	bowl.install("brazier", 1, 100.0)
+	field.lantern_on = true
+	field.oil = 75.0
+	field.player = Vector2(280.0, 10.0)
+	var destinations := PackedVector2Array([bowl.position, field.player, field.fire_point])
+	for i in destinations.size():
+		var moth: Enemy = field.combat.spawn(Enemy.MOTH, 0)
+		if not moth:
+			return false
+		moth.position = destinations[i] + Vector2.RIGHT * 8.0
+		var fire_before: float = field.fire_hp
+		field.combat.enemy_sys.move_moth(moth, moth.speed, 1.0 / 60.0)
+		check(moth.removed, "Moth reached its nearest light")
+		match i:
+			0: check(not bowl.lit and field.oil == 75.0, "Moth extinguished the nearest brazier")
+			1: check(field.oil == 55.0, "Moth drained the nearest player lantern")
+			2: check(field.fire_hp < fire_before, "Moth hit the nearest hearth")
+	field.combat.clear_enemies()
+	field.night = false
+	return true
+
+func test_water() -> bool:
+	var mill = world.campaign.encounters[4]
+	var wet := Vector2.INF
+	for x in range(0, -1450, -16):
+		var p := Vector2(x, 0)
+		if River.depth_at(mill.floor_at(p)) > River.WADE_LIMIT:
+			wet = p
+			break
+	check(wet.is_finite(), "Watermill fixture contains a deep channel")
+	if not wet.is_finite():
+		return false
+	check(mill.find_motion_path(Vector2.ZERO, wet, 10.0).is_empty(), "Deep water cannot be a ground destination")
+	var far_bank := Vector2.INF
+	for x in range(roundi(wet.x) - 12, -1500, -12):
+		var p := Vector2(x, wet.y)
+		if mill.navigation.walkable(p, 10.0):
+			far_bank = p
+			break
+	check(far_bank.is_finite(), "Both banks of the channel have a dry endpoint")
+	if far_bank.is_finite():
+		var path: PackedVector2Array = mill.find_motion_path(Vector2.ZERO, far_bank, 10.0)
+		check(path != PackedVector2Array([far_bank]), "Ground path cannot shortcut over intermediate deep water")
+		var prior := Vector2.ZERO
+		var dry := true
+		for p in path:
+			var steps := maxi(1, ceili(prior.distance_to(p) / 5.0))
+			for i in range(1, steps + 1):
+				dry = dry and River.depth_at(mill.floor_at(prior.lerp(p, float(i) / steps))) <= River.WADE_LIMIT
+			prior = p
+		check(dry, "Every returned segment stays on dry or wadeable ground")
+	check(mill.find_motion_path(Vector2.ZERO, wet, 8.0, true) == PackedVector2Array([wet]), "Flying moths can cross the channel")
+	return true
+
+func test_bridge() -> bool:
+	for i in [5, 6]:
+		var camp = world.campaign.encounters[i]
+		if camp.manifest.has("lever"):
+			var marching: Enemy = camp.combat.spawn(Enemy.CRAWLER, 1)
+			if not marching:
+				return false
+			var before := marching.position
+			check(camp.toggle_crossing(), "Root keep lever switches roads")
+			world.campaign.works[i].sync()
+			camp.player = Vector2(5000, 5000)
+			camp.combat.enemy_sys.step_camp_walker(marching, 0, 0.01)
+			check(marching.position == before and not marching.path.is_empty() and marching.path[-1].is_equal_approx(camp.fire_point)
+				and marching.route_revision == camp.navigation.revision, "An enemy already marching replans from its position after lever use")
+		var lane := 1 if i == 5 else 0
+		var foe: Enemy = camp.combat.spawn(Enemy.CRAWLER, lane)
+		if not foe:
+			return false
+		var road: PackedVector2Array = camp.enemy_path(lane)
+		check(foe.lane == lane and foe.position.is_equal_approx(road[0]), "Clear authored bridgehead or redirected entry has priority")
+		camp.combat.clear_enemies()
+	return true
+
+
+func test_all_camps() -> bool:
+	world.zoom_size = world.MAX_ZOOM
+	for camp in world.campaign.encounters:
+		world.focus = camp.floor_at(camp.fire_point)
+		world.update_camera(0.0)
+		camp.player = camp.fire_point
+		camp.refresh_lights()
+		for lane in camp.paths.size():
+			var kind := Enemy.COLOSSUS if lane == 1 else Enemy.CRAWLER
+			var foe: Enemy = camp.combat.spawn(kind, lane)
+			check(foe != null, "%s lane %d has a ground spawn at maximum zoom" % [camp.manifest.id, lane])
+			if foe:
+				check(camp.outside_spawn_view(foe.position) and camp.light_manager.strength_at(foe.position) <= 0
+					and foe.path[-1].is_equal_approx(camp.fire_point), "%s lane %d enters from darkness with a route to the hearth" % [camp.manifest.id, lane])
+		camp.combat.clear_enemies()
+	return true

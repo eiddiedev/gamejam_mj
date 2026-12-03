@@ -201,7 +201,7 @@ func kick(direction: Vector2, force: float) -> void:
 	camera_velocity += direction * force * 15.0
 
 func shear(_where: Vector2, _direction: Vector2, heavy: bool) -> void:
-	var wide: bool = combat.battle.has_method("skill") and combat.battle.skill("blade")>=2
+	var wide: bool = combat.battle.skill("blade")>=2
 	play_voice(air,"shear" if heavy or wide else "swish")
 
 func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: bool, heavy: bool) -> void:
@@ -210,7 +210,7 @@ func melee_touch(where: Vector2, direction: Vector2, weight: float, armored: boo
 	var count := 10 if heavy else 8 if armored else 5
 	for index in range(count):
 		emit_fragment(origin,index, true, axis * (1.9 if heavy else 0.95))
-	if not heavy and combat.battle.has_method("skill") and combat.battle.skill("blade_quick") > 0:
+	if not heavy and combat.battle.skill("blade_quick") > 0:
 		quick_echo = .22 if combat.combo > 1 else .11
 	if resolving_cut:
 		cut_armored = cut_armored or armored
@@ -276,8 +276,8 @@ func herald_cast(where: Vector2, doused: PackedVector2Array) -> void:
 	rite_voice.volume_db = lerpf(-24.0,-13.0,force)
 	play_voice(rite_voice,"rite")
 
-func moth_contact(where: Vector2, direction: Vector2, destination: int, _moth: Node2D) -> void:
-	var point := moth_impact_origin(where, destination)
+func moth_contact(where: Vector2, direction: Vector2, _destination: int, _moth: Node2D) -> void:
+	var point: Vector3 = landscape.screen_floor(where, 0.85)
 	var incoming := Vector3(direction.x,0.0,direction.y).normalized()
 	for index in range(11):
 		emit_fragment(point,index,true,incoming * 1.1 + Vector3.UP * 0.56)
@@ -293,20 +293,6 @@ func moth_contact(where: Vector2, direction: Vector2, destination: int, _moth: N
 		feedback_left = 0.052
 	play_voice(contact,"moth")
 
-func moth_impact_origin(where: Vector2, destination: int) -> Vector3:
-	var field = combat.battle
-	if field.scenery == null:
-		return landscape.screen_floor(where,0.85)
-	if destination == combat.MothDestination.LANTERN:
-		var lamp: Node3D = field.scenery.puppets.lantern_mount
-		if is_instance_valid(lamp):
-			return to_local(lamp.to_global(Vector3(0.0,-0.14,0.0)))
-	elif destination == combat.MothDestination.BRAZIER:
-		var index: int = field.slot_points.find(where)
-		if index >= 0:
-			var bowl: Node3D = field.scenery.reliquary.cradles[index]
-			return to_local(bowl.to_global(Vector3.UP*0.49))
-	return landscape.screen_floor(where,0.43)
 
 func play_voice(player: AudioStreamPlayer, title: String) -> void:
 	if mixer:
@@ -364,7 +350,7 @@ func texture_of_sound(title: String) -> AudioStreamWAV:
 func cut(where: Vector2, direction: Vector2) -> void:
 	wave_origin = where
 	wave_direction = direction.angle()
-	wide_wave = combat.battle.has_method("skill") and combat.battle.skill("blade_heavy") > 0
+	wide_wave = combat.battle.skill("blade_heavy") > 0
 	wave_scale = 1.46 if wide_wave else 1.
 	wave_left = WAVE_TIME
 
@@ -394,7 +380,7 @@ func step_wave(delta: float) -> void:
 func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> void:
 	swinging = swinging and combat.blade_is_released()
 	quick_echo = maxf(0.,quick_echo-delta)
-	var charged: bool = combat.player_sys.charge_started and combat.player_sys.charge_seconds >= .42 and combat.battle.has_method("skill") and combat.battle.skill("blade_heavy") > 0
+	var charged: bool = combat.player_sys.charge_started and combat.player_sys.charge_seconds >= .42 and combat.battle.skill("blade_heavy") > 0
 	contact_edge_left = maxf(0.0, contact_edge_left - delta)
 	for index in range(blade_marks.size() - 1, -1, -1):
 		blade_marks[index].life -= delta

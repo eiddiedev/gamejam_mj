@@ -1,6 +1,6 @@
 extends ColorRect
 
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Enemy := preload("res://scripts/entities/EnemyController.gd")
 const PLATES := preload("res://assets/ui/river_bestiary.webp")
 const REGIONAL_PLATES := preload("res://assets/ui/river_boss_bestiary.webp")

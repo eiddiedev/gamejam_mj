@@ -1,6 +1,6 @@
 extends Node
 
-const Route = preload("res://scripts/campaign/Route.gd")
+const Route = preload("res://scripts/valley/Route.gd")
 const RelicDef = preload("res://scripts/data/RelicData.gd")
 const TOWERS := { "brazier": "烽火盆", "ballista": "骨弩台", "barricade": "誓言路障", "oil": "火油槽" }
 const RELICS := {

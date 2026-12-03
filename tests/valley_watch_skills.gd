@@ -20,12 +20,12 @@ func verify_opening(campaign) -> void:
 	check(campaign.begin_night(), "Start first watch at the defended hearth")
 	for tick in 26:
 		field.step_guard(1./60.)
-	check(combat.count_enemies() == 3, "Three crawlers reach the near approach in the opening half second")
+	check(combat.count_enemies() == 3, "Three crawlers enter the western approach in the opening half second")
 	var row := []
 	for foe in combat.enemies:
 		row.append(foe.position)
-		check(foe.kind == combat.Enemy.CRAWLER and foe.position.distance_to(field.player) <= 102.,
-			"The vanguard is within reach of an unupgraded light swing")
+		check(foe.kind == combat.Enemy.CRAWLER and field.outside_spawn_view(foe.path[0]) and field.light_manager.strength_at(foe.path[0]) <= 0.0,
+			"The vanguard starts offscreen and in darkness")
 	if row.size() == 3:
 		check(row[0].distance_to(row[2]) > 42., "The opening row must fill the road side by side: %s" % [row])
 	combat.clear_enemies()

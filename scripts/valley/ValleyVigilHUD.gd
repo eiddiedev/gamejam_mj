@@ -1,6 +1,6 @@
 extends Control
 
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")

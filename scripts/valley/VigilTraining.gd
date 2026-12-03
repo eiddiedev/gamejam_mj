@@ -1,6 +1,6 @@
 extends ColorRect
 
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
 const CLICK_GUARD_MS := 450

@@ -39,7 +39,7 @@ func _load_valley() -> void:
 		await warmup.begin_renderer_setup()
 	var scripts_ready := true
 	for branch in ["res://scripts/valley/ValleyWalker.gd", "res://scripts/valley/ValleyWalk.gd",
-			"res://scripts/battle/BattleArt.gd", "res://scripts/valley/ValleyVigilField.gd",
+			"res://scripts/valley/ValleyVigilField.gd",
 			"res://scripts/valley/look/VigilWorks.gd", "res://scripts/valley/ValleyVigil.gd"]:
 		var script := ResourceLoader.load(branch) as Script
 		if not script or not script.can_instantiate():

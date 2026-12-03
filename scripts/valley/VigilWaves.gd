@@ -159,3 +159,18 @@ static func xp_shares(field, schedule: Array) -> PackedInt32Array:
 		reward.append(target-distributed)
 		distributed = target
 	return reward
+
+var schedule: Array = []
+var cursor := 0
+
+func remaining() -> int:
+	return schedule.size() - cursor
+
+## Leave a blocked arrival pending so the field can retry it next tick.
+func release(age: float, spawn: Callable) -> bool:
+	while remaining() > 0 and age >= float(schedule[cursor][0]):
+		var arrival: Array = schedule[cursor]
+		if not spawn.call(int(arrival[1]), int(arrival[2])):
+			return false
+		cursor += 1
+	return true

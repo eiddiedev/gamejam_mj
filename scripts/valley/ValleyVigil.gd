@@ -9,9 +9,9 @@ const Field := preload("res://scripts/valley/ValleyVigilField.gd")
 const Works := preload("res://scripts/valley/look/VigilWorks.gd")
 const Look := preload("res://scripts/valley/ValleyVigilLook.gd")
 const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
-const Atlas := preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
-const Audio := preload("res://scripts/battle/BattleAudio.gd")
+const Audio := preload("res://scripts/valley/BattleAudio.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := 145.
 const CAMPAIGN_SPAWN_PX := Vector2(392, 818)
@@ -328,7 +328,7 @@ func step(delta: float) -> void:
 			_step_giant_lantern_pois(delta)
 		var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
 		world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
-			* (1.+.07*current.perks.step) * current.combat.player_move_factor())
+			* current.combat.player_move_factor())
 		world.walker.allow_sprint = not current.night
 		current.step_guard(delta)
 	if not reading and not failed and not finished and not current.ended and not next_camp:
@@ -365,14 +365,14 @@ func step(delta: float) -> void:
 		_prune_tracked_materials()
 		guide.update_route()
 		guide.check_field()
-		var near_site := current.closest(current.slot_points,2.5*Field.UNITS)
+		var near_site := current.closest_slot(2.5*Field.UNITS)
 		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
 			if near_site >= 0 and not next_camp else Vector3.INF)
 		works[active].sync(not world.power_saver)
 		_apply_camp_state(active)
 		for i in range(Sites.MAIN_COUNT,works.size()):
 			works[i].side_mark.show_at(false, false)
-		audio.update_atmosphere(current.night,current.weather_left > 0. or current.night and current.biome == 3,
+		audio.update_atmosphere(current.night,current.hazards.weather_left > 0. or current.night and current.biome == 3,
 			current.elite and current.night,current.fire_hp / 100.,reading or failed or finished)
 		_refresh_hud()
 
@@ -610,7 +610,7 @@ func _near_side() -> int:
 	return -1
 
 func modal_open() -> bool:
-	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge) or (current != null and current.perk_open)
+	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
 func _manual_sheet(id: String, title: String, extent := Vector2(580,526)) -> Panel:
 	cancel_pointer_charge()
@@ -2053,6 +2053,7 @@ func _detonate_jar_index(idx: int) -> void:
 			continue
 		if foe.position.distance_to(blast_2d) <= radius_units + foe.radius:
 			foe.burned = maxf(foe.burned, 4.5)
+			foe.provoke()
 			current.combat.damage_enemy(foe, 48.0, true)
 			hits += 1
 	current.oil = minf(100.0, current.oil + 14.0)

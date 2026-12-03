@@ -1,15 +1,11 @@
 class_name TowerSystem
 extends RefCounted
 
-const Fields = preload("res://scripts/battle/BattleMaps.gd")
 const Slot = preload("res://scripts/entities/TowerController.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const TowerDef = preload("res://scripts/data/TowerData.gd")
-const SLOT_SCENE = preload("res://scenes/entities/BuildSlot.tscn")
 const FIELD_GOLD := Color("#e8b578")
-const BARRICADE_LURE := 35.0
 const BARRICADE_LIGHT := 76.0
-const TOWER_ORDER := ["brazier", "ballista", "barricade", "oil"]
 
 var combat: Node2D
 var battle: Node2D
@@ -21,14 +17,10 @@ var crit_gauge := 0.0
 
 
 func _init() -> void:
-	tower_defs["brazier"] = TowerDef.create("brazier", "烽火盆", Vector2i(13, 4), [95.0, 128.0, 157.0],
-		["180 范围暖光，照出影潜者。", "240 范围暖光，灼烧近敌。", "与附近火盆连成光束，沿线显形并减速 25%。"])
-	tower_defs["ballista"] = TowerDef.create("ballista", "骨弩台", Vector2i(23, 14), [87.0, 119.0, 152.0],
-		["320 射程，1.2 秒一矢。高台射程 +25%。", "骨矢贯穿，同时命中射线上的第二名敌人。", "优先精英与重甲，重甲命中造成 180% 暴击。"])
-	tower_defs["barricade"] = TowerDef.create("barricade", "誓言路障", Vector2i(12, 8), [158.0, 235.0, 315.0],
-		["阻挡地面敌人，吸引它们攻击。", "尖刺将近战伤害反弹给攻击者。", "释放微光，并缓慢修复耐久。"])
-	tower_defs["oil"] = TowerDef.create("oil", "火油槽", Vector2i(11, 6), [55.0, 68.0, 78.0],
-		["减速 35%，可用灯火引燃，持续 6 秒。", "火圈更广，燃烧使物理伤害提高 30%。", "引燃时爆发并击退，持续 10 秒。"])
+	tower_defs["brazier"] = TowerDef.create(Vector2i(13, 4), [95.0, 128.0, 157.0])
+	tower_defs["ballista"] = TowerDef.create(Vector2i(23, 14), [87.0, 119.0, 152.0])
+	tower_defs["barricade"] = TowerDef.create(Vector2i(12, 8), [158.0, 235.0, 315.0])
+	tower_defs["oil"] = TowerDef.create(Vector2i(11, 6), [55.0, 68.0, 78.0])
 
 
 func get_def(kind: String) -> TowerDef:
@@ -43,12 +35,9 @@ func setup(owner_combat: Node2D, level: Node2D, oaths: Node) -> void:
 	links.clear()
 	crit_gauge = 0.0
 	for index: int in range(battle.slot_points.size()):
-		var slot := SLOT_SCENE.instantiate() as Slot
+		var slot := Slot.new()
 		slot.position = battle.slot_points[index]
-		if battle.has_method(&"support_trait"):
-			slot.site_trait = battle.support_trait(index)
-		else:
-			slot.site_trait = Fields.SUPPORTS[battle.biome][index][4]
+		slot.site_trait = battle.support_trait(index)
 		slot.high_ground = index in battle.high_slots
 		slot.name = "Slot %02d" % (index + 1)
 		combat.add_child(slot)
@@ -60,7 +49,7 @@ func cost(kind: String, level := 1, index := -1) -> Vector2i:
 	if data == null:
 		return Vector2i.ZERO
 	var base := data.cost_at(level)
-	if index >= 0 and index < towers.size() and battle.has_method("installation_price"):
+	if index >= 0 and index < towers.size():
 		return battle.installation_price(index,level,base)
 	return base
 
@@ -84,54 +73,6 @@ func spend(price: Vector2i) -> bool:
 	battle.run.embers -= price.x
 	battle.run.bone -= price.y
 	return true
-
-
-func build_options(index: int) -> Array[Dictionary]:
-	var choices: Array[Dictionary] = []
-	for kind: String in TOWER_ORDER:
-		var data := get_def(kind)
-		var price := cost(kind,1,index)
-		var rank: int = battle.run.blueprints.get(kind, 1)
-		var open := index >= 0 and index < towers.size() and towers[index].level == 0
-		choices.append({"kind": kind, "name": data.display_name, "cost": price_text(price),
-			"allowed": open and affordable(price) and not battle.night, "description": data.description_at(rank)})
-	return choices
-
-
-func upgrade_options(index: int) -> Dictionary:
-	if index < 0 or index >= towers.size() or towers[index].level == 0:
-		return {}
-	var tower := towers[index]
-	var data := get_def(tower.kind)
-	var price := cost(tower.kind,tower.level+1,index)
-	var allowed: bool = tower.level < 3 and affordable(price) and not battle.night
-	return {"kind": TOWER_ORDER.find(tower.kind), "name": data.display_name, "level": tower.level, "cost": price_text(price),
-		"allowed": allowed, "levels": data.descriptions_array()}
-
-
-func inspect_radius(index: int, upgrade_preview := false) -> float:
-	if index < 0 or index >= towers.size():
-		return 0.0
-	var slot := towers[index]
-	var kind: String = battle.support_kind[index] if slot.level == 0 else slot.kind
-	var rank: int = battle.run.blueprints.get(kind, 1) if slot.level == 0 else slot.level
-	if upgrade_preview:
-		rank += 1
-	match slot.site_trait:
-		"kiln": return 64.0
-		"alarm": return 150.0 + rank * 14.0
-		"capstan": return 102.0 + rank * 12.0
-		"sluice": return 105.0 + rank * 12.0
-	match kind:
-		"ballista":
-			return ballista_radius(slot)
-		"brazier":
-			return brazier_radius(rank) * battle.light_radius_scale()
-		"barricade":
-			return BARRICADE_LIGHT * battle.light_radius_scale() if rank >= 3 or slot.will_time > 0.0 else BARRICADE_LURE
-		"oil":
-			return oil_radius(rank)
-	return 0.0
 
 
 func ballista_radius(slot: Slot) -> float:
@@ -220,9 +161,7 @@ func service_slot(index: int) -> bool:
 
 
 func repair_price(index: int) -> Vector2i:
-	if battle.has_method("installation_price"):
-		return battle.installation_price(index,1,Vector2i(8,6))
-	return Vector2i(8,0)
+	return battle.installation_price(index,1,Vector2i(8,6))
 
 
 func repair(index: int) -> bool:
@@ -358,7 +297,7 @@ func step_slot(slot: Slot, delta: float, repair_rate: float, enemies: Array[Enem
 	if repair_rate > 0.0 and slot.position.distance_squared_to(battle.player) <= 170.0 ** 2:
 		repair_amount += repair_rate
 	slot.health = minf(slot.max_health, slot.health + repair_amount * delta)
-	if not battle.night or (battle.march_mode and not battle.march_defending):
+	if not battle.night:
 		return
 	if slot.site_trait in ["alarm", "capstan", "kiln", "sluice"]:
 		if slot.cooldown <= 0.0 and slot.disabled <= 0.0:
@@ -395,7 +334,7 @@ func operate_works(slot: Slot, enemies: Array[Enemy]) -> void:
 						incoming = foe
 					slot.signal_glow = 2.5
 			if slot.signal_glow > 0.0:
-				if incoming != null and battle.has_method("sound_bridge_alarm"):
+				if incoming != null:
 					battle.sound_bridge_alarm(incoming.lane)
 				slot.cooldown = 6.0
 				combat.add_ring(slot.position, radius, Color("#cbb780"), 0.60)
@@ -445,7 +384,7 @@ func update_oil(slot: Slot, delta: float, enemies: Array[Enemy]) -> void:
 				combat.damage_enemy(foe, (16.0 if slot.level == 1 else 19.0) * delta, true, true)
 		if slot.burn == 0.0:
 			combat.light_lost(slot.position)
-	elif battle.has_local_watcher() and not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
+	elif not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
 		var player_pos: Vector2 = battle.player
 		var lamp_radius := 152.0 if not battle.is_harsh_weather() or battle.biome != 0 else 106.4
 		var near_lamp: bool = battle.lantern_on and battle.oil > 0.0 and player_pos.distance_to(slot.position) <= lamp_radius
@@ -509,8 +448,6 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 	var modifiers: Dictionary = oath_book.tower_modifiers(combat.owned_oaths(), is_lit, slot.sworn > 0.0, slot.idle, battle.fire_hp)
 	var damage := 16.0 + (slot.level - 1) * 5.0
 	var muzzle := slot.position
-	if battle.has_method("support_muzzle"):
-		muzzle = battle.support_muzzle(towers.find(slot))
 	if chosen == null:
 		for i in range(battle.crystals.size()):
 			var crystal: Dictionary = battle.crystals[i]
@@ -519,7 +456,7 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 			if not battle.light_manager.is_position_lit(crystal.position, slot.high_ground):
 				continue
 			slot.look = slot.position.direction_to(crystal.position)
-			battle.damage_crystal(i, damage * modifiers.power)
+			battle.hazards.damage_crystal(i, damage * modifiers.power)
 			combat.add_shot(muzzle, crystal.position - Vector2(0.0, 7.0), FIELD_GOLD, 0.19)
 			record_attack(slot, modifiers, false, is_lit, is_salvo)
 			return true
@@ -600,10 +537,3 @@ func hit_barricade(slot: Slot, foe: Enemy) -> void:
 			slot.will_time = will.seconds
 			slot.will_used = true
 			combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.58)
-
-
-func sync_art() -> void:
-	for tower in towers:
-		tower.clock = battle.clock
-		tower.focus = tower.position.distance_squared_to(battle.player) <= 47.0 ** 2
-		tower.queue_redraw()

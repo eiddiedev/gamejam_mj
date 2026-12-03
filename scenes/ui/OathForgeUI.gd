@@ -2,7 +2,7 @@ extends Control
 
 signal chosen(id: String)
 
-const Atlas = preload("res://scripts/campaign/AtlasUI.gd")
+const Atlas = preload("res://scripts/ui/AtlasUI.gd")
 const FONT = preload("res://typeface.tres")
 const HEADING = preload("res://heading.tres")
 const DISPLAY = preload("res://display.tres")

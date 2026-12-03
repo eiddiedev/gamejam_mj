@@ -61,10 +61,27 @@ func run() -> void:
 		var top: Vector3 = stash.position
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top + Vector3.UP, top - Vector3.UP))
 		check(not hit.is_empty() and absf(hit.position.y - top.y) < 0.14, "%s lid has no foothold" % stash.id)
+	await verify_ballista_pillar()
 	await verify_west_fence()
-	print("Prop contacts: west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
+	print("Prop contacts: ballista pillar, west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
 	stage.free()
 	quit(1 if failures else 0)
+
+func verify_ballista_pillar() -> void:
+	var reported_feet := Vector3(-106.67, 3.97, 88.77)
+	var pillar := Vector3(-107.11, 3.57, 89.53)
+	var outward := Vector3(reported_feet.x - pillar.x, 0.0, reported_feet.z - pillar.z).normalized()
+	var approach := reported_feet + outward * 1.6
+	await start_on_ground(approach)
+	check(not await walk_to(pillar, false), "Walked through the broken pillar near the ballista")
+	check(await walk_to(approach, false), "Could not back away after holding movement into the pillar")
+
+	walker.place_at_world(reported_feet)
+	await stand_still()
+	check(await walk_to(approach, false), "Could not leave the reported stuck position after restoring it")
+	var side := pillar + outward.rotated(Vector3.UP, PI / 2.0) * 1.6
+	check(await walk_to(side, false) and await walk_to(pillar - outward * 1.6, false),
+		"Could not walk around the broken pillar")
 
 func verify_west_fence() -> void:
 	var campaign = stage.campaign

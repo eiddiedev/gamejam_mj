@@ -100,7 +100,7 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	atlas_style.shader = preload("res://scripts/valley/look/valley_minimap.gdshader")
 	atlas_face.material = atlas_style
 	atlas_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	atlas_backdrop.add_child(preload("res://scripts/campaign/FolioSurface.gd").new())
+	atlas_backdrop.add_child(preload("res://scripts/ui/FolioSurface.gd").new())
 	atlas_backdrop.add_child(atlas_face)
 	add_child(atlas_ink)
 	atlas_ink.clip_contents = true

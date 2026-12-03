@@ -18,21 +18,17 @@ enum MothDestination { HEARTH, BRAZIER, LANTERN }
 const Slot = preload("res://scripts/entities/TowerController.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
-const Campfire = preload("res://scripts/entities/CampfireController.gd")
 const Oaths = preload("res://scripts/autoload/OathDatabase.gd")
 const Effects = preload("res://scripts/entities/CombatEffects.gd")
 const Towers = preload("res://scripts/entities/TowerSystem.gd")
 const PlayerSys = preload("res://scripts/entities/PlayerCombat.gd")
 const Enemies = preload("res://scripts/entities/EnemySystem.gd")
-const WATCHER_SCENE = preload("res://scenes/entities/Player.tscn")
-const FIRE_SCENE = preload("res://scenes/entities/Campfire.tscn")
 const HERALD_INTERVAL := Enemies.HERALD_INTERVAL
 const HERALD_WARNING := Enemies.HERALD_WARNING
 
 var battle: Node2D
 var oath_book: Oaths
 var watcher: Watcher
-var campfire: Campfire
 var ally: Watcher
 var effects_layer: Effects
 var tower_sys := Towers.new()
@@ -81,17 +77,13 @@ var hollow_bone_equipped := false
 func setup(level: Node2D) -> void:
 	battle = level
 	oath_book = get_node("/root/OathDatabase")
-	y_sort_enabled = true
 	effects_layer = Effects.new()
 	effects_layer.setup(self)
 	add_child(effects_layer)
 	tower_sys.setup(self, battle, oath_book)
-	watcher = WATCHER_SCENE.instantiate() as Watcher
+	watcher = Watcher.new()
 	watcher.position = battle.player
 	add_child(watcher)
-	campfire = FIRE_SCENE.instantiate() as Campfire
-	campfire.position = battle.fire_point
-	add_child(campfire)
 	set_watch_ally(battle.run.ally)
 	player_sys.setup(self, battle, oath_book, watcher, ally)
 	enemy_sys.setup(self, battle, oath_book, tower_sys)
@@ -112,11 +104,8 @@ func apply_watch_relics() -> void:
 
 func set_watch_ally(enabled: bool) -> void:
 	if enabled and not is_instance_valid(ally):
-		ally = WATCHER_SCENE.instantiate() as Watcher
-		ally.modulate = Color("#92b1c4")
-		ally.scale = Vector2.ONE * .82
+		ally = Watcher.new()
 		ally.position = battle.fire_point + Vector2(32.,22.)
-		ally.lantern_on = false
 		add_child(ally)
 	elif not enabled and is_instance_valid(ally):
 		ally.queue_free()
@@ -126,18 +115,6 @@ func set_watch_ally(enabled: bool) -> void:
 
 func owned_oaths() -> Array:
 	return battle.run.oaths
-
-
-func build_options(index: int) -> Array[Dictionary]:
-	return tower_sys.build_options(index)
-
-
-func upgrade_options(index: int) -> Dictionary:
-	return tower_sys.upgrade_options(index)
-
-
-func inspect_radius(index: int, upgrade_preview := false) -> float:
-	return tower_sys.inspect_radius(index, upgrade_preview)
 
 
 func build(index: int, kind: String) -> bool:
@@ -156,24 +133,8 @@ func service_slot(index: int) -> bool:
 	return tower_sys.service_slot(index)
 
 
-func repair(index: int) -> bool:
-	return tower_sys.repair(index)
-
-
-func relight(index: int) -> bool:
-	return tower_sys.relight(index)
-
-
 func extinguish_index(index: int) -> bool:
 	return tower_sys.extinguish_index(index)
-
-
-func extinguish_near(position_value: Vector2, radius: float) -> PackedVector2Array:
-	return tower_sys.extinguish_near(position_value, radius)
-
-
-func extinguish(slot: Slot) -> bool:
-	return tower_sys.extinguish(slot)
 
 
 func light_sources() -> Array[Dictionary]:
@@ -196,8 +157,8 @@ func ember_spent(reason: String) -> void:
 	tower_sys.salvo(enemy_sys.enemies)
 
 
-func spawn(kind: int, lane: int) -> Enemy:
-	return enemy_sys.spawn(kind, lane)
+func spawn(kind: int, lane: int, lateral := 0.0) -> Enemy:
+	return enemy_sys.spawn(kind, lane, lateral)
 
 
 func count_enemies() -> int:
@@ -210,10 +171,6 @@ func clear_enemies() -> void:
 	enemy_sys.prune_removed()
 
 
-func enemy_count() -> int:
-	return enemy_sys.count_enemies()
-
-
 func reroute(lane := -1) -> void:
 	enemy_sys.reroute(lane)
 
@@ -223,27 +180,15 @@ func reset_night() -> void:
 
 
 func tick(delta: float) -> void:
-	if battle.has_local_watcher():
-		player_sys.tick(delta, enemy_sys.enemies)
+	player_sys.tick(delta, enemy_sys.enemies)
 	var lantern_rule: Dictionary = oath_book.lantern_modifiers(owned_oaths(), battle.still)
-	var repair_rate: float = lantern_rule.repair if battle.has_local_watcher() and battle.lantern_on and battle.oil > 0.0 else 0.0
+	var repair_rate: float = lantern_rule.repair if battle.lantern_on and battle.oil > 0.0 else 0.0
 	tower_sys.step_all(delta, repair_rate, enemy_sys.enemies)
 	enemy_sys.tick_all(delta)
 	effects_layer.step(delta, enemy_sys.enemies)
 	player_sys.step_ally(delta, enemy_sys.enemies)
 	enemy_sys.prune_removed()
-	refresh_art(delta)
-
-
-func refresh_art(delta: float) -> void:
-	if battle.has_local_watcher():
-		player_sys.sync_art(delta)
-	campfire.ratio = battle.fire_hp / 100.0
-	campfire.clock = battle.clock
-	campfire.queue_redraw()
-	tower_sys.sync_art()
-	enemy_sys.sync_art()
-	effects_layer.queue_redraw()
+	player_sys.sync_watcher()
 
 
 func start_charge() -> void:
@@ -283,41 +228,11 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 
 
 func move_in_world(origin: Vector2, motion: Vector2, radius: float, airborne := false) -> Vector2:
-	if battle.has_method("motion_against_world"):
-		return battle.motion_against_world(origin, motion, radius, airborne)
-	if motion.length_squared() <= 0.001:
-		return origin
-	var steps := maxi(1, ceili(motion.length() / 4.0))
-	var at := origin
-	for index in range(1, steps + 1):
-		var next := origin + motion * (float(index) / steps)
-		if not airborne and not battle.can_walk(next):
-			break
-		at = next
-	return at
+	return battle.motion_against_world(origin, motion, radius, airborne)
+
 
 func sword_reaches(origin: Vector2, target: Vector2) -> bool:
-	if battle.has_method("sword_reaches"):
-		return battle.sword_reaches(origin, target)
-	return move_in_world(origin, target - origin, 1.5).distance_squared_to(target) <= 14.0 ** 2
-
-
-func actor_route(lane: int, radius: float) -> PackedVector2Array:
-	if battle.has_method("route_for_actor"):
-		return battle.route_for_actor(lane, radius)
-	return battle.enemy_path(lane)
-
-
-func space_ground_enemies(delta: float) -> void:
-	enemy_sys.space_ground_enemies(delta)
-
-
-func walker_guide(foe: Enemy) -> Vector2:
-	return enemy_sys.walker_guide(foe)
-
-
-func reconnect_walker(foe: Enemy) -> void:
-	enemy_sys.reconnect_walker(foe)
+	return battle.sword_reaches(origin, target)
 
 
 func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := false, from_melee := false) -> void:
