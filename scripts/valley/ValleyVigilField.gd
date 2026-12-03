@@ -69,18 +69,83 @@ var previous_player := Vector2.ZERO
 var detour_open := false
 var optional := false
 var decks := PackedVector3Array()
+var base_site_count := 0
+var ring_slot_indices: Array[int] = []
+var ring_gateway_world := Vector3.INF
+var ring_gateway_yaw := 0.0
+var omni_paths: Array[PackedVector2Array] = []
+const RING_RADIUS_M := 4.45
+const RING_SECTORS := 8
 
 
 func configure(valley: Node3D, site: Dictionary) -> void:
 	stage = valley
-	manifest = site.duplicate()
+	manifest = site.duplicate(true)
 	biome = site.biome
 	optional = site.get("optional",false)
 	elite = optional or site.get("elite",false)
 	xz_origin = Layout.pixels_to_world(site.fire)
 	if site.has("echo_origin"):
 		echo_center = to_field(site.echo_origin)
+	_append_ring_barricade_slots()
 	set_physics_process(false)
+
+func _append_ring_barricade_slots() -> void:
+	var raw_sites: Array = manifest.sites
+	base_site_count = raw_sites.size()
+	ring_slot_indices.clear()
+	var uses: Dictionary = manifest.get("uses", {}).duplicate()
+	var entry_dir := Vector2(-1.0, 0.0)
+	if manifest.has("entries") and not manifest.entries.is_empty():
+		var first_entry: Vector2 = Layout.pixels_to_world(manifest.entries[0]) - xz_origin
+		if first_entry.length_squared() > 0.04:
+			entry_dir = first_entry.normalized()
+	var base_angle := atan2(entry_dir.y, entry_dir.x)
+	var gate_xz := xz_origin + Vector2(cos(base_angle), sin(base_angle)) * RING_RADIUS_M
+	ring_gateway_world = Vector3(gate_xz.x, Relief.height_at(gate_xz), gate_xz.y)
+	ring_gateway_yaw = atan2(-cos(base_angle), -sin(base_angle))
+	for k in range(1, RING_SECTORS):
+		var ang := base_angle + float(k) * (TAU / float(RING_SECTORS))
+		var outward := Vector2(cos(ang), sin(ang))
+		var chosen_xz := Vector2.INF
+		for try_r: float in [RING_RADIUS_M, RING_RADIUS_M + 0.85, RING_RADIUS_M - 0.65]:
+			var pos_xz := xz_origin + outward * try_r
+			var pos_3d := Vector3(pos_xz.x, Relief.height_at(pos_xz), pos_xz.y)
+			if River.depth_at(pos_3d) > River.WADE_LIMIT:
+				continue
+			var too_close := false
+			for existing: Array in raw_sites:
+				var ex_xz := Layout.pixels_to_world(existing[1])
+				if ex_xz.distance_squared_to(pos_xz) < 1.55 * 1.55:
+					too_close = true
+					break
+			if not too_close:
+				chosen_xz = pos_xz
+				break
+		if chosen_xz == Vector2.INF:
+			continue
+		var slot_px := Layout.world_to_pixels(chosen_xz)
+		var yaw := atan2(-outward.x, -outward.y)
+		var slot_id := "ring_rail_%d" % k
+		raw_sites.append([slot_id, slot_px, "barricade", "环营围栏", "ring_gate", yaw, "", 0.0])
+		uses[slot_id] = "环营预设防线，四面拦截来敌并留出进出豁口"
+		ring_slot_indices.append(raw_sites.size() - 1)
+	manifest["sites"] = raw_sites
+	manifest["uses"] = uses
+
+func ring_progress() -> Vector2i:
+	var built := 0
+	for idx: int in ring_slot_indices:
+		if idx < combat.towers.size() and combat.towers[idx].level > 0 and combat.towers[idx].health > 0.0:
+			built += 1
+	return Vector2i(built, ring_slot_indices.size())
+
+func ring_segment_cost() -> int:
+	if manifest.id == "fallen_king":
+		return 1
+	if manifest.id == "ossuary_hunt":
+		return 2
+	return 7
 
 func _ready() -> void:
 	hide()
@@ -133,6 +198,11 @@ func floor_at(at: Vector2, height := 0.0) -> Vector3:
 
 func installation_price(index: int,level: int,base: Vector2i) -> Vector2i:
 	var site: Array = manifest.sites[index]
+	if site[4] == "ring_gate":
+		var seg := ring_segment_cost()
+		if level <= 1:
+			return Vector2i(0, seg)
+		return Vector2i(0, maxi(seg + 4, int(round(float(base.y) * (0.75 if level == 2 else 1.0)))))
 	if site[0] == "watch_bow" and level == 1 and base.y == 14:
 		return Vector2i(0,6)
 	if level >= 3 and site[0] in ["sluice","bridge_chain","wall_bow"]:
@@ -183,8 +253,48 @@ func install_lanes() -> void:
 	# crossed take the west tread, while the foot route through the ward remains.
 	if manifest.has("lever"):
 		detours.assign([paths[0],paths[0],paths[0]])
+	_build_omni_paths()
+
+func _build_omni_paths() -> void:
+	omni_paths.clear()
+	const DIRECTIONS := 12
+	for d in DIRECTIONS:
+		var ang := float(d) * (TAU / float(DIRECTIONS)) + 0.14
+		var dir := Vector2(cos(ang), sin(ang))
+		var start_r := 0.0
+		for probe in range(21, 11, -1):
+			var pt := dir * float(probe) * UNITS
+			if can_walk(pt):
+				start_r = float(probe)
+				break
+		if start_r < 12.0:
+			continue
+		var lane := PackedVector2Array()
+		var steps := maxi(5, int(ceil(start_r / 2.2)))
+		var dry_ok := true
+		for s in range(steps):
+			var frac := 1.0 - float(s) / float(steps)
+			var pt := dir * (start_r * frac * UNITS)
+			if not can_walk(pt):
+				# Try slight tangential nudge around a narrow pond or bank.
+				var left_pt := pt + dir.orthogonal() * (1.8 * UNITS)
+				var right_pt := pt - dir.orthogonal() * (1.8 * UNITS)
+				if can_walk(left_pt):
+					pt = left_pt
+				elif can_walk(right_pt):
+					pt = right_pt
+				else:
+					dry_ok = false
+					break
+			lane.append(pt)
+		if not dry_ok or lane.size() < 3:
+			continue
+		lane.append(Vector2.ZERO)
+		omni_paths.append(lane)
 
 func enemy_path(lane: int) -> PackedVector2Array:
+	if lane >= 100 and not omni_paths.is_empty():
+		return omni_paths[posmod(lane - 100, omni_paths.size())]
 	var index := posmod(lane,paths.size())
 	return detours[index] if detour_open and index > 0 else paths[index]
 
@@ -616,14 +726,21 @@ func place_vanguard(foe, lateral: float) -> void:
 		remaining -= length
 
 func scheduled_spawn(kind: int,lane: int) -> void:
-	var foe = combat.spawn(kind,lane)
+	var row: Array = spawner.schedule[spawner.cursor] if spawner.cursor < spawner.schedule.size() else []
+	var has_vanguard := row.size() > 4
+	var actual_lane := lane
+	var keep_road: bool = (has_vanguard or (teaching_watch() and night_age < 12.0)
+		or (manifest.id == "high_bridge" and lane == 0)
+		or (manifest.has("lever") and detour_open))
+	if not keep_road and not omni_paths.is_empty():
+		actual_lane = 100 + posmod(spawner.cursor * 5 + lane * 3 + kind, omni_paths.size())
+	var foe = combat.spawn(kind,actual_lane)
 	if not foe: return
 	foe.receipt = str(spawner.cursor)
 	var boss_entry := false
-	if spawner.cursor < spawner.schedule.size():
-		var row: Array = spawner.schedule[spawner.cursor]
+	if not row.is_empty():
 		boss_entry = row.size() > 3 and row[3] == true
-		if row.size() > 4:
+		if has_vanguard:
 			place_vanguard(foe, row[4])
 		if spawner.cursor < watch_xp.size():
 			foe.set_meta("vigil_xp", watch_xp[spawner.cursor])
@@ -706,6 +823,7 @@ func _advance_skills(delta: float) -> void:
 			foe.ring_ready[i] = night_age+.65
 			if skill("ring_catch") > 0:
 				chill(foe, .01*skill_value("ring_catch"), 1.4)
+			foe.aggro_player = maxf(foe.aggro_player, 5.5)
 			combat.damage_enemy(foe,(30.+6.*skill("ring"))*(1.+.05*skill("ring_temper")),true)
 			if Engine.get_meta("vigil_original_feedback", false):
 				combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
@@ -852,6 +970,7 @@ func advance_spark(delta: float) -> void:
 		if end.distance_squared_to(spark_target.position) > 1.: return
 		var target := spark_target
 		spark_hits[target] = true
+		target.aggro_player = maxf(target.aggro_player, 5.5)
 		combat.damage_enemy(target, (24. if spark_hits.size() == 1 else 18.) * (1.+.05*skill("spark_temper")),true)
 		combat.add_shot(end - heading*12.,end + heading*5.,Color("#ffd9a4"),.10)
 		if consume_skill_debut("spark"):
@@ -893,6 +1012,7 @@ func dash_sweep(start: Vector2, end: Vector2) -> void:
 		if dash_hits.is_empty():
 			oil = minf(100., oil + skill_value("step_oil"))
 		dash_hits[foe] = true
+		foe.aggro_player = maxf(foe.aggro_player, 5.5)
 		combat.add_shot(start, foe.position, Color("#bbd9c9"), .20)
 		combat.damage_enemy(foe, (18.+skill_value("step_edge"))*(1.+.05*skill("step_temper"))*(1.40 if "嗜血断刃" in run.relics else 1.))
 
@@ -909,6 +1029,7 @@ func machine_lane() -> int:
 	return int(aim.dot(dir1)>aim.dot(dir0))
 
 func sound_bridge_alarm(lane: int) -> void:
+	if lane < 0 or lane >= 3: return
 	if manifest.id != "high_bridge" or lane == bridge_alert_lane and night_age-bridge_alert_at < 28.: return
 	if night_age-bridge_alert_at < 9.: return
 	bridge_alert_lane = lane

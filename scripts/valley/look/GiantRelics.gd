@@ -16,7 +16,7 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 # 16 Western dark-fantasy Giant Relic POIs distributed along main road shoulders & 2nd-tier trails.
 const GIANT_POIS := [
 	# --- BIOME 0: 陨王遗谷（南河谷林地） ---
-	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(390,775),"yaw":0.35,"embers":8,"bone":3,
+	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(390,775),"yaw":0.35,"embers":8,"bone":6,
 	 "action":"登上罐顶，按 E 打开补给匣",
 	 "lore":"追随百米陨王南迁的十五米巨裔工兵曾背负这些铁箍油瓮攻城，守军斩断吊索将其截留，如今反成南谷巡夜跳台。"},
 	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,

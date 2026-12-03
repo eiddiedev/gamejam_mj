@@ -79,6 +79,7 @@ var lane_resume := 1
 var lane_stall := 0.0
 var lane_retry := 0.0
 var stagger := 0.0
+var aggro_player := 0.0
 var velocity_hit := Vector2.ZERO
 var radius: float:
 	get:

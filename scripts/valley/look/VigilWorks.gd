@@ -32,6 +32,13 @@ var camp_flame: MeshInstance3D
 var camp_lit_nodes: Array[Node3D] = []
 var opened := false
 var usable := false
+var build_mode := false
+var build_hover_index := -1
+var build_hover_affordable := true
+var gateway_marker: Node3D
+var ghost_mat := StandardMaterial3D.new()
+var ghost_hover_ok := StandardMaterial3D.new()
+var ghost_hover_no := StandardMaterial3D.new()
 var winch_mark: Mark
 var side_mark: Mark
 var paint := StandardMaterial3D.new()
@@ -48,6 +55,19 @@ func _ready() -> void:
 	light_paint.emission = Color("#77caba")
 	light_paint.albedo_color = Color("#497b76")
 	light_paint.emission_energy_multiplier = .60
+	for pair in [
+		[ghost_mat, Color(0.92, 0.72, 0.36, 0.36), Color("#e5b55e"), 0.95],
+		[ghost_hover_ok, Color(0.55, 0.92, 0.72, 0.56), Color("#8de5b5"), 1.55],
+		[ghost_hover_no, Color(0.92, 0.42, 0.34, 0.50), Color("#e56b5b"), 1.35],
+	]:
+		var m: StandardMaterial3D = pair[0]
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.albedo_color = pair[1]
+		m.emission_enabled = true
+		m.emission = pair[2]
+		m.emission_energy_multiplier = float(pair[3])
 
 func populate(budget: BuildBudget = null) -> void:
 	for i in field.manifest.sites.size():
@@ -83,12 +103,17 @@ func populate(budget: BuildBudget = null) -> void:
 			"barricade":
 				if spec[4]=="capstan":
 					Devices.build_ruin(scores,"capstan",field.biome,i)
+					_mesh(station,scores,paint)
+				elif spec[4]=="ring_gate":
+					for x in [-1.52,1.52]:
+						scores.block(Vector3(x,0,0),.28,.16,.28,.0,LIMESTONE.darkened(.08),.03,.04,false)
+					_mesh(station,scores,stone)
 				else:
 					for x in [-1.55,1.55]:
 						scores.block(Vector3(x,0,0),.52,.44,.58,.08,LIMESTONE,.07,.08,false)
 						scores.block(Vector3(x,.28,0),.20,.78,.22,-.06,TIMBER,.03,.08,false)
 					scores.block(Vector3(0,.05,.04),3.0,.14,.22,.02,TIMBER.darkened(.18),.03,.04,false)
-				_mesh(station,scores,paint)
+					_mesh(station,scores,paint)
 			"oil":
 				for x in [-.46,.46]:
 					scores.block(Vector3(x,-.045,0),.26,.16,2.05,.015,LIMESTONE,.048,.025,false)
@@ -107,7 +132,19 @@ func populate(budget: BuildBudget = null) -> void:
 		equipment.material_override = paint
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
-		var collider := _blocker(station,Vector3(3.38,1.32,.44),Vector3.UP*.66) if spec[4]=="gate" else null
+		var is_ring: bool = spec[4] == "ring_gate"
+		var ghost: MeshInstance3D = null
+		if is_ring:
+			var gb := Brush.new()
+			_rail(gb, 1)
+			gb.block(Vector3(0.0, 0.04, 0.0), 3.46, 0.06, 0.56, 0.0, BONE, 0.0, 0.0, false)
+			ghost = MeshInstance3D.new()
+			ghost.mesh = _solid_mesh(gb)
+			ghost.material_override = ghost_mat
+			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ghost.hide()
+			station.add_child(ghost)
+		var collider := _blocker(station,Vector3(3.65 if is_ring else 3.38,1.32,.44),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
 		if collider:
 			collider.add_to_group(field.SWORD_THROUGH_RAIL)
 			collider.collision_layer = 0
@@ -127,7 +164,9 @@ func populate(budget: BuildBudget = null) -> void:
 		flame.hide()
 		var mark := Mark.new()
 		mark.attach(station,maxf(.9, height + .74))
-		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0})
+		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ring":is_ring})
+	if field.ring_gateway_world != Vector3.INF and not field.ring_slot_indices.is_empty():
+		_build_gateway_marker()
 	if budget: await budget.checkpoint()
 	for loot: Array in field.manifest.cache:
 		caches.append(make_pickup(loot))
@@ -469,15 +508,94 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 	var teach_fence: bool = field.manifest.id == "fallen_king" and field.run.cycle == 1 and not field.night and field.combat.towers[0].level == 0
 	for i in sites.size():
 		var slot = field.combat.towers[i]
+		var is_ring: bool = bool(sites[i].get("ring", false))
 		var serviceable: bool = (field.night and i == 0 and (jaw_line != null or field.manifest.has("industry")) and slot.level > 0 or not field.night and (slot.level < 3 or slot.health <= 0.)
 			or field.night and (field.combat.slot_hint(i,true).begins_with("E") or
 			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
+		if is_ring and slot.level == 0 and not build_mode:
+			serviceable = false
 		var distance: float = field.player.distance_squared_to(slot.position)
 		sites[i].mark.show_at(usable and serviceable and distance < (field.UNITS * 13.) ** 2,
 			distance < 86. ** 2,distance < (field.UNITS * 7.) ** 2 and (not teach_fence or i == 0 or distance < 86. ** 2))
 	if winch_mark:
 		var distance: float = field.player.distance_squared_to(field.to_field(field.manifest.lever))
 		winch_mark.show_at(usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
+
+func _build_gateway_marker() -> void:
+	gateway_marker = Node3D.new()
+	gateway_marker.name = "RingGatewayMarker"
+	gateway_marker.position = field.ring_gateway_world
+	gateway_marker.rotation.y = field.ring_gateway_yaw
+	add_child(gateway_marker)
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.55, 0.92, 0.82, 0.65)
+	mat.emission_enabled = true
+	mat.emission = Color("#8ee6cf")
+	mat.emission_energy_multiplier = 1.4
+	for side in [-1.52, 1.52]:
+		var post := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.08
+		cm.bottom_radius = 0.13
+		cm.height = 0.88
+		cm.radial_segments = 8
+		post.mesh = cm
+		post.material_override = mat
+		post.position = Vector3(side, 0.44, 0.0)
+		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gateway_marker.add_child(post)
+	var strip := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.9, 0.05, 0.22)
+	strip.mesh = bm
+	strip.material_override = mat
+	strip.position = Vector3(0.0, 0.06, 0.0)
+	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	gateway_marker.add_child(strip)
+	var tag := Label3D.new()
+	tag.text = "进出豁口"
+	tag.font = LABEL_FONT
+	tag.font_size = 28
+	tag.pixel_size = 0.011
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.modulate = Color("#b8f5e5")
+	tag.outline_modulate = Color("#101b1a")
+	tag.outline_size = 8
+	tag.position = Vector3(0.0, 1.25, 0.0)
+	gateway_marker.add_child(tag)
+	gateway_marker.hide()
+
+func set_build_mode(enabled: bool) -> void:
+	build_mode = enabled
+	if not enabled:
+		build_hover_index = -1
+	if is_instance_valid(gateway_marker):
+		gateway_marker.visible = enabled and not field.night
+	_refresh_ring_ghosts()
+
+func set_build_hover(slot_index: int, affordable: bool) -> void:
+	if build_hover_index == slot_index and build_hover_affordable == affordable:
+		return
+	build_hover_index = slot_index
+	build_hover_affordable = affordable
+	_refresh_ring_ghosts()
+
+func _refresh_ring_ghosts() -> void:
+	for i in sites.size():
+		var ghost: MeshInstance3D = sites[i].get("ghost")
+		if not is_instance_valid(ghost):
+			continue
+		var slot = field.combat.towers[i]
+		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
+		ghost.visible = build_mode and not field.night and not working
+		if ghost.visible:
+			if i == build_hover_index:
+				ghost.material_override = ghost_hover_ok if build_hover_affordable else ghost_hover_no
+			else:
+				ghost.material_override = ghost_mat
 
 func sync(shadowed_lamps := true) -> void:
 	industry.update(field)
@@ -529,6 +647,9 @@ func sync(shadowed_lamps := true) -> void:
 		lever.get_child(1).rotation.x = -.8 if field.detour_open else .25
 		crossing_door.get_parent().visible = field.detour_open
 		crossing_door.collision_layer = int(field.detour_open)
+	if is_instance_valid(gateway_marker):
+		gateway_marker.visible = build_mode and not field.night
+	_refresh_ring_ghosts()
 
 func _rail(brush: RefCounted,rank: int) -> void:
 	# Full-road fortified timber & giant-bone palisade (~3.35m wide, 1.25m-1.70m tall)

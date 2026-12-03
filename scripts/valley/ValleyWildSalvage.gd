@@ -5,6 +5,8 @@ extends RefCounted
 const LANDMARKS := [
 	[3, Vector2(382,850), Vector2(370,821), Vector2(381,850)],
 	[3, Vector2(344,756), Vector2(348,774), Vector2(346,754)],
+	[3, Vector2(448,808), Vector2(450,812)],
+	[3, Vector2(384,842), Vector2(386,845)],
 	[2, Vector2(289,680), Vector2(298,677)],
 	[-2, Vector2(785,589), Vector2(797,592)],
 	[-2, Vector2(294,823), Vector2(285,820), Vector2(266,806)],

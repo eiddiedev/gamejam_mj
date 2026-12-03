@@ -570,7 +570,7 @@ func _build_action(spec: Dictionary) -> void:
 			cache.position.y = 0.22
 			chest_node.add_child(cache)
 		chest_node.add_child(_make_ring(0.62, _mat_cyan, 0.028))
-		var badge := _make_badge(str(spec.title) + "\n【Space / C 跳上顶台取匣】", Color("#a2ecff"), 1.45)
+		var badge := _make_badge(str(spec.title) + "\n【Space 跳上顶台取匣】", Color("#a2ecff"), 1.45)
 		chest_node.add_child(badge)
 		var top_world := chest_node.global_position
 		actions.append({
@@ -1037,7 +1037,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 		if act.kind == "platform":
 			var top: Vector3 = act.top_pos
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
-				return {"action": "Space / C  跳攀%s（登顶取匣）" % str(act.title), "detail": str(act.lore)}
+				return {"action": "Space  跳攀%s（登顶取匣）" % str(act.title), "detail": str(act.lore)}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
 			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore)}
 	return {}
@@ -1121,7 +1121,7 @@ func reset_all() -> void:
 		if act.has("col") and is_instance_valid(act.col):
 			(act.col as CollisionShape3D).set_deferred("disabled", false)
 		if act.kind == "platform":
-			(act.badge as Label3D).text = str(act.title) + "\n【Space / C 跳上顶台取匣】"
+			(act.badge as Label3D).text = str(act.title) + "\n【Space 跳上顶台取匣】"
 		else:
 			(act.badge as Label3D).text = str(act.title) + "\n【按 E 敲碎】"
 	_markers_dirty = true

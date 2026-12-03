@@ -293,9 +293,9 @@ func night_hit() -> void:
 	for i in 30:
 		await physics_frame
 		actor._physics_process(DT)
-	key.physical_keycode = KEY_SPACE
+	key.physical_keycode = KEY_J
 	stage._unhandled_input(key)
-	check(field.combat.strike_clock >= 0 and actor.jump_buffer == 0, "Night Space still swings the sword")
+	check(field.combat.strike_clock >= 0 and actor.jump_buffer == 0, "Night attack swings the sword while climbing")
 	actor.travel = Vector2.ZERO
 	for i in 10:
 		await physics_frame

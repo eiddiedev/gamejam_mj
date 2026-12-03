@@ -387,7 +387,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE, KEY_C:
 				if not campaign or campaign.survey:
 					walker.request_jump()
-			KEY_M:
+			KEY_M, KEY_TAB:
 				set_atlas_open(not in_overview)
 			KEY_F2:
 				if not campaign or campaign.survey:
@@ -485,9 +485,9 @@ func make_hud(fires: Node3D) -> void:
 func update_hints() -> void:
 	var terrain_hint := "显示景观" if terrain_only else "单看地形"
 	if in_overview:
-		controls.text = "M / Esc  收起地图"
+		controls.text = "Tab / M / Esc  收起地图"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键 攻击   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   C 攀爬/松手   Space 跳跃/夜战挥剑   Enter 营火守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 统一交互   F 提灯   B 归火   Enter 守夜   Tab/M 总图   Esc 手册"
 	else:
 		controls.text = "WASD / 方向键  行走     Space / C  跳爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:

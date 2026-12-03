@@ -32,6 +32,12 @@ var epilogue_mode := ""
 var work_bar: ProgressBar
 var brief: Label
 var prompt: Label
+var loot_ring: Control
+var loot_tooltip: Panel
+var loot_tooltip_label: Label
+var loot_collected := 0
+var loot_total := 0
+var loot_hovered := false
 var moonlit := false
 
 func _ready() -> void:
@@ -56,6 +62,25 @@ func _ready() -> void:
 	watcher.offset_bottom = -26
 	health = gauge(watcher,"生命",Rect2(0,26,192,9),Color("#cf5851"))
 	oil = gauge(watcher,"灯油",Rect2(0,68,192,7),Color("#87b8c6"))
+	loot_ring = Control.new()
+	loot_ring.name = "LootProgressRing"
+	loot_ring.mouse_filter = Control.MOUSE_FILTER_STOP
+	loot_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
+	add_child(loot_ring)
+	loot_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	loot_ring.offset_left = -276
+	loot_ring.offset_right = -238
+	loot_ring.offset_top = -68
+	loot_ring.offset_bottom = -30
+	loot_ring.draw.connect(_draw_loot_ring)
+	loot_ring.mouse_entered.connect(_on_loot_ring_hover.bind(true))
+	loot_ring.mouse_exited.connect(_on_loot_ring_hover.bind(false))
+	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -146, 236, 34))
+	loot_tooltip.z_index = 10
+	loot_tooltip.hide()
+	loot_tooltip_label = Atlas.label(loot_tooltip, "", Rect2(10, 4, 216, 26), 14, PAPER, true)
+	loot_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-54,164,34))
 	inventory = Atlas.label(pack,"",Rect2(10,5,144,24),14,PAPER,true)
 	inventory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -195,6 +220,55 @@ func draw_emblem() -> void:
 		for i in 12:
 			var ray := Vector2.from_angle(TAU*i/12.)
 			emblem.draw_line(ray*11.,ray*(17. if i%3==0 else 15.),ink,1.6,true)
+
+func set_loot_progress(collected: int, total: int) -> void:
+	var changed := collected != loot_collected or total != loot_total
+	loot_collected = maxi(0, collected)
+	loot_total = maxi(0, total)
+	if is_instance_valid(loot_ring):
+		loot_ring.visible = loot_total > 0
+		if changed:
+			loot_ring.queue_redraw()
+	if loot_hovered:
+		_refresh_loot_tooltip()
+
+func _on_loot_ring_hover(over: bool) -> void:
+	loot_hovered = over
+	if is_instance_valid(loot_ring):
+		loot_ring.queue_redraw()
+	if over and loot_total > 0:
+		_refresh_loot_tooltip()
+		loot_tooltip.show()
+	elif is_instance_valid(loot_tooltip):
+		loot_tooltip.hide()
+
+func _refresh_loot_tooltip() -> void:
+	if not is_instance_valid(loot_tooltip_label):
+		return
+	var pct := 100 if loot_total <= 0 else clampi(roundi(float(loot_collected) / float(loot_total) * 100.0), 0, 100)
+	var text := "本区物资已搜集完毕（100%）" if loot_collected >= loot_total and loot_total > 0 else ("本区可拾物资已搜集 %d%%（%d/%d）" % [pct, loot_collected, loot_total])
+	loot_tooltip_label.text = text
+	var span := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 28.0, 196.0, 320.0)
+	loot_tooltip.offset_right = -218.0
+	loot_tooltip.offset_left = loot_tooltip.offset_right - span
+	loot_tooltip_label.size = Vector2(span - 20.0, 26.0)
+
+func _draw_loot_ring() -> void:
+	var center := loot_ring.size * 0.5
+	var frac := 1.0 if loot_total <= 0 else clampf(float(loot_collected) / float(loot_total), 0.0, 1.0)
+	# Forged obsidian medallion + bronze track + ember-gold progress arc
+	loot_ring.draw_circle(center, 16.5, Color("#15110de0"), true, -1, true)
+	loot_ring.draw_arc(center, 16.5, 0.0, TAU, 32, GOLD if loot_hovered else Color("#7d684c"), 1.3, true)
+	loot_ring.draw_arc(center, 11.5, 0.0, TAU, 36, Color("#3f3227"), 4.2, true)
+	if frac > 0.005:
+		var fill_col := Color("#85d69a") if frac >= 0.999 else Color("#e07c45").lerp(Color("#f3be68"), frac)
+		var start_a := -PI * 0.5
+		var end_a := start_a + TAU * frac
+		loot_ring.draw_arc(center, 11.5, start_a, end_a, maxi(8, int(36.0 * frac)), fill_col, 4.2, true)
+		if frac < 0.999:
+			var tip := center + Vector2(cos(end_a), sin(end_a)) * 11.5
+			loot_ring.draw_circle(tip, 2.3, Color("#fff0cc"), true, -1, true)
+	loot_ring.draw_circle(center, 2.4, Color("#e8be7a") if frac >= 0.999 else Color("#6e5b44"), true, -1, true)
 
 func _on_epilogue_pressed() -> void:
 	if not is_inside_tree():

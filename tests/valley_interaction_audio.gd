@@ -168,7 +168,7 @@ func run() -> void:
 	check(voice_playing("dash"), "A dash immediately after repeated map and filter sounds still gets its own voice")
 	for i in 22: field.step_guard(1./60.)
 	check(not campaign.audio.last_played_ms.has("dash_land"), "A production dash plays one continuous whoosh")
-	press(KEY_SPACE)
+	press(KEY_J)
 	var ribbon_seen := false
 	for i in 20:
 		field.step_guard(1./60.)

@@ -215,6 +215,7 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	foe.sundered = maxf(0.0, foe.sundered - delta)
 	foe.hit = maxf(0.0, foe.hit - motion_delta)
 	foe.stagger = maxf(0.0, foe.stagger - motion_delta)
+	foe.aggro_player = maxf(0.0, foe.aggro_player - delta)
 	foe.attack_pose = maxf(0.0, foe.attack_pose - motion_delta)
 	foe.acting = false
 	var strength: float = battle.light_manager.strength_at(foe.position)
@@ -282,7 +283,8 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 	if update_enemy_attack(foe, delta):
 		return
 	var origin: Vector2 = battle.fire_point
-	if steer_at_watcher(foe, speed, delta):
+	# When provoked by player attacks, prioritize chasing & attacking the player.
+	if foe.aggro_player > 0.0 and steer_at_watcher(foe, speed, delta):
 		return
 	if foe.position.distance_squared_to(origin) <= 24.0 ** 2:
 		if foe.cooldown <= 0.0:
@@ -290,20 +292,32 @@ func step_walker(foe: Enemy, speed: float, delta: float) -> void:
 		return
 	var target := walker_guide(foe)
 	var direction := foe.position.direction_to(target)
+	# Primary objective: assault barricades (including campfire ring walls) and the campfire.
 	var best := -1
-	var reach := Towers.BARRICADE_LURE
+	var best_dist := INF
 	for index in range(tower_sys.towers.size()):
 		var slot := tower_sys.towers[index]
-		if slot.kind != "barricade" or slot.site_trait=="clutch":
+		if slot.kind != "barricade" or slot.level <= 0 or slot.health <= 0.0 or slot.site_trait == "clutch":
 			continue
+		var lure := 78.0 if slot.site_trait == "ring_gate" else Towers.BARRICADE_LURE
 		var here := foe.position.distance_to(slot.position)
-		if here < reach and direction.dot(foe.position.direction_to(slot.position)) > -0.35:
+		if here < lure and here < best_dist and direction.dot(foe.position.direction_to(slot.position)) > -0.35:
 			best = index
-			reach = here
+			best_dist = here
 	if best >= 0:
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[best].position, best)
 		return
+	# If not provoked, only attack the player when the player physically blocks the monster's forward path.
+	if foe.aggro_player <= 0.0 and battle.has_local_watcher() and not (foe.kind == Enemy.SHADE and not foe.lit):
+		var to_player: Vector2 = battle.player - foe.position
+		var p_dist_sq := to_player.length_squared()
+		if p_dist_sq <= 44.0 ** 2 and (p_dist_sq <= 22.0 ** 2 or direction.dot(to_player.normalized()) > 0.25):
+			var across: Vector2 = combat.move_in_world(foe.position, to_player, 1.5)
+			if across.distance_squared_to(battle.player) <= 10.0 ** 2:
+				if foe.cooldown <= 0.0:
+					prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, battle.player)
+				return
 	if speed <= 0.0:
 		return
 	if not direction.is_zero_approx():
@@ -363,13 +377,14 @@ func steer_at_watcher(foe: Enemy, speed: float, delta: float) -> bool:
 	if foe.kind == Enemy.SHADE and not foe.lit:
 		return false
 	var distance := foe.position.distance_squared_to(origin)
-	if foe.cooldown <= 0.0 and distance <= 41.0 ** 2:
+	if foe.cooldown <= 0.0 and distance <= 43.0 ** 2:
 		var across: Vector2 = combat.move_in_world(foe.position, origin - foe.position, 1.5)
 		if across.distance_squared_to(origin) <= 10.0 ** 2:
 			prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, origin)
 			return true
-	if distance <= 77.0 ** 2 and distance > 25.0 ** 2 and foe.position.distance_squared_to(battle.fire_point) > 28.0 ** 2:
-		var desired := foe.position.move_toward(origin, speed * 0.86 * delta)
+	var chase_limit := 142.0 if foe.aggro_player > 0.0 else 77.0
+	if distance <= chase_limit ** 2 and distance > 25.0 ** 2 and foe.position.distance_squared_to(battle.fire_point) > 26.0 ** 2:
+		var desired := foe.position.move_toward(origin, speed * 0.90 * delta)
 		var motion := desired - foe.position
 		var destination: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
 		if destination.is_equal_approx(foe.position):
@@ -431,7 +446,8 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 			combat.enemy_contact.emit(fire, foe.facing, heavy)
 		Enemy.TARGET_WALL:
 			var slot := tower_sys.towers[foe.attack_slot]
-			if slot.kind == "barricade" and foe.position.distance_to(slot.position) <= 47.0:
+			var wall_reach := 84.0 if slot.site_trait == "ring_gate" else 52.0
+			if slot.kind == "barricade" and slot.level > 0 and slot.health > 0.0 and foe.position.distance_to(slot.position) <= wall_reach:
 				tower_sys.hit_barricade(slot, foe)
 				combat.enemy_contact.emit(slot.position, foe.facing, heavy)
 	foe.attack_target = Enemy.TARGET_NONE
@@ -598,6 +614,8 @@ func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := fa
 	var sunder := 1.30 if foe.sundered > 0.0 and not flame else 1.0
 	var multiplier: float = oath_book.damage_modifier(foe.marked > 0.0, foe.wrapped > 0.0, flame)
 	foe.health -= amount * sunder * multiplier * (1.0 - armor)
+	if from_melee:
+		foe.aggro_player = 5.5
 	if amount >= 2.0:
 		foe.hit = 0.13
 		if not from_melee:
