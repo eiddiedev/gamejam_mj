@@ -1028,8 +1028,8 @@ func _start_work(index: int) -> void:
 	if slot.level == 0 and site[6] != "" and not has_part(site[6]):
 		current.play_cue("refused")
 		var part_name := str(site[6])
-		_show_missing_callout(index, "缺少 %s · 地图标金色「件」菱形" % part_name)
-		_track_missing_material("part", part_name, Vector2i.ZERO)
+		var marked_parts := _track_missing_material("part", part_name, Vector2i.ZERO)
+		_show_missing_callout(index, ("缺少 %s · 地图已标金色「件」菱形" % part_name) if marked_parts > 0 else ("缺少 %s · 请沿附近道路搜寻" % part_name))
 		return
 	var price := _work_cost(index)
 	if not current.combat.tower_sys.affordable(price):
@@ -1040,9 +1040,12 @@ func _start_work(index: int) -> void:
 		if price.y > run.bone:
 			need_parts.append("骨材 ×%d" % (price.y - run.bone))
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
-		var icon_hint := "橙「焰」/白「骨」" if kind == "both" else ("橙色「焰」菱形" if kind == "embers" else "白色「骨」菱形")
-		_show_missing_callout(index, "缺 %s · 地图已标%s" % [" / ".join(need_parts), icon_hint])
-		_track_missing_material(kind, "", price)
+		var marked := _track_missing_material(kind, "", price)
+		if marked > 0:
+			var icon_hint := "橙「焰」/白「骨」" if kind == "both" else ("橙色「焰」菱形" if kind == "embers" else "白色「骨」菱形")
+			_show_missing_callout(index, "缺 %s · 地图已标%s（%d处）" % [" / ".join(need_parts), icon_hint, marked])
+		else:
+			_show_missing_callout(index, "缺 %s · 本区散料已拾完，守夜结算或探索新营可获取" % " / ".join(need_parts))
 		return
 	if not _leaves_first_repair_material(index,price): return
 	world.walker.face_point(works[active].sites[index].anchor.global_position)
@@ -1926,12 +1929,16 @@ func _update_local_callout() -> void:
 		return
 	chronicle.update_local_callout(world.guide_camera.unproject_position(show_pos), show_text, true)
 
-func _track_missing_material(kind: String, part_name: String, price: Vector2i) -> void:
+func _track_missing_material(kind: String, part_name: String, price: Vector2i) -> int:
 	tracked_kind = kind
 	tracked_name = part_name
 	tracked_price = price
 	tracked_time = 18.0
-	_refresh_tracked_markers()
+	var count := _refresh_tracked_markers()
+	if count > 0 and is_instance_valid(world) and is_instance_valid(world.trail_guide):
+		if not world.trail_guide.is_layer_visible("tracked"):
+			world.trail_guide.toggle_filter("tracked")
+	return count
 
 func _clear_tracked_material() -> void:
 	# The action marker can resume as soon as the temporary shortage clears.
@@ -1947,15 +1954,15 @@ func _clear_tracked_material() -> void:
 		if is_instance_valid(world.minimap.guide):
 			world.minimap.guide.set_tracked_materials(empty)
 
-func _refresh_tracked_markers() -> void:
+func _refresh_tracked_markers() -> int:
 	if tracked_kind.is_empty():
-		return
+		return 0
 	if tracked_kind == "part" and has_part(tracked_name):
 		_clear_tracked_material()
-		return
+		return 0
 	if tracked_kind != "part" and current.combat.tower_sys.affordable(tracked_price):
 		_clear_tracked_material()
-		return
+		return 0
 	var markers: Array[Dictionary] = []
 	var pools: Array = []
 	if active < works.size():
@@ -1987,10 +1994,24 @@ func _refresh_tracked_markers() -> void:
 			var p: Vector3 = pickup.node.global_position
 			if world.trail_guide.point_unlocked(Vector2(p.x,p.z)):
 				markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind})
+	if tracked_kind in ["bone", "embers", "both"] and is_instance_valid(world.giant_relics):
+		for relic: Dictionary in world.giant_relics.pois:
+			if bool(relic.get("collected", false)):
+				continue
+			var rb: int = int(relic.get("bone", 0))
+			var re: int = int(relic.get("embers", 0))
+			var want := (tracked_kind == "bone" and rb > 0) or (tracked_kind == "embers" and re > 0) or (tracked_kind == "both" and (rb > 0 or re > 0))
+			if not want:
+				continue
+			var rxz: Vector2 = relic.get("world_xz", Vector2.ZERO)
+			if world.trail_guide.point_unlocked(rxz):
+				var rkind := "embers" if (tracked_kind == "embers" or (tracked_kind == "both" and re > 0)) else "bone"
+				markers.append({"world": rxz, "label": "余烬" if rkind == "embers" else "骨材", "kind": rkind})
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
 		if is_instance_valid(world.minimap.guide):
 			world.minimap.guide.set_tracked_materials(markers)
+	return markers.size()
 
 func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 	if not tracked_kind.is_empty() or tracked_time > 0.0:
