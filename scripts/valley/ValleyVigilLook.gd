@@ -167,9 +167,8 @@ func step(delta: float) -> void:
 	var biome: int = field.biome if is_night else valley.nearest
 	var night_sky := is_night or at_forge
 	var mist: float = field.mist_strength()*stars
-	var unexplored: bool = not is_night and not valley.campaign.survey and biome > field.biome
 	var feet: Vector3 = valley.walker.render_feet()
-	valley.field_look.update_field(feet, biome, stars, mist, unexplored, delta)
+	valley.field_look.update_field(feet, biome, stars, mist, delta)
 	var detailed: bool = valley.field_look.detailed
 	var flicker: float = 1. + .075*sin(field.clock*7.7) + .035*sin(field.clock*16.9)
 	hearth.visible = stars>.07 and field.fire_hp>0. and not valley.campaign.next_camp

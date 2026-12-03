@@ -22,37 +22,55 @@ func move_to(point: Vector3) -> void:
 	world.walker.place_at(world.campaign.Layout.world_to_pixels(Vector2(point.x,point.z)))
 	world.campaign.current.player = world.campaign.current.field_point(world.walker.global_position)
 
+func max_rgb_change(a: Color, b: Color) -> float:
+	return maxf(absf(a.r - b.r), maxf(absf(a.g - b.g), absf(a.b - b.b)))
+
 func check_northern_daylight() -> void:
 	var light = world.campaign.lighting
+	var sun: DirectionalLight3D = world.get_node("Daylight/ValleyMoonlight")
+	var sky: Environment = world.get_node("Daylight/ValleyAtmosphere").environment
+	var start_camp: Vector2 = world.campaign.Sites.CAMPS[0].fire
 	var valley_camp: Vector2 = world.campaign.Sites.CAMPS[2].fire
 	var snow := Vector2(1123,114)
 	var nearest_before: int = world.nearest
 	var original_position: Vector3 = world.walker.global_position
+	world.nearest = 0
+	world.walker.place_at(start_camp)
+	light.step(1.)
+	check(sun.light_color.r - sun.light_color.g < .075, "First-camp daylight has no amber cast (%s)" % sun.light_color.to_html(false))
 	world.walker.place_at(valley_camp)
-	light.step(0.)
-	check(light.last_terrain.y < .07, "The charcoal kilns stay warm during the day")
-	var kiln_color: Color = light.primary.light_color
+	light.step(1.)
+	var kiln_color := sun.light_color
+	var kiln_fog := sky.fog_light_color
+	var kiln_density := sky.fog_density
 	world.nearest = 3
-	light.step(0.)
-	check(light.primary.light_color.is_equal_approx(kiln_color), "Changing a map region cannot change daylight at the same location")
+	light.step(1.)
+	check(sun.light_color.is_equal_approx(kiln_color), "Changing a map region cannot change daylight at the same location")
+	check(sky.fog_light_color.is_equal_approx(kiln_fog) and is_equal_approx(sky.fog_density, kiln_density), "Changing a map region cannot tint or thicken the fog at the same location")
 	var previous := kiln_color
+	var previous_fog := kiln_fog
 	var max_change := 0.
 	for i in range(1, 601):
 		world.walker.place_at(valley_camp.lerp(snow, i / 600.))
-		light.step(0.)
-		var color: Color = light.primary.light_color
-		max_change = maxf(max_change, maxf(absf(color.r - previous.r), maxf(absf(color.g - previous.g), absf(color.b - previous.b))))
-		previous = color
-	check(light.last_terrain.y > .8 and max_change < .06, "Approaching the actual snowline changes daylight continuously (largest channel step %.4f)" % max_change)
+		light.step(1./60.)
+		max_change = maxf(max_change, max_rgb_change(sun.light_color, previous))
+		max_change = maxf(max_change, max_rgb_change(sky.fog_light_color, previous_fog))
+		previous = sun.light_color
+		previous_fog = sky.fog_light_color
+	check(sun.light_color.b > sun.light_color.r and sun.light_color.b > kiln_color.b + .10, "Snow receives visibly cooler light than the charcoal kilns")
+	check(sky.fog_light_color.b > kiln_fog.b + .05, "Snowline haze becomes bluer above the kilns")
+	check(max_change < .06, "Approaching the actual snowline changes light and fog continuously (largest channel step %.4f)" % max_change)
 	world.walker.place_at(valley_camp)
-	light.step(0.)
-	check(light.primary.light_color.is_equal_approx(kiln_color), "Returning south restores the original daylight")
+	light.step(1.)
+	check(sun.light_color.is_equal_approx(kiln_color) and sky.fog_light_color.is_equal_approx(kiln_fog), "Returning south restores the kilns' daylight and fog")
 	world.nearest = nearest_before
 	move_to(original_position)
 
 func run() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
+	if not world.startup_ready:
+		await world.startup_prepared
 	world.set_physics_process(false)
 	world.walker.set_physics_process(false)
 	world.set_process(false)

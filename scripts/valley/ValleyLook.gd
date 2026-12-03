@@ -2,9 +2,11 @@ extends RefCounted
 
 # The baked rig supplies the neutral atlas and packed rear cameras. Install the
 # field grade on its own Environment after those cameras have taken their copies.
-const DAY_KEYS := [Color("#ffe1b3"), Color("#ffd09d"), Color("#efe1b9"), Color("#e5edf7")]
+const VALLEY_SUN := Color("#dee5a0")
+const SAND_SUN := Color("#ffe0a9")
+const SNOW_SUN := Color("#d3e6fa")
 const MOON_KEYS := [Color("#9dbbe8"), Color("#b3bbdc"), Color("#93bfdb"), Color("#b6d2f6")]
-const DAY_FILL := Color("#afc7dc")
+const DAY_FILL := Color("#aac1dd")
 const NIGHT_FILL := Color("#9cb1d7")
 var environment: Environment
 var rear: Environment
@@ -12,10 +14,9 @@ var key: DirectionalLight3D
 var bounce: DirectionalLight3D
 var ink: ShaderMaterial
 var motes: CPUParticles3D
-var day_key: Color = DAY_KEYS[0]
 var moon_key: Color = MOON_KEYS[0]
-var unexplored_haze := 0.
-var last_air := Vector3.INF
+var last_terrain := Vector2.INF
+var last_air := Vector2.INF
 var detailed := false
 
 
@@ -57,7 +58,7 @@ func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial, s
 	motes.gravity = Vector3(.016, .026, -.013)
 	daylight.add_child(motes)
 	set_quality(saver)
-	update_field(Vector3.ZERO, 0, 0., 0., false, 0.)
+	update_field(Vector3.ZERO, 0, 0., 0., 0.)
 
 
 func set_quality(saver: bool) -> void:
@@ -69,28 +70,28 @@ func set_quality(saver: bool) -> void:
 	motes.emitting = detailed
 
 
-func update_field(feet: Vector3, biome: int, night: float, mist: float, unexplored: bool, delta: float) -> void:
+func update_field(feet: Vector3, biome: int, night: float, mist: float, delta: float) -> void:
 	motes.global_position = feet + Vector3.UP * 1.9
-	var region := clampi(biome, 0, DAY_KEYS.size() - 1)
-	var daylight: Color = DAY_KEYS[region]
-	var moonlight: Color = MOON_KEYS[region]
-	unexplored_haze = move_toward(unexplored_haze, float(unexplored), delta)
-	var air := Vector3(night, mist, unexplored_haze)
-	if last_air == air and day_key == daylight and moon_key == moonlight:
+	var ground := preload("res://scripts/valley/ValleyRelief.gd").surface_weights_at(Vector2(feet.x, feet.z))
+	var terrain := Vector2(smoothstep(.08, .9, ground.r), smoothstep(.06, .93, ground.b))
+	var moonlight: Color = MOON_KEYS[clampi(biome, 0, MOON_KEYS.size() - 1)]
+	var air := Vector2(night, mist)
+	if last_air == air and last_terrain == terrain and moon_key == moonlight:
 		return
 	last_air = air
+	last_terrain = terrain
 	var blend := 1. - exp(-2.6 * delta)
-	day_key = daylight if day_key.is_equal_approx(daylight) else day_key.lerp(daylight, blend)
 	moon_key = moonlight if moon_key.is_equal_approx(moonlight) else moon_key.lerp(moonlight, blend)
-	key.light_color = day_key.lerp(moon_key, night)
-	key.light_energy = lerpf(1.92, .42, night)
+	var daylight := VALLEY_SUN.lerp(SAND_SUN, terrain.x).lerp(SNOW_SUN, terrain.y)
+	key.light_color = daylight.lerp(moon_key, night)
+	key.light_energy = lerpf(1.84, .42, night)
 	# The moon sits across the river from the fixed walking camera. Wave
 	# crests tilt into its reflection while the calm troughs stay blue.
 	key.rotation_degrees = Vector3(-38., 76., 0.).lerp(Vector3(-39., 129., 0.), night)
 	key.shadow_opacity = lerpf(.91, .77, night)
 	bounce.light_color = DAY_FILL.lerp(NIGHT_FILL, night)
-	bounce.light_energy = lerpf(.34, .14, night)
-	var haze := Color("#abb4ae").lerp(day_key, .15).lerp(Color("#a8c2cf"), unexplored_haze)
+	bounce.light_energy = lerpf(.44, .14, night)
+	var haze := Color("#8d9c9a").lerp(Color("#bdc9cf"), terrain.y)
 	for env: Environment in [environment, rear]:
 		env.ambient_light_color = Color("#a8b5c0").lerp(Color("#728db8"), night)
 		env.ambient_light_energy = lerpf(.66, .39, night)
@@ -98,11 +99,11 @@ func update_field(feet: Vector3, biome: int, night: float, mist: float, unexplor
 		env.background_energy_multiplier = lerpf(.94, .32, night)
 		env.fog_light_color = haze.lerp(Color("#40577b"), night)
 		env.fog_light_energy = lerpf(.62, .39, night)
-		env.fog_density = lerpf(.0016, .0036, night) + .006 * mist + .0044 * unexplored_haze
+		env.fog_density = lerpf(.0014 + .0007 * terrain.y, .0036, night) + .006 * mist
 		env.fog_height_density = lerpf(.016, .031, night)
-	environment.adjustment_saturation = lerpf(.88, .97, night)
+	environment.adjustment_saturation = lerpf(1.15, .97, night)
 	environment.adjustment_contrast = lerpf(1.035, 1.045, night)
-	environment.tonemap_exposure = lerpf(1.08, 1.02, night)
+	environment.tonemap_exposure = lerpf(1.14, 1.02, night)
 	environment.glow_intensity = lerpf(.16, .29, night)
 	ink.set_shader_parameter("night_amount", night)
 	motes.color = Color("#ffe0a552").lerp(Color("#c9edbca4"), night)

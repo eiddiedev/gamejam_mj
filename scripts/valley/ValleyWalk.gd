@@ -320,7 +320,7 @@ func _process(delta: float) -> void:
 		nearest = which
 		location_name.text = Layout.CAMP_NAMES[which]
 	if not campaign and field_look.environment and not in_overview:
-		field_look.update_field(walker.render_feet(), nearest, 0., 0., false, delta)
+		field_look.update_field(walker.render_feet(), nearest, 0., 0., delta)
 	help_left = maxf(0.0,help_left-delta)
 	controls.modulate.a = move_toward(controls.modulate.a,1.0 if help_left>0 or in_overview else 0.0,delta*2)
 	player_dot.visible = false
