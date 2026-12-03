@@ -10,7 +10,32 @@
 
 河谷地面走跑使用卡内基梅隆大学 Graphics Lab 的真人动捕。行走取自 16_15，奔跑取自 09_11。两个循环已重定向到巡行者骨架，提灯手的摆幅经过收敛。重定向后的循环存放在 `tools/valley/watcher_mocap.tres`。运行 `tools/valley/bake_watcher_strides.gd` 会根据角色步幅重新生成八方向动画。该动捕数据库由 NSF Grant #0196217 支持。[CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) · [行走原始数据](https://mocap.cs.cmu.edu/subjects/16/16_15.amc) · [奔跑原始数据](https://mocap.cs.cmu.edu/subjects/09/09_11.amc)
 
-本次升级沿用上述工作区已有素材。Idle 来自角色 GLB，Wade、战斗和交互动作来自本项目的 `watcher_actions.tres`。24 条派生步幅存放在 `directional_strides.res`。烘焙保留走跑的上身摆动和摆动腿的靴尖角度，按实际位移重新求解支撑腿、侧移步宽和涉水提脚曲线。
+地面步态和战斗沿用上述工作区素材。Idle 来自角色 GLB，Wade、战斗和交互动作来自本项目的 `watcher_actions.tres`。24 条派生步幅存放在 `directional_strides.res`。烘焙保留走跑的上身摆动和摆动腿的靴尖角度，按实际位移重新求解支撑腿、侧移步宽和涉水提脚曲线。
+
+## 自由攀爬与撑缘翻越动捕
+
+两段动作取自 Carnegie Mellon University Graphics Lab Motion Capture Database，采集由 NSF Grant #0196217 支持。使用条款为 CMU 数据库公开授权，允许复制、修改和再分发。游戏随附重定向后的动作资源。[数据库及资助说明](https://mocap.cs.cmu.edu/) · [CMU 使用条款（How can I use this data?）](https://mocap.cs.cmu.edu/faqs.php)
+
+| 游戏动作 | CMU 记录 | 原始素材 | 取样范围（原始帧号，从 1 开始，含首尾） |
+| --- | --- | --- | --- |
+| 贴壁攀爬 `climb.res` | Subject 13 / Trial 33，爬梯 | [试次目录](https://mocap.cs.cmu.edu/search.php?subjectnumber=13) · [13.asf 骨架](https://mocap.cs.cmu.edu/subjects/13/13.asf) · [13_33.amc 动作](https://mocap.cs.cmu.edu/subjects/13/13_33.amc) | 265–553，2.40 秒的交替上升，末尾 0.24 秒收拢到循环起始姿态 |
+| 撑缘翻越 `mantle.res` | Subject 01 / Trial 12，游乐器械攀爬、引体、悬坐和下降 | [试次目录](https://mocap.cs.cmu.edu/search.php?subjectnumber=1) · [01.asf 骨架](https://mocap.cs.cmu.edu/subjects/01/01.asf) · [01_12.amc 动作](https://mocap.cs.cmu.edu/subjects/01/01_12.amc) | 1771–2071，2.50 秒的攀上、撑身片段，游戏按实测台高推进播放 |
+
+在项目根目录执行以下命令，可以从原始数据重新烘焙两段动作。运行时直接加载本目录的 `climb.res` 和 `mantle.res`。
+
+```sh
+capture_dir="$(mktemp -d)"
+for subject in 13 01; do
+  curl -fLsS "https://mocap.cs.cmu.edu/subjects/$subject/$subject.asf" -o "$capture_dir/$subject.asf"
+done
+for trial in 13_33 01_12; do
+  curl -fLsS "https://mocap.cs.cmu.edu/subjects/${trial%_*}/$trial.amc" -o "$capture_dir/$trial.amc"
+done
+/Users/tanglei/Desktop/godot/Godot_mono.app/Contents/MacOS/Godot \
+  --headless --path . --script res://tools/valley/bake_watcher_climbing.gd -- "$capture_dir"
+```
+
+适配器按 ASF 的层级、关节轴和自由度还原 120 Hz AMC 旋转，将人物朝向对齐 +Z，并用巡行者的手臂角度和站距生成参考姿势。它调用 `retarget_watcher.gd` 的 `retarget()`，以 60 Hz 将 19 根人体骨骼的旋转映射到 22 骨巡行者，另写一条按腿长缩放的髋平移轨道。髋部保留局部重心摆动，净平移及净升高由游戏胶囊驱动。提灯和两根衣摆骨骼继承现有骨架动作。四肢在重定向姿态上根据墙面、台缘与落脚面做 Two-Bone IK。
 
 ## 导入一段攀爬动作
 

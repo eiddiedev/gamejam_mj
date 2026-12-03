@@ -130,6 +130,7 @@ func _install_land(budget: BuildBudget = null) -> void:
 		add_child(field)
 		field.install_lanes()
 		field.report.connect(announce)
+		field.combat.player_sys.injured.connect(_on_watcher_injured.bind(field))
 		field.combat.player_sys.cut_resolved.connect(_on_relic_cut.bind(field))
 		field.vigil_finished.connect(_finish_night.bind(field))
 		if budget: await budget.checkpoint()
@@ -276,6 +277,10 @@ func _arrive() -> void:
 		current.play_cue("burn")
 		notice("营火已点亮", "抵达%s。可以在这里整备，准备好后在营火旁开始守夜。" % current.manifest.title, "", 3)
 	elif not restoring and (active != 0 or not first_visit): announce("抵达" + str(current.manifest.title))
+
+func _on_watcher_injured(field: Field) -> void:
+	if field == current:
+		world.walker.climbing.release()
 
 func cancel_pointer_charge() -> void:
 	_end_cooking()

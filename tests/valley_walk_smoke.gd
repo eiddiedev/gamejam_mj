@@ -63,7 +63,7 @@ func check_field_camera() -> String:
 	var original_size := camera.size
 	if camera.projection != Camera3D.PROJECTION_ORTHOGONAL:
 		return "The walking camera must start in orthographic projection."
-	if original_basis.z.y < .55 or original_basis.z.y > .85 or absf(original_basis.z.x) < .20:
+	if original_basis.z.y < .40 or original_basis.z.y > .85 or absf(original_basis.z.x) < .20:
 		return "The walking camera must view the map at a diagonal from above."
 	for camp in 4:
 		game.move_to_camp(camp)

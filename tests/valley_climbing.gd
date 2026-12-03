@@ -1,0 +1,313 @@
+extends SceneTree
+## Exercise production capsule, world probes, animation modifiers, sockets and HUD.
+const Walker := preload("res://scripts/valley/ValleyWalker.gd")
+const Climb := preload("res://scripts/valley/ValleyClimbing.gd")
+const Ring := preload("res://scripts/valley/ValleyStaminaRing.gd")
+const DT := 1.0 / 60
+const GROUND := 35.0
+var walker := Walker.new()
+var ring := Ring.new()
+var camera := Camera3D.new()
+var fixtures := Node3D.new()
+var sockets: Dictionary[StringName, BoneAttachment3D] = {}
+var failures := 0
+var checks := 0
+var worst_wall_error := 0.0
+var worst_target_error := 0.0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, description: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		push_error(description)
+
+func block(size: Vector3, center: Vector3) -> StaticBody3D:
+	var solid := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	solid.add_child(shape)
+	solid.position = center
+	fixtures.add_child(solid)
+	return solid
+
+func run() -> void:
+	root.add_child(fixtures)
+	fixtures.add_child(walker)
+	fixtures.add_child(camera)
+	fixtures.add_child(ring)
+	camera.look_at_from_position(Vector3(3, GROUND+4, 8), Vector3.UP * GROUND)
+	walker.input_enabled = false
+	walker.set_physics_process(false)
+	walker.set_process(false)
+	var rig := walker.figure.skeleton
+	for tip: StringName in Climb.TIPS:
+		var socket := BoneAttachment3D.new()
+		rig.add_child(socket)
+		socket.bone_name = tip
+		sockets[tip] = socket
+	block(Vector3(60, 1, 12), Vector3(0, GROUND-.5, 0))
+	block(Vector3(6, 4.2, 2), Vector3(0, GROUND+2.1, -1))
+	block(Vector3(6, 18, 2), Vector3(10, GROUND+9, -1))
+	await wall_travel()
+	await inclined_wall()
+	check(worst_target_error < .003, "Solved hand and boot sockets reach their raycast targets within 3mm")
+	await exhaust_and_recover()
+	await jump_and_release()
+	for i in 3:
+		var h: float = [.30, .95, 1.80][i]
+		var x := -6.0 - i * 4.0
+		block(Vector3(3, h, 2), Vector3(x, GROUND+h/2, -1))
+		await low_ledge(x, h)
+	await prohibited_surfaces()
+	await night_hit()
+	print("Climbing: %d checks, %d failures; worst planted hand/foot wall distance %.1f mm; maximum IK target error %.2f mm." % [checks, failures, worst_wall_error*1000, worst_target_error*1000])
+	fixtures.free()
+	quit(1 if failures else 0)
+
+func tick(axes := Vector2.ZERO, count := 1) -> void:
+	for i in count:
+		await physics_frame
+		walker.travel = axes.rotated(-walker.camera_yaw)
+		walker._physics_process(DT)
+		walker.present_facing()
+		walker.figure.present_pose(DT)
+		ring.follow(camera, walker.render_feet(), walker.climbing.stamina, DT, true)
+
+func contact_error(tip: StringName) -> float:
+	if not walker.climbing._contacts.has(tip):
+		return INF
+	var target: Transform3D = walker.climbing._contacts[tip]
+	return sockets[tip].global_position.distance_to(target.origin)
+
+func spawn(x: float, z: float) -> void:
+	walker.heading = PI
+	walker.previous_heading = PI
+	walker.camera_yaw = 0.0
+	walker.place_at_world(Vector3(x, GROUND+.02, z))
+	await tick(Vector2.ZERO, 12)
+
+func wall_travel() -> void:
+	await spawn(0, 1.1)
+	await tick(Vector2.UP, 32)
+	check(walker.climbing.state == Climb.State.FREE and walker.is_on_floor(), "Walking against stone keeps ground locomotion")
+	check(not ring.visible, "Full stamina hides the ring")
+	walker.request_jump()
+	await tick()
+	check(walker.climbing.state == Climb.State.WALL, "A ground press grabs the high wall")
+	walker.camera_yaw = -.67
+	var start := walker.position
+	await tick(Vector2.UP, 45)
+	check(walker.position.y > start.y + .85, "Up climbs independently of field camera yaw")
+	check(ring.visible and ring.modulate.a > .95 and walker.climbing.stamina < .93, "Movement drains stamina and reveals the ring")
+	var painted := camera.unproject_position(walker.render_feet() + Vector3.UP * 1.24)
+	check(ring.position.x > painted.x and absf(ring.position.y-painted.y) < .1, "Ring follows the projected torso")
+	var still := walker.position
+	var energy := walker.climbing.stamina
+	var pose_time := walker.figure.layer.sample_time
+	await tick(Vector2.ZERO, 30)
+	check(walker.figure.layer.clip == Climb.CLIMB and is_equal_approx(walker.figure.layer.sample_time, pose_time), "Hanging holds the retargeted climb pose on its motion clock")
+	check(still.distance_to(walker.position) < .005 and is_equal_approx(energy, walker.climbing.stamina), "Hanging holds position and stamina")
+	var wall_error := 0.0
+	for axes: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN]:
+		var before := walker.position
+		for i in 19:
+			await tick(axes)
+			for tip: StringName in Climb.TIPS:
+				wall_error = maxf(wall_error, absf(sockets[tip].global_position.z))
+				worst_target_error = maxf(worst_target_error, contact_error(tip))
+		var actual := Vector2(walker.position.x-before.x, before.y-walker.position.y)
+		check(actual.dot(axes) > .35 and absf(walker.position.z-.32) < .025, "Tangent motion for %s" % axes)
+	worst_wall_error = maxf(worst_wall_error, wall_error)
+	check(wall_error < .055, "Rendered four-limb IK strayed %.3f m from stone" % wall_error)
+	check(walker.figure.wick.get_parent_node_3d().global_position.distance_to(sockets[&"Hand.L"].global_position) < .11, "Lamp follows the solved left wrist")
+	check(walker.figure._grip.global_position.distance_to(sockets[&"Hand.R"].global_position) < .002, "Tool socket follows the solved right wrist")
+	var mantled := false
+	for i in 220:
+		await tick(Vector2.UP)
+		mantled = mantled or walker.climbing.state == Climb.State.MANTLING
+		if mantled and walker.climbing.state == Climb.State.FREE:
+			break
+	await tick(Vector2.ZERO, 10)
+	check(mantled and walker.is_on_floor() and absf(walker.position.y-GROUND-4.2)<.012, "Ascending the high wall transitions over its lip onto the tread")
+
+func inclined_wall() -> void:
+	var slope := Basis(Vector3.RIGHT, deg_to_rad(-24))
+	var foot := Vector3(20, GROUND, 0)
+	var stone := block(Vector3(3, 4, 2), foot + slope * Vector3(0,2,-1))
+	stone.basis = slope
+	await spawn(20, .28)
+	walker.request_jump()
+	await tick(Vector2.UP, 60)
+	var start := walker.position
+	check(walker.climbing.state == Climb.State.WALL and start.y > GROUND+.95 and start.z < -.12, "Inclined rock lifts and carries the capsule inward")
+	var wall_plane := Plane(slope.z, foot)
+	var error := 0.0
+	for i in 30:
+		await tick(Vector2.RIGHT)
+		for tip: StringName in Climb.TIPS:
+			error = maxf(error, absf(wall_plane.distance_to(sockets[tip].global_position)))
+			worst_target_error = maxf(worst_target_error, contact_error(tip))
+	check(error < .055 and walker.position.x > start.x+.55, "Four contacts on an inclined rock during lateral travel (%.3fm)" % error)
+	worst_wall_error = maxf(worst_wall_error, error)
+	var crossed := false
+	for i in 220:
+		await tick(Vector2.UP)
+		crossed = crossed or walker.climbing.state == Climb.State.MANTLING
+		if crossed and walker.climbing.state == Climb.State.FREE:
+			break
+	await tick(Vector2.ZERO, 10)
+	check(crossed and walker.is_on_floor() and walker.position.y > GROUND+3.3, "Found and cleared the recessed crest of an inclined rock")
+
+func exhaust_and_recover() -> void:
+	await spawn(10, .34)
+	walker.request_jump()
+	await tick()
+	var low_visible := false
+	var warning_min := 1.0
+	var warning_max := 0.0
+	for i in 600:
+		await tick(Vector2.UP)
+		low_visible = low_visible or (walker.climbing.stamina < Ring.LOW and ring.visible)
+		if walker.climbing.stamina < Ring.LOW and ring.fill_color.r > ring.fill_color.g:
+			warning_min = minf(warning_min, ring.fill_color.g)
+			warning_max = maxf(warning_max, ring.fill_color.g)
+		if walker.climbing.exhausted:
+			break
+	check(low_visible and walker.climbing.exhausted and walker.climbing.stamina == 0.0 and walker.climbing.state == Climb.State.FREE, "Climbing exhausts the ring and releases the wall")
+	check(warning_max - warning_min > .20, "Low stamina pulses through the warning colours")
+	var y := walker.position.y
+	walker.request_jump()
+	await tick(Vector2.UP, 9)
+	check(walker.position.y < y-.10 and walker.climbing.state == Climb.State.FREE and walker.climbing.stamina == 0.0, "No midair refill or regrab after exhaustion")
+	for i in 160:
+		await tick()
+		if walker.is_on_floor():
+			break
+	check(walker.climbing.exhausted and walker.climbing.stamina < .1, "Landing starts recovery with the exhaustion lock held")
+	walker.request_jump()
+	await tick()
+	check(walker.climbing.state == Climb.State.FREE, "Recovery lock also rejects an immediate grounded regrab")
+	await tick(Vector2.ZERO, 160)
+	check(not walker.climbing.exhausted and walker.climbing.stamina == 1.0 and not ring.visible, "Ground recovery fills the ring and fades it out")
+	walker.request_jump()
+	await tick()
+	check(walker.climbing.state == Climb.State.WALL, "Recovered walker can grab again")
+	await tick(Vector2.UP, 25)
+	await tick(Vector2.DOWN, 32)
+	check(walker.climbing.state == Climb.State.FREE and walker.is_on_floor(), "Climbing back down releases onto solid ground")
+
+func jump_and_release() -> void:
+	await spawn(10, 1.15)
+	walker.request_jump()
+	await tick(Vector2.UP, 2)
+	check(not walker.is_on_floor() and walker.climbing.state == Climb.State.FREE, "Ordinary jump starts outside grab range")
+	await tick(Vector2.UP, 25)
+	check(walker.climbing.state == Climb.State.WALL, "Jumping into a wall catches it without a second press")
+	var energy := walker.climbing.stamina
+	var at := walker.position
+	walker.request_jump()
+	await tick()
+	await tick(Vector2.ZERO, 6)
+	check(walker.climbing.state == Climb.State.FREE and walker.position.y < at.y-.06 and is_equal_approx(energy, walker.climbing.stamina), "Stationary release falls without paying for a kick")
+	await spawn(10, .35)
+	walker.request_jump()
+	await tick(Vector2.UP, 34)
+	at = walker.position
+	energy = walker.climbing.stamina
+	walker.request_jump()
+	await tick(Vector2.UP)
+	await tick(Vector2.ZERO, 6)
+	check(walker.position.z > at.z+.23 and walker.position.y > at.y+.20 and is_equal_approx(energy-walker.climbing.stamina, Climb.KICK_COST), "Directional release kicks away with a discrete stamina cost")
+
+func low_ledge(x: float, height: float) -> void:
+	await spawn(x, .34)
+	walker.request_jump()
+	var start := walker.position
+	await tick()
+	check(walker.climbing.state == Climb.State.MANTLING and walker.position.distance_to(start) < .005, "Active %.2fm ledge starts without teleporting" % height)
+	var peak_step := 0.0
+	var hand_error := INF
+	for i in 80:
+		var before := walker.position
+		await tick()
+		peak_step = maxf(peak_step, walker.position.distance_to(before))
+		if walker.climbing.state != Climb.State.MANTLING:
+			break
+		var l := sockets[&"Hand.L"].global_position
+		var r := sockets[&"Hand.R"].global_position
+		hand_error = minf(hand_error, maxf(l.distance_to(Vector3(x-.22, GROUND+height, -.045)), r.distance_to(Vector3(x+.22, GROUND+height, -.045))))
+	await tick(Vector2.ZERO, 10)
+	check(walker.is_on_floor() and absf(walker.position.y-GROUND-height) < .012 and walker.position.z < -.20 and peak_step < .13, "Capsule smoothly lands on %.2fm tread (peak tick %.3f)" % [height,peak_step])
+	check(hand_error < .075, "Both wrists support the %.2fm lip (error %.3fm)" % [height,hand_error])
+
+func prohibited_surfaces() -> void:
+	var edge := Climb.MAP_LIMIT.x
+	block(Vector3(5, 1, 5), Vector3(edge - 2.4, GROUND-.5, 0))
+	block(Vector3(1, 4, 4), Vector3(edge + .36, GROUND+2, 0))
+	await spawn(edge - .51, 0)
+	walker.heading = PI/2
+	walker.request_jump()
+	await tick(Vector2.RIGHT, 20)
+	check(walker.climbing.state == Climb.State.FREE and walker.position.x < edge, "Cannot attach to or cross the map perimeter")
+	var wet := Walker.Layout.pixels_to_world(Vector2(1262, 655))
+	var surface := Walker.Water.surface_at(wet)
+	check(is_finite(surface), "Deep-water test samples a real channel")
+	if is_finite(surface):
+		var feet := Vector3(wet.x, surface - 1.2, wet.y)
+		block(Vector3(2, 5, 1), feet + Vector3(0, 1.5, -.86))
+		walker.place_at_world(feet)
+		await physics_frame
+		check(not walker.climbing.try_grab(Vector3.FORWARD), "Submerged feet cannot grab a channel wall")
+		walker.place_at_world(feet + Vector3.UP * 1.8)
+		check(not walker.climbing.try_grab(Vector3.FORWARD), "An airborne approach over an unsupported deep channel also rejects the wall")
+
+func night_hit() -> void:
+	var stage = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(stage)
+	var field = stage.campaign.current
+	var actor: Walker = stage.walker
+	actor.set_physics_process(false)
+	actor.input_enabled = false
+	stage.set_physics_process(false)
+	field.begin_guard(1)
+	var base := actor.global_position
+	block(Vector3(5, 1, 3), base + Vector3(0, 2.5, 0))
+	block(Vector3(4, 6, 1), base + Vector3(0, 6, -.86))
+	actor.place_at_world(base + Vector3.UP * 3.02)
+	actor.heading = PI
+	for i in 12:
+		await physics_frame
+		actor._physics_process(DT)
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.physical_keycode = KEY_C
+	stage._unhandled_input(key)
+	actor._physics_process(DT)
+	check(actor.climbing.state == Climb.State.WALL, "C grabs a wall during the night watch")
+	actor.travel = Vector2.UP
+	for i in 30:
+		await physics_frame
+		actor._physics_process(DT)
+	key.physical_keycode = KEY_SPACE
+	stage._unhandled_input(key)
+	check(field.combat.strike_clock >= 0 and actor.jump_buffer == 0, "Night Space still swings the sword")
+	actor.travel = Vector2.ZERO
+	for i in 10:
+		await physics_frame
+		actor._physics_process(DT)
+	check(not actor.climbing._contacts.has(&"Hand.R") and actor.climbing._contacts.has(&"Hand.L"), "A wall strike frees the sword wrist and retains the opposite grip")
+	var at := actor.global_position
+	field.combat.player_sys.safety_grace = 0.0
+	check(field.combat.player_sys.hurt_player(2.0, field.player + Vector2.UP), "Night combat resolves an actual hit")
+	check(actor.climbing.state == Climb.State.FREE and actor.velocity.y < 0, "Hit interrupts climbing synchronously")
+	actor.travel = Vector2.ZERO
+	for i in 7:
+		await physics_frame
+		actor._physics_process(DT)
+	check(actor.global_position.y < at.y-.1, "Injured watcher falls under gravity")
+	stage.free()

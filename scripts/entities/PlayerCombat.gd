@@ -1,6 +1,7 @@
 class_name PlayerCombat
 extends RefCounted
 
+signal injured
 signal cut_resolving
 signal cut_resolved
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
@@ -366,6 +367,7 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 		return false
 	player_hp = maxf(0.0, player_hp - amount)
 	injury = INJURY_TIME
+	injured.emit()
 	safety_grace = 0.46
 	var origin: Vector2 = battle.player
 	combat.add_ring(origin, 25.0, Color("#e67261"), 0.28)

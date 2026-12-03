@@ -199,6 +199,10 @@ func set_battle_pose(night: bool, fight: Node2D) -> void:
 	wick.visible = fight.battle.lantern_on
 	look_direction = fight.battle.aim
 
+func using_sword_hand() -> bool:
+	return in_combat and _fight != null and (_fight.strike_clock >= 0.0 or _fight.charge_started)
+
+
 # Strike and sprint display the same direction as their gameplay motion.
 func action_bearing() -> Vector2:
 	if reading_map or not _fight:

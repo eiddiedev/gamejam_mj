@@ -17,12 +17,12 @@ const CAMPS = preload("res://scripts/valley/ValleyCamps.gd")
 const VigilSites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vector2(925,232)]
 const FIELD_YAW := deg_to_rad(-37.0)
-const FIELD_PITCH := deg_to_rad(46.0)
+const FIELD_PITCH := deg_to_rad(29.0)
 const FIELD_DIRECTION := Vector3(sin(FIELD_YAW)*cos(FIELD_PITCH),sin(FIELD_PITCH),cos(FIELD_YAW)*cos(FIELD_PITCH))
-const FOLLOW_DISTANCE := 25.0
-const MIN_ZOOM := 9.0
-const MAX_ZOOM := 25.0
-const DEFAULT_ZOOM := 17.5
+const FOLLOW_DISTANCE := 35.0
+const MIN_ZOOM := 8.0
+const MAX_ZOOM := 22.0
+const DEFAULT_ZOOM := 13.8
 const FIELD_FPS := 60
 const SAVER_FPS := 30
 const BACKGROUND_FPS := 12
@@ -35,6 +35,7 @@ var camera := Camera3D.new()
 var guide_camera := Camera3D.new()
 @onready var scenery: Node3D = $ValleyLandmarks
 var hud := CanvasLayer.new()
+var stamina_ring := preload("res://scripts/valley/ValleyStaminaRing.gd").new()
 var location_name := Label.new()
 var controls := Label.new()
 var focus := Vector3.ZERO
@@ -303,6 +304,8 @@ func set_terrain_only(enabled: bool) -> void:
 func _process(delta: float) -> void:
 	focus = focus.lerp(walker.render_feet(), 1-exp(-10*delta))
 	update_camera(delta)
+	stamina_ring.follow(camera, walker.render_feet() + walker.climbing.wall_visual_offset, walker.climbing.stamina, delta,
+			not walker.reading_atlas and not prologue_open)
 	if campaign:
 		campaign.present(delta)
 	else:
@@ -381,6 +384,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_zoom = clampf(target_zoom*pow(.88,steps),MIN_ZOOM,MAX_ZOOM)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_SPACE, KEY_C:
+				if not campaign or campaign.survey:
+					walker.request_jump()
 			KEY_M:
 				set_atlas_open(not in_overview)
 			KEY_F2:
@@ -423,6 +429,7 @@ func make_hud(fires: Node3D) -> void:
 	# macOS can deliver the activating click before the world resumes on focus_entered.
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud)
+	hud.add_child(stamina_ring)
 	hud.add_child(location_name)
 	var font := preload("res://heading.tres")
 	location_name.add_theme_font_override("font",font)
@@ -480,8 +487,8 @@ func update_hints() -> void:
 	if in_overview:
 		controls.text = "M / Esc  收起地图"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键 攻击   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   Space 跳爬   Enter 营火守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键 攻击   E 采集/撬取/修缮   F 提灯   G 调查   B 归火   C 攀爬/松手   Space 跳跃/夜战挥剑   Enter 营火守夜   M 总图   Esc 手册"
 	else:
-		controls.text = "WASD / 方向键  行走     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
+		controls.text = "WASD / 方向键  行走     Space / C  跳爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:
 		controls.text += "   F10  " + ("省电 30 帧" if power_saver else "切换省电模式")

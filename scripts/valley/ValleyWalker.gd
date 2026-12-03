@@ -9,7 +9,8 @@ const STEP_CLEARANCE := .014
 const JUMP_VELOCITY := 5.2
 const JUMP_GRAVITY := 24.0
 const FALL_GRAVITY := 28.0
-const MANTLE_MAX_HEIGHT := 2.05
+const Climbing := preload("res://scripts/valley/ValleyClimbing.gd")
+var climbing := Climbing.new()
 var figure := Figure.new()
 var camera_yaw := 0.0
 var travel := Vector2.ZERO
@@ -53,12 +54,17 @@ func _ready() -> void:
 	figure.name = "TravellingWatcher"
 	add_child(figure)
 	figure.rotation.y = PI
+	climbing.figure = figure
+	add_child(climbing)
 
 func place_at(pixel: Vector2) -> void:
 	var at := Layout.pixels_to_world(pixel)
 	place_at_world(Vector3(at.x, Relief.height_at(at)+.11, at.y))
 
 func place_at_world(feet: Vector3) -> void:
+	climbing.reset()
+	coyote_left = 0.0
+	jump_buffer = 0.0
 	combat_motion = Vector3.ZERO
 	taking_step = false
 	global_position = feet
@@ -81,10 +87,26 @@ func _physics_process(delta: float) -> void:
 		var right := float(Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
 		var down := float(Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - float(Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
+	previous_feet = global_position - combat_motion
+	previous_heading = heading
+	previous_step_offset = visual_step_offset
+	visual_step_offset = move_toward(visual_step_offset, 0.0, delta * 3.1)
+	combat_motion = Vector3.ZERO
+	if climbing.state != Climbing.State.FREE:
+		taking_step = false
+		var axes := travel.rotated(camera_yaw).limit_length(1.0)
+		if jump_buffer > 0.0 and climbing.state == Climbing.State.WALL:
+			climbing.release(not axes.is_zero_approx())
+		else:
+			climbing.advance(axes, delta)
+		jump_buffer = 0.0
+		coyote_left = 0.0
+		heading = atan2(-climbing.normal.x, -climbing.normal.z)
+		return
 	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 4.25
 	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth)
 	var at := Vector2(position.x,position.z)
-	var limit := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * .5 - Vector2.ONE
+	var limit := Climbing.MAP_LIMIT
 	var next := (at+wish*delta).clamp(-limit,limit)
 	wish = (next-at)/delta
 	# Brake along the current travel line. Independent X/Z acceleration on
@@ -113,14 +135,17 @@ func _physics_process(delta: float) -> void:
 		coyote_left = maxf(0.0, coyote_left - delta)
 	if jump_buffer > 0.0:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
-		if coyote_left > 0.0 or is_on_wall():
-			var face_dir := Vector3(travel.x, 0.0, travel.y) if travel.length_squared() > 0.01 else Vector3(sin(heading), 0.0, cos(heading))
-			if try_mantle_up(global_transform, face_dir.normalized() * 0.62):
-				visual_step_offset = maxf(-1.2, visual_step_offset - 0.55)
-				velocity.y = 1.4
-			else:
-				velocity.y = JUMP_VELOCITY
-				floor_snap_length = 0.0
+		if coyote_left > 0.0:
+			var facing := Vector3(sin(heading), 0, cos(heading))
+			if climbing.try_grab(facing):
+				jump_buffer = 0.0
+				coyote_left = 0.0
+				taking_step = false
+				heading = atan2(-climbing.normal.x, -climbing.normal.z)
+				return
+			velocity.y = JUMP_VELOCITY
+			floor_snap_length = 0.0
+			climbing.jump_in_flight = true
 			coyote_left = 0.0
 			jump_buffer = 0.0
 	if not is_on_floor():
@@ -131,12 +156,7 @@ func _physics_process(delta: float) -> void:
 	elif velocity.y <= 0.0:
 		floor_snap_length = .43
 		velocity.y = -.35
-	var before := position - combat_motion
-	previous_feet = global_position - combat_motion
-	combat_motion = Vector3.ZERO
-	previous_heading = heading
-	previous_step_offset = visual_step_offset
-	visual_step_offset = move_toward(visual_step_offset,0.0,delta*3.1)
+	var before := previous_feet
 	var from := global_transform
 	var grounded := is_on_floor()
 	var horizontal := Vector3(velocity.x,0.0,velocity.z)*delta
@@ -145,10 +165,14 @@ func _physics_process(delta: float) -> void:
 		var progress := (global_position-from.origin).dot(horizontal)
 		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
 			visual_step_offset = maxf(-MAX_STEP_HEIGHT,visual_step_offset-(global_position.y-from.origin.y))
-	elif not grounded and is_on_wall() and velocity.y > -4.5 and horizontal.length_squared() > .000001:
-		if try_mantle_up(global_transform, horizontal.normalized() * 0.48):
-			velocity.y = 0.0
-			floor_snap_length = .43
+	elif climbing.jump_in_flight and is_on_wall() and not is_on_floor() and not reading_atlas:
+		var inward := -get_wall_normal()
+		inward.y = 0.0
+		if horizontal.dot(inward) > .00001 and climbing.try_grab(inward.normalized()):
+			heading = atan2(-climbing.normal.x, -climbing.normal.z)
+			taking_step = false
+			jump_buffer = 0.0
+			return
 	elif grounded and is_on_floor() and from.origin.y-global_position.y > .09:
 		visual_step_offset = minf(MAX_STEP_HEIGHT,visual_step_offset+from.origin.y-global_position.y)
 	wading_depth = Water.depth_at(global_position)
@@ -158,6 +182,7 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 	elif is_on_floor():
 		safe_position = position
+	climbing.free_tick(delta, is_on_floor())
 	var step := Vector2(position.x-before.x,position.z-before.z)
 	if step.length() < 1.0:
 		if is_on_floor():
@@ -212,41 +237,9 @@ func try_step_up(from: Transform3D, horizontal: Vector3) -> bool:
 	global_transform = landing
 	return true
 
-func try_mantle_up(from: Transform3D, forward_step: Vector3) -> bool:
-	var min_floor_normal := cos(floor_max_angle)
-	var sample_xz := from.origin + forward_step
-	var probe := PhysicsRayQueryParameters3D.create(
-		Vector3(sample_xz.x, from.origin.y + MANTLE_MAX_HEIGHT, sample_xz.z),
-		Vector3(sample_xz.x, from.origin.y + MAX_STEP_HEIGHT * 0.7, sample_xz.z),
-		collision_mask, [get_rid()])
-	var hit := get_world_3d().direct_space_state.intersect_ray(probe)
-	if hit.is_empty() or hit.normal.y < min_floor_normal:
-		return false
-	var height: float = hit.position.y - from.origin.y
-	if height < 0.30 or height > MANTLE_MAX_HEIGHT:
-		return false
-	var lift := height + 0.06
-	if test_move(from, Vector3.UP * lift, step_hit):
-		return false
-	var raised := from.translated(Vector3.UP * lift)
-	if test_move(raised, forward_step):
-		return false
-	global_transform = raised.translated(forward_step)
-	return true
-
 func can_wade_to(point: Vector2) -> bool:
 	var surface := Water.surface_at(point)
-	if surface == -INF or Relief.height_at(point) >= surface - Water.WADE_LIMIT:
-		return true
-	# In a deep channel, look for a reachable foot support. This also handles
-	# the lower gallery running beneath the viaduct, and exposed ford stones.
-	var wet_limit := surface - Water.WADE_LIMIT
-	var start := Vector3(point.x, global_position.y + MAX_STEP_HEIGHT + .04, point.y)
-	if start.y <= wet_limit:
-		return false
-	var query := PhysicsRayQueryParameters3D.create(start, Vector3(point.x, wet_limit - .002, point.y), collision_mask, [get_rid()])
-	var support := get_world_3d().direct_space_state.intersect_ray(query)
-	return not support.is_empty() and support.normal.y >= cos(floor_max_angle)
+	return surface == -INF or Water.has_foothold(self, point, global_position.y + MAX_STEP_HEIGHT + .04, surface)
 
 func animate(step: Vector2, delta: float) -> void:
 	taking_step = step.length_squared() > .000001
@@ -263,6 +256,8 @@ func _free_aim() -> bool:
 	return free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
 
 func _pelvis_yaw(travel_yaw: float) -> float:
+	if climbing.state != Climbing.State.FREE:
+		return travel_yaw
 	var focus := figure.action_bearing()
 	if not focus.is_zero_approx():
 		return atan2(focus.x, focus.y)
@@ -278,6 +273,8 @@ func face_point(point: Vector3) -> void:
 
 
 func apply_combat_motion(motion: Vector3) -> Vector3:
+	if climbing.state != Climbing.State.FREE:
+		return global_position
 	var wanted := global_position + motion
 	if can_wade_to(Vector2(wanted.x,wanted.z)):
 		var start := global_position
@@ -295,7 +292,8 @@ func _process(_delta: float) -> void:
 	present_facing()
 
 func present_facing() -> void:
-	figure.global_position = render_feet()
+	figure.global_position = render_feet() + climbing.wall_visual_offset
+	figure.rotation.x = climbing.wall_pitch
 	# Only travel interpolates between physics samples. Aim belongs to the
 	# current image, including a mouse turn after the most recent physics tick.
 	var travel_yaw := lerp_angle(previous_heading, heading, Engine.get_physics_interpolation_fraction())

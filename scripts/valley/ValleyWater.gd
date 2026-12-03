@@ -123,6 +123,19 @@ static func depth_at(feet: Vector3) -> float:
 	return maxf(0., level - feet.y)
 
 
+## In deep channels a bridge, gallery or exposed reef can still support a walker.
+static func has_foothold(body: CharacterBody3D, xz: Vector2, probe_y: float, surface: float) -> bool:
+	var wet_limit := surface - WADE_LIMIT
+	if Relief.height_at(xz) >= wet_limit:
+		return true
+	if probe_y <= wet_limit:
+		return false
+	var query := PhysicsRayQueryParameters3D.create(Vector3(xz.x, probe_y, xz.y),
+			Vector3(xz.x, wet_limit - .002, xz.y), body.collision_mask, [body.get_rid()])
+	var support := body.get_world_3d().direct_space_state.intersect_ray(query)
+	return not support.is_empty() and support.normal.y >= cos(body.floor_max_angle)
+
+
 static func speed_scale(depth: float) -> float:
 	return lerpf(1., .48, smoothstep(.025, WADE_LIMIT, depth))
 

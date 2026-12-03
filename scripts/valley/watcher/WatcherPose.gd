@@ -103,6 +103,8 @@ func _process_modification_with_delta(delta: float) -> void:
 	inertia.apply(rig, delta, transition)
 	transition = false
 	dynamics.pivot(rig, delta, _body_weight)
+	if layer.action == &"Mantle":
+		_brace_at_lip(rig)
 	var ankles: Array[Transform3D] = []
 	for boot in _boots:
 		ankles.append(rig.get_bone_global_pose(boot.bone))
@@ -136,6 +138,23 @@ func _process_modification_with_delta(delta: float) -> void:
 			var bend := Footwork.bend_direction(rig, arm, fore, hand)
 			pole = bend.lerp(pole, _weights[tip])
 			Footwork.solve_chain(rig, arm, fore, hand, target.origin, pole, target.basis.orthonormalized())
+
+
+## Lower and hinge the pelvis during the planted-hand window of a low vault.
+## The ankle and arm chains subsequently solve against their world contacts.
+func _brace_at_lip(rig: Skeleton3D) -> void:
+	var weight := minf(_weights.get(&"Hand.L", 0.0), _weights.get(&"Hand.R", 0.0))
+	if weight <= 0.0:
+		return
+	var edge := rig.to_local((_targets[&"Hand.L"].origin + _targets[&"Hand.R"].origin) * .5)
+	var hips := rig.find_bone("Hips")
+	var crouch := (1.0 - smoothstep(.24, 1.18, edge.y)) * weight
+	var position := rig.get_bone_pose_position(hips)
+	position.y -= .53 * crouch
+	position.z -= .13 * crouch
+	rig.set_bone_pose_position(hips, position)
+	var pelvis := rig.get_bone_global_pose(hips)
+	rig.set_bone_pose_rotation(hips, (Basis(Vector3.RIGHT, crouch * 1.02) * pelvis.basis).orthonormalized().get_rotation_quaternion())
 
 
 func _target_pose(rig: Skeleton3D, tip: StringName, current: Transform3D) -> Transform3D:
