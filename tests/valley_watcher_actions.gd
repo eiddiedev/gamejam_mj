@@ -40,33 +40,23 @@ func point_at(bearing: Vector2) -> void:
 	world._unhandled_input(motion)
 
 
-func check_pointer_flicks(chest: BoneAttachment3D, fps: int, moving: bool) -> void:
+func check_keyboard_facing_and_mouse_ignored(fps: int, moving: bool) -> void:
 	var dt := 1.0 / fps
 	var step := Vector2.DOWN * 3.0 * dt if moving else Vector2.ZERO
 	for i in 30:
 		world.walker.previous_heading = world.walker.heading
 		world.walker.animate(step, dt)
 		campaign.present(dt)
-	var forward_chest := Vector2.ZERO
-	for aim in [Vector2.DOWN, Vector2.UP, Vector2.RIGHT]:
-		point_at(aim)
-		# No game or locomotion tick occurs between the motion and this image.
+	var before_aim: Vector2 = campaign.current.aim
+	var before_yaw: float = figure.rotation.y
+	for pointer in [Vector2.LEFT, Vector2.UP, Vector2.RIGHT]:
+		point_at(pointer)
 		campaign.present(dt)
-		check(campaign.current.aim.dot(aim) > .999, "Mouse motion reaches combat aim before the next tick")
-		var yaw: float = figure.rotation.y + figure.layer.torso_yaw
-		check(Vector2(sin(yaw), cos(yaw)).dot(aim) > .999, "Upper-body bearing follows the pointer on its first %d Hz frame" % fps)
-		var axis := chest.global_basis.z
-		var facing := Vector2(axis.x, axis.z).normalized()
-		if aim == Vector2.DOWN:
-			forward_chest = facing
-		else:
-			var target: Vector2 = forward_chest.rotated(Vector2.DOWN.angle_to(aim))
-			check(facing.dot(target) > cos(deg_to_rad(3.0)), "Rendered chest tracks a cursor flick at %d Hz, moving=%s" % [fps, moving])
-		if moving and aim == Vector2.RIGHT:
-			check(absf(angle_difference(0.0, figure.rotation.y)) < deg_to_rad(20.0), "Side aim leaves the hips aligned for a forward step")
+		check(campaign.current.aim.dot(before_aim) > .999, "Mouse motion does not alter aim at %d Hz, moving=%s" % [fps, moving])
+		check(absf(angle_difference(figure.rotation.y, before_yaw)) < .001 and absf(figure.layer.torso_yaw) < .001, "Mouse motion does not twist or turn the watcher at %d Hz, moving=%s" % [fps, moving])
 		if campaign.current.night:
 			var lit_axis: Vector3 = -campaign.lighting.torch.global_basis.z
-			check(Vector2(lit_axis.x, lit_axis.z).normalized().dot(aim) > .999, "The same image lights the indicated direction")
+			check(Vector2(lit_axis.x, lit_axis.z).normalized().dot(before_aim) > .999, "Lantern follows character facing rather than cursor at %d Hz" % fps)
 
 
 func present() -> void:
@@ -123,15 +113,14 @@ func run() -> void:
 	figure.skeleton.add_child(chest)
 	chest.bone_name = "Chest"
 	for fps in [30, 60]:
-		check_pointer_flicks(chest, fps, false)
-		check_pointer_flicks(chest, fps, true)
+		check_keyboard_facing_and_mouse_ignored(fps, false)
+		check_keyboard_facing_and_mouse_ignored(fps, true)
 	var target: Vector3 = world.walker.global_position + Vector3(3.0, .60, -1.0)
 	var click: Vector2 = world.guide_camera.unproject_position(target)
-	var expected_aim := Vector2(3.0, -1.0).normalized()
-	field.aim = -expected_aim
+	var before_day_aim: Vector2 = field.aim
 	mouse(true, click)
 	present()
-	check(field.aim.dot(expected_aim) > .999 and figure.action_bearing().is_zero_approx() and not figure.sword.visible, "Daytime click turns the watcher with the sword stowed")
+	check(field.aim.dot(before_day_aim) > .999 and figure.action_bearing().is_zero_approx() and not figure.sword.visible, "Daytime click neither turns the watcher nor draws the sword")
 	mouse(false, click)
 	key(KEY_J)
 	present()
@@ -140,29 +129,25 @@ func run() -> void:
 	campaign.current.combat.towers[1].install("ballista",1,160.)
 	check(campaign.begin_night(), "Night starts at the hearth")
 	for fps in [30, 60]:
-		check_pointer_flicks(chest, fps, false)
-		check_pointer_flicks(chest, fps, true)
-	field.aim = Vector2.RIGHT
-	present()
-	# Keep the pointer across the road while travelling forward.
-	for i in 30:
+		check_keyboard_facing_and_mouse_ignored(fps, false)
+		check_keyboard_facing_and_mouse_ignored(fps, true)
+	# Travel right so the watcher faces Vector2.RIGHT, then click on the opposite side of the screen.
+	for i in 45:
 		world.walker.previous_heading = world.walker.heading
-		world.walker.animate(Vector2.DOWN * 3.0 * DT, DT)
+		world.walker.animate(Vector2.RIGHT * 3.0 * DT, DT)
 		present()
-	check(figure._clip == &"Strides/WalkForward" and absf(angle_difference(world.walker.heading, 0.0)) < .02, "Night travel turns the hips and strides along real movement")
-	check(is_equal_approx(figure.layer.torso_yaw, figure.MAX_TORSO_YAW), "The upper body takes most of a sideward aim while the hips keep walking")
-	field.aim = Vector2.UP
-	present()
-	for i in 30: world.walker.animate(Vector2.DOWN * 3.0 * DT, DT)
-	check(figure._clip == &"Strides/WalkBack" and absf(angle_difference(world.walker.heading, 0.0)) < .02, "A pointer behind a walking watcher selects a backstep along the same route")
-	field.aim = Vector2.RIGHT
+	check(figure._clip == &"Strides/WalkForward" and absf(angle_difference(world.walker.heading, PI * .5)) < .02, "Night travel turns the watcher into a forward stride along movement")
+	check(absf(figure.layer.torso_yaw) < .001, "Keyboard movement keeps the torso aligned without sideways strafe twist")
 	var foe = fight.spawn(0, 0)
 	foe.position = field.player + Vector2.RIGHT * 25
-	key(KEY_J)
+	var opposite_click: Vector2 = world.guide_camera.unproject_position(world.walker.global_position + Vector3(-4.0, .60, 0.0))
+	mouse(true, opposite_click)
+	mouse(false, opposite_click)
 	present()
+	check(actor.strike_facing.dot(Vector2.RIGHT) > .99, "Left click attacks in the character's facing direction regardless of cursor position")
 	for i in 30: world.walker.animate(Vector2.DOWN * 2.0 * DT, DT)
 	present()
-	check(figure.layer.action == &"LightAttack1" and figure._clip == &"Strides/WalkRight", "Side steps continue under the attack pose")
+	check(figure.layer.action == &"LightAttack1" and figure._clip == &"Strides/WalkRight", "Side steps continue under the locked attack pose")
 	var held_tip := Vector3.ZERO
 	var measured_pause := false
 	var hp: float = foe.health

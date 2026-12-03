@@ -14,7 +14,7 @@ const REGIONAL_PAGES := {
 # EnemyController kind order. Each entry describes a real attack and a useful response.
 const ENTRIES := [
 	["沿地爬行，遇到围栏便停下啃咬。越过围栏后，它会扑向营火。","守在西路围栏侧面。等它们聚在一起，按空格挥剑，或按住鼠标左键蓄力横扫。"],
-	["暗处的身形很难辨认。借着灯光，它才会显形，旧弩床也才能瞄准。","用鼠标将提灯转向它，或退到点亮的灯盆旁。F 开关提灯；开灯耗油，油尽灯灭。在营火旁按 Q 添火补油。"],
+	["暗处的身形很难辨认。借着灯光，它才会显形，旧弩床也才能瞄准。","转身将提灯照向它，或退到点亮的灯盆旁。F 开关提灯；开灯耗油，油尽灯灭。在营火旁按 Q 添火补油。"],
 	["它飞过围栏，直扑附近的光。撞上提灯损失 20 灯油，撞上营火损失 15 火势。","举灯把蛾引向侧翼，在它扑到火源前挥剑。熄灭的灯盆可以重新点亮。"],
 	["厚甲护住正面。它走得慢，一记重击就能让路障损失大量耐久。","等它抬臂时冲向侧后方，从背后出剑。巨骨猎场的颌骨鸣索可以让它失衡。"],
 	["它会停在阵线外施咒，暂时封住附近的弩床。","观察停步举杖的身影，冲出去打断施法，再回到火盆的亮区迎敌。"],
@@ -211,7 +211,7 @@ func check_field() -> void:
 		if foe.kind == Enemy.SHADE and not foe.lit:
 			if not seen("oil"):
 				remember("oil")
-				campaign.notice("暗处有脚步","把影潜者引到灯盆前。F 开关提灯，鼠标转向照出身形，回营按 Q 补油。","shadow")
+				campaign.notice("暗处有脚步","把影潜者引到灯盆前。F 开关提灯，面朝它照出身形，回营按 Q 补油。","shadow")
 			continue
 		var journal_key := encounter_key(page)
 		night_seen[page] = true

@@ -143,6 +143,13 @@ func check_daytime_turns() -> void:
 		var forward := Vector2(sin(walker.figure.rotation.y), cos(walker.figure.rotation.y))
 		check(forward.dot(walker.travel.normalized()) > .999, "Daytime model faces the pressed movement direction")
 		check(walker.figure._clip == (&"Strides/RunForward" if sprint else &"Strides/WalkForward"), "Daytime travel uses a forward stride")
+		if sprint:
+			key(KEY_SHIFT, false)
+			for tick in 45:
+				walker._physics_process(DT)
+				walker.present_facing()
+				walker.figure.present_pose(DT)
+			check(walker.figure._clip == &"Strides/WalkForward", "Releasing sprint while moving returns to a walking stride")
 		for code in keys:
 			key(code, false)
 		key(KEY_SHIFT, false)
@@ -173,19 +180,20 @@ func run() -> void:
 	check_daytime_turns()
 	for night in [false, true]:
 		walker.figure.in_combat = night
-		walker.figure.look_direction = Vector2.RIGHT
+		var before_yaw := walker.figure.rotation.y
+		walker.figure.look_direction = Vector2(cos(before_yaw), -sin(before_yaw))
 		for i in 45:
 			walker._physics_process(DT)
 			walker._process(DT)
-		check(Vector2(sin(walker.figure.rotation.y), cos(walker.figure.rotation.y)).dot(Vector2.RIGHT) > .999, "Day and night turn towards the cursor when stopped")
-	# Hold the upper-body aim across the route during the planted-foot checks.
+		check(absf(angle_difference(walker.figure.rotation.y, before_yaw)) < .001, "Day and night ignore cursor look_direction when stopped")
+	# Verify physical movement keys always turn the character into a forward stride without foot slip.
 	walker.figure._fight = PlayerCombat.new()
 	walker.figure.in_combat = true
 	walker.figure.look_direction = Vector2.LEFT
 	walker.figure.rotation.y = FIELD_YAW + PI
 	for sprint in [false, true]:
 		key(KEY_SHIFT, sprint)
-		for item in [[KEY_A, "Forward", Vector2.LEFT], [KEY_D, "Back", Vector2.RIGHT], [KEY_S, "Forward", Vector2.DOWN]]:
+		for item in [[KEY_A, "Forward", Vector2.LEFT], [KEY_D, "Forward", Vector2.RIGHT], [KEY_S, "Forward", Vector2.DOWN]]:
 			var start := walker.position
 			key(item[0], true)
 			for i in 40:

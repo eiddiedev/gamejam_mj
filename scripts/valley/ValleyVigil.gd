@@ -315,7 +315,7 @@ func step(delta: float) -> void:
 				march_save_left = 4.
 				Checkpoint.write(self,"march")
 	elif not reading and not failed and not finished:
-		aim_at_pointer(world.get_viewport().get_mouse_position())
+		sync_aim_to_facing()
 		if not current.night and not current.ended:
 			_step_giant_lantern_pois(delta)
 		var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
@@ -371,6 +371,8 @@ func step(delta: float) -> void:
 func present(delta: float) -> void:
 	chronicle.visible = not survey and not world.in_overview and not modal_open()
 	if not world.in_overview:
+		if not modal_open() and not failed and not finished:
+			sync_aim_to_facing()
 		lighting.step(delta)
 	else:
 		world.walker.figure.present_pose(delta)
@@ -556,7 +558,7 @@ func _open_sound() -> void:
 func _open_controls() -> void:
 	var panel := _manual_sheet("controls","操作")
 	var rows := [
-		"WASD / 方向键　行走　　　鼠标　转身与瞄准",
+		"WASD / 方向键　移动与转向　　鼠标左键　普通攻击",
 		"白天 Shift 奔跑，Space / C 跳跃；夜间 Shift 冲刺，C 跳跃",
 		"夜间左键 / J / Space 挥剑，按住左键蓄力后松开",
 		"E 采集或调查物件，长按 E 修缮；G 调查遗迹，R 操作机关",
@@ -814,16 +816,11 @@ func _close_settings(sound := true) -> void:
 	_returning_manual = false
 	if sound: current.play_cue("ui_back")
 
-func aim_at_pointer(pointer: Vector2) -> void:
-	var ray: Vector3 = world.guide_camera.project_ray_normal(pointer)
-	if absf(ray.y) <= .001:
-		return
-	var foot: Vector3 = world.walker.global_position
-	var origin: Vector3 = world.guide_camera.project_ray_origin(pointer)
-	var target := origin + ray * ((foot.y+.60-origin.y)/ray.y)
-	var bearing := Vector2(target.x-foot.x,target.z-foot.z)
-	if bearing.length() > .20:
-		current.aim = bearing.normalized()
+func sync_aim_to_facing(prefer_travel := false) -> void:
+	if prefer_travel and not world.walker.travel.is_zero_approx():
+		current.aim = world.walker.travel.normalized()
+	else:
+		current.aim = Vector2(sin(world.walker.heading), cos(world.walker.heading))
 
 func handle(event: InputEvent) -> bool:
 	if event is InputEventKey and event.physical_keycode == KEY_E and not event.pressed:
@@ -853,13 +850,10 @@ func handle(event: InputEvent) -> bool:
 	if next_camp or failed or finished:
 		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
 			return false
-	if event is InputEventMouseMotion:
-		aim_at_pointer(event.position)
-		return false
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		aim_at_pointer(event.position)
 		if not current.night:
 			return false
+		sync_aim_to_facing(true)
 		if event.pressed:
 			aim_locked = true
 			current.combat.start_charge()
@@ -924,12 +918,14 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_SPACE:
 			if current.night:
+				sync_aim_to_facing(true)
 				current.combat.slash()
 			else:
 				world.walker.request_jump()
 			return true
 		KEY_J:
 			if current.night:
+				sync_aim_to_facing(true)
 				current.combat.slash()
 				return true
 		KEY_C:
@@ -937,13 +933,8 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_SHIFT:
 			if current.night and not next_camp and not failed and not finished:
-				var pointer_bearing := current.aim
-				if not world.walker.travel.is_zero_approx():
-					current.aim = world.walker.travel.normalized()
-				elif current.aim.is_zero_approx():
-					current.aim = Vector2(sin(world.walker.heading), cos(world.walker.heading))
+				sync_aim_to_facing(true)
 				current.combat.dash()
-				current.aim = pointer_bearing
 				return true
 	return false
 
