@@ -164,6 +164,107 @@ func upgrade_ring_bulk(reserve_bone := 0) -> Dictionary:
 	return plan
 
 
+func upgrade_plan(index: int, reserve_bone := 0) -> Dictionary:
+	if index < 0 or index >= towers.size():
+		return {"from_level": 0, "target_level": 0, "levels_gained": 0, "total_cost": Vector2i.ZERO, "next_level": 1, "shortage": Vector2i.ZERO, "maxed": false}
+	if battle.has_method("ring_upgrade_plan") and index in battle.ring_slot_indices:
+		return battle.ring_upgrade_plan(reserve_bone)
+	var slot := towers[index]
+	var data := get_def(slot.kind)
+	if slot.level == 0 or slot.health <= 0.0 or data == null:
+		return {"from_level": 0, "target_level": 0, "levels_gained": 0, "total_cost": Vector2i.ZERO, "next_level": 1, "shortage": Vector2i.ZERO, "maxed": false}
+	var cur := int(slot.level)
+	if cur >= MAX_LEVEL:
+		return {"from_level": cur, "target_level": cur, "levels_gained": 0, "total_cost": Vector2i.ZERO, "next_level": cur, "shortage": Vector2i.ZERO, "maxed": true}
+	var rem_embers := int(battle.run.embers)
+	var rem_bone := int(battle.run.bone)
+	var target := cur
+	var total_cost := Vector2i.ZERO
+	var next_lv := cur + 1
+	var shortage := Vector2i.ZERO
+	for lv in range(cur + 1, MAX_LEVEL + 1):
+		var step: Vector2i = cost(slot.kind, lv, index)
+		if rem_embers >= step.x and rem_bone - step.y >= reserve_bone:
+			rem_embers -= step.x
+			rem_bone -= step.y
+			total_cost += step
+			target = lv
+			next_lv = lv + 1
+		else:
+			next_lv = lv
+			shortage = Vector2i(maxi(0, step.x - rem_embers), maxi(0, step.y - maxi(0, rem_bone - reserve_bone)))
+			break
+	return {
+		"from_level": cur,
+		"target_level": target,
+		"levels_gained": target - cur,
+		"total_cost": total_cost,
+		"next_level": next_lv,
+		"shortage": shortage,
+		"maxed": target >= MAX_LEVEL,
+	}
+
+
+func upgrade_bulk(index: int, reserve_bone := 0) -> Dictionary:
+	if index < 0 or index >= towers.size():
+		return {"ok": false}
+	if battle.has_method("ring_upgrade_plan") and index in battle.ring_slot_indices:
+		return upgrade_ring_bulk(reserve_bone)
+	var slot := towers[index]
+	var data := get_def(slot.kind)
+	if slot.level == 0 or slot.level >= MAX_LEVEL or slot.health <= 0.0 or data == null:
+		return {"ok": false}
+	if battle.night and night_work(index) != &"upgrade":
+		return {"ok": false}
+	var plan := upgrade_plan(index, reserve_bone)
+	var gained := int(plan.get("levels_gained", 0))
+	if gained <= 0:
+		plan["ok"] = false
+		return plan
+	var total_cost: Vector2i = plan.get("total_cost", Vector2i.ZERO)
+	if not spend(total_cost):
+		plan["ok"] = false
+		return plan
+	var from_lv := int(plan.get("from_level", slot.level))
+	var target_lv := int(plan.get("target_level", from_lv + 1))
+	var effects := PackedStringArray()
+	var old_hp := slot.max_health
+	var ratio: float = (slot.max_health / data.health_at(from_lv)) if battle.night else (battle.barricade_hp_scale() if (slot.kind == "barricade" and battle.has_method("barricade_hp_scale")) else (1.30 if battle.run.relics.has("重铸铁砧") else 1.0))
+	for lv in range(from_lv + 1, target_lv + 1):
+		var e := upgrade_effect_for_rank(slot, lv)
+		if not e.is_empty():
+			effects.append(e)
+	var next_health := data.health_at(target_lv) * ratio
+	if battle.night:
+		slot.level = target_lv
+		slot.max_health = next_health
+		slot.health = next_health
+	else:
+		slot.install(slot.kind, target_lv, next_health)
+	refresh_links()
+	battle.play_cue("wall")
+	var dur_str := "耐久 +%d" % roundi(next_health - old_hp)
+	var effect_summary := ("；".join(effects) + " · " + dur_str) if not effects.is_empty() else dur_str
+	var msg := ""
+	if gained >= 2:
+		msg = "%s一键连升 Lv.%d → Lv.%d（消耗 %s）· %s" % [battle.support_name[index], from_lv, target_lv, price_text(total_cost), effect_summary]
+	else:
+		msg = "%s已升级至 Lv.%d（消耗 %s）· %s" % [battle.support_name[index], target_lv, price_text(total_cost), effect_summary]
+	if bool(plan.get("maxed", false)):
+		msg += " · 已满级"
+	else:
+		var short: Vector2i = plan.get("shortage", Vector2i.ZERO)
+		var miss := PackedStringArray()
+		if short.x > 0: miss.append("余烬 ×%d" % short.x)
+		if short.y > 0: miss.append("骨材 ×%d" % short.y)
+		if not miss.is_empty():
+			msg += " · 升至 Lv.%d 还差 %s" % [int(plan.get("next_level", target_lv + 1)), " / ".join(miss)]
+	battle.announce(msg)
+	combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.57)
+	plan["ok"] = true
+	return plan
+
+
 func upgrade(index: int) -> bool:
 	if index < 0 or index >= towers.size():
 		return false
@@ -204,27 +305,31 @@ func upgrade_label(index: int) -> String:
 	return "已满级 Lv.%d" % MAX_LEVEL if level >= MAX_LEVEL else "升级至 Lv.%d" % (level + 1)
 
 
-func upgrade_effect(index: int) -> String:
-	var slot := towers[index]
-	var next := slot.level + 1
-	var durability := "耐久 +%d" % roundi(upgraded_health(slot, get_def(slot.kind)) - slot.max_health)
-	var effect := ""
+func upgrade_effect_for_rank(slot: Slot, next: int) -> String:
 	match slot.site_trait:
-		"kiln": effect = "每次产出多 1 余烬"
-		"alarm": effect = "警戒半径 +14"
-		"capstan": effect = "拘束半径 +12，拘束延长 0.28 秒"
-		"sluice": effect = "洪流半径 +12，击退力度 +12"
+		"kiln": return "每次产出多 1 余烬"
+		"alarm": return "警戒半径 +14"
+		"capstan": return "拘束半径 +12，拘束延长 0.28 秒"
+		"sluice": return "洪流半径 +12，击退力度 +12"
 		_:
 			match slot.kind:
 				"ballista":
 					var extra := "穿透身后 1 名敌人" if next == 2 else "优先狙击精英或重敌，对护甲目标破甲暴击"
-					effect = "单发伤害 +%d，%s" % [BALLISTA_DAMAGE[next - 1] - BALLISTA_DAMAGE[next - 2], extra]
+					return "单发伤害 +%d，%s" % [BALLISTA_DAMAGE[next - 1] - BALLISTA_DAMAGE[next - 2], extra]
 				"brazier":
-					effect = "照明半径 +60，灼烧照亮的敌人" if next == 2 else "和邻近灯盆连光，减速经过的敌人"
+					return "照明半径 +60，灼烧照亮的敌人" if next == 2 else "和邻近灯盆连光，减速经过的敌人"
 				"barricade":
-					effect = "反伤 10 点" if next == 2 else "每秒恢复 3.2 耐久，照亮周围"
+					return "反伤 10 点" if next == 2 else "每秒恢复 3.2 耐久，照亮周围"
 				"oil":
-					effect = "火圈半径 +15，每秒伤害 +3，灼烧破甲" if next == 2 else "火圈多燃烧 4 秒，点燃时击退并伤敌"
+					return "火圈半径 +15，每秒伤害 +3，灼烧破甲" if next == 2 else "火圈多燃烧 4 秒，点燃时击退并伤敌"
+	return ""
+
+
+func upgrade_effect(index: int) -> String:
+	var slot := towers[index]
+	var next := slot.level + 1
+	var durability := "耐久 +%d" % roundi(upgraded_health(slot, get_def(slot.kind)) - slot.max_health)
+	var effect := upgrade_effect_for_rank(slot, next)
 	return durability if effect.is_empty() else "%s · %s" % [effect, durability]
 
 

@@ -635,11 +635,7 @@ func repair_installation(index: int) -> bool:
 		announce("%s重新立起" % spec[3])
 		return true
 	if slot.level > 0:
-		if index in current.ring_slot_indices:
-			return _upgrade_campfire_ring(index)
-		var up: bool = _leaves_first_repair_material(index,_work_cost(index)) and current.combat.upgrade(index)
-		if up: mark_hint_used("fixture_repair")
-		return up
+		return _upgrade_fixture_bulk(index)
 	if spec[6] != "" and not has_part(spec[6]):
 		announce("缺少 " + spec[6] + " · 在营地附近的废弃物资里找")
 		return false
@@ -1782,14 +1778,14 @@ func _first_watch_bone_reserve(index: int) -> int:
 		if ground >= required: return 0
 	return maxi(0, required - ground)
 
-func _upgrade_campfire_ring(index: int) -> bool:
+func _upgrade_fixture_bulk(index: int) -> bool:
 	var reserve := _first_watch_bone_reserve(index)
-	var plan: Dictionary = current.ring_upgrade_plan(reserve)
+	var plan: Dictionary = current.combat.upgrade_plan(index, reserve)
 	if int(plan.get("levels_gained", 0)) <= 0:
-		if reserve > 0 and int(current.ring_upgrade_plan(0).get("levels_gained", 0)) > 0:
+		if reserve > 0 and int(current.combat.upgrade_plan(index, 0).get("levels_gained", 0)) > 0:
 			_leaves_first_repair_material(index, _work_cost(index))
 		return false
-	var res: Dictionary = current.combat.upgrade_ring_bulk(reserve)
+	var res: Dictionary = current.combat.upgrade_bulk(index, reserve)
 	if not bool(res.get("ok", false)):
 		return false
 	works[active].sync()
@@ -1798,13 +1794,17 @@ func _upgrade_campfire_ring(index: int) -> bool:
 		var short: Vector2i = res.get("shortage", Vector2i.ZERO)
 		if short.y > 0 or short.x > 0:
 			var next_lv := int(res.get("next_level", 2))
-			var next_price: Vector2i = current.combat.tower_sys.cost("barricade", next_lv, index)
+			var kind_str: String = current.support_kind[index]
+			var next_price: Vector2i = current.combat.tower_sys.cost(kind_str, next_lv, index)
 			var kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
 			_track_missing_material(kind, "", next_price)
 	else:
 		_prune_tracked_materials()
 	next_hud_tick = 0.0
 	return true
+
+func _upgrade_campfire_ring(index: int) -> bool:
+	return _upgrade_fixture_bulk(index)
 
 func _leaves_first_repair_material(index: int, price: Vector2i) -> bool:
 	if current.night or price.y == 0 or not needs_first_watch_lesson():
@@ -1895,11 +1895,7 @@ func _step_work(delta: float,reading: bool) -> void:
 		work_site = -1
 		match night_work_action:
 			"repair": current.combat.tower_sys.repair(index)
-			"upgrade":
-				if index in current.ring_slot_indices:
-					_upgrade_campfire_ring(index)
-				else:
-					current.combat.upgrade(index)
+			"upgrade": _upgrade_fixture_bulk(index)
 			_: repair_installation(index)
 	elif floori(work_elapsed/.54) > last_beat:
 		current.play_cue("hammer")
@@ -2456,10 +2452,14 @@ func _refresh_hud() -> void:
 			var upgrading: bool = night_work_action == &"upgrade" or (not current.night and working.level > 0 and working.health > 0.0)
 			var task: String = tower.upgrade_label(work_site) if upgrading else "修缮中"
 			var title_str := str(current.support_name[work_site])
-			if upgrading and work_site in current.ring_slot_indices:
-				var plan: Dictionary = current.ring_upgrade_plan(_first_watch_bone_reserve(work_site))
-				title_str = "营火环营"
-				task = "整体升至 Lv.%d" % int(plan.get("target_level", mini(3, working.level + 1)))
+			if upgrading:
+				var plan: Dictionary = tower.upgrade_plan(work_site, _first_watch_bone_reserve(work_site))
+				var t_lv := int(plan.get("target_level", mini(3, working.level + 1)))
+				if work_site in current.ring_slot_indices:
+					title_str = "营火环营"
+					task = "整体连升至 Lv.%d" % t_lv if int(plan.get("levels_gained", 0)) >= 2 else "整体升至 Lv.%d" % t_lv
+				else:
+					task = "连升至 Lv.%d" % t_lv if int(plan.get("levels_gained", 0)) >= 2 else "升级至 Lv.%d" % t_lv
 			var txt := "%s · %s" % [title_str, task]
 			canonical_prompt = txt
 			chronicle.set_world_chip("object", wpos, txt, "松开取消", progress, Vector2(0, -34))
@@ -2518,23 +2518,46 @@ func _refresh_hud() -> void:
 				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
 					night_parts.append("E  取柴（剩 %d）" % wood_left)
 				if work != &"":
-					var n_price := _work_cost(fixture)
-					var hint_s: String = tower.slot_hint(fixture,true)
-					f_full = "长按 E 或右键" + hint_s.substr(1)
 					if work == &"upgrade":
-						f_sub_full = tower.price_text(n_price) + " · " + tower.upgrade_effect(fixture)
-					if not tower.affordable(n_price):
-						var n_miss := PackedStringArray()
-						if n_price.x > run.embers: n_miss.append("余烬 ×%d" % (n_price.x - run.embers))
-						if n_price.y > run.bone: n_miss.append("骨材 ×%d" % (n_price.y - run.bone))
-						if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
-							f_missing = true
-							f_short = "缺 " + " / ".join(n_miss)
-							var n_kind := "both" if (n_price.x > run.embers and n_price.y > run.bone) else ("embers" if n_price.x > run.embers else "bone")
-							if tracked_kind != n_kind or tracked_price != n_price:
-								_track_missing_material(n_kind, "", n_price)
+						var n_plan: Dictionary = tower.upgrade_plan(fixture, 0)
+						var n_gained := int(n_plan.get("levels_gained", 0))
+						var n_next := int(n_plan.get("next_level", mini(3, slot.level + 1)))
+						if n_gained > 0:
+							var n_target := int(n_plan.get("target_level", slot.level + 1))
+							var n_total: Vector2i = n_plan.get("total_cost", _work_cost(fixture))
+							var n_label := "连升至 Lv.%d" % n_target if n_gained >= 2 else "升级至 Lv.%d" % n_target
+							var n_name := "营火环营整体" if str(row[4]) == "ring_gate" else str(row[3])
+							f_full = "长按 E 或右键  %s%s" % [n_name, n_label]
+							f_sub_full = tower.price_text(n_total) + " · " + tower.upgrade_effect(fixture)
+							night_parts.append(f_full)
+						else:
+							var n_price: Vector2i = tower.cost(current.support_kind[fixture], n_next, fixture)
+							var n_short: Vector2i = n_plan.get("shortage", Vector2i(maxi(0, n_price.x - run.embers), maxi(0, n_price.y - run.bone)))
+							var n_miss := PackedStringArray()
+							if n_short.x > 0: n_miss.append("余烬 ×%d" % n_short.x)
+							if n_short.y > 0: n_miss.append("骨材 ×%d" % n_short.y)
+							if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
+								f_missing = true
+								f_short = "缺 %s（升至 Lv.%d）" % [" / ".join(n_miss), n_next]
+								var n_kind := "both" if (n_short.x > 0 and n_short.y > 0) else ("embers" if n_short.x > 0 else "bone")
+								if tracked_kind != n_kind or tracked_price != n_price:
+									_track_missing_material(n_kind, "", n_price)
 					else:
-						night_parts.append(f_full)
+						var n_price := _work_cost(fixture)
+						var hint_s: String = tower.slot_hint(fixture,true)
+						f_full = "长按 E 或右键" + hint_s.substr(1)
+						if not tower.affordable(n_price):
+							var n_miss := PackedStringArray()
+							if n_price.x > run.embers: n_miss.append("余烬 ×%d" % (n_price.x - run.embers))
+							if n_price.y > run.bone: n_miss.append("骨材 ×%d" % (n_price.y - run.bone))
+							if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
+								f_missing = true
+								f_short = "缺 " + " / ".join(n_miss)
+								var n_kind := "both" if (n_price.x > run.embers and n_price.y > run.bone) else ("embers" if n_price.x > run.embers else "bone")
+								if tracked_kind != n_kind or tracked_price != n_price:
+									_track_missing_material(n_kind, "", n_price)
+						else:
+							night_parts.append(f_full)
 				var service: String = tower.service_hint(fixture)
 				if not service.is_empty():
 					night_parts.append(("短按 " if work != &"" and not f_missing else "") + "E 或右键" + service.substr(1))
@@ -2551,23 +2574,24 @@ func _refresh_hud() -> void:
 					f_full = "T  建造围栏"
 					f_short = "T"
 					f_cat = "hearth_build"
-				elif is_ring:
-					var plan: Dictionary = current.ring_upgrade_plan(_first_watch_bone_reserve(fixture))
+				elif slot.level > 0 and slot.health > 0.0:
+					var plan: Dictionary = tower.upgrade_plan(fixture, _first_watch_bone_reserve(fixture))
 					var gained := int(plan.get("levels_gained", 0))
 					var next_lv := int(plan.get("next_level", mini(3, slot.level + 1)))
 					if gained > 0:
 						var target_lv := int(plan.get("target_level", slot.level + 1))
 						var total_cost: Vector2i = plan.get("total_cost", _work_cost(fixture))
 						var price_str := tower.price_text(total_cost)
-						var text := "营火环营整体连升 Lv.%d → Lv.%d" % [int(plan.from_level), target_lv] if gained >= 2 else "营火环营整体升至 Lv.%d" % target_lv
+						var title_name := "营火环营整体" if is_ring else str(row[3])
+						var text := "%s连升 Lv.%d → Lv.%d" % [title_name, int(plan.from_level), target_lv] if gained >= 2 else "%s升级至 Lv.%d" % [title_name, target_lv]
 						f_full = "长按 E 或右键  " + text
 						f_short = "E"
-						f_sub_full = price_str + " · 全部围栏同步升级"
+						f_sub_full = (price_str + " · 全部围栏同步升级") if is_ring else (tower.upgrade_effect(fixture) + " · " + price_str)
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
 					else:
 						f_missing = true
-						var d_price: Vector2i = tower.cost("barricade", next_lv, fixture)
+						var d_price: Vector2i = tower.cost(current.support_kind[fixture], next_lv, fixture)
 						var short: Vector2i = plan.get("shortage", Vector2i(maxi(0, d_price.x - run.embers), maxi(0, d_price.y - run.bone)))
 						var d_miss := PackedStringArray()
 						if short.x > 0: d_miss.append("余烬 ×%d" % short.x)
@@ -2578,7 +2602,7 @@ func _refresh_hud() -> void:
 						if tracked_kind != d_kind or tracked_price != d_price:
 							_track_missing_material(d_kind, "", d_price)
 				else:
-					var text: String = "%s %s" % [row[3], tower.upgrade_label(fixture)] if slot.level > 0 and slot.health > 0. else "修复" + str(row[3])
+					var text: String = "修复" + str(row[3])
 					f_full = "长按 E 或右键  " + text
 					f_short = "E"
 					var d_price := _work_cost(fixture)
@@ -2595,12 +2619,12 @@ func _refresh_hud() -> void:
 						if d_price.x > run.embers: d_miss.append("余烬 ×%d" % (d_price.x - run.embers))
 						if d_price.y > run.bone: d_miss.append("骨材 ×%d" % (d_price.y - run.bone))
 						f_short = "缺 " + " / ".join(d_miss)
-						f_sub_full = (tower.upgrade_effect(fixture) + " · " + price_str) if (slot.level > 0 and slot.health > 0.) else (current.fixture_purpose(fixture) + " · " + price_str)
+						f_sub_full = current.fixture_purpose(fixture) + " · " + price_str
 						var d_kind := "both" if (d_price.x > run.embers and d_price.y > run.bone) else ("embers" if d_price.x > run.embers else "bone")
 						if tracked_kind != d_kind or tracked_price != d_price:
 							_track_missing_material(d_kind, "", d_price)
 					else:
-						f_sub_full = (tower.upgrade_effect(fixture) + " · " + price_str) if (slot.level > 0 and slot.health > 0.) else (current.fixture_purpose(fixture) + " · " + price_str)
+						f_sub_full = current.fixture_purpose(fixture) + " · " + price_str
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
 			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():

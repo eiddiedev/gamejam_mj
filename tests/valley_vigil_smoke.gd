@@ -144,8 +144,8 @@ func verify_night_upgrades(field) -> void:
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_RIGHT
 	campaign._refresh_hud()
-	check("升级至 Lv.2" in campaign.chronicle.prompt.source and "穿透身后 1 名敌人" in campaign.chronicle.brief.source,
-		"The night HUD previews the bow's cost, rank and pierce")
+	check("连升至 Lv.3" in campaign.chronicle.prompt.source and "穿透身后 1 名敌人" in campaign.chronicle.brief.source,
+		"The night HUD previews the bow's bulk target rank and pierce")
 	keyboard.pressed = true
 	campaign.handle(keyboard)
 	campaign._step_work(2.49, false)
@@ -164,16 +164,15 @@ func verify_night_upgrades(field) -> void:
 	var reports: Array[String] = []
 	field.report.connect(func(words: String): reports.append(words))
 	bow.cooldown = 1.1
-	for level in [2, 3]:
-		mouse.pressed = true
-		campaign.handle(mouse)
-		campaign._step_work(2.5, false)
-		mouse.pressed = false
-		campaign.handle(mouse)
-		check(bow.level == level and bow.health == bow.max_health and bow.cooldown == 1.1, "A night upgrade raises rank without resetting cooldown")
-		check(campaign.run.bone == (22 if level == 2 else 2), "Each upgrade spends the price of its destination rank once")
-	check(reports.any(func(words): return "Lv.2" in words and "穿透" in words)
-		and reports.any(func(words): return "Lv.3" in words and "破甲暴击" in words), "Both upgrades report their concrete effects")
+	# One single bulk hold with 34 bones jumps straight Lv.1 -> Lv.3 (12 + 20 = 32 bones, leaving 2).
+	mouse.pressed = true
+	campaign.handle(mouse)
+	campaign._step_work(2.5, false)
+	mouse.pressed = false
+	campaign.handle(mouse)
+	check(bow.level == 3 and bow.health == bow.max_health and bow.cooldown == 1.1, "A night bulk upgrade raises all affordable ranks without resetting cooldown")
+	check(campaign.run.bone == 2, "Bulk upgrade spends the exact sum of all gained ranks (12 + 20)")
+	check(reports.any(func(words): return "Lv.3" in words and "穿透" in words and "破甲暴击" in words), "Bulk upgrade reports concrete effects for all gained ranks")
 	campaign._refresh_hud()
 	check((campaign.chronicle.note.visible or campaign.chronicle.world_chips["object"].panel.visible) and "已满级 Lv.3" in campaign.chronicle.prompt.source, "The night HUD identifies a maxed fixture")
 
