@@ -149,6 +149,8 @@ func run() -> void:
 		check(outline != null and not outline.originals.is_empty(),"%s has an outline on its physical mesh" % item.id)
 		for mesh: MeshInstance3D in marker.find_children("*", "MeshInstance3D", true, false):
 			check(not mesh.mesh is TorusMesh, "%s should have no ground halo" % item.id)
+	for jar: Dictionary in relics.cracked_jars:
+		check(not jar.outline.originals.is_empty() and jar.outline.material.get_shader_parameter("ink") == Color.WHITE, "Each explosive jar has a white rim on its physical mesh")
 	var pots := 0
 	for pot: Dictionary in relics.pois:
 		if pot.kind != "cauldron": continue
@@ -263,6 +265,7 @@ func run() -> void:
 			for tick in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
+	await check_assisted_drum_climb()
 	check_drums()
 	check_night_plunge()
 	world.free()
@@ -284,6 +287,27 @@ func drum_cut(mouse: bool) -> void:
 		key(KEY_J,true)
 		key(KEY_J,false)
 	for tick in 35: combat.player_sys.advance_strike(1./60.,combat.enemies)
+
+func check_assisted_drum_climb() -> void:
+	var c = world.campaign
+	var walker = world.walker
+	for drum: Dictionary in world.giant_relics.pois:
+		if drum.id != "ossuary_drum": continue
+		var start: Vector2 = drum.world_xz + Vector2.UP * 3.5
+		walker.place_at_world(Vector3(start.x, walker.Relief.height_at(start) + .08, start.y))
+		for frame in 12: walker._physics_process(1./60.)
+		key(KEY_SPACE, true)
+		var walked := false
+		for frame in 540:
+			walker._physics_process(1./60.)
+			if frame % 4 == 0: await physics_frame
+			var feet: Vector3 = walker.global_position
+			if walker.is_on_floor() and absf(feet.x - start.x) > 1.:
+				walked = true
+			if c._standing_drum(feet) >= 0: break
+		key(KEY_SPACE, false)
+		check(walked and c._standing_drum(walker.global_position) >= 0, "Holding Space at the tall side walks around and climbs onto the playable drum head")
+		return
 
 func check_drums() -> void:
 	var c = world.campaign

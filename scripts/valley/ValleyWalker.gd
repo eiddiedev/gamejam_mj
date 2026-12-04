@@ -33,6 +33,7 @@ signal plunge_landed(world_pos: Vector3)
 
 var coyote_left := 0.0
 var jump_buffer := 0.0
+var facility_approach := preload("res://scripts/valley/ValleyFacilityApproach.gd").new()
 var climb_requested := false
 var air_grab_buffer := 0.0
 var _ledge_on_approach := false
@@ -46,6 +47,14 @@ func request_jump_or_climb() -> void:
 		_ledge_on_approach = true
 		if not is_on_floor():
 			air_grab_buffer = .16
+
+func release_facility_climb() -> bool:
+	if not is_instance_valid(facility_approach.facility): return false
+	var tapped := facility_approach.held < facility_approach.HOLD
+	facility_approach.clear()
+	if tapped and not reading_atlas:
+		request_jump_or_climb()
+	return true
 
 func request_jump() -> bool:
 	if reading_atlas or climbing.state != Climbing.State.FREE:
@@ -91,6 +100,7 @@ func place_at(pixel: Vector2) -> void:
 
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()
+	facility_approach.clear()
 	climb_requested = false
 	air_grab_buffer = 0.0
 	_ledge_on_approach = false
@@ -119,6 +129,18 @@ func _physics_process(delta: float) -> void:
 		var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		var down := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
+	if is_instance_valid(facility_approach.facility):
+		if reading_atlas or not input_enabled:
+			facility_approach.clear()
+		else:
+			var was_pending := facility_approach.held < facility_approach.HOLD
+			facility_approach.held += delta
+			if was_pending and facility_approach.held >= facility_approach.HOLD:
+				if not facility_approach.plan(self):
+					facility_approach.clear()
+					request_jump_or_climb()
+			if not facility_approach.route.is_empty() and climbing.state == Climbing.State.FREE:
+				travel = facility_approach.steer(self, delta)
 	previous_feet = global_position - combat_motion
 	previous_heading = heading
 	previous_step_offset = visual_step_offset
@@ -134,7 +156,7 @@ func _physics_process(delta: float) -> void:
 		if climb_now and climbing.state == Climbing.State.WALL:
 			climbing.release(not axes.is_zero_approx())
 		else:
-			climbing.advance(axes, delta)
+			climbing.advance(Vector2.UP if not facility_approach.route.is_empty() else axes, delta)
 		jump_buffer = 0.0
 		air_grab_buffer = 0.0
 		coyote_left = 0.0

@@ -4,7 +4,6 @@ extends RefCounted
 # Each physical prop keeps its original material. Only eligible props receive the rim.
 const LAYER := 1 << 11
 const Rim := preload("res://scripts/valley/look/vigil_interaction.gdshader")
-static var rim: ShaderMaterial
 static var white_rim: ShaderMaterial
 var outline: ShaderMaterial
 static var cache_icon: Texture2D
@@ -36,17 +35,16 @@ static func mark_prop(target: Node3D, owner_node: Node3D) -> PropOutline:
 	return mark
 
 static func _prepare_materials() -> void:
-	if not rim:
-		rim = ShaderMaterial.new()
-		rim.shader = Rim
-		white_rim = rim.duplicate()
+	if not white_rim:
+		white_rim = ShaderMaterial.new()
+		white_rim.shader = Rim
 		white_rim.set_shader_parameter("ink",Color.WHITE)
 		cache_icon = preload("res://scripts/valley/look/salvage_mark.svg")
 		site_icon = preload("res://scripts/valley/look/ruin_mark.svg")
 
 func attach(root: Node3D, height: float, supply := false) -> void:
 	_prepare_materials()
-	outline = white_rim if supply else rim
+	outline = white_rim
 	for surface: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
 		if not surface.mesh is QuadMesh:
 			surfaces.append(surface)

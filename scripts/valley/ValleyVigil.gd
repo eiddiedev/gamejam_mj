@@ -1461,6 +1461,10 @@ func sync_aim_to_facing(prefer_travel := false) -> void:
 # A press may start in the field and end over a HUD button. Finish that hold
 # before GUI controls consume its release.
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
+		if world and world.walker.release_facility_climb():
+			get_viewport().set_input_as_handled()
+		return
 	if not (held_attack or held_interact) or event.is_pressed(): return
 	var source := 0
 	if event is InputEventKey: source = event.physical_keycode
@@ -1469,7 +1473,29 @@ func _input(event: InputEvent) -> void:
 		handle(event)
 		get_viewport().set_input_as_handled()
 
+func _request_context_climb() -> void:
+	var walker = world.walker
+	var feet: Vector3 = walker.global_position
+	if walker.is_on_floor() and walker.climbing.state == walker.Climbing.State.FREE and not walker.reading_atlas and _pos_unlocked(feet):
+		var relics = world.giant_relics
+		var drum: int = relics.nearest_war_drum(feet)
+		var prop: Dictionary = relics.near_climb_hint(feet)
+		if drum >= 0 and _standing_drum(feet) < 0:
+			prop = relics.pois[drum]
+		if not prop.is_empty() and _pos_unlocked(prop.position):
+			walker.facility_approach.begin(prop.marker.get_parent(), prop.position)
+			return
+		for platform: Dictionary in world.living_world.actions:
+			if platform.done or platform.kind != "platform": continue
+			var top: Vector3 = platform.top_pos
+			if Vector2(feet.x, feet.z).distance_to(platform.xz) <= 5.4 and feet.y < top.y - .3 and _pos_unlocked(top):
+				walker.facility_approach.begin(platform.node, top)
+				return
+	walker.request_jump_or_climb()
+
 func handle(event: InputEvent) -> bool:
+	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
+		return world.walker.release_facility_climb()
 	var interact_input := 0
 	var attack_input := 0
 	if event is InputEventKey:
@@ -1630,7 +1656,7 @@ func handle(event: InputEvent) -> bool:
 				_tend_fire(event.physical_keycode == KEY_O)
 			return true
 		KEY_SPACE:
-			world.walker.request_jump_or_climb()
+			_request_context_climb()
 			return true
 		KEY_T:
 			if not current.night and not next_camp and not failed and not finished:
@@ -2471,14 +2497,14 @@ func _refresh_hud() -> void:
 			has_world_target = true
 			var full := "E 或右键  调查" + str(Sites.SIDE_CLUES[side][2])
 			canonical_prompt = full
-			chronicle.set_world_chip("object", side_clue_target(side) + Vector3.UP * 1.15, hint_for("side_clue", full, "E"), "", -1.0, Vector2(0, -32))
+			chronicle.set_world_chip("object", side_clue_target(side) + Vector3.UP * 1.15, hint_for("side_clue", full, "E  调查"), "", -1.0, Vector2(0, -32))
 		elif supply >= 0:
 			has_world_target = true
 			var sup := _supply_at(supply)
 			var full := "E  拾取 " + str(sup.name)
 			canonical_prompt = full
 			var spos: Vector3 = sup.node.global_position + Vector3.UP * 0.85
-			chronicle.set_world_chip("object", spos, hint_for("pickup", full, "E"), "", -1.0, Vector2(22, -26))
+			chronicle.set_world_chip("object", spos, hint_for("pickup", full, "E  拾取"), "", -1.0, Vector2(22, -26))
 		elif fixture >= 0:
 			var row: Array = current.manifest.sites[fixture]
 			var slot = current.combat.towers[fixture]
@@ -2492,6 +2518,7 @@ func _refresh_hud() -> void:
 			if current.night:
 				var work: StringName = tower.night_work(fixture)
 				var night_parts := PackedStringArray()
+				var machine_ready: bool = fixture == 0 and current.near_machine()
 				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
 					night_parts.append("E  取柴（剩 %d）" % wood_left)
 				if work != &"":
@@ -2507,7 +2534,7 @@ func _refresh_hud() -> void:
 							var n_miss := PackedStringArray()
 							if n_short.x > 0: n_miss.append("余烬 ×%d" % n_short.x)
 							if n_short.y > 0: n_miss.append("骨材 ×%d" % n_short.y)
-							if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
+							if not machine_ready and night_parts.is_empty() and tower.service_hint(fixture).is_empty():
 								f_missing = true
 								f_short = "缺 %s（升至 Lv.%d）" % [" / ".join(n_miss), n_next]
 								var n_kind := "both" if (n_short.x > 0 and n_short.y > 0) else ("embers" if n_short.x > 0 else "bone")
@@ -2521,7 +2548,7 @@ func _refresh_hud() -> void:
 							var n_miss := PackedStringArray()
 							if n_price.x > run.embers: n_miss.append("余烬 ×%d" % (n_price.x - run.embers))
 							if n_price.y > run.bone: n_miss.append("骨材 ×%d" % (n_price.y - run.bone))
-							if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
+							if not machine_ready and night_parts.is_empty() and tower.service_hint(fixture).is_empty():
 								f_missing = true
 								f_short = "缺 " + " / ".join(n_miss)
 								var n_kind := "both" if (n_price.x > run.embers and n_price.y > run.bone) else ("embers" if n_price.x > run.embers else "bone")
@@ -2529,12 +2556,24 @@ func _refresh_hud() -> void:
 									_track_missing_material(n_kind, "", n_price)
 						else:
 							night_parts.append(f_full)
-				var service: String = tower.service_hint(fixture)
+				var service: String = "" if machine_ready else tower.service_hint(fixture)
+				if machine_ready:
+					night_parts.append(current.machine_hint())
 				if not service.is_empty():
 					night_parts.append(("短按 " if work != &"" and not f_missing else "") + "E 或右键" + service.substr(1))
 				if not f_missing and not night_parts.is_empty():
 					f_full = "  ·  ".join(night_parts)
-					f_short = "E"
+					var short_parts := PackedStringArray()
+					if row[0] == "snow_kiln" and wood_left > 0 and slot.level > 0:
+						short_parts.append("E  取柴")
+					if work != &"" and f_full.contains("长按"):
+						short_parts.append("长按 E  " + ("升级" if work == &"upgrade" else "修缮"))
+					if machine_ready:
+						short_parts.append(current.machine_hint())
+					if not service.is_empty():
+						var verb: String = {"sluice": "开闸", "relight": "点火", "ignite": "引燃"}[tower.service_action(fixture)]
+						short_parts.append("E  " + verb)
+					f_short = "  ·  ".join(short_parts)
 					f_cat = "fixture_repair" if work != &"" else "fixture_use"
 					if work == &"upgrade" and not guide.seen("used/fixture_repair"):
 						f_sub = f_sub_full
@@ -2543,7 +2582,7 @@ func _refresh_hud() -> void:
 				var is_ring_unbuilt: bool = is_ring and (slot.level == 0 or slot.health <= 0.0)
 				if is_ring_unbuilt:
 					f_full = "T  建造围栏"
-					f_short = "T"
+					f_short = "T  建造"
 					f_cat = "hearth_build"
 				elif slot.level > 0 and slot.health > 0.0:
 					var next_lv: int = slot.level + 1
@@ -2552,7 +2591,7 @@ func _refresh_hud() -> void:
 					var short := (d_price - available).max(Vector2i.ZERO)
 					if short == Vector2i.ZERO:
 						f_full = "长按 E 或右键  %s%s" % [row[3], tower.upgrade_label(fixture)]
-						f_short = "E"
+						f_short = "长按 E  升级"
 						f_sub_full = tower.upgrade_effect(fixture) + " · " + tower.price_text(d_price)
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
@@ -2569,7 +2608,7 @@ func _refresh_hud() -> void:
 				else:
 					var text: String = "修复" + str(row[3])
 					f_full = "长按 E 或右键  " + text
-					f_short = "E"
+					f_short = "长按 E  修缮"
 					var d_price := _work_cost(fixture)
 					var price_str := tower.price_text(d_price)
 					if slot.level == 0 and row[6] != "" and not has_part(row[6]):
@@ -2607,24 +2646,24 @@ func _refresh_hud() -> void:
 			var full := "G  调查" + str(discoveries.PLACES[discovery][0])
 			canonical_prompt = full
 			var dpos: Vector3 = discoveries.signs[discovery].global_position + Vector3.UP * 0.4
-			chronicle.set_world_chip("object", dpos, hint_for("discovery", full, "G"), "", -1.0, Vector2(0, -28))
+			chronicle.set_world_chip("object", dpos, hint_for("discovery", full, "G  调查"), "", -1.0, Vector2(0, -28))
 		elif area_unlocked and current.near_machine():
 			has_world_target = true
 			var full := str(current.machine_hint())
 			canonical_prompt = full
-			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(28, -24), "fixture")
+			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, full, "", -1.0, Vector2(28, -24), "fixture")
 		elif area_unlocked and current.can_ring_jaw():
 			has_world_target = true
 			var full := "E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却 %d 秒" % ceili(current.echo_cooldown)
 			canonical_prompt = full
 			var jpos: Vector3 = works[active].sites[0].anchor.global_position + Vector3.UP * 1.35
-			chronicle.set_world_chip("object", jpos, hint_for("fixture_use", full, "E") if current.echo_cooldown <= 0. else full, "", -1.0, Vector2(26, -26))
+			chronicle.set_world_chip("object", jpos, hint_for("fixture_use", full, "E  鸣索") if current.echo_cooldown <= 0. else full, "", -1.0, Vector2(26, -26))
 		elif area_unlocked and current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:
 			has_world_target = true
 			var full := "E 或右键  吊桥绞盘"
 			canonical_prompt = full
 			var lpos: Vector3 = current.floor_at(current.to_field(current.manifest.lever), 1.2)
-			chronicle.set_world_chip("object", lpos, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(26, -26))
+			chronicle.set_world_chip("object", lpos, hint_for("fixture_use", full, "E  放桥"), "", -1.0, Vector2(26, -26))
 		elif world.giant_relics != null and area_unlocked:
 			var poi_idx := _near_action_poi(fixture)
 			var nearby_drum: int = world.giant_relics.nearest_war_drum(world.walker.global_position)
@@ -2634,48 +2673,41 @@ func _refresh_hud() -> void:
 				var title_short := str(gp.title).split("·")[0]
 				var rpos: Vector3 = gp.position + Vector3.UP * 1.35
 				var g_full := ""
-				var g_short := "E"
+				var g_short := ""
 				var g_cat := "relic_" + verb
 				if verb in ["salvage", "lantern", "forge", "pry", "hearth", "scan"] and current.night:
 					pass
 				elif verb == "forge":
 					g_full = "长按 E 或右键  重锤%s（已锤 %d/%d 次）" % [title_short, int(gp.hits), int(gp.hits_need)]
-					g_short = "长按 E（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
+					g_short = "长按 E  锻锤（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
 				elif verb == "drum":
 					var on_drum := _standing_drum(world.walker.global_position) == poi_idx
 					if on_drum:
 						mark_hint_used("relic_drum_climb")
 					g_full = _drum_hint(poi_idx)
 					g_cat = "relic_drum" if on_drum else "relic_drum_climb"
-					if not on_drum:
-						g_short = ("长按 Space（%d/%d）" % [int(gp.hits), int(gp.hits_need)]) if not gp.collected else "长按 Space"
-					elif _drum_wave_cooldown > 0.:
-						g_short = g_full
-					elif not gp.collected and not current.night:
-						g_short = "左键（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
-					else:
-						g_short = "左键"
+					g_short = _short_drum_hint(on_drum, g_full)
 				elif verb == "pry":
 					g_full = "长按 E 或右键  撬拆%s" % title_short
-					g_short = "长按 E"
+					g_short = "长按 E  撬拆"
 				elif verb == "hearth":
 					g_full = "长按 E 或右键  点燃%s" % title_short
-					g_short = "长按 E"
+					g_short = "长按 E  生火"
 				elif verb == "scan":
 					g_full = "长按 R  探查%s" % title_short
-					g_short = "长按 R"
+					g_short = "长按 R  探查"
 				elif gp.kind == "cauldron":
 					g_full = "举灯长按 E 或右键  生火熬汤"
-					g_short = "长按 E"
+					g_short = "长按 E  熬汤"
 				elif verb == "lantern" and not current.lantern_on:
 					g_full = "F  开启提灯炙热"
-					g_short = "F"
+					g_short = "F  举灯"
 				elif verb == "salvage" and int(gp.hits_need) > 1:
 					g_full = "%s（%d/%d）" % [str(gp.action), int(gp.hits), int(gp.hits_need)]
-					g_short = "E（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
+					g_short = "E  采集（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
 				else:
 					g_full = str(gp.action)
-					g_short = "E"
+					g_short = "E  " + str({"climb":"开匣", "salvage":"采集", "search":"搜寻"}.get(verb, "探查"))
 				if not g_full.is_empty():
 					has_world_target = true
 					near_giant_relic = true
@@ -2690,15 +2722,7 @@ func _refresh_hud() -> void:
 					mark_hint_used("relic_drum_climb")
 				var full := _drum_hint(nearby_drum)
 				var d_cat := "relic_drum" if on_d else "relic_drum_climb"
-				var d_short := ""
-				if not on_d:
-					d_short = ("长按 Space（%d/%d）" % [int(gp_d.hits), int(gp_d.hits_need)]) if not gp_d.collected else "长按 Space"
-				elif _drum_wave_cooldown > 0.:
-					d_short = full
-				elif not gp_d.collected and not current.night:
-					d_short = "左键（%d/%d）" % [int(gp_d.hits), int(gp_d.hits_need)]
-				else:
-					d_short = "左键"
+				var d_short := _short_drum_hint(on_d, full)
 				canonical_prompt = full
 				chronicle.set_world_chip("object", gp_d.position + Vector3.UP * 1.35, hint_for(d_cat, full, d_short), "", -1.0, Vector2(0, -34))
 			elif current.night:
@@ -2708,7 +2732,7 @@ func _refresh_hud() -> void:
 					var jar: Dictionary = world.giant_relics.cracked_jars[jar_idx]
 					var full := "J 或左键  击破油罐（%d/4）" % int(jar.hits)
 					canonical_prompt = full
-					chronicle.set_world_chip("object", jar.position + Vector3.UP * 1.15, hint_for("relic_jar", full, "左键（%d/4）" % int(jar.hits)), "", -1.0, Vector2(24, -24))
+					chronicle.set_world_chip("object", jar.position + Vector3.UP * 1.15, hint_for("relic_jar", full, "J 或左键  击破（%d/4）" % int(jar.hits)), "", -1.0, Vector2(24, -24))
 			else:
 				var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
 				if not climb_hint.is_empty():
@@ -2717,7 +2741,7 @@ func _refresh_hud() -> void:
 					var is_wheel := str(climb_hint.get("kind", "")) == "cart_wheel"
 					var full := "长按 Space  攀爬巨轮（登顶按 E 开匣）" if is_wheel else "长按 Space  攀爬（登顶按 E 拾取）"
 					canonical_prompt = full
-					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "长按 Space"), "", -1.0, Vector2(28, -22), "climb")
+					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "长按 Space  攀爬"), "", -1.0, Vector2(28, -22), "climb")
 		if not has_world_target and world.living_world != null and area_unlocked:
 			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
 			if not l_prompt.is_empty():
@@ -2738,9 +2762,9 @@ func _refresh_hud() -> void:
 				if hard_mode:
 					var reward := Sites.oath_for(active, true)
 					n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
-				chronicle.set_world_chip("hearth_night", canopy_anchor, hint_for("hearth_night", n_full, "Enter"), n_sub, -1.0, Vector2.ZERO)
+				chronicle.set_world_chip("hearth_night", canopy_anchor, hint_for("hearth_night", n_full, "Enter  守夜"), n_sub, -1.0, Vector2.ZERO)
 			if not legacy.fresh_start:
-				chronicle.set_world_chip("hearth_save", canopy_anchor, hint_for("hearth_save", "H  存档", "H"), "", -1.0, Vector2.ZERO)
+				chronicle.set_world_chip("hearth_save", canopy_anchor, "H  存档", "", -1.0, Vector2.ZERO)
 
 		# Tier 2 Campfire secondary actions (build & fuel) only appear when NOT focusing a fixture/pickup/object.
 		if area_unlocked and not has_world_target and not is_focus_mode() and current.player.length() < HEARTH_REACH:
@@ -2748,7 +2772,7 @@ func _refresh_hud() -> void:
 			if not current.night and not current.ring_slot_indices.is_empty():
 				var rp: Vector2i = current.ring_progress()
 				if rp.x < rp.y:
-					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T"), "", -1.0, Vector2(-18, 0))
+					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T  建造"), "", -1.0, Vector2(-18, 0))
 			if ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
 				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
 				if not can_fuel:
@@ -2758,9 +2782,9 @@ func _refresh_hud() -> void:
 				else:
 					var fuel_parts := PackedStringArray()
 					if ceili(current.fire_hp) < 100:
-						fuel_parts.append(hint_for("hearth_fuel", "I  添火", "I"))
+						fuel_parts.append("I  添火")
 					if ceili(current.oil) < 100:
-						fuel_parts.append(hint_for("hearth_fuel", "O  补油", "O"))
+						fuel_parts.append("O  补油")
 					var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
 					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
 	_check_first_tips(discovery, near_giant_relic, near_living_npc)
@@ -3313,16 +3337,16 @@ func _standing_drum(feet: Vector3) -> int:
 		return idx
 	return -1
 
+func _short_drum_hint(on_drum: bool, full: String) -> String:
+	if not on_drum: return "长按 Space  攀爬"
+	return full if _drum_wave_cooldown > 0. else "J 或左键  击鼓"
+
 func _drum_hint(index: int) -> String:
-	var drum: Dictionary = world.giant_relics.pois[index]
 	if _standing_drum(world.walker.global_position) != index:
-		if drum.collected:
-			return "长按 Space  爬上鼓面（入夜敲鼓震退敌群）"
-		return "长按 Space  爬上鼓面（登顶挥剑共敲 %d 次出补给，已敲 %d/%d）" % [int(drum.hits_need), int(drum.hits), int(drum.hits_need)]
+		return "长按 Space  登上鼓面"
 	if _drum_wave_cooldown > 0.: return "战鼓冷却　%d 秒后可再敲" % ceili(_drum_wave_cooldown)
-	if current.night: return "J 或左键  挥剑震退附近敌人　·　跳起下砸范围更大"
-	if drum.collected: return "J 或左键  挥剑击鼓"
-	return "J 或左键  挥剑敲鼓出补给（已敲 %d/%d 次）" % [int(drum.hits), int(drum.hits_need)]
+	if current.night: return "J 或左键  挥剑击鼓　·　跳起下砸范围更大"
+	return "J 或左键  挥剑击鼓"
 
 func _strike_drum(index: int, plunge: bool) -> void:
 	if _drum_wave_cooldown > 0.: return
@@ -3339,7 +3363,7 @@ func _strike_drum(index: int, plunge: bool) -> void:
 			if plunge: run.gain_materials(4,0)
 			_resolve_giant_poi(index)
 			return
-		announce("已敲响%s（%d/%d 次 · 再敲 %d 次震出补给）" % [str(drum.title), int(drum.hits), int(drum.hits_need), int(drum.hits_need) - int(drum.hits)])
+		announce("鼓声渐歇，鼓腹里还有东西在轻轻碰响。")
 	world.giant_relics.Fire.drum_wave(world.giant_relics,world.walker.global_position)
 	current.play_cue("wave")
 

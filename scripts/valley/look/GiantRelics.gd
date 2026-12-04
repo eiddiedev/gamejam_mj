@@ -73,7 +73,7 @@ const GIANT_POIS := [
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"七米高的十五米巨裔重矛斜插南谷，青铜矛箍仍带护军铭纹，撬下厚重铆钉可加固围栏。"},
 	{"id":"ossuary_drum","kind":"war_drum","cat":"war","title":"巨族攻城战鼓","pixel":Vector2(307,773),"yaw":-0.36,"embers":4,"bone":6,
-	 "action":"长按 Space 爬上鼓面后挥剑（白天敲 2 次出补给，夜间震退敌群）",
+	 "action":"长按 Space 登上鼓面，挥剑击鼓",
 	 "lore":"巨裔攻城部族的五米铜箍大鼓，白天擂响震声传谷，入夜挥剑敲击还能掀起金色冲击波击退暗影敌群。"},
 	{"id":"kiln_wheel","kind":"cart_wheel","cat":"life","title":"巨裔迁徙巨轮","pixel":Vector2(316,538),"yaw":0.58,"embers":8,"bone":6,
 	 "action":"长按 Space 攀爬巨轮顶端，按 E 开启高空补给匣",
@@ -94,7 +94,7 @@ const GIANT_POIS := [
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"双像高桥激战时钉入河岸的七米巨裔重矛，宽阔矛翼曾挡下整排弩矢，青铜箍片结实异常。"},
 	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","pixel":Vector2(895,308),"yaw":0.40,"embers":8,"bone":6,
-	 "action":"长按 Space 爬上鼓面后挥剑（白天敲 2 次出补给，夜间震退敌群）",
+	 "action":"长按 Space 登上鼓面，挥剑击鼓",
 	 "lore":"半埋北境的五米号令巨鼓，白昼敲击可探明周遭补给，入夜挥剑擂鼓更能震飞逼近的暗影浪潮。"},
 	{"id":"north_tent","kind":"tent_frame","cat":"life","title":"极北巨族巨帐","pixel":Vector2(873,201),"yaw":-0.32,"embers":10,"bone":6,
 	 "action":"步入巨帐，开提灯（F）点燃常驻野外营火庇护所",
@@ -339,7 +339,7 @@ func _build_poi(spec: Dictionary) -> void:
 		cache.material_override = _mat_war_glow
 		cache.position.y = 0.34
 		marker.add_child(cache)
-	Mark.mark_prop(marker if verb == "climb" else group,marker)
+	Mark.mark_prop(group,marker)
 
 	var verb_tag := "【E 或右键探查】"
 	match verb:
@@ -433,11 +433,13 @@ func _build_cracked_jar(spec: Dictionary) -> void:
 	add_child(group)
 	var top_pos := _spawn_giant_oil_jar(group, xz, 1.24, 1.72, 0.4, Vector3(0.05, 0.0, 0.03), true)
 	var ground_y := Relief.height_at(xz)
+	var outline := Mark.mark_prop(group, group)
 	cracked_jars.append({
 		"id": spec.id,
 		"camp": spec.camp,
 		"position": Vector3(xz.x, ground_y + 0.85, xz.y),
 		"top": top_pos,
+		"outline": outline,
 		"node": group,
 		"hits": 0, "detonated": false
 	})
@@ -921,6 +923,9 @@ func set_focus_filter(hide_all: bool, keep_idx := -1, trail = null) -> void:
 	sync_region_locks(trail)
 
 func sync_region_locks(trail) -> void:
+	for jar in cracked_jars:
+		var pos: Vector3 = jar.position
+		jar.outline.visible = not _focus_hide_all and (trail == null or trail.point_unlocked(Vector2(pos.x, pos.z)))
 	for i in pois.size():
 		var item: Dictionary = pois[i]
 		var ok: bool = true if trail == null else trail.point_unlocked(item.world_xz)

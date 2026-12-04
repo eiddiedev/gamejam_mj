@@ -999,14 +999,14 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 					continue
 				if p2.distance_to(sub.xz as Vector2) <= 4.2:
 					if qkind == "bell":
-						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint), "cat": "living_bell", "short": "E"}
+						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint), "cat": "living_bell", "short": "E  打捞"}
 					elif qkind == "hearth":
 						var h_act := "举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"
 						return {"action": h_act, "detail": str(npc.hint), "cat": "living_hearth", "short": h_act}
 					elif qkind == "crystals":
-						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint), "cat": "living_crystals", "short": "E"}
+						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint), "cat": "living_crystals", "short": "E  破冰"}
 					elif qkind == "pilings":
-						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint), "cat": "living_pilings", "short": "E"}
+						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint), "cat": "living_pilings", "short": "E  加固"}
 					elif qkind == "mud_tags":
 						var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
 						return {"action": m_act, "detail": str(npc.hint), "cat": "living_mud_tags", "short": m_act}
@@ -1018,7 +1018,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 			continue
 		var kind := str(cr.kind)
 		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
-			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "cat": "living_raven_cache", "short": "E"}
+			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "cat": "living_raven_cache", "short": "E  开匣"}
 		if p2.distance_to(cr.xz as Vector2) <= 5.6:
 			if kind == "stag":
 				var s_act := "保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"
@@ -1046,11 +1046,11 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 		if act.kind == "platform":
 			var top: Vector3 = act.top_pos
 			if _at_reef_cache(player_pos, top):
-				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "cat": "living_platform_top", "short": "E"}
+				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "cat": "living_platform_top", "short": "E  开匣"}
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
-				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "cat": "living_platform_climb", "short": "长按 Space"}
+				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
-			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "cat": "living_break", "short": "E（%d/%d）" % [int(act.hits), int(act.hits_need)]}
+			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
 	return {}
 
 func consume_dirty() -> bool:

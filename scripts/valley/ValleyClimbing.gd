@@ -270,6 +270,21 @@ func try_traverse(preferred: Vector3, allow_wall := true, rails_only := false, a
 			return _commit_plan(best)
 	return false
 
+func try_facility_step(facility: Node3D, target: Vector3, dir: Vector3) -> bool:
+	if exhausted or state != State.FREE or not _allowed(body.global_position): return false
+	# An inclined wheel or overhanging lip may have no vertical face at torso level.
+	var rise := target.y - body.global_position.y
+	if rise >= MIN_LEDGE_RISE and rise <= MAX_LEDGE:
+		var tread := _ray(target + Vector3.UP * .16, target - Vector3.UP * .16)
+		if not tread.is_empty() and (tread.collider == facility or facility.is_ancestor_of(tread.collider)) and tread.normal.y >= cos(body.floor_max_angle):
+			var transfer := _plan_transfer({"normal": -dir}, tread.position, tread.position, dir, rise, false)
+			if not transfer.is_empty(): return _commit_plan(transfer)
+	for face in _probe_direction_faces(dir, GROUND_REACH, false, false):
+		if face.collider != facility and not facility.is_ancestor_of(face.collider): continue
+		var plan := _plan_obstacle(face, MAX_LEDGE, true, false, false)
+		if not plan.is_empty(): return _commit_plan(plan)
+	return false
+
 ## Proactive ledge catch before a wall contact supplies an inward direction.
 func try_air_ledge(direction: Vector3) -> bool:
 	return not direction.is_zero_approx() and try_traverse(direction, false, false, true)
