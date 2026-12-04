@@ -948,12 +948,13 @@ func _manual_sheet(id: String, title: String) -> Panel:
 		var chosen: bool = nav[0] == id or (id == "confirm" and _confirm_origin == "saves" and nav[0] == "saves")
 		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
-	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
+	Atlas.fill(sheet,Rect2(28,422,152,1),Atlas.EDGE.darkened(.4))
 	var origin := _confirm_origin if id.begins_with("confirm") else id
-	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,484,152,40),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
+	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,434,152,38),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
 	retry_button.disabled = not _can_restart_camp()
-	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
-	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
+	Atlas.button(sheet,"重开本局",Rect2(28,480,152,38),_confirm_expedition.bind(false,origin),id == "confirm" and _confirm_origin != "saves",15)
+	Atlas.button(sheet,"退出游戏",Rect2(28,526,152,38),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
+	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,594,152,40),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -1121,11 +1122,11 @@ func _open_saves() -> void:
 	next.disabled = not cycle_complete()
 	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool) -> void:
-	_confirm_origin = "saves"
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
-	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
-	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
+func _confirm_expedition(next: bool, origin := "saves") -> void:
+	_confirm_origin = origin
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重开本局（第一周目）？")
+	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史、特殊材料和手记保留）。",Rect2(30,115,800,70),18)
+	_manual_button(panel,"确认重开本局" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
 
 func _can_restart_camp() -> bool:
