@@ -22,6 +22,25 @@ var clock := 0.0
 var next_sample := 0.0
 
 
+static func pennant_material(tint: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/valley/look/camp_pennant.gdshader")
+	material.set_shader_parameter("cloth_color", tint)
+	return material
+
+static func attach_pennant(post: Node3D, height: float, large: bool, material: ShaderMaterial) -> void:
+	var cloth := QuadMesh.new()
+	cloth.size = Vector2(1.12, .72) if large else Vector2(.90, .59)
+	cloth.subdivide_width = 14
+	cloth.subdivide_depth = 5
+	var flag := MeshInstance3D.new()
+	flag.mesh = cloth
+	flag.material_override = material
+	flag.extra_cull_margin = .30
+	flag.rotation.y = .24 - post.rotation.y
+	flag.position = flag.basis.x * (.045 + cloth.size.x * .5) + Vector3.UP * (height - .12 - cloth.size.y * .5)
+	post.add_child(flag)
+
 func _ready() -> void:
 	name = "CampHearths"
 	var bark := StandardMaterial3D.new()
@@ -144,10 +163,7 @@ func _ready() -> void:
 		gold_emit.emission_enabled = true
 		gold_emit.emission = rune_col
 		gold_emit.emission_energy_multiplier = 2.05 if is_boss else 1.65
-		var banner_mat := StandardMaterial3D.new()
-		banner_mat.albedo_color = Color("#8a2f2a") if is_boss else Color("#274954")
-		banner_mat.roughness = 0.85
-		banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var banner_mat := pennant_material(Color("#8a2f2a") if is_boss else Color("#274954"))
 
 		# Glowing inlaid oath-rune floor ring(s)
 		var rune1 := MeshInstance3D.new()
@@ -193,13 +209,7 @@ func _ready() -> void:
 			pole.material_override = iron_mat
 			pole.position.y = pillar_h * 0.5
 			post.add_child(pole)
-			var flag := MeshInstance3D.new()
-			var fm := QuadMesh.new()
-			fm.size = Vector2(0.58 if is_boss else 0.46, 1.08 if is_boss else 0.84)
-			flag.mesh = fm
-			flag.material_override = banner_mat
-			flag.position = Vector3(0.32, pillar_h - 0.64, 0.0)
-			post.add_child(flag)
+			attach_pennant(post, pillar_h, is_boss, banner_mat)
 			var cup := MeshInstance3D.new()
 			var sm := SphereMesh.new()
 			sm.radius = 0.18 if is_boss else 0.14

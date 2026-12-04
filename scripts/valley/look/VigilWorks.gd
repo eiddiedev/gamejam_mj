@@ -1,5 +1,7 @@
 extends Node3D
 
+const Camps := preload("res://scripts/valley/ValleyCamps.gd")
+
 const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Mark := preload("res://scripts/valley/look/VigilMark.gd")
 const Brush := preload("res://scripts/model/MeshBuilder.gd")
@@ -31,7 +33,7 @@ var jaw_line: MeshInstance3D
 var camp_flame: MeshInstance3D
 var camp_glow: OmniLight3D
 var camp_rune_mat: StandardMaterial3D
-var camp_banner_mat: StandardMaterial3D
+var camp_banner_mat: ShaderMaterial
 var camp_lit_nodes: Array[Node3D] = []
 var opened := false
 var usable := false
@@ -652,12 +654,14 @@ func _rail(brush: RefCounted,rank: int,span: float,between_flags: bool) -> void:
 		if rank >= 3:
 			brush.block(Vector3(side, post_h + 0.18, 0.0), 0.28, 0.22, 0.28, 0.0, brass, 0.02, 0.0, false)
 	# Maintain the spacing and thickness of the stakes on longer faces.
-	var stakes := maxi(2, roundi(span / .28))
+	var stakes := maxi(2, roundi(span / (.23 if rank >= 3 else .28)))
 	for j in stakes:
 		var x := ((j + .5) / stakes - .5) * span
 		var top := 1.18 + float(rank) * 0.18 + 0.14 * sin(j * 3.7)
-		brush.smooth_tube(PackedVector3Array([Vector3(x, .04, 0.0), Vector3(x, top * 0.56, .02 * sin(j)), Vector3(x + .05 * sin(j), top, -.12)]),
-			PackedFloat32Array([.095, .086, .026]), main.darkened(.035 * (j % 4)), 7, .35, false)
+		if rank >= 3 and j % 2 == 0:
+			top += .34
+		brush.smooth_tube(PackedVector3Array([Vector3(x, .04, 0.0), Vector3(x, top * 0.56, .02 * sin(j)), Vector3(x + .06 * sin(j), top - .24, -.10), Vector3(x + .08 * sin(j), top, -.15)]),
+			PackedFloat32Array([.095, .086, .064, .004]), main.darkened(.035 * (j % 4)), 7, .35, false)
 	# Heavy twin full-width cross-beams + iron straps
 	for level in range(2):
 		brush.block(Vector3(0.0, 0.42 + 0.46 * level, 0.09), span + .20, 0.15, 0.16, 0.0, TIMBER, 0.03, 0.02, false)
@@ -675,13 +679,6 @@ func _rail(brush: RefCounted,rank: int,span: float,between_flags: bool) -> void:
 			var px := ((k + .5) / pikes - .5) * span
 			brush.tube(PackedVector3Array([Vector3(px, .46, .02), Vector3(px, 1.05, -.74)]),
 				PackedFloat32Array([.072, .016]), iron if k % 2 == 0 else main, 6, .08, false)
-	# Lv3: Bolted wrought-iron battle plates across the barricade face
-	if rank >= 3:
-		var plates := maxi(1, roundi(span / 1.04))
-		for plate in plates:
-			var sx := ((plate + .5) / plates - .5) * span
-			brush.block(Vector3(sx, 0.66, -0.17), 0.72, 0.66, 0.08, 0.0, iron.lightened(0.10), 0.02, 0.0, false)
-			brush.block(Vector3(sx, 0.66, -0.22), 0.56, 0.09, 0.04, 0.0, brass, 0.01, 0.0, false)
 
 func _build_grand_camp_shrine(parent: Node3D) -> void:
 	# Tier-S (Boss camp: ossuary_hunt) > Tier-A (Main camps) > Tier-A- (Father's side camps)
@@ -699,11 +696,7 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 	iron_mat.albedo_color = Color("#34393c")
 	iron_mat.metallic = 0.52
 	iron_mat.roughness = 0.56
-	var banner_mat := StandardMaterial3D.new()
-	banner_mat.albedo_color = banner_col
-	banner_mat.roughness = 0.85
-	banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	camp_banner_mat = banner_mat
+	camp_banner_mat = Camps.pennant_material(banner_col)
 	var gold_emit := StandardMaterial3D.new()
 	gold_emit.albedo_color = rune_col
 	gold_emit.emission_enabled = true
@@ -788,13 +781,7 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 		pole.position.y = pillar_h * 0.5
 		post.add_child(pole)
 		# Ornate pennant banner hanging from top arm
-		var flag := MeshInstance3D.new()
-		var fm := QuadMesh.new()
-		fm.size = Vector2(0.56 if is_boss else 0.44, 1.05 if is_boss else 0.82)
-		flag.mesh = fm
-		flag.material_override = banner_mat
-		flag.position = Vector3(0.30, pillar_h - 0.62, 0.0)
-		post.add_child(flag)
+		Camps.attach_pennant(post, pillar_h, is_boss, camp_banner_mat)
 		# Top brazier lantern orb (lit only when camp active!)
 		var cup := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -834,7 +821,7 @@ func apply_skin(skin_id: String) -> void:
 		camp_rune_mat.albedo_color = skin.rune
 		camp_rune_mat.emission = skin.rune
 	if camp_banner_mat:
-		camp_banner_mat.albedo_color = skin.banner
+		camp_banner_mat.set_shader_parameter("cloth_color", skin.banner)
 
 func _round_tower(mesh: RefCounted,height: float,id: String) -> void:
 	var layers := ceili(height/.35)
