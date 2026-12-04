@@ -455,11 +455,7 @@ func update_oil(slot: Slot, delta: float, enemies: Array[Enemy]) -> void:
 		if slot.burn == 0.0:
 			combat.light_lost(slot.position)
 	elif not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
-		var player_pos: Vector2 = battle.player
-		var lamp_radius := 106.4 if battle.biome == 0 and battle.hazards.is_harsh_weather() else 152.0
-		var near_lamp: bool = battle.lantern_on and battle.oil > 0.0 and player_pos.distance_to(slot.position) <= lamp_radius
-		var direction: Vector2 = battle.aim
-		if near_lamp and (player_pos.distance_squared_to(slot.position) <= 20.0 ** 2 or direction.dot(player_pos.direction_to(slot.position)) >= 0.72):
+		if battle.lantern_on and battle.oil > 0.0 and battle.lamp_reaches(slot.position, battle.lamp_reach()):
 			ignite(slot, enemies)
 
 

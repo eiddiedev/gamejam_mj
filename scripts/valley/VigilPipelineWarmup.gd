@@ -57,7 +57,7 @@ func prepare(stage: Node3D) -> void:
 	# Duplicate only light nodes. Their real visibility, camp clock, AI and
 	# effect emitters stay under the normal gameplay owner.
 	var night_lights: Array[Light3D] = []
-	for original: Light3D in [look.primary,look.fill,look.torch,look.hearth]:
+	for original: Light3D in [look.primary,look.fill,look.lantern,look.hearth]:
 		var lamp := original.duplicate(0) as Light3D
 		add_child(lamp)
 		lamp.global_basis = original.global_basis
@@ -65,7 +65,6 @@ func prepare(stage: Node3D) -> void:
 		if not lamp.visible:
 			night_lights.append(lamp)
 			lamp.global_position = stage.walker.global_position + Vector3.UP * 2.
-			if lamp is SpotLight3D: lamp.rotate_x(-1.1)
 	# Activate the same screen/normal attachments as the field before adding
 	# scenery in batches. Keep a separate packing pass for the rear HDR view.
 	var post: MeshInstance3D = field.get_node("IllustratedLandscape")

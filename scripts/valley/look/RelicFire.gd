@@ -54,6 +54,36 @@ static func lamplight(parent: Node3D, at: Vector3, radius: float, energy: float)
 	parent.add_child(light)
 	return light
 
+static func fixture_light(parent: Node3D, at: Vector3, tint: Color, radius: float, energy: float) -> OmniLight3D:
+	var light := lamplight(parent, at, radius, energy)
+	light.light_color = tint
+	light.light_specular = .20
+	light.omni_attenuation = .92
+	# The field camera follows from 35 m away, even at the closest zoom.
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 52.
+	light.distance_fade_length = 14.
+	return light
+
+static func flame_material() -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/valley/look/ember_fire.gdshader")
+	return material
+
+static func attach_flame(parent: Node3D, at: Vector3, size: Vector2, material: ShaderMaterial) -> MeshInstance3D:
+	var card := QuadMesh.new()
+	card.size = size
+	card.center_offset.y = size.y * .5
+	var flame := MeshInstance3D.new()
+	flame.name = "Flame"
+	flame.mesh = card
+	flame.material_override = material
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flame.set_meta("occlusion_opaque", true)
+	flame.position = at
+	parent.add_child(flame)
+	return flame
+
 static func soup(parent: Node3D, ground: Vector3) -> Node3D:
 	var stove := Node3D.new()
 	parent.add_child(stove)

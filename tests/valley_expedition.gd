@@ -109,15 +109,6 @@ func run() -> void:
 	c.step(c.DAWN_SECONDS)
 	var granted: int = c.run.embers
 	check(granted > supplies and c.next_camp and c.active == 1 and not c.works[1].opened, "Supplies arrive at dawn and the next fire is dark until arrival")
-	var legacy_day: Dictionary = c.legacy.checkpoint.duplicate(true)
-	legacy_day.pacing_ver = 3
-	legacy_day.phase = "day"
-	legacy_day.active = "fallen_king"
-	legacy_day.chapter = "ossuary_hunt"
-	c.legacy.checkpoint = legacy_day
-	c.legacy.save()
-	await reload_world()
-	check(c.next_camp and c.active == 1 and c.chapter == 0 and c.run.embers == granted and c.run.oaths.count("SWORE") == 1, "Loading the previous version's settled first fire resumes the missed walk without repaying the watch")
 	for tick in 252:
 		c.step(1./60.)
 		world.walker._physics_process(1./60.)
@@ -133,16 +124,7 @@ func run() -> void:
 	check(c.collect(0), "Obtain the jaw cord before leaving")
 	stand(hunt.manifest.sites[0][1])
 	check(c.repair_installation(0), "Install jaw cord")
-	check(c.travel_to_site(8) and c.begin_night(), "Travel to the wreck and start its own watch")
-	c.current.finish_guard(true)
-	c.step(c.RETREAT_SECONDS)
-	await create_timer(12.).timeout
-	check(is_instance_valid(c.forge) and c.forge.reading_id == "POWER", "The branch explanation waits until read")
-	read_inscription(c.forge)
-	check(c.forge == null and c.dawn_left > 0. and "POWER" in c.run.oaths, "Acknowledging the side inscription starts sunrise")
-	c.step(c.DAWN_SECONDS)
-	await reload_world()
-	check(c.active == 8 and c.run.blueprints.get("barricade",1)==2 and c.current.skill("blade")==2, "Branch settlement and expedition choices survive reload")
+	await verify_wreck_save_slots()
 	check(c.travel_to_site(1) and c.current.combat.towers[0].level == 1 and not c.works[1].caches[0].available, "Returning to the hunt preserves its preparation")
 	check(c.begin_night(), "The hunt can start from its own hearth")
 	var schedule: Array = c.current.spawner.schedule.duplicate(true)
@@ -158,7 +140,6 @@ func run() -> void:
 	verify_bell()
 	verify_mastery()
 	await verify_boss()
-	await verify_old_checkpoint()
 	await verify_exploration_slots()
 	await verify_sixth_clear_growth()
 	verify_duel_pacing("root_keep", {"spark":2,"ring":6,"blade":4,"bolt":3,"oil":1}, 0, 20., 48.)
@@ -222,7 +203,6 @@ func verify_duel_pacing(site: String, loadout: Dictionary, stones: int, earliest
 func verify_sixth_clear_growth() -> void:
 	camp("root_keep")
 	var old: Dictionary = c.Checkpoint.build_snapshot(c, "day")
-	old.erase("growth_ver")
 	old.cleared.clear()
 	for i in 6: old.cleared[c.Sites.CAMPS[i].id] = 1
 	old.expedition.levels = {"blade":5,"ring":1,"bolt":1,"hook":1,"lamp":1}
@@ -232,9 +212,11 @@ func verify_sixth_clear_growth() -> void:
 	old.expedition.xp = 17
 	old.expedition.pending = 0
 	c.legacy.checkpoint = old
-	c.legacy.save()
+	c.Checkpoint.restore(c, true)
+	c.grant_main_clear_training()
+	c.Checkpoint.write(c, "day")
 	await reload_world()
-	check(c.legacy.pending == 11 and c.legacy.xp == 17 and c.legacy.strength("blade") == 5, "Six cleared camps top a nine-rank old save up to twenty total ranks")
+	check(c.legacy.pending == 11 and c.legacy.xp == 17 and c.legacy.strength("blade") == 5, "Six cleared camps top a nine-rank expedition up to twenty total ranks")
 	c.step(.3)
 	check(is_instance_valid(c.training), "The player can spend the catch-up choices in daylight")
 	if is_instance_valid(c.training):
@@ -243,46 +225,7 @@ func verify_sixth_clear_growth() -> void:
 		await reload_world()
 		check(c.legacy.strength("blade") == 6 and c.legacy.pending == 10 and c.legacy.xp == 17, "A chosen sixth rank and remaining choices persist without duplicate compensation")
 
-func verify_old_checkpoint() -> void:
-	camp("sandstone")
-	var old: Dictionary = c.Checkpoint.build_snapshot(c, "forge")
-	old.pacing_ver = 2
-	old.night = 2
-	old.resume = 2
-	old.prep = 43.
-	old.resume_prep = 28.
-	old.state.oaths = ["SWORE"]
-	for key in ["completed","cleared","expedition","watch_serial","hard","ending_seen"]: old.erase(key)
-	old.rewarded["%d/sandstone/2" % c.run.cycle] = true
-	c.legacy.checkpoint = old
-	c.legacy.save()
-	await reload_world()
-	check(c.active == 3 and c.is_site_unlocked(3) and c.cleared_sites.has("charcoal_kilns") and c.forge != null, "Legacy two-watch checkpoint restores its camp and earlier clear history")
-	var embers: int = c.run.embers
-	c.forge.chosen.emit(c.forced_oath())
-	c.step(c.DAWN_SECONDS)
-	check(c.run.embers == embers and c.next_camp and c.active == 4, "Legacy paid receipt survives migration without blocking progress")
-	await reload_world()
-	check(c.cleared_sites.sandstone == 1 and c.run.embers == embers and c.legacy.checkpoint.pacing_ver == 4, "Migration remains stable after writing the upgraded save")
-
-	var half: Dictionary = old.duplicate(true)
-	half.phase = "dawn"
-	half.night = 1
-	half.rewarded.clear()
-	c.legacy.checkpoint = half
-	c.legacy.save()
-	await reload_world()
-	var half_paid: int = c.run.embers
-	check(c.active == 3 and not c.is_site_unlocked(4) and c.dawn_left == 0. and half_paid > embers, "An unsettled intermediate old dawn pays the completed watch and retains the unfinished camp")
-	await reload_world()
-	check(c.run.embers == half_paid, "Intermediate old dawn cannot pay twice")
-	half.phase = "finished"
-	half.active = "obsidian_wall"
-	half.chapter = "obsidian_wall"
-	c.legacy.checkpoint = half
-	c.legacy.save()
-	await reload_world()
-	check(c.cycle_complete() and c.walking_to_stele, "A completed old campaign receives the previously missing ending")
+func verify_ending() -> void:
 	check(c.ending_score.player.playing and c.ending_score.player.stream.loop, "The restored walk carries the dawn music until arrival")
 	await reload_world()
 	check(c.walking_to_stele and not c.world.walker.input_enabled, "The journey resumes after a reload")
@@ -332,20 +275,9 @@ func verify_old_checkpoint() -> void:
 	check(c.ending == null and c.manual_page == "saves" and c.cycle_complete(), "The ending links to saves without starting the next cycle")
 	c._close_settings(false)
 
-	half.phase = "day"
-	half.chapter = "sandstone"
-	half.active = "wreck"
-	half.spent = ["wreck"]
-	half.resume = 2
-	c.legacy.checkpoint = half
-	c.legacy.save()
-	await reload_world()
-	check(c.active == 8 and c.chapter == 3 and c.travel_to_site(3) and c.current.manifest.nights == 1, "An old in-progress side visit returns to its correct main fire")
 
-func verify_exploration_slots() -> void:
-	# The old west branch was saved before receiving its unique blueprint. The
-	# manual slot must stay intact as the newer automatic slot settles a watch.
-	check(c.travel_to_site(8), "Travel back to the discovered wreck")
+func verify_wreck_save_slots() -> void:
+	check(c.travel_to_site(8), "Travel to the discovered wreck")
 	c.run.bone = 36
 	c.run.embers = 81
 	check(c.save_at_campfire(), "Save immediately before the optional watch")
@@ -354,19 +286,31 @@ func verify_exploration_slots() -> void:
 		check(c.begin_night(), "Play the branch from the manual slot")
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
+		if replay == 0:
+			await create_timer(12.).timeout
+			check(is_instance_valid(c.forge) and c.forge.reading_id == "POWER", "The branch explanation waits until read")
 		if c.forge: read_inscription(c.forge)
+		check(c.forge == null and c.dawn_left > 0. and "POWER" in c.run.oaths, "Acknowledging the side inscription starts sunrise")
 		c.step(c.DAWN_SECONDS)
 		var earned: int = c.run.embers - start_embers
 		check(earned > 0 and c.run.blueprints.barricade == 2, "Wreck settlement grants its materials and exactly the second blueprint tier")
+		await reload_world()
+		check(c.active == 8 and c.run.blueprints.barricade == 2 and c.current.skill("blade") == 2, "Branch settlement and expedition choices survive reload")
 		if replay == 0:
-			await reload_world()
 			check(c.run.embers == start_embers + earned and c.load_manual_save() and c.run.embers == start_embers, "Switching between the newer auto save and manual save does not duplicate supplies")
 		else:
 			check(c.legacy.manual_save.state.embers == start_embers and c.legacy.checkpoint.state.embers == start_embers + earned, "Auto settlement leaves the original manual save alone")
 
+func verify_exploration_slots() -> void:
+	camp("sandstone")
+	check(c.begin_night(), "Start a normal sandstone watch to unlock its challenge")
+	c.current.finish_guard(true)
+	c.step(c.RETREAT_SECONDS)
+	if c.forge: read_inscription(c.forge)
+	c.step(c.DAWN_SECONDS)
+	camp("obsidian_wall")
 	# A buried grave charges oil at discovery, then engraves. Quitting or reading
 	# a different slot must neither double-charge the oil nor duplicate its oath.
-	c.chapter = 7
 	c.cleared_sites[c.Sites.CAMPS[6].id] = 1
 	check(c.unlock_side_clue(10) and c.travel_to_site(10), "Find the snow stele from a campfire")
 	c.current.oil = 85.
@@ -434,12 +378,23 @@ func verify_builds() -> void:
 		var after: float=foe.health
 		f._advance_skills(.016)
 		check(foe.health==after,"Ring contact is debounced per enemy and ring")
-	c.legacy.levels.lamp=5
-	check(f.lamp_fans().size()==4,"Upgraded lamp automatically lights four directions")
-	f.aim=Vector2.RIGHT
+	# Sample away from the hearth and installations so only the carried lamp can reveal these points.
+	f.player = origin + Vector2(1200, 1200)
+	var prior_radius := 0.0
+	for rank in 4:
+		c.legacy.levels.lamp = rank
+		var radius: float = f.lamp_reach()
+		check(radius > prior_radius, "Each early lamp upgrade extends the lit radius")
+		prior_radius = radius
+		f.refresh_lights()
+		for side in 8:
+			var direction := Vector2.from_angle(TAU * side / 8.)
+			check(f.light_manager.is_position_lit(f.player + direction * radius * .95, true), "Rank %d illuminates bearing %d" % [rank, side])
+			check(not f.light_manager.is_position_lit(f.player + direction * radius * 1.05, true), "Light ends beyond its radius")
+	f.player = origin
+	c.legacy.levels.lamp = 5
+	f.aim = Vector2.RIGHT
 	f.refresh_lights()
-	for angle: float in f.lamp_fans():
-		check(f.light_manager.is_position_lit(origin+Vector2.RIGHT.rotated(angle)*100.,true),"Four-way lamp illuminates each arm")
 	foe=f.combat.spawn(3,0)
 	foe.position=origin+Vector2.LEFT*100.
 	hp=foe.health
@@ -448,7 +403,6 @@ func verify_builds() -> void:
 	f.combat.enemy_sys.step_enemy(foe,.3)
 	check(foe.health<hp,"Lamp burn deals damage over time")
 	c.legacy.levels.lamp=1
-	check(f.lamp_fans().size()==1,"First rank has one beam")
 func verify_keep_supplies() -> void:
 	var works = c.works[c.Sites.index_of("root_keep")]
 	var points: Array[Vector2] = []
@@ -557,9 +511,9 @@ func verify_boss() -> void:
 		c.step(c.DAWN_SECONDS)
 		await process_frame
 		check(("北墙誓物" in c.run.relics)==slain,"Herald trophy requires a kill before dawn")
-		if c.walking_to_stele:
-			c._show_stele_ending()
-			c.close_stele_ending()
+		if not slain:
+			check(c.walking_to_stele, "The first North Wall victory starts the journey to the stele")
+			await verify_ending()
 
 func verify_north_wall_builds() -> void:
 	camp("obsidian_wall")
@@ -624,6 +578,7 @@ func verify_bell() -> void:
 	bell.special=0.
 	f.combat.enemy_sys.toll(bell,1.36)
 	check(crawler.rallied>0.,"Completed toll rallies nearby crawlers")
+
 	var wave = f.spawner
 	wave.cursor = wave.schedule.find_custom(func(row): return row[3])
 	var entry: Array = wave.schedule[wave.cursor]

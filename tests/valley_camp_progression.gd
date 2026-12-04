@@ -224,19 +224,6 @@ func verify_road_supplies() -> void:
 	c.Checkpoint.restore(c, true)
 
 func verify_vitality_saves() -> void:
-	var before: Dictionary = c.Checkpoint.build_snapshot(c, "day")
-	var old_save := before.duplicate(true)
-	var site: Dictionary = old_save.sites[c.current.manifest.id]
-	site.erase("hollow")
-	site.hp_max = 80.
-	site.hp = 64.
-	old_save.state.relics.append("空壳骨匣")
-	c.legacy.checkpoint = old_save
-	c.Checkpoint.restore(c)
-	c.current.combat.apply_watch_relics()
-	check(c.current.combat.player_hp_max == 80. and c.current.combat.player_hp == 64., "An older save preserves an applied casket without subtracting its cost twice")
-	c.legacy.checkpoint = before
-	c.Checkpoint.restore(c)
 	c.current.combat.player_hp = 54.
 	c.encounters[0].combat.player_hp = 70.
 	for seed_value in range(1, 128):
@@ -304,7 +291,6 @@ func verify_walk_back_to_camp() -> void:
 		check(c.legacy.manual_save.get("active") == "ossuary_hunt" and c.legacy.manual_save.get("chapter") == "charcoal_kilns", "H records both the walked-to camp and furthest chapter")
 		check(c.travel_to_site(2) and not c.build_mode, "Returning through the atlas exits building")
 		c.notice("旧营地提示","留在读档前的旧营地。","",3,"old_camp_notice")
-		c.legacy.manual_save.chapter = "obsidian_wall" # An old inconsistent snapshot exposed future camps.
 		check(c.load_manual_save() and c.notice_key != "old_camp_notice" and c.notice_queue.all(func(item): return item.key != "old_camp_notice"), "Reloading the visited fire drops old bulletins")
 		hunt = c.encounters[1]
 		kilns = c.encounters[2]

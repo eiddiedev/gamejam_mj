@@ -141,9 +141,8 @@ func reeds(center: Vector2, phase: float) -> void:
 		mesh.tube(PackedVector3Array([root, a, b]), PackedFloat32Array([0.015, 0.010, 0.002]),
 			LEAF.lightened((i % 3) * 0.072), 5, 0.05)
 
-func hanging_lantern(center: Vector2, top_y: float, drop: float) -> void:
+func hanging_lantern(center: Vector2, top_y: float, drop: float) -> Vector3:
 	var iron := Color("#3b4442")
-	var glow := Color("#e7b35d")
 	var chain := PackedVector3Array([
 		at(center.x, center.y, top_y),
 		at(center.x, center.y, top_y - drop),
@@ -151,8 +150,8 @@ func hanging_lantern(center: Vector2, top_y: float, drop: float) -> void:
 	mesh.tube(chain, PackedFloat32Array([0.018, 0.018]), iron, 5, 0.02)
 	var body_y := top_y - drop - 0.22
 	stone(center.x, center.y, 7.2, 7.2, 0.07, iron, 0.4, body_y + 0.18)
-	ellipsoid(at(center.x, center.y, body_y + 0.04), Vector3(0.14, 0.16, 0.14), glow, 6, 5)
 	stone(center.x, center.y, 6.4, 6.4, 0.06, iron, 0.4, body_y - 0.14)
+	return at(center.x, center.y, body_y + 0.04)
 
 func frost_monolith(center: Vector2, height: float, yaw: float) -> void:
 	var vein := Color("#55b2a3")

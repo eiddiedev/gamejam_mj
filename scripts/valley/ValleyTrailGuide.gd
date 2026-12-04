@@ -313,6 +313,19 @@ func _bake_regions() -> void:
 		for row: Array in sites[i].cache:
 			region_samples.append(row[0])
 			region_owners.append(i)
+	# Ensure optional side-camp exploration corridors (and their nearby living-world POIs)
+	# cleanly light up with their own side camp without swallowing neighbouring main-camp NPCs.
+	const REGION_ANCHORS := {
+		4: [Vector2(759, 818)],
+		8: [Vector2(554, 810), Vector2(601, 772), Vector2(545, 758), Vector2(520, 880)],
+		9: [Vector2(438, 298), Vector2(493, 251), Vector2(559, 296)],
+		10: [Vector2(1070, 145), Vector2(1140, 145)],
+	}
+	for owner_idx: int in REGION_ANCHORS:
+		if owner_idx < sites.size():
+			for px: Vector2 in REGION_ANCHORS[owner_idx]:
+				region_samples.append(px)
+				region_owners.append(owner_idx)
 	for y in REGION_GRID.y:
 		for x in REGION_GRID.x:
 			var at := (Vector2(x,y)+Vector2(.5,.5))/Vector2(REGION_GRID)*Layout.MAP_SIZE

@@ -2,12 +2,12 @@ extends Node3D
 
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
-const Flame = preload("res://scripts/valley/look/ember_fire.gdshader")
+const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const Survey = preload("res://scripts/valley/look/field/riverbank_surveys.glb")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const BUILT_IN_SITES := [0, 3, 5, 7]
 const LABEL_FONT: Font = preload("res://heading.tres")
-const FIRE_ENERGY := 6.8
+const FIRE_ENERGY := 5.4
 const HEARTH_SPECS := [
 	{"title":"锈剑营火","tier":"主线烽台","boss":false,"plinth_r":2.12,"pillar_h":2.65,"flame":Vector2(2.75,3.35)},
 	{"title":"风口驿营","tier":"★ 境域主烽台","boss":true,"plinth_r":2.58,"pillar_h":3.20,"flame":Vector2(3.30,4.05)},
@@ -40,6 +40,22 @@ static func attach_pennant(post: Node3D, height: float, large: bool, material: S
 	flag.rotation.y = .24 - post.rotation.y
 	flag.position = flag.basis.x * (.045 + cloth.size.x * .5) + Vector3.UP * (height - .12 - cloth.size.y * .5)
 	post.add_child(flag)
+
+static func attach_post_fire(post: Node3D, height: float, large: bool, iron: Material, flame: ShaderMaterial, tint: Color) -> OmniLight3D:
+	var rim := .24 if large else .20
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = rim
+	bowl.bottom_radius = rim * .46
+	bowl.height = rim * .72
+	bowl.radial_segments = 10
+	var cup := MeshInstance3D.new()
+	cup.mesh = bowl
+	cup.material_override = iron
+	cup.position.y = height + bowl.height * .5
+	post.add_child(cup)
+	var light := Fire.fixture_light(post, Vector3.UP * (height + bowl.height + .14), tint, height + 1.0, 1.45)
+	Fire.attach_flame(light, Vector3.DOWN * .14, Vector2(rim * 3.0, rim * 3.1), flame)
+	return light
 
 func _ready() -> void:
 	name = "CampHearths"
@@ -79,8 +95,7 @@ func _ready() -> void:
 	stone.roughness = .86
 	var edges := shingle.get_aabb()
 
-	var flame := ShaderMaterial.new()
-	flame.shader = Flame
+	var flame := Fire.flame_material()
 	var iron_mat := StandardMaterial3D.new()
 	iron_mat.albedo_color = Color("#34393c")
 	iron_mat.metallic = 0.52
@@ -210,38 +225,20 @@ func _ready() -> void:
 			pole.position.y = pillar_h * 0.5
 			post.add_child(pole)
 			attach_pennant(post, pillar_h, is_boss, banner_mat)
-			var cup := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.18 if is_boss else 0.14
-			sm.height = sm.radius * 2.0
-			cup.mesh = sm
-			cup.material_override = gold_emit
-			cup.position.y = pillar_h + 0.12
-			post.add_child(cup)
-			lit_group.append(cup)
+			lit_group.append(attach_post_fire(post, pillar_h, is_boss, iron_mat, flame, rune_col))
 
 		shrine_lit_groups.append(lit_group)
-
-		var flame_card := QuadMesh.new()
-		flame_card.size = flame_sz
-		flame_card.center_offset = Vector3.UP * flame_card.size.y * .5
-		var tongues := MeshInstance3D.new()
-		tongues.name = "Flame"
-		tongues.mesh = flame_card
-		tongues.material_override = flame
-		tongues.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tongues.position.y = .20
-		hearth.add_child(tongues)
+		Fire.attach_flame(hearth, Vector3.UP * .20, flame_sz, flame)
 
 		var light := OmniLight3D.new()
 		light.name = "Firelight"
 		light.light_color = Color("#ff974b")
 		light.light_energy = FIRE_ENERGY * (1.2 if is_boss else 1.0)
-		light.light_specular = .57
+		light.light_specular = .24
 		light.omni_range = 17.5 if is_boss else 14.0
-		light.omni_attenuation = 1.24
+		light.omni_attenuation = 1.02
 		light.distance_fade_enabled = true
-		light.distance_fade_begin = 38.0
+		light.distance_fade_begin = 52.0
 		light.distance_fade_length = 16.0
 		# This fire sits one metre off the curtain. Move the effective light a little
 		# toward its open face so the broken wall catches a rim instead of a hotspot.
@@ -263,7 +260,7 @@ func _ready() -> void:
 			bounce.spot_angle = 70.0
 			bounce.spot_angle_attenuation = .92
 			bounce.distance_fade_enabled = true
-			bounce.distance_fade_begin = 32.0
+			bounce.distance_fade_begin = 52.0
 			bounce.distance_fade_length = 13.0
 			bounce.position = Vector3(-.12,1.24,.21)
 			hearth.add_child(bounce)
@@ -297,7 +294,7 @@ func _process(delta: float) -> void:
 	for i in fires.size():
 		var light := fires[i]
 		if camera.global_position.distance_squared_to(light.global_position) < 48.0*48.0:
-			light.light_energy = FIRE_ENERGY * hearth_ratios[i] * (1.0 + .059*sin(clock*5.3+i*2.1) + .025*sin(clock*9.7+i))
+			light.light_energy = FIRE_ENERGY * (1.2 if HEARTH_SPECS[i].boss else 1.0) * hearth_ratios[i] * (1.0 + .059*sin(clock*5.3+i*2.1) + .025*sin(clock*9.7+i))
 
 func set_fuel(index: int,ratio: float) -> void:
 	hearth_ratios[index] = ratio
@@ -335,7 +332,9 @@ func apply_skin(skin_id: String) -> void:
 			bounce.light_color = skin.light
 		if i < shrine_lit_groups.size():
 			for n: Node3D in shrine_lit_groups[i]:
-				if is_instance_valid(n) and n is MeshInstance3D and n.material_override is StandardMaterial3D:
+				if n is Light3D:
+					n.light_color = skin.light
+				elif n is MeshInstance3D and n.material_override is StandardMaterial3D:
 					var sm := n.material_override as StandardMaterial3D
 					sm.albedo_color = skin.rune
 					sm.emission = skin.rune

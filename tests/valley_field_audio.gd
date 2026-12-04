@@ -127,8 +127,12 @@ func run() -> void:
 		await process_frame
 	for old_setting: Dictionary in [{}, {"music_enabled":false}, {"music_enabled":true}]:
 		var file := FileAccess.open(profile, FileAccess.WRITE)
-		old_setting.version = 5
-		file.store_var(old_setting)
+		var old_data := {"version":5}
+		for key: String in saved.SAVE_KEYS: old_data[key] = saved.get(key)
+		old_data.checkpoint = {}
+		old_data.manual_save = {}
+		old_data.merge(old_setting)
+		file.store_var(old_data)
 		file.close()
 		var migrated = saved.get_script().new()
 		migrated.setup()

@@ -45,10 +45,10 @@ void fragment() {
 	float heat=max(center,max(left,right));
 	float alpha = smoothstep(.04,.34,heat)*smoothstep(.0,.06,p.y);
 	float value=heat*(1.-.60*p.y)+(n-.57)*.23;
-	vec3 flame=mix(flame_outer,flame_mid,smoothstep(.24,.43,value));
+	vec3 flame=mix(flame_outer,flame_mid,smoothstep(.20,.58,value));
 	float heart=max(lick(p,-.075,.29,.68+.07*sin(t*1.24),t*.88,.05),
 		lick(p,.145,.17,.42+.06*sin(t*.9),t*.72,-.04));
-	flame=mix(flame,flame_core,smoothstep(.30,.52,heart));
+	flame=mix(flame,flame_core,smoothstep(.30,.74,heart));
 	float sparks=0.;
 	for (int i=0; i<9; i++) {
 		float phase=float(i)*2.399+seed;
@@ -57,6 +57,11 @@ void fragment() {
 		vec2 d=(p-pos)/vec2(.016+.009*(1.-rise),.034+.016*(1.-rise));
 		sparks=max(sparks,(1.-smoothstep(.24,1.,dot(d,d)))*smoothstep(.0,.21,rise)*(1.-smoothstep(.79,1.,rise)));
 	}
-	ALBEDO=mix(flame,spark_color,step(alpha,sparks));
+	vec3 radiance=mix(flame,spark_color,step(alpha,sparks));
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Fit the HDR fire palette into the sRGB framebuffer without clipping the core.
+	radiance=pow(radiance/(vec3(1.)+radiance),vec3(1./2.2));
+#endif
+	ALBEDO=radiance;
 	ALPHA=max(alpha,sparks);
 }

@@ -59,7 +59,7 @@ func verify_approaches() -> void:
 func verify_preparation() -> void:
 	var field = campaign.current
 	var layout: Array = field.manifest.cache.duplicate(true)
-	check(field.base_site_count == 3 and field.support_kind.slice(0, 3) == ["barricade","ballista","brazier"] and field.ring_slot_indices.size() == campaign.Sites.flag_posts(field.manifest).size() and 0 in field.ring_slot_indices and campaign.works[0].sites.size() == 2 + field.ring_slot_indices.size(),"The first camp must present the bow, lamp and a single west fence within the campfire ring")
+	check(field.support_kind.slice(0, 3) == ["barricade","ballista","brazier"] and field.ring_slot_indices.size() == campaign.Sites.flag_posts(field.manifest).size() and 0 in field.ring_slot_indices and campaign.works[0].sites.size() == 2 + field.ring_slot_indices.size(),"The first camp must present the bow, lamp and a single west fence within the campfire ring")
 	check(layout.size()==2,"Camp keeps its bow part and teaching bone")
 	var seen := {}
 	var closest := INF

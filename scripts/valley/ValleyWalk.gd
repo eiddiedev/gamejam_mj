@@ -27,7 +27,6 @@ const DEFAULT_ZOOM := 13.8
 const FIELD_FPS := 60
 const SAVER_FPS := 30
 const BACKGROUND_FPS := 12
-const WALKER_LAYER := 1 << 12
 const MAP_INK_LAYER := 1 << 13
 
 var walker := Walker.new()
@@ -217,7 +216,7 @@ func capture_map() -> void:
 	survey.environment.ssao_enabled = false
 	survey.environment.ambient_light_color = Color("#e0dfbe")
 	survey.environment.ambient_light_energy = .82
-	survey.cull_mask = camera.cull_mask & ~(WALKER_LAYER | WalkerOcclusion.PAPER_LAYER | preload("res://scripts/valley/look/VigilMark.gd").LAYER)
+	survey.cull_mask = camera.cull_mask & ~(Walker.RENDER_LAYER | WalkerOcclusion.PAPER_LAYER | preload("res://scripts/valley/look/VigilMark.gd").LAYER)
 	viewport.add_child(survey)
 	survey.transform = Transform3D(Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP),Vector3.UP * 385.)
 	survey.make_current()
@@ -234,8 +233,6 @@ func capture_map() -> void:
 	ink.position.z = -2.
 	survey.cull_mask |= ink.layers
 	survey.add_child(ink)
-	for piece: VisualInstance3D in walker.figure.find_children("*","VisualInstance3D",true,false):
-		piece.layers = WALKER_LAYER
 	await RenderingServer.frame_post_draw
 	# Freeze a mipmapped copy on the GPU so the temporary 3D buffers can be freed.
 	var page := preload("res://scripts/valley/ValleyMapTexture.gd").snapshot(viewport.get_texture(),viewport.size)

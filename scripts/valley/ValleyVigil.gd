@@ -106,9 +106,11 @@ var _tracked_pickups: Array[Dictionary] = []
 var _in_locked_zone := false
 var _locked_tip_cd := 0.0
 var build_mode := false
+var _pickup_visibility_passes := 0
 
 func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world = valley
+	guide.campaign = self
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
 	if not survey:
@@ -202,10 +204,116 @@ func _install_land(budget: BuildBudget = null) -> void:
 				var loot := Salvage.camp_find(site.fire,occupied,legacy.stream(tagged))
 				if loot.is_empty(): continue
 				scenery.caches.append(scenery.make_pickup(loot))
-		# Keep new stores behind historical cache indices for existing checkpoints.
 		for scenery in works:
 			for loot: Array in Sites.STARTER_STORES.get(scenery.field.manifest.id, []):
 				scenery.caches.append(scenery.make_pickup(loot))
+		_ensure_all_pickups_visible()
+		_pickup_visibility_passes = 2
+
+func _physics_process(_delta: float) -> void:
+	if _pickup_visibility_passes > 0:
+		_pickup_visibility_passes -= 1
+		if _pickup_visibility_passes == 0 and not survey and is_instance_valid(world) and not works.is_empty():
+			if _ensure_all_pickups_visible():
+				_refresh_map_access()
+
+func _pickup_spot_clear(space: PhysicsDirectSpaceState3D, base_pos: Vector3, relief: Script, water: Script) -> bool:
+	var xz := Vector2(base_pos.x, base_pos.z)
+	var half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5 - Vector2(4.0, 4.0)
+	if absf(xz.x) > half.x or absf(xz.y) > half.y:
+		return false
+	var water_h: float = water.surface_at(xz)
+	if water_h > -9000.0 and base_pos.y + 0.06 < water_h + 0.14:
+		return false
+	var gy: float = relief.height_at(xz)
+	for off: Vector2 in [Vector2(0.6, 0.0), Vector2(-0.6, 0.0), Vector2(0.0, 0.6), Vector2(0.0, -0.6)]:
+		if absf(relief.height_at(xz + off) - gy) > 0.55:
+			return false
+	# 1. No overhanging giant bone, bridge, chain, arch, boulder, or solid structure directly above.
+	var q_up := PhysicsRayQueryParameters3D.create(base_pos + Vector3.UP * 18.0, base_pos + Vector3.UP * 0.20, 1)
+	if not space.intersect_ray(q_up).is_empty():
+		return false
+	# 2. Clear camera sightline corridor for BOTH the pickup and a standing watcher beside it.
+	var cam_back: Vector3 = world.field_view_direction(xz).normalized()
+	var cam_right := Vector3(cam_back.z, 0.0, -cam_back.x).normalized()
+	var cam_ground_back := Vector3(cam_back.x, 0.0, cam_back.z).normalized()
+	for h: float in [0.15, 0.50, 1.10, 1.65]:
+		for lat: float in [-0.60, 0.0, 0.60]:
+			var target: Vector3 = base_pos + Vector3.UP * h + cam_right * lat
+			var q_cam := PhysicsRayQueryParameters3D.create(target + cam_back * 48.0, target + cam_back * 0.25, 1)
+			var hit: Dictionary = space.intersect_ray(q_cam)
+			if not hit.is_empty() and hit.collider.name != &"RiverValleyGround":
+				return false
+	for h: float in [0.50, 1.15]:
+		var target_back: Vector3 = base_pos + Vector3.UP * h - cam_ground_back * 0.50
+		var q_back := PhysicsRayQueryParameters3D.create(target_back + cam_back * 48.0, target_back + cam_back * 0.25, 1)
+		var hit_back: Dictionary = space.intersect_ray(q_back)
+		if not hit_back.is_empty() and hit_back.collider.name != &"RiverValleyGround":
+			return false
+	# 3. Horizontal clearance so the pickup is never embedded against a rock/bone/wall.
+	var center := base_pos + Vector3.UP * 0.55
+	for i in 8:
+		var a := float(i) * (TAU / 8.0)
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var hit_side: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(center, center + dir * 0.55, 1))
+		if not hit_side.is_empty() and hit_side.collider.name != &"RiverValleyGround":
+			return false
+	return true
+
+func _ensure_all_pickups_visible() -> bool:
+	if not is_instance_valid(world) or world.get_world_3d() == null:
+		return false
+	var moved := false
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var relief := preload("res://scripts/valley/ValleyRelief.gd")
+	var water := preload("res://scripts/valley/ValleyWater.gd")
+	var items: Array[Dictionary] = []
+	for ci in works.size():
+		for pi in works[ci].caches.size():
+			var p: Dictionary = works[ci].caches[pi]
+			if is_instance_valid(p.get("node")):
+				items.append({"pickup": p, "field": encounters[ci]})
+	for p: Dictionary in wild_supplies:
+		if is_instance_valid(p.get("node")):
+			items.append({"pickup": p, "field": encounters[0]})
+	var placed_xz: Array[Vector2] = []
+	for entry in items:
+		var pickup: Dictionary = entry.pickup
+		var node: Node3D = pickup.node
+		var orig: Vector3 = node.global_position
+		if _pickup_spot_clear(space, orig, relief, water):
+			placed_xz.append(Vector2(orig.x, orig.z))
+			continue
+		var cam_back: Vector3 = world.field_view_direction(Vector2(orig.x, orig.z)).normalized()
+		var base_ang := atan2(cam_back.z, cam_back.x)
+		var rings: Array = [1.2, 2.2, 3.4, 4.8, 6.4, 8.2, 10.2, 12.5, 15.0]
+		var found := false
+		for radius: float in rings:
+			for step in 16:
+				var offset_ang := float((step + 1) / 2) * (TAU / 16.0) * (1.0 if step % 2 == 0 else -1.0)
+				var ang := base_ang + offset_ang
+				var cand_xz := Vector2(orig.x + cos(ang) * radius, orig.z + sin(ang) * radius)
+				var too_close := false
+				for other: Vector2 in placed_xz:
+					if other.distance_squared_to(cand_xz) < 1.56:
+						too_close = true
+						break
+				if too_close:
+					continue
+				var gy: float = relief.height_at(cand_xz)
+				var cand := Vector3(cand_xz.x, gy - 0.06, cand_xz.y)
+				if _pickup_spot_clear(space, cand, relief, water):
+					node.global_position = cand
+					pickup.point = entry.field.field_point(node.global_position)
+					placed_xz.append(cand_xz)
+					moved = true
+					found = true
+					break
+			if found:
+				break
+		if not found:
+			placed_xz.append(Vector2(orig.x, orig.z))
+	return moved
 
 func _ensure_ghost_companion() -> void:
 	if survey or is_instance_valid(ghost_companion) or not is_instance_valid(world):
@@ -281,7 +389,7 @@ func is_site_unlocked(index: int) -> bool:
 		return false
 	if index < Sites.MAIN_COUNT:
 		return index <= chapter or (next_camp and index == active and index == chapter + 1)
-	return index in side_spent
+	return index in side_spent or index == active
 
 func can_discover_side(index: int) -> bool:
 	if not Sites.SIDE_CLUES.has(index) or index in side_spent:
@@ -403,14 +511,30 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 	night_number = 1
 	current.ended = false
 	current.player = current.field_point(world.walker.global_position)
-	await lighting.bind(current, budget)
+	var camp_light: OmniLight3D = works[index].camp_glow
+	if BUILT_IN_HEARTHS.has(current.manifest.id):
+		camp_light = world.scenery.get_node("CampHearths").fires[BUILT_IN_HEARTHS[current.manifest.id]]
+	await lighting.bind(current, budget, camp_light)
 	world.trail_guide.set_destination(index)
 	next_hud_tick = 0.
 	_apply_camp_state(previous)
 	if march:
 		world.walker.reading_atlas = false
 		world.walker.velocity = Vector3.ZERO
-		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active)
+		var prev_center := Vector2.INF
+		var prev_ring_radius := 0.0
+		if previous >= 0 and previous < encounters.size():
+			var prev_field: Field = encounters[previous]
+			var has_ring := false
+			var max_r := 0.0
+			for ri in prev_field.ring_slot_indices:
+				if prev_field.combat.towers[ri].level > 0 and prev_field.combat.towers[ri].health > 0.0:
+					has_ring = true
+					max_r = maxf(max_r, prev_field.slot_points[ri].length() / Field.UNITS)
+			if has_ring:
+				prev_center = prev_field.xz_origin
+				prev_ring_radius = maxf(2.4, max_r + 0.35)
+		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active,prev_center,prev_ring_radius)
 		march_save_left = 4.
 		_apply_camp_state(active)
 		_refresh_map_access()
@@ -542,6 +666,11 @@ func step(delta: float) -> void:
 				world.minimap.set_living_pois(lm)
 				world.trail_guide.set_living_pois(lm)
 		if not current.night and not current.ended and not next_camp:
+			if is_instance_valid(world.trail_guide):
+				var walk_reg: int = world.trail_guide.region_at(Vector2(world.walker.global_position.x, world.walker.global_position.z))
+				if walk_reg >= Sites.MAIN_COUNT and can_discover_side(walk_reg) and walk_reg not in world.trail_guide.open_ground:
+					_record_side_clue(walk_reg)
+					notice("发现营火", Sites.SIDE_CLUES[walk_reg][3], "wave")
 			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
 			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
 				_locked_tip_cd = 4.5
@@ -595,16 +724,29 @@ func present(delta: float) -> void:
 	if not world.in_overview:
 		if not modal_open() and not failed and not finished and not walking_to_stele:
 			sync_aim_to_facing()
-			if build_mode and is_instance_valid(current) and not current.night and active >= 0 and active < works.size():
-				var hover_idx := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
-				var can_afford: bool = true
-				if hover_idx >= 0:
-					can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
-				works[active].set_build_hover(hover_idx, can_afford)
+			if is_instance_valid(current) and not current.night and not current.ended and not next_camp and active >= 0 and active < works.size():
+				if build_mode:
+					var hover_idx := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
+					var can_afford: bool = true
+					if hover_idx >= 0:
+						can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
+					works[active].set_build_hover(hover_idx, can_afford)
+				elif work_site < 0 and _active_relic_poi() < 0 and current.player.length() <= 22.0 * Field.UNITS:
+					var hover_idx := _ring_slot_under_mouse(get_viewport().get_mouse_position(), true, false)
+					var can_afford: bool = true
+					if hover_idx >= 0:
+						can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
+					works[active].set_build_hover(hover_idx, can_afford)
+				else:
+					works[active].set_build_hover(-1, true)
 		chronicle.sync_world_chips(world.guide_camera)
+		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
+		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
 		lighting.step(delta)
 	else:
 		chronicle.clear_world_chips(true)
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack)
 		world.walker.figure.present_pose(delta)
 	chronicle.advance_prompt_fades(delta)
 
@@ -756,15 +898,16 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		if build_mode:
 			var rp: Vector2i = current.ring_progress()
 			if rp.x >= rp.y:
-				interaction_feedback(_ring_build_instruction())
+				interaction_feedback(_ring_build_instruction(), "如要拾取或交互，请先按 T 退出建造模式")
 			else:
-				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。" % current.ring_segment_cost())
+				show_catalog_tip("build_mode", "环营围栏需【逐边/逐段】建造和升级！\n鼠标移到金色虚影点左键，或用 ← → 切换不同边按 Enter 建造/升一级（%d 骨材/段）。\n如要拾取物资或互动，请先按 T 退出建造模式。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
 
 func _ring_build_instruction() -> String:
+	var mx: Vector2i = current.ring_maxed_count()
 	if current.ring_fully_upgraded():
-		return "全营围栏已满级"
-	return "← → 选段 · Enter 或左键建造或升一级"
+		return "整圈围栏已全部满级（%d/%d 段）" % [mx.x, mx.y]
+	return "逐边建造/升级：← → 切段 · Enter 或左键操作当前段（满级 %d/%d 段）" % [mx.x, mx.y]
 
 func _cycle_build_slot(direction: int) -> void:
 	var slots := current.ring_slot_indices
@@ -778,7 +921,7 @@ func _cycle_build_slot(direction: int) -> void:
 			keyboard_build_slot = index
 			break
 
-func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
+func _ring_slot_under_mouse(screen_pos: Vector2, built_only := false, include_maxed := false) -> int:
 	if not is_instance_valid(current) or not is_instance_valid(world) or not is_instance_valid(world.guide_camera):
 		return -1
 	var cam: Camera3D = world.guide_camera
@@ -789,7 +932,10 @@ func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
 	var best_sq := 1.05 ** 2
 	for idx: int in current.ring_slot_indices:
 		var slot = current.combat.towers[idx]
-		if slot.level >= TowerSystem.MAX_LEVEL and (slot.health > 0.0 or slot.will_time > 0.0):
+		var alive: bool = slot.level > 0 and (slot.health > 0.0 or slot.will_time > 0.0)
+		if built_only and slot.level == 0:
+			continue
+		if not include_maxed and slot.level >= TowerSystem.MAX_LEVEL and alive:
 			continue
 		var site: Dictionary = works[active].sites[idx]
 		var pose: Transform3D = site.anchor.global_transform
@@ -801,6 +947,49 @@ func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
 			best_sq = d_sq
 			best_idx = idx
 	return best_idx
+
+func _try_click_ring_upgrade(screen_pos: Vector2) -> bool:
+	if build_mode or not _can_choose_camp() or world.in_overview or work_site >= 0 or _active_relic_poi() >= 0:
+		return false
+	if _standing_drum(world.walker.global_position) >= 0 or current.player.length() > 22.0 * Field.UNITS:
+		return false
+	var idx := _ring_slot_under_mouse(screen_pos, true, true)
+	if idx < 0:
+		return false
+	var slot = current.combat.towers[idx]
+	var seg_no: int = current.ring_segment_index(idx)
+	var mx: Vector2i = current.ring_maxed_count()
+	if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
+		current.play_cue("refused")
+		if current.ring_fully_upgraded():
+			interaction_feedback("整圈围栏已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y])
+		else:
+			interaction_feedback("本段围栏（第 %d/%d 段）已满级 Lv.3" % [seg_no, mx.y], "整圈满级 %d/%d 段 · 可直接点击其他未满级段升级" % [mx.x, mx.y])
+		return true
+	var price := _work_cost(idx)
+	if not current.combat.tower_sys.affordable(price):
+		current.play_cue("refused")
+		var lack := maxi(1, price.y - run.bone)
+		var next_lv: int = 1 if slot.health <= 0.0 else mini(TowerSystem.MAX_LEVEL, slot.level + 1)
+		_track_missing_material("bone", "", price)
+		_show_missing_callout(idx, "第 %d/%d 段升至 Lv.%d 缺 骨材 ×%d" % [seg_no, mx.y, next_lv, lack])
+		return true
+	world.walker.face_point(works[active].sites[idx].anchor.global_position)
+	if slot.health <= 0.0:
+		if not _leaves_first_repair_material(idx, price):
+			return true
+		if current.combat.tower_sys.spend(price):
+			slot.install("barricade", slot.level, slot.max_health)
+			current.play_cue("wall")
+			works[active].sync()
+			mark_hint_used("fixture_repair")
+			interaction_feedback("第 %d/%d 段围栏已重新立起" % [seg_no, mx.y])
+			next_hud_tick = 0.0
+		return true
+	if _upgrade_fixture(idx):
+		var new_mx: Vector2i = current.ring_maxed_count()
+		interaction_feedback("第 %d/%d 段围栏已升至 Lv.%d" % [seg_no, new_mx.y, slot.level], "整圈满级 %d/%d 段 · 可继续点击其他段升级" % [new_mx.x, new_mx.y])
+	return true
 
 func _try_place_ring_slot(index: int) -> bool:
 	if not build_mode or not _can_choose_camp() or world.in_overview or index not in current.ring_slot_indices:
@@ -844,8 +1033,9 @@ func _try_place_ring_slot(index: int) -> bool:
 		works[active].sync()
 		guide.repaired(index)
 		var prog: Vector2i = current.ring_progress()
-		var detail := "围栏挡住地面敌人。靠近并面向围栏，按空格翻过去。"
-		interaction_feedback("围栏已建 %d/%d 段" % [prog.x, prog.y], detail)
+		var seg_no: int = current.ring_segment_index(index)
+		var detail := "每段围栏需逐边建造与升级 · 如要拾取，请先按 T 退出建造模式。"
+		interaction_feedback("已建第 %d/%d 段围栏（全圈已建 %d/%d 段）" % [seg_no, prog.y, prog.x, prog.y], detail)
 		next_hud_tick = 0.0
 	return built
 
@@ -1000,13 +1190,12 @@ func _manual_sheet(id: String, title: String) -> Panel:
 		var chosen: bool = nav[0] == id or (id == "confirm" and _confirm_origin == "saves" and nav[0] == "saves")
 		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
-	Atlas.fill(sheet,Rect2(28,422,152,1),Atlas.EDGE.darkened(.4))
+	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
 	var origin := _confirm_origin if id.begins_with("confirm") else id
-	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,434,152,38),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
+	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,484,152,40),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
 	retry_button.disabled = not _can_restart_camp()
-	Atlas.button(sheet,"重开本局",Rect2(28,480,152,38),_confirm_expedition.bind(false,origin),id == "confirm" and _confirm_origin != "saves",15)
-	Atlas.button(sheet,"退出游戏",Rect2(28,526,152,38),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
-	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,594,152,40),_close_settings,false,15)
+	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
+	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -1107,6 +1296,7 @@ func _open_settings() -> void:
 	auto_btn.toggled.connect(func(on: bool):
 		if legacy.auto_attack != on:
 			legacy.auto_attack = on
+			mark_hint_used("auto_attack_choice")
 			legacy.save()
 			current.play_cue("ui_confirm")
 			next_hud_tick = 0.0)
@@ -1180,11 +1370,11 @@ func _open_saves() -> void:
 	next.disabled = not cycle_complete()
 	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool, origin := "saves") -> void:
-	_confirm_origin = origin
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重开本局（第一周目）？")
-	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史、特殊材料和手记保留）。",Rect2(30,115,800,70),18)
-	_manual_button(panel,"确认重开本局" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
+func _confirm_expedition(next: bool) -> void:
+	_confirm_origin = "saves"
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
+	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
+	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
 
 func _can_restart_camp() -> bool:
@@ -1670,12 +1860,23 @@ func handle(event: InputEvent) -> bool:
 			return false
 	if interact_input:
 		if event.is_echo() or held_interact: return true
-		if build_mode: return true
+		if build_mode:
+			current.play_cue("refused")
+			interaction_feedback("当前处于建造模式", "如要拾取或交互，请先按 T 退出建造模式")
+			return true
+		if interact_input == MOUSE_BUTTON_RIGHT and not current.night and event is InputEventMouseButton:
+			var clicked_ring := _ring_slot_under_mouse(event.position, true, true)
+			if clicked_ring >= 0 and clicked_ring != _near_fixture():
+				if _try_click_ring_upgrade(event.position):
+					return true
 		if interact_input == KEY_E and not is_focus_mode() and pick_up(): return true
 		if not build_mode and work_site < 0 and cooking_poi < 0 and forge_poi < 0 and pry_poi < 0:
 			held_interact = interact_input
 			interact()
 		return true
+	if attack_input == MOUSE_BUTTON_LEFT and event.is_pressed() and not event.is_echo() and not build_mode and not current.night and event is InputEventMouseButton:
+		if _try_click_ring_upgrade(event.position):
+			return true
 	if attack_input and event.is_pressed() and not event.is_echo() and not build_mode and world.walker.request_plunge():
 		current.play_cue("wave")
 		return true
@@ -1749,9 +1950,10 @@ func handle(event: InputEvent) -> bool:
 			if current.oil>0.:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
-				if not current.night:
-					if not show_catalog_tip("lantern_living"):
-						announce("提灯已点亮" if current.lantern_on else "提灯已熄灭")
+				_sync_lantern_immediately()
+				if not current.night and show_catalog_tip("lantern_living"):
+					return true
+				interaction_feedback("提灯已点亮" if current.lantern_on else "提灯已熄灭")
 			return true
 		KEY_R:
 			if not current.night and not next_camp and not failed and not finished and current.oil > 0.0:
@@ -1789,9 +1991,20 @@ func handle(event: InputEvent) -> bool:
 			return true
 	return false
 
+func _sync_lantern_immediately() -> void:
+	if not is_instance_valid(world) or not is_instance_valid(current):
+		return
+	var lit: bool = (current.lantern_on or world.walker.figure.lantern_focus) and current.oil > 0.0
+	world.walker.figure.set_lantern_lit(lit)
+	lighting._update_lantern(world.walker.figure.wick, world.walker.figure.lantern_focus)
+	next_hud_tick = 0.0
+	_refresh_hud()
+
 func toggle_auto_attack() -> void:
 	legacy.auto_attack = not legacy.auto_attack
+	mark_hint_used("auto_attack_choice")
 	legacy.save()
+	next_hud_tick = 0.0
 	if is_instance_valid(current):
 		current.play_cue("ui_confirm" if legacy.auto_attack else "ui_back")
 	announce("夜间自动攻击已开启（按 V 随时切换）" if legacy.auto_attack else "夜间自动攻击已关闭")
@@ -2100,19 +2313,19 @@ func _begin_dawn() -> void:
 	current.play_cue("dawn")
 	announce("天边泛白，守住了")
 
-func _grant_night_supplies(field: Field, receipt := "", full_watch := true) -> void:
-	if receipt.is_empty(): receipt = night_key()
+func _grant_night_supplies(field: Field) -> void:
+	var receipt := night_key()
 	if rewarded.has(receipt): return
 	rewarded[receipt] = true
 	if field.herald_slain and field.manifest.id=="obsidian_wall" and "北墙誓物" not in run.relics:
 		run.relics.append("北墙誓物")
 		announce("已斩杀永夜先驱 · 获得北墙誓物，后续守夜耗油降低 15%")
-	if full_watch and field.elite and not field.optional and not hard_mode and not cleared_sites.has(field.manifest.id):
+	if field.elite and not field.optional and not hard_mode and not cleared_sites.has(field.manifest.id):
 		run.grant_next_relic()
 	run.ally = false
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
-	var replay := full_watch and cleared_sites.has(field.manifest.id)
+	var replay := cleared_sites.has(field.manifest.id)
 	var biome_embers: int = field.biome * 5 + (24 if replay else 0)
 	var biome_bones: int = field.biome * 4 + (6 if replay else 0)
 	run.gain_materials((28 if field.elite else 16) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0), (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0))
@@ -2734,7 +2947,15 @@ func _refresh_hud() -> void:
 			has_world_target = true
 			var rp: Vector2i = current.ring_progress()
 			action.append(_ring_build_instruction())
-			action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
+			action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
+			if supply >= 0:
+				var sup_b := _supply_at(supply)
+				chronicle.set_world_chip("object", sup_b.node.global_position + Vector3.UP * 0.85, "如要拾取，请先按 T 退出建造模式", "", -1.0, Vector2(22, -26))
+			elif world.giant_relics != null and area_unlocked:
+				var b_poi := _near_action_poi(fixture)
+				if b_poi >= 0:
+					var gp_b: Dictionary = world.giant_relics.pois[b_poi]
+					chronicle.set_world_chip("object", gp_b.position + Vector3.UP * 1.35, "如要拾取或交互，请先按 T 退出建造模式", "", -1.0, Vector2(0, -34))
 		elif _active_relic_poi() >= 0 and world.giant_relics != null:
 			has_world_target = true
 			var active_poi := _active_relic_poi()
@@ -2849,9 +3070,12 @@ func _refresh_hud() -> void:
 					var d_price := _work_cost(fixture)
 					var available := Vector2i(run.embers, maxi(0, run.bone - _first_watch_bone_reserve(fixture)))
 					var short := (d_price - available).max(Vector2i.ZERO)
+					var seg_no: int = current.ring_segment_index(fixture) if is_ring else 0
+					var seg_total: int = current.ring_slot_indices.size()
+					var seg_name := ("本段围栏（第 %d/%d 段）" % [seg_no, seg_total]) if is_ring else str(row[3])
 					if short == Vector2i.ZERO:
-						f_full = "长按 E 或右键  %s%s" % [row[3], tower.upgrade_label(fixture)]
-						f_short = "长按 E  升级"
+						f_full = "长按 E 或右键  %s%s" % [seg_name, tower.upgrade_label(fixture)]
+						f_short = ("长按 E  升级本段（Lv.%d→%d）" % [slot.level, next_lv]) if is_ring else "长按 E  升级"
 						f_sub_full = tower.upgrade_effect(fixture) + " · " + tower.price_text(d_price)
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
@@ -2860,7 +3084,7 @@ func _refresh_hud() -> void:
 						var d_miss := PackedStringArray()
 						if short.x > 0: d_miss.append("余烬 ×%d" % short.x)
 						if short.y > 0: d_miss.append("骨材 ×%d" % short.y)
-						f_short = "缺 %s（升至 Lv.%d）" % [" / ".join(d_miss), next_lv]
+						f_short = ("缺 %s（本段升至 Lv.%d）" if is_ring else "缺 %s（升至 Lv.%d）") % [" / ".join(d_miss), next_lv]
 						f_sub_full = "升至 Lv.%d 还差 %s" % [next_lv, " / ".join(d_miss)]
 						var d_kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
 						if tracked_kind != d_kind or tracked_price != d_price:
@@ -2892,8 +3116,18 @@ func _refresh_hud() -> void:
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
 			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():
-				f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
-				f_short = f_full
+				if str(row[4]) == "ring_gate":
+					var mx: Vector2i = current.ring_maxed_count()
+					var seg_no: int = current.ring_segment_index(fixture)
+					if current.ring_fully_upgraded():
+						f_full = "整圈环营围栏 · 已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y]
+						f_short = f_full
+					else:
+						f_full = "本段围栏（第 %d/%d 段）已满级 Lv.3（整圈满级 %d/%d 段 · 其他边还可升级）" % [seg_no, mx.y, mx.x, mx.y]
+						f_short = "本段已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
+				else:
+					f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
+					f_short = f_full
 				f_sub_full = current.fixture_purpose(fixture)
 			if not f_full.is_empty() or f_missing:
 				has_world_target = true
@@ -3053,6 +3287,9 @@ func _refresh_hud() -> void:
 		if not canonical_detail.is_empty():
 			chronicle.brief.source = canonical_detail
 	chronicle.sync_world_chips(world.guide_camera)
+	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
+	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
+	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
@@ -3807,9 +4044,10 @@ func _onboarding_step() -> String:
 	if guide.campaign == null or walking_to_stele or finished: return ""
 	if build_mode and is_instance_valid(current) and not current.night:
 		var rp: Vector2i = current.ring_progress()
-		if rp.x >= rp.y:
-			return _ring_build_instruction() + " · T 退出"
-		return "建造 %d/%d · 点虚影或 Enter · T 退出" % [rp.x, rp.y]
+		var mx: Vector2i = current.ring_maxed_count()
+		if current.ring_fully_upgraded():
+			return "整圈围栏已全部满级（%d/%d 段）· 如要拾取请按 T 退出" % [mx.x, mx.y]
+		return "逐段建造（已建 %d/%d · 满级 %d/%d）· ← → 切边 · 如要拾取请按 T 退出" % [rp.x, rp.y, mx.x, mx.y]
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
 		return "未解锁区域 · 按 B 归营"
 	guide.update_route()

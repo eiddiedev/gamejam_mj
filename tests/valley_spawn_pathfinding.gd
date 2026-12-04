@@ -323,6 +323,13 @@ func test_moths() -> bool:
 	field.night = true
 	var bowl = field.combat.towers[2]
 	bowl.install("brazier", 1, 100.0)
+	var works = world.campaign.works[0]
+	var basin: Dictionary = works.sites[2]
+	works.sync()
+	focus_camera(bowl.position)
+	check(basin.flame.is_visible_in_tree() and basin.lamp.is_visible_in_tree()
+		and world.camera.global_position.distance_to(basin.lamp.global_position) < basin.lamp.distance_fade_begin,
+		"The repaired basin burns at full brightness in the field camera")
 	field.lantern_on = true
 	field.oil = 75.0
 	field.player = Vector2(280.0, 10.0)
@@ -336,7 +343,10 @@ func test_moths() -> bool:
 		field.combat.enemy_sys.move_moth(moth, moth.speed, 1.0 / 60.0)
 		check(moth.removed, "Moth reached its nearest light")
 		match i:
-			0: check(not bowl.lit and field.oil == 75.0, "Moth extinguished the nearest brazier")
+			0:
+				check(not bowl.lit and field.oil == 75.0, "Moth extinguished the nearest brazier")
+				works.sync()
+				check(not basin.flame.visible and not basin.lamp.visible, "Extinguishing the basin removes both flame and light")
 			1: check(field.oil == 55.0, "Moth drained the nearest player lantern")
 			2: check(field.fire_hp < fire_before, "Moth hit the nearest hearth")
 	field.combat.clear_enemies()

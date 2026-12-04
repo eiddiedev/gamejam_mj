@@ -115,7 +115,7 @@ func verify_oil_trough(field) -> void:
 	var foe = combat.spawn(combat.Enemy.CRAWLER, 0)
 	foe.position = trough.position
 	field.player = trough.position - Vector2.RIGHT * 130.
-	field.aim = Vector2.RIGHT
+	field.aim = Vector2.LEFT
 	field.lantern_on = true
 	field.oil = 100.
 	field.hazards.weather_left = 4.
@@ -123,7 +123,7 @@ func verify_oil_trough(field) -> void:
 	check(not trough.spent, "Fog keeps a trough 130 units away beyond the lantern's ignition range")
 	field.hazards.reset_weather()
 	combat.tick(1./60.)
-	check(trough.spent and trough.burn > 0., "The lantern ignites the occupied trough once the fog clears")
+	check(trough.spent and trough.burn > 0., "The lantern ignites the occupied trough behind the watcher once the fog clears")
 	combat.clear_enemies()
 
 func verify_blade_contacts(campaign) -> void:

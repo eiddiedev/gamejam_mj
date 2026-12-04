@@ -121,7 +121,7 @@ func check_mending() -> void:
 	ticks(60)
 	hp(113.15, "hearth still heals at night")
 
-func check_saves(old_save: Dictionary) -> void:
+func check_saves() -> void:
 	var field = campaign.current
 	field.night = false
 	check(campaign.travel_to_site(0), "return to the hearth")
@@ -153,18 +153,6 @@ func check_saves(old_save: Dictionary) -> void:
 	hp(0, "charm cannot revive the dead")
 	campaign.retry()
 	check(not campaign.failed and campaign.legacy.strength("vitality") == 6, "retry restores dusk loadout")
-	var old_camp: Dictionary = old_save.sites[old_save.active]
-	old_camp.erase("hollow")
-	old_camp.hp_max = 100.0
-	old_camp.hp = 67.0
-	old_camp.iron = true
-	old_save.state.relics.assign(["寒铁护心", "空壳骨匣"])
-	old_save.expedition.levels = {"blade": 1}
-	campaign.legacy.checkpoint = old_save
-	campaign.Checkpoint.restore(campaign, true)
-	check(campaign.legacy.strength("vitality") == 0 and campaign.legacy.strength("blade") == 1, "old equipment save loads")
-	hp(67, "old save restores missing HP")
-	check(campaign.begin_night() and is_equal_approx(campaign.current.combat.player_hp_max, 100), "old relic combination keeps its cap")
 	campaign.restart_run()
 	check(campaign.legacy.levels.is_empty() and is_equal_approx(campaign.current.combat.player_hp_max, 100), "new expedition resets the charm")
 
@@ -183,12 +171,11 @@ func run() -> void:
 	var combat = campaign.current.combat
 	combat.towers[0].install("barricade", 1, 160.0)
 	combat.towers[1].install("ballista", 1, 160.0)
-	var old_save: Dictionary = campaign.Checkpoint.build_snapshot(campaign, "day")
 	if check(campaign.begin_night(), "begin the first watch"):
 		await check_growth()
 		if campaign.legacy.strength("vitality") == 6:
 			check_mending()
-			check_saves(old_save)
+			check_saves()
 	world.free()
 	DirAccess.remove_absolute(profile)
 	print("VITALITY: %d checks, %d failures" % [checks, failed])

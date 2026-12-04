@@ -113,7 +113,6 @@ func draw_slots() -> void:
 
 
 func add_offer(id: String, index: int) -> void:
-	var family := Lessons.family(id)
 	var rank: int = campaign.legacy.strength(id) + 1
 	var title: String = Lessons.NAMES[id] if id == "bolt" else Lessons.card(id, rank)[0]
 	var effect := Lessons.choice_effect(id, rank)
@@ -127,7 +126,7 @@ func add_offer(id: String, index: int) -> void:
 		ink.fill = Color("#192320") if state == "normal" else Color("#31372b")
 		b.add_theme_stylebox_override(state, ink)
 	var glyph := Glyph.new()
-	glyph.equipment = family
+	glyph.equipment = id
 	glyph.rank = rank
 	glyph.position = Vector2(CARD_W * .5, 119)
 	b.add_child(glyph)
@@ -170,8 +169,8 @@ func choose(id: String) -> void:
 	if original:
 		finish_choice()
 		return
-	if Lessons.family(id) != "vitality":
-		campaign.skill_debuts[Lessons.family(id)] = id
+	if id != "vitality":
+		campaign.skill_debuts[id] = id
 	var picked := cards[id]
 	var rank_line := picked.get_node("Rank") as Label
 	rank_line.text = "已习得 · 第 %d 级" % book.strength(id)

@@ -124,27 +124,7 @@ var previous_player := Vector2.ZERO
 var detour_open := false
 var optional := false
 var decks := PackedVector3Array()
-var base_site_count := 0
 var ring_slot_indices: Array[int] = []
-var legacy_tower_ids: Array[String] = []
-var legacy_rail_destinations := {}
-
-# Flag span order follows the standards clockwise. Each group lists the IDs of
-# the old ring sectors that defended the same approach. At the keep, old sector
-# 6 covered what are now the first two spans.
-const LEGACY_RAIL_SECTORS := {
-	"fallen_king": [[4, 5], [6, 7], [1], [2, 3]],
-	"ossuary_hunt": [[1], [2], [3], [4], [5, 6], [7]],
-	"charcoal_kilns": [[7], [1, 2], [3], [5, 6]],
-	"sandstone": [[7], [1], [2], [3], [4, 5], [6]],
-	"watermill": [[5, 6], [7], [1, 2], [3, 4]],
-	"root_keep": [[6], [6], [1], [2], [3], [4]],
-	"high_bridge": [[4, 5], [7], [1], [2, 3]],
-	"obsidian_wall": [[1], [2], [3], [4], [5], [6, 7]],
-	"wreck": [[5, 6, 7], [1], [2, 3, 4]],
-	"wood_outpost": [[1, 2], [3, 4], [5, 6, 7]],
-	"snow_stele": [[5, 6, 7], [1, 2], [3, 4]],
-}
 var navigation := preload("res://scripts/valley/VigilNavigation.gd").new()
 const SPAWN_MARGIN := 72.0
 var spawn_retry_at := 0.0
@@ -164,21 +144,12 @@ func configure(valley: Node3D, site: Dictionary) -> void:
 
 func _append_ring_barricade_slots() -> void:
 	var raw_sites: Array = manifest.sites
-	base_site_count = raw_sites.size()
 	ring_slot_indices.clear()
-	legacy_tower_ids.clear()
-	var uses: Dictionary = manifest.get("uses", {}).duplicate()
-	var old_rails: Dictionary = manifest.get("old_rails", {})
-	var replacement_slots := {}
-	legacy_rail_destinations.clear()
-	for i in base_site_count:
-		var id: String = raw_sites[i][0]
-		if id != "hunt_bow": # Added after saves began recording tower IDs.
-			legacy_tower_ids.append(id)
-		if old_rails.has(id):
-			replacement_slots[old_rails[id]] = i
+	var uses: Dictionary = manifest.get("uses", {})
+	var fixed_slots := {}
+	for i in raw_sites.size():
+		fixed_slots[raw_sites[i][0]] = i
 	var posts := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(manifest)
-	var old_sectors: Array = LEGACY_RAIL_SECTORS[manifest.id]
 	for n in posts.size():
 		var start := posts[n]
 		var end := posts[(n + 1) % posts.size()]
@@ -186,25 +157,13 @@ func _append_ring_barricade_slots() -> void:
 		var id := "flag_rail_%d" % (n + 1)
 		var center := Layout.world_to_pixels(xz_origin + (start + end) * 0.5)
 		var row := [id, center, "barricade", "环营围栏", "ring_gate", -edge.angle(), "", 0., edge.length()]
-		var index := raw_sites.size()
-		for sector: int in old_sectors[n]:
-			var old_id := "ring_rail_%d" % sector
-			legacy_rail_destinations.get_or_add(old_id, []).append(id)
-			if replacement_slots.has(sector):
-				index = replacement_slots[sector]
+		var index: int = fixed_slots.get(id, raw_sites.size())
 		if index == raw_sites.size():
 			raw_sites.append(row)
 		else:
 			raw_sites[index] = row
 		ring_slot_indices.append(index)
 		uses[id] = "拦住撞上这段围栏的地面敌人。"
-	# The earliest numeric format stored fixed works, then every old ring slot.
-	for sector in range(1, 8):
-		var old_id := "ring_rail_%d" % sector
-		if legacy_rail_destinations.has(old_id):
-			legacy_tower_ids.append(old_id)
-	for id: String in old_rails:
-		legacy_rail_destinations[id] = legacy_rail_destinations["ring_rail_%d" % old_rails[id]]
 	manifest["uses"] = uses
 
 func ring_progress() -> Vector2i:
@@ -220,6 +179,19 @@ func ring_fully_upgraded() -> bool:
 		if slot.level < TowerSystem.MAX_LEVEL or slot.health <= 0.0:
 			return false
 	return not ring_slot_indices.is_empty()
+
+func ring_maxed_count() -> Vector2i:
+	var maxed := 0
+	for i in ring_slot_indices:
+		if i < combat.towers.size():
+			var slot = combat.towers[i]
+			if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
+				maxed += 1
+	return Vector2i(maxed, ring_slot_indices.size())
+
+func ring_segment_index(slot_index: int) -> int:
+	var pos := ring_slot_indices.find(slot_index)
+	return pos + 1 if pos >= 0 else 0
 
 func barricade_hp_scale() -> float:
 	var s := 1.30 if run.relics.has("重铸铁砧") else 1.0
@@ -869,14 +841,7 @@ func refresh_lights() -> void:
 	if fire_hp > 0.:
 		sources.append({"position":fire_point,"radius":lerpf(62.,219.,fire_hp/100.)*radius_scale,"energy":1.33,"height":1.15})
 	if lantern_on and oil > 0.:
-		var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-		var lamp := {"position":player,"radius":lamp_reach(rule.radius),"energy":.70,"height":1.15,"through_rails":true}
-		if rule.radius < 2.:
-			for angle: float in lamp_fans():
-				var beam := lamp.duplicate()
-				beam.aim = aim.rotated(angle)
-				sources.append(beam)
-		else: sources.append(lamp)
+		sources.append({"position":player,"radius":lamp_reach(),"energy":.70,"height":1.15,"through_rails":true})
 	for source in combat.light_sources():
 		var copy: Dictionary = source.duplicate()
 		copy.radius *= radius_scale
@@ -1045,16 +1010,14 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 
 	return true
 
-func lamp_fans() -> Array:
-	if skill("lamp")>=3: return [0.,PI*.5,PI,-PI*.5]
-	if skill("lamp")>=2: return [0.,PI*.46,-PI*.46]
-	return [0.]
+func lamp_reach() -> float:
+	var rank_scale := 1.0 + 0.15 * mini(skill("lamp"), 3)
+	var oath := OathDatabase.lantern_modifiers(run.oaths, still)
+	var relic_scale := 1.35 if "焦油灯罩" in run.relics else 1.0
+	return 152.0 * rank_scale * light_radius_scale() * float(oath.radius) * relic_scale
 
-func lamp_range() -> float:
-	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")>=3 else 1.)
-
-func lamp_reach(oath_radius: float) -> float:
-	return 152.*lamp_range()*light_radius_scale()*oath_radius*(1.35 if "焦油灯罩" in run.relics else 1.)
+func lamp_reaches(point: Vector2, radius: float) -> bool:
+	return player.distance_squared_to(point) <= radius * radius and not light_manager.light_blocked(player, point, 1.15)
 
 func release_blade_wave(at: Vector2, dir: Vector2, combo_index: int, heavy: bool, connected: bool, damage: float) -> void:
 	primary.blade_cut(at,dir,skill("blade"),combo_index,heavy,connected,damage)
@@ -1144,44 +1107,28 @@ func _advance_skills(delta: float) -> void:
 	var lamp_debut: String = stage.campaign.skill_debuts.get("lamp", "")
 	if not lamp_debut.is_empty() and lamp_rank < 4 and lantern_on and oil > 0.:
 		if consume_skill_debut("lamp"):
-			var lamp_rule := OathDatabase.lantern_modifiers(run.oaths, still)
-			for angle in lamp_fans():
-				var axis := aim.rotated(angle)
-				var reach := lamp_reach(lamp_rule.radius)
-				combat.add_shot(player + axis * 14., player + axis * reach, Color("#ffd58e"), .24)
+			combat.add_ring(player, lamp_reach(), Color("#ffd58e"), .24)
 	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
-	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-	var reach_squared := lamp_reach(rule.radius)**2
-	var directions: Array = lamp_fans().map(func(angle: float): return aim.rotated(angle))
+	var radius := lamp_reach()
 	for foe in combat.enemies:
-		if foe.removed: continue
-		var offset: Vector2 = foe.position-player
-		if offset.length_squared()>reach_squared: continue
-		var covered: bool = rule.radius>=2. or offset.length_squared()<=225.
-		if not covered:
-			var bearing := offset.normalized()
-			for direction: Vector2 in directions:
-				if direction.dot(bearing)>=.72:
-					covered=true
-					break
-		if covered and not light_manager.light_blocked(player,foe.position,1.15):
-			if not lamp_debut.is_empty() and lamp_rank >= 4 and consume_skill_debut("lamp"):
-				var light_ink := Color("#bfe2dd") if lamp_rank in [4,6] else Color("#f9ab73")
-				combat.add_ring(foe.position, foe.radius + 13., light_ink, .32)
-			if frost > 0.:
-				foe.lamp_frost_left = .7
-				chill(foe, frost * .01, .7)
-				if lamp_rank >= 6 and foe.frost_immunity <= 0. and foe.frozen_left <= 0.:
-					foe.frost_exposure = minf(1.2, foe.frost_exposure + delta)
-					foe.frost_lit_at = night_age
-					if foe.frost_exposure >= 1.19:
-						foe.frozen_left = .42 if not foe.boss_title.is_empty() or foe.kind == combat.Enemy.HERALD else 1.55
-						foe.frost_immunity = foe.frozen_left + 2.
-						foe.frost_exposure = 0.
-			if brand > 0.:
-				foe.provoke()
-				foe.lamp_brand_left = maxf(foe.lamp_brand_left, 4. if lamp_rank >= 5 else 1.5)
-				foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
+		if foe.removed or not lamp_reaches(foe.position, radius): continue
+		if not lamp_debut.is_empty() and lamp_rank >= 4 and consume_skill_debut("lamp"):
+			var light_ink := Color("#bfe2dd") if lamp_rank in [4,6] else Color("#f9ab73")
+			combat.add_ring(foe.position, foe.radius + 13., light_ink, .32)
+		if frost > 0.:
+			foe.lamp_frost_left = .7
+			chill(foe, frost * .01, .7)
+			if lamp_rank >= 6 and foe.frost_immunity <= 0. and foe.frozen_left <= 0.:
+				foe.frost_exposure = minf(1.2, foe.frost_exposure + delta)
+				foe.frost_lit_at = night_age
+				if foe.frost_exposure >= 1.19:
+					foe.frozen_left = .42 if not foe.boss_title.is_empty() or foe.kind == combat.Enemy.HERALD else 1.55
+					foe.frost_immunity = foe.frozen_left + 2.
+					foe.frost_exposure = 0.
+		if brand > 0.:
+			foe.provoke()
+			foe.lamp_brand_left = maxf(foe.lamp_brand_left, 4. if lamp_rank >= 5 else 1.5)
+			foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
 
 func chill(foe, fraction: float, duration: float) -> void:
 	if foe.chill_left <= 0. or fraction >= foe.chill_fraction:

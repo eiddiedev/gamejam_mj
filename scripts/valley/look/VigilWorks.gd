@@ -8,8 +8,8 @@ const Brush := preload("res://scripts/model/MeshBuilder.gd")
 const Landmarks := preload("res://scripts/model/WatchLandmarks.gd")
 const Fittings := preload("res://scripts/model/RelicWorks.gd")
 const Devices := preload("res://scripts/model/SiteStructures.gd")
+const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const CutStone := preload("res://scripts/valley/crossings/cut_stone.gdshader")
-const Flame := preload("res://scripts/valley/look/ember_fire.gdshader")
 const ROAD := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
@@ -73,6 +73,7 @@ func _ready() -> void:
 		m.emission_energy_multiplier = float(pair[3])
 
 func populate(budget: BuildBudget = null) -> void:
+	var bowl_flame := Fire.flame_material()
 	for i in field.manifest.sites.size():
 		if budget: await budget.checkpoint()
 		var spec: Array = field.manifest.sites[i]
@@ -142,6 +143,10 @@ func populate(budget: BuildBudget = null) -> void:
 					_mesh(station,scores,stone)
 		var equipment := MeshInstance3D.new()
 		equipment.position.y = height+.04
+		if spec[4] == "beacon":
+			equipment.position.y = height + .43 # Stone plinth top.
+			# The thin metal rim otherwise projects a hollow polygon around the fire.
+			equipment.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		equipment.material_override = paint
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
@@ -178,22 +183,19 @@ func populate(budget: BuildBudget = null) -> void:
 			collider.add_to_group(&"vaultable_rail")
 			field.navigation.exclude_rail(collider)
 			collider.collision_layer = 0
-		var light := OmniLight3D.new()
-		light.light_color = Color("#ff9c55")
-		light.omni_range = 4.0
-		light.omni_attenuation = 1.36
-		light.light_energy = 2.4
-		light.position.y = .95
-		light.distance_fade_enabled = true
-		light.distance_fade_begin = 29.
-		light.distance_fade_length = 9.
+		var fire_base := equipment.position + Vector3.UP * .37
+		if spec[4] == "kiln":
+			fire_base = equipment.position + Vector3(0., .21, .36)
+		elif spec[2] == "oil":
+			fire_base = equipment.position + Vector3.UP * .08
+		var light := Fire.fixture_light(station, fire_base + Vector3.UP * .32, Color("#ffac62"), 4.5, 3.1)
+		light.shadow_opacity = .66
+		light.light_size = .14
 		light.hide()
-		station.add_child(light)
-		var flame := _flame(station,.62,.49)
-		flame.position.y = .52
+		var flame := Fire.attach_flame(station, fire_base, Vector2(1.14,.96), bowl_flame)
 		flame.hide()
 		var mark := Mark.new()
-		mark.attach(station,maxf(.9, height + .74))
+		mark.attach(station, maxf(1.45, fire_base.y + .68) if spec[4] == "beacon" else maxf(.9, height + .74))
 		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ghost_tag":ghost_tag,"ring":is_ring,"rail_span":rail_size.x if is_ring else 3.12})
 	if budget: await budget.checkpoint()
 	for loot: Array in field.manifest.cache:
@@ -311,8 +313,23 @@ func _place_watch_relics() -> void:
 			_mount_relic(model,"水门界石",Vector2(1184,617),-.26)
 			model.stone(0,0,12,12,2.4,LIMESTONE)
 			model.stone(7,0,23,8,.16,TIMBER,0.,2.32)
-			model.hanging_lantern(Vector2(13,0),2.32,.50)
-			_mount_relic(model,"泊道悬灯",Vector2(1180,611),.72)
+			var lens := model.hanging_lantern(Vector2(13,0),2.32,.50)
+			var frame := _mount_relic(model,"泊道悬灯",Vector2(1180,611),.72)
+			var glow := Fire.fixture_light(frame, lens, Color("#ffbd74"), 4.6, 1.9)
+			var glass := StandardMaterial3D.new()
+			glass.albedo_color = glow.light_color
+			glass.emission_enabled = true
+			glass.emission = glow.light_color
+			glass.emission_energy_multiplier = 1.5
+			var globe := SphereMesh.new()
+			globe.radius = .14
+			globe.height = .32
+			globe.radial_segments = 8
+			globe.rings = 4
+			var lens_mesh := MeshInstance3D.new()
+			lens_mesh.mesh = globe
+			lens_mesh.material_override = glass
+			glow.add_child(lens_mesh)
 		"obsidian_wall":
 			model.frost_monolith(Vector2.ZERO,2.15,.28)
 			_mount_relic(model,"北墙冰碑",Vector2(922,218),.32)
@@ -320,11 +337,12 @@ func _place_watch_relics() -> void:
 			model.siege_banner(Vector2(22,-9),0.,1.38,.30)
 			_mount_relic(model,"撤军霜旗",Vector2(925,228),-.40)
 
-func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> void:
+func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> MeshInstance3D:
 	var anchor := _anchor(title,field.to_field(point),yaw)
 	var surface := _mesh(anchor,model.mesh,paint)
 	surface.position = -model.at(0.,0.)
 	model.mesh = Brush.new()
+	return surface
 
 func _bridge_guardians() -> void:
 	var carved_stone := _stone(Color("#647267"))
@@ -525,6 +543,8 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 	var active_work: int = field.stage.campaign.work_site
 	industry.show_sign(self,usable and not field.night and not focus_active)
 	if camp_flame:
+		var full_energy := 5.4 if field.manifest.id == "ossuary_hunt" else 4.6
+		camp_glow.light_energy = full_energy * field.fire_hp / 100. * (1. + .045 * sin(field.clock * 5.3))
 		var lit_now: bool = opened and field.fire_hp > 0.
 		camp_flame.visible = lit_now
 		for n: Node3D in camp_lit_nodes:
@@ -573,7 +593,8 @@ func _refresh_ring_ghosts() -> void:
 		var site: Dictionary = sites[i]
 		var slot = field.combat.towers[i]
 		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
-		var selected: bool = build_mode and not field.night and i == build_hover_index and (not working or slot.level < TowerSystem.MAX_LEVEL)
+		var can_hover_here: bool = (build_mode and (not working or slot.level < TowerSystem.MAX_LEVEL)) or (not build_mode and working and slot.level < TowerSystem.MAX_LEVEL)
+		var selected: bool = not field.night and i == build_hover_index and can_hover_here
 		var ghost: MeshInstance3D = site.ghost
 		ghost.visible = build_mode and not field.night and not working
 		if ghost.visible:
@@ -584,9 +605,12 @@ func _refresh_ring_ghosts() -> void:
 		tag.visible = selected
 		if selected:
 			var level: int = slot.level + 1 if working else 1
-			var action := "升至 Lv.%d" % level if working else ("重建" if slot.level > 0 else "建造")
+			var action := ("点击升至 Lv.%d" if not build_mode else "升至 Lv.%d") % level if working else ("重建" if slot.level > 0 else "建造")
 			var price: Vector2i = field.combat.tower_sys.cost("barricade", level, i)
-			tag.text = "%s · %s" % [action, field.combat.tower_sys.price_text(price)]
+			var seg_no: int = field.ring_segment_index(i)
+			var seg_total: int = field.ring_slot_indices.size()
+			var seg_prefix := ("第 %d/%d 段 · " % [seg_no, seg_total]) if seg_no > 0 else ""
+			tag.text = "%s%s · %s" % [seg_prefix, action, field.combat.tower_sys.price_text(price)]
 			tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
 
 func sync(shadowed_lamps := true) -> void:
@@ -626,8 +650,8 @@ func sync(shadowed_lamps := true) -> void:
 		placement.lamp.visible = lit
 		placement.flame.visible = lit
 		if lit:
-			placement.lamp.omni_range = 6.3 if slot.level > 1 else 4.3
-			placement.lamp.light_energy = 2.6+.19*sin(field.clock*9.+i)
+			placement.lamp.omni_range = field.combat.tower_sys.brazier_radius(slot.level) / field.UNITS
+			placement.lamp.light_energy = 3.1 + .14*sin(field.clock*7.1+i) + .06*sin(field.clock*11.3+i)
 			placement.lamp.shadow_enabled = shadowed_lamps and field.night and field.player.distance_squared_to(slot.position) < 438. ** 2
 		if working and slot.kind=="ballista":
 			var angle: float = atan2(slot.look.x,slot.look.y)-placement.anchor.rotation.y
@@ -766,6 +790,7 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 		camp_lit_nodes.append(r2)
 
 	# 4. Perimeter tall wrought-iron Watchman lantern standards & pennants (strictly outer rim!)
+	var flame_paint := Fire.flame_material()
 	var flags := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(field.manifest)
 	for k in flags.size():
 		var offset := flags[k]
@@ -787,26 +812,10 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 		post.add_child(pole)
 		# Ornate pennant banner hanging from top arm
 		Camps.attach_pennant(post, pillar_h, is_boss, camp_banner_mat)
-		# Top brazier lantern orb (lit only when camp active!)
-		var cup := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.17 if is_boss else 0.13
-		sm.height = sm.radius * 2.0
-		cup.mesh = sm
-		cup.material_override = gold_emit
-		cup.position.y = pillar_h + 0.12
-		post.add_child(cup)
-		camp_lit_nodes.append(cup)
+		camp_lit_nodes.append(Camps.attach_post_fire(post, pillar_h, is_boss, iron_mat, flame_paint, rune_col))
 
-	# 5. Towering roaring campfire flame + warm ambient camp light + floating 3D landmark nameplate
-	camp_flame = _flame(parent, flame_w, flame_h)
-	camp_flame.position.y = 0.22
-	var glow := OmniLight3D.new()
-	glow.light_color = Color("#ff9d4c") if not is_side else Color("#9ae6d4")
-	glow.light_energy = 6.2 if is_boss else 4.6
-	glow.omni_range = 16.5 if is_boss else 13.0
-	glow.position.y = 1.65
-	parent.add_child(glow)
+	camp_flame = Fire.attach_flame(parent, Vector3.UP * .22, Vector2(flame_w, flame_h), flame_paint)
+	var glow := Fire.fixture_light(parent, Vector3.UP * 1.35, rune_col, 16.5 if is_boss else 13.0, 5.4 if is_boss else 4.6)
 	camp_glow = glow
 	camp_lit_nodes.append(glow)
 	if field and field.stage and field.stage.campaign and field.stage.campaign.legacy:
@@ -820,8 +829,9 @@ func apply_skin(skin_id: String) -> void:
 		mat.set_shader_parameter("flame_mid", skin.flame_mid)
 		mat.set_shader_parameter("flame_core", skin.flame_core)
 		mat.set_shader_parameter("spark_color", skin.spark)
-	if is_instance_valid(camp_glow):
-		camp_glow.light_color = skin.light
+	for node in camp_lit_nodes:
+		if node is Light3D:
+			node.light_color = skin.light
 	if camp_rune_mat:
 		camp_rune_mat.albedo_color = skin.rune
 		camp_rune_mat.emission = skin.rune
@@ -978,17 +988,3 @@ func _blocker(parent: Node3D,dimensions: Vector3,at: Vector3) -> StaticBody3D:
 	collision_shape.position = at
 	body.add_child(collision_shape)
 	return body
-
-func _flame(parent: Node3D,width: float,height: float) -> MeshInstance3D:
-	var paint_layer := ShaderMaterial.new()
-	paint_layer.shader = Flame
-	var card := QuadMesh.new()
-	card.size = Vector2(width,height)
-	card.center_offset.y = height*.5
-	var mesh := MeshInstance3D.new()
-	mesh.mesh = card
-	mesh.material_override = paint_layer
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.set_meta("occlusion_opaque",true)
-	parent.add_child(mesh)
-	return mesh
