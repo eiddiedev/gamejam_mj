@@ -138,7 +138,14 @@ static func restore(c, rebuild := false) -> void:
 	c.forge_refresh = s.get("forge_refresh",{}).duplicate()
 	c.wood_left = s.wood.x
 	c.wood_carried = s.wood.y
-	c.chapter = maxi(0, c.Sites.index_of(s.chapter))
+	c.chapter = clampi(c.Sites.index_of(s.chapter), 0, c.Sites.MAIN_COUNT - 1)
+	# Since v4 a main camp opens on arrival. Its local state is saved on that same frame.
+	if int(s.get("pacing_ver", 1)) >= 4:
+		var last_arrival := 0
+		for index: int in c.visited_camps:
+			if index < c.Sites.MAIN_COUNT:
+				last_arrival = maxi(last_arrival, index)
+		c.chapter = mini(c.chapter, last_arrival)
 	c.hard_mode = s.get("hard", false)
 	c.watch_serial = s.get("watch_serial", 1)
 	c.gained_oath = s.get("gained_oath", "")

@@ -248,9 +248,11 @@ func verify_walk_back_to_camp() -> void:
 		check(c.legacy.manual_save.get("active") == "ossuary_hunt" and c.legacy.manual_save.get("chapter") == "charcoal_kilns", "H records both the walked-to camp and furthest chapter")
 		check(c.travel_to_site(2) and not c.build_mode, "Returning through the atlas exits building")
 		c.notice("旧营地提示","留在读档前的旧营地。","",3,"old_camp_notice")
+		c.legacy.manual_save.chapter = "obsidian_wall" # An old inconsistent snapshot exposed future camps.
 		check(c.load_manual_save() and c.notice_key != "old_camp_notice" and c.notice_queue.all(func(item): return item.key != "old_camp_notice"), "Reloading the visited fire drops old bulletins")
 		hunt = c.encounters[1]
 		kilns = c.encounters[2]
+		check(not world.trail_guide.point_unlocked(c.encounters[7].xz_origin) and world.trail_guide.point_unlocked(hunt.xz_origin), "The restored map colors only reached chapters")
 		check(c.current == hunt and c.chapter == 2 and hunt.combat.towers[ring].level > 0, "Reload keeps the local camp, wall and furthest chapter")
 	press_camp_key(KEY_ENTER)
 	check(c.current == hunt and hunt.night and not kilns.night, "Enter starts a replay of the old local fire")
