@@ -725,19 +725,20 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 	local_callout.show()
 
 func _make_world_chip(chip_id: String) -> Dictionary:
+	var is_canopy := chip_id in ["hearth_night", "hearth_save"]
 	var panel := Panel.new()
 	panel.name = "WorldChip_" + chip_id
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.z_index = 6
+	panel.z_index = 11 if is_canopy else 6
 	var style := Atlas.InkPlate.new()
-	style.fill = Color("#1b1510de")
-	style.accent = Color("#c8a86b") if chip_id != "hearth_night" else Color("#f5b96a")
-	style.chamfer = 6.0
+	style.fill = Color("#21170ee8") if is_canopy else Color("#1b1510de")
+	style.accent = Color("#f6c774") if is_canopy else Color("#c8a86b")
+	style.chamfer = 8.0 if is_canopy else 6.0
 	panel.add_theme_stylebox_override("panel", style)
 	add_child(panel)
 	var hint := InputHints.new()
 	panel.add_child(hint)
-	hint.configure(15, GOLD if chip_id != "hearth_save" else PAPER)
+	hint.configure(16 if is_canopy else 15, GOLD if chip_id != "hearth_save" else Color("#fff4db"))
 	hint.position = Vector2(10, 5)
 	var sub := Atlas.label(panel, "", Rect2(10, 31, 200, 18), 12, Color("#dfd1b4"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -825,7 +826,38 @@ func sync_world_chips(cam: Camera3D) -> void:
 		return
 	var vp := get_viewport_rect().size
 	var placed: Array[Rect2] = []
-	for chip_id in ["object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
+	# Tier 1 (Canopy layer, z_index=11): Enter (start night) & H (save) sit side-by-side directly above the campfire.
+	var canopy_ids: Array[String] = []
+	for cid in ["hearth_night", "hearth_save"]:
+		var c: Dictionary = world_chips[cid]
+		if c.active and visible and not cam.is_position_behind(c.world_pos):
+			canopy_ids.append(cid)
+		else:
+			c.panel.hide()
+	if not canopy_ids.is_empty():
+		var anchor_world: Vector3 = world_chips[canopy_ids[0]].world_pos
+		var sp := cam.unproject_position(anchor_world)
+		var gap := 12.0
+		var total_w := 0.0
+		var max_h := 0.0
+		for cid in canopy_ids:
+			var sz: Vector2 = world_chips[cid].size
+			total_w += sz.x
+			max_h = maxf(max_h, sz.y)
+		total_w += gap * float(canopy_ids.size() - 1)
+		var start_x := clampf(sp.x - total_w * 0.5, 14.0, maxf(14.0, vp.x - total_w - 14.0))
+		var base_y := clampf(sp.y - max_h - 14.0, 96.0, maxf(96.0, vp.y - max_h - 24.0))
+		var cursor_x := start_x
+		for cid in canopy_ids:
+			var c: Dictionary = world_chips[cid]
+			var sz: Vector2 = c.size
+			var pos := Vector2(cursor_x, base_y + (max_h - sz.y) * 0.5)
+			c.panel.position = pos
+			c.panel.show()
+			placed.append(Rect2(pos, sz))
+			cursor_x += sz.x + gap
+	# Tier 2 (Object/world interaction layer, z_index=6): stays clear of Tier 1 canopy chips.
+	for chip_id in ["object", "hearth_build", "hearth_fuel"]:
 		var chip: Dictionary = world_chips[chip_id]
 		var panel: Panel = chip.panel
 		if not chip.active or not visible or cam.is_position_behind(chip.world_pos):
@@ -836,7 +868,7 @@ func sync_world_chips(cam: Camera3D) -> void:
 		var pos := Vector2(sp.x - sz.x * 0.5 + chip.offset.x, sp.y - sz.y * 0.5 + chip.offset.y)
 		pos.x = clampf(pos.x, 14.0, maxf(14.0, vp.x - sz.x - 14.0))
 		pos.y = clampf(pos.y, 90.0, maxf(90.0, vp.y - sz.y - 24.0))
-		# De-overlap against previously placed chips
+		# De-overlap against Tier 1 canopy & previously placed Tier 2 chips
 		for _iter in 3:
 			var rect := Rect2(pos, sz)
 			var shifted := false

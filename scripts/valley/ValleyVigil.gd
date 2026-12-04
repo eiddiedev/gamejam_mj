@@ -2466,23 +2466,26 @@ func _refresh_hud() -> void:
 				canonical_prompt = full
 				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("living", full, "E"), "", -1.0, Vector2(28, -22))
 
-		# Campfire hearth actions ONLY appear when NOT focusing a fixture/pickup/object — AND each lives in its OWN spatial chip!
+		# Tier 1 Campfire Canopy (higher UI layer, persistent directly above campfire whenever within hearth reach, auto-hides when leaving).
+		if area_unlocked and not current.night and not is_focus_mode() and current.player.length() < HEARTH_REACH:
+			var canopy_anchor: Vector3 = current.floor_at(Vector2.ZERO, .11) + Vector3(0.0, 2.85, 0.0)
+			if first_night_ready():
+				var n_full := "Enter  开始困难守夜" if hard_mode else "Enter  开始守夜"
+				var n_sub := ""
+				if hard_mode:
+					var reward := Sites.oath_for(active, true)
+					n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
+				chronicle.set_world_chip("hearth_night", canopy_anchor, hint_for("hearth_night", n_full, "Enter"), n_sub, -1.0, Vector2.ZERO)
+			if not legacy.fresh_start:
+				chronicle.set_world_chip("hearth_save", canopy_anchor, hint_for("hearth_save", "H  存档", "H"), "", -1.0, Vector2.ZERO)
+
+		# Tier 2 Campfire secondary actions (build & fuel) only appear when NOT focusing a fixture/pickup/object.
 		if area_unlocked and not has_world_target and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
-			if not current.night:
-				if first_night_ready():
-					var n_full := "Enter  开始困难守夜" if hard_mode else "Enter  开始守夜"
-					var n_sub := ""
-					if hard_mode:
-						var reward := Sites.oath_for(active, true)
-						n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
-					chronicle.set_world_chip("hearth_night", fire_world + Vector3(0.0, 2.35, 0.0), hint_for("hearth_night", n_full, "Enter"), n_sub, -1.0, Vector2(0, -14))
-				if not current.ring_slot_indices.is_empty():
-					var rp: Vector2i = current.ring_progress()
-					if rp.x < rp.y:
-						chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T"), "", -1.0, Vector2(-18, 0))
-				if not legacy.fresh_start:
-					chronicle.set_world_chip("hearth_save", fire_world + Vector3(1.85, 1.30, -0.45), hint_for("hearth_save", "H  存档", "H"), "", -1.0, Vector2(18, 0))
+			if not current.night and not current.ring_slot_indices.is_empty():
+				var rp: Vector2i = current.ring_progress()
+				if rp.x < rp.y:
+					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T"), "", -1.0, Vector2(-18, 0))
 			if ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
 				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
 				if not can_fuel:
