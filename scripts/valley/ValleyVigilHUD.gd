@@ -5,7 +5,7 @@ const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
 const LOW_HEALTH_RATIO := 0.30
-var danger_edges := ColorRect.new()
+var danger_edges: ColorRect
 var phase_text: Label
 var chapter: Label
 var emblem: Control
@@ -70,6 +70,7 @@ func show_gain(embers: int, bones: int) -> void:
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	danger_edges = ColorRect.new()
 	danger_edges.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	danger_edges.color = Color("#b51823")
 	var edge_material := ShaderMaterial.new()

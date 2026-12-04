@@ -60,7 +60,6 @@ func _ready() -> void:
 	campaign.chronicle.free()
 	# The campaign normally parents this NPC when it builds its optional encounters.
 	var unused_scout := campaign.discoveries.deserter
-	unused_scout.layer.free()
 	unused_scout.footwork.free()
 	unused_scout.pose.free()
 	unused_scout.free()

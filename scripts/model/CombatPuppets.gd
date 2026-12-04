@@ -1,6 +1,7 @@
 extends Node3D
 
 const Builder = preload("res://scripts/model/MeshBuilder.gd")
+const Regalia := preload("res://scripts/model/ChampionRegalia.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
 const OCCLUDED_EDGE := preload("res://scripts/model/enemy_occluded_edge.gdshader")
@@ -13,7 +14,7 @@ const TEAL := Color("#547d79")
 const BRASS := Color("#bd8b50")
 const EMBER := Color("#ed915f")
 const STEEL := Color("#9ebabc")
-const ENEMY_SCALES := [1.0, 0.97, 0.89, 1.60, 1.14, 1.76 * Enemy.HERALD_BODY_SCALE, 1.38]
+const ENEMY_SCALES := [1.16, 1.04, 1.08, 1.60, 1.14, 1.76 * Enemy.HERALD_BODY_SCALE, 1.38]
 const WOUND_FLASH := [Color("#f6e7cd"), Color("#c8bcff"), Color("#ffb271"),
 	Color("#ffd2af"), Color("#f3b6ee"), Color("#ffb1c3"), Color("#ffe0a1")]
 const LANTERN_PATH := "res://assets/props/watch_lantern.glb"
@@ -224,14 +225,10 @@ func _bind_rig_copy(rest: Node3D, copy: Node3D, source_paint: Material, paint: M
 func _release_rig(rig: Dictionary) -> void:
 	var root: Node3D = rig.root
 	root.hide()
-	if not rig.has("kind") or spare_rigs[rig.kind].size() >= SPARES_PER_KIND:
+	if rig.has("boss_crowned") or not rig.has("kind") or spare_rigs[rig.kind].size() >= SPARES_PER_KIND:
 		root.queue_free()
 		return
-	if rig.has("boss_aura"):
-		var aura: Node3D = rig.boss_aura
-		root.remove_child(aura)
-		aura.queue_free()
-	for key in ["boss_aura","boss_crowned","moth_dive","rake_feet","reveal","frost","scorch","fall_direction","echo_hp","echo_cooldown"]:
+	for key in ["moth_dive","rake_feet","reveal","frost","scorch","fall_direction","echo_hp","echo_cooldown"]:
 		rig.erase(key)
 	var rest: Dictionary = enemy_templates[rig.kind]
 	for key in ["stride","last","velocity","pace_peak","placed","reset_feet"]:
@@ -295,8 +292,8 @@ func _build_boss_aura() -> Node3D:
 	aura_mat.emission_energy_multiplier = 1.6
 	part(aura, "BossGroundCrest", ring_builder, aura_mat)
 	var glow := OmniLight3D.new()
-	glow.light_color = Color("#ff7b42")
-	glow.light_energy = 1.35
+	glow.light_color = Color("#ffaa72")
+	glow.light_energy = 0.56
 	glow.omni_range = 2.8
 	glow.shadow_enabled = false
 	glow.position = Vector3(0.0, 0.68, 0.0)
@@ -325,9 +322,22 @@ func _equip_regional_champion(enemy: Enemy, rig: Dictionary) -> void:
 			part(hand,"Broken watch shield",shield,paint)
 		Enemy.BELL:
 			var bell := rig.palms[1].get_node_or_null("Cracked march bell") as MeshInstance3D
-			if bell: bell.scale *= 1.65
+			if bell:
+				var bronze := Regalia.bell_hardware()
+				bronze.tube(PackedVector3Array([Vector3.UP*.025, Vector3.DOWN*.018, Vector3.DOWN*.063,
+					Vector3.DOWN*.18, Vector3.DOWN*.265, Vector3.DOWN*.35, Vector3.DOWN*.405]),
+					PackedFloat32Array([.05,.10,.124,.141,.176,.215,.257]),Color("#a5844c"),24,0.)
+				bell.hide()
+				var cast_bell := part(rig.palms[1],"Engraved sand bell",bronze,paint)
+				cast_bell.scale = Vector3.ONE*1.65
+			part(rig.chest, "Split ceremonial robe", Regalia.split_robe(Color("#834738"), BRASS, .40), paint)
+			part(rig.head, "Sun diadem and cheek guards", Regalia.sun_mask(), paint)
+			part(rig.chest, "Ochre ceremonial stole", Regalia.bell_vestments(), paint)
 		Enemy.SHADE:
-			var chain := Builder.new()
+			part(rig.head, "Drowned ferry mask", Regalia.tide_mask(), paint)
+			part(rig.chest, "Waterlogged skirt", Regalia.split_robe(Color("#255657"),Color("#6b9386"),.33), paint)
+			part(rig.capes, "Ribbed tidal mantle", Regalia.tide_mantle(), paint)
+			var chain := Regalia.anchor_flukes()
 			for i in 6:
 				var link := PackedVector3Array()
 				for j in 9:
@@ -339,6 +349,13 @@ func _equip_regional_champion(enemy: Enemy, rig: Dictionary) -> void:
 				gauges.fill(.008)
 				chain.tube(link,gauges,Color("#74817a"),5,0.,false)
 			part(hand,"Watergate chain",chain,paint)
+		Enemy.HERALD:
+			part(rig.sword, "Winged guard and garnet seal", Regalia.sword_fittings(), paint)
+			part(rig.head, "Split iron diadem", Regalia.herald_crown(), paint)
+			part(rig.chest, "Funeral tabard", Regalia.split_robe(Color("#592d41"),Color("#af8c70"),.40), paint)
+			part(rig.chest, "Funeral cuirass", Regalia.herald_plate(), paint)
+			for i in 2:
+				part(rig.arms[i], "Layered spire pauldron", Regalia.herald_pauldron(-1. if i == 0 else 1.), paint)
 
 func puppet_root(label: String, factor: float) -> Dictionary:
 	var root := Node3D.new()
@@ -414,6 +431,8 @@ func make_biped(kind: int) -> Dictionary:
 	var skeleton := kind in [Enemy.CRAWLER, Enemy.COLOSSUS]
 	var hue := coat_color(kind)
 	part(chest, "Torso shell", make_ribcage(kind, hue) if skeleton else armor(hue, kind), paint)
+	if kind == Enemy.CRAWLER:
+		head.scale = Vector3.ONE * 1.12
 	part(head, "Head and facial structure", skull(kind) if skeleton else hood(kind, hue), paint)
 	if not skeleton or kind == Enemy.COLOSSUS:
 		part(capes, "Layered cloth", cloak(hue, kind), paint)
@@ -527,7 +546,7 @@ func make_ribcage(kind: int, tint: Color) -> Builder:
 			var ribs := PackedVector3Array([Vector3(side*0.022,up,-0.068), Vector3(side*(0.117+row*0.017),up,-0.017),
 				Vector3(side*(0.139+row*0.012),up-0.027,0.073), Vector3(side*0.076,up-0.053,0.136),
 				Vector3(side*0.028,up-0.046,0.134)])
-			mesh.tube(ribs, PackedFloat32Array([0.022,0.021,0.022,0.016,0.010]), BONE, 5, 0.02)
+			mesh.tube(ribs, PackedFloat32Array([0.026,0.025,0.024,0.019,0.012]), BONE, 5, 0.02)
 	bone_segment(mesh, Vector3(-0.20,0.41,0.026), Vector3(0.20,0.43,0.023), 0.055, 0.038, BONE)
 	if kind == Enemy.COLOSSUS:
 		rings(mesh, [[0.31,0.125,0.075,0.16,0.04],[0.44,0.138,0.112,0.16,0.04],[0.51,0.06,0.08,0.16,0.04]], WEATHERED, 7)
@@ -677,7 +696,7 @@ func add_lantern(hand: Node3D, paint: StandardMaterial3D) -> Node3D:
 	return hook
 
 func make_moth() -> Dictionary:
-	var rig := puppet_root("噬火蛾",0.93)
+	var rig := puppet_root("噬火蛾",ENEMY_SCALES[Enemy.MOTH])
 	var body: Node3D = rig.root
 	var paint: StandardMaterial3D = rig.material
 	var chest := Builder.new()
@@ -704,6 +723,12 @@ func make_moth() -> Dictionary:
 		shape.triangle(tip,fringe,fan,Color("#ab574d"))
 		shape.triangle(fringe,tail,fan,Color("#773f45"))
 		shape.triangle(tail,hinge,fan,Color("#98564c"))
+		var eye := fan + Vector3(s*.085,.027,.02)
+		var front := eye + Vector3(0,.004,.08)
+		var back := eye + Vector3(0,.004,-.08)
+		shape.quad(eye+Vector3(-.105,0,0),front,eye+Vector3(.105,0,0),back,Color("#482f37"))
+		shape.quad(eye+Vector3(-.063,.006,0),eye+Vector3(0,.009,.044),
+			eye+Vector3(.063,.006,0),eye+Vector3(0,.009,-.044),Color("#ffd690"))
 		for point in [tip,fringe,tail]:
 			var vector: Vector3 = point
 			bone_segment(shape,hinge+Vector3(0,0.013,0),vector+Vector3(0,0.010,0),0.022,0.010,Color("#dca474"))
