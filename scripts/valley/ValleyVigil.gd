@@ -942,8 +942,10 @@ func _manual_sheet(id: String, title: String) -> Panel:
 		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
 	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
-	Atlas.button(sheet,"退出本局（重开）",Rect2(28,484,152,40),_confirm_expedition.bind(false,"preferences"),id == "confirm" and _confirm_origin != "saves",14)
-	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(id if id not in ["confirm","confirm_quit"] else "preferences"),id == "confirm_quit",15)
+	var origin := _confirm_origin if id.begins_with("confirm") else id
+	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,484,152,40),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
+	retry_button.disabled = not _can_restart_camp()
+	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
 	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
@@ -1112,12 +1114,33 @@ func _open_saves() -> void:
 	next.disabled = not cycle_complete()
 	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool, origin := "saves") -> void:
-	_confirm_origin = origin
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "退出本局并重新开始？")
+func _confirm_expedition(next: bool) -> void:
+	_confirm_origin = "saves"
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
 	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
 	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
+
+func _can_restart_camp() -> bool:
+	var save := legacy.checkpoint
+	return (not survey and not next_camp and not finished and save.get("active", "") == current.manifest.id
+		and save.get("phase", "") in ["day", "dusk"])
+
+func _confirm_restart_camp(origin: String) -> void:
+	if not _can_restart_camp(): return
+	_confirm_origin = origin
+	var panel := _manual_sheet("confirm_camp", "退出本夜？" if current.night else "重开本关？")
+	var text := "回到「%s」点火前的白天。本夜获得的物资和经验会撤回，入夜前建好的设施会保留。" if current.night else "回到「%s」最近一次白天存档，重新整备本关。"
+	Atlas.label(panel,text % current.manifest.title,Rect2(30,115,810,70),18)
+	_manual_button(panel,"返回本关白天",213,_restart_camp,true)
+	_manual_button(panel,"取消",272,_manual_back).grab_focus()
+
+func _restart_camp() -> void:
+	if not _can_restart_camp(): return
+	if is_instance_valid(settings): _close_settings(false)
+	var was_day: bool = legacy.checkpoint.phase == "day"
+	Checkpoint.restore(self, true)
+	if was_day: interaction_feedback("已回到%s" % current.manifest.title, "白天可继续整备")
 
 func _confirm_quit_game(origin := "preferences") -> void:
 	_confirm_origin = origin
@@ -1137,9 +1160,10 @@ func _manual_back() -> void:
 	if not is_instance_valid(settings): return
 	current.play_cue("ui_back")
 	_returning_manual = true
-	if manual_page in ["confirm","confirm_quit"]:
+	if manual_page.begins_with("confirm"):
 		match _confirm_origin:
 			"saves": _open_saves()
+			"tips": _open_tips_archive()
 			"bag": _open_loadout()
 			"codex": _open_codex()
 			"journal": _open_journal()
@@ -2167,9 +2191,7 @@ func open_training() -> void:
 	training.open(self)
 
 func retry() -> void:
-	if not failed or legacy.checkpoint.is_empty(): return
-	Checkpoint.restore(self, true)
-	announce("已回到点火前，整备后可再次守夜。")
+	if failed: _restart_camp()
 
 func restart_run() -> void:
 	_new_expedition(false)

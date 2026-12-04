@@ -99,6 +99,33 @@ func open_manual_tab(title: String) -> void:
 			return
 	check(false,"Manual is missing tab "+title)
 
+func check_restart_watch() -> void:
+	c.chapter = c.Sites.index_of("watermill")
+	c.select_site(c.chapter)
+	world.walker.place_at(c.current.manifest.fire)
+	c.cleared_sites["fallen_king"] = 1
+	c.run.bone = 73
+	c.current.combat.towers[0].install("barricade",2,160.)
+	var seed_before: int = c.legacy.seed_value
+	check(c.begin_night(), "Start a later camp after building in daylight")
+	c.run.bone = 10
+	c._open_settings()
+	open_manual_tab("退出本夜")
+	check(c.manual_page == "confirm_camp", "Night exit opens a camp-specific confirmation")
+	open_manual_tab("取消")
+	check(c.current.night and c.run.bone == 10 and c.manual_page == "preferences", "Cancel resumes the same watch menu")
+	open_manual_tab("退出本夜")
+	open_manual_tab("返回本关白天")
+	check(c.settings == null and not c.current.night and c.current.manifest.id == "watermill", "Exit night returns to the current camp in daylight")
+	check(c.run.bone == 73 and c.current.combat.towers[0].level == 2 and c.cleared_sites.has("fallen_king") and c.legacy.seed_value == seed_before, "Day supplies, defenses and campaign progress survive")
+	c._open_settings()
+	open_manual_tab("营火存档")
+	open_manual_tab("重新开始第一周目")
+	check(c.manual_page == "confirm", "Full expedition reset has its own confirmation")
+	open_manual_tab("取消")
+	check(c.manual_page == "saves", "Cancelling the expedition reset returns to saves")
+	c._close_settings()
+
 func check_bulletins() -> void:
 	c.notice_left=0.
 	c.notice_queue.clear()
@@ -472,6 +499,7 @@ func test() -> void:
 	click(replay)
 	check(c.settings != null and guide.overlay == null,"A separate confirmation returns to the manual")
 	await check_boss_plates()
+	check_restart_watch()
 	world.free()
 	var file := FileAccess.open(profile,FileAccess.WRITE)
 	file.store_var({"version":2,"seed_value":444,"learned":2,"levels":{"lamp":2},"checkpoint":{"phase":"day"}})
