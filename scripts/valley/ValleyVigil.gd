@@ -775,13 +775,13 @@ func _open_settings() -> void:
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
 		[["W","A","S","D"],"移动与转向"], [["Space"],"跳跃或翻栏。贴壁攀爬，再按松手"],
-		[["Shift"],"白天奔跑，夜间冲刺"], [["J","或","左键"],"挥剑，长按重斩，空中下砸"],
+		[["Shift"],"白天奔跑，夜间冲刺"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
 		[["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
 		[["M"],"打开地图，Esc 返回"], [["滚轮"],"调整视角或地图缩放"]])
 	var right := _controls_column(columns)
 	_key_group(right,"营地与探索",[
-		[["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["E","或","右键"],"使用机关，长按修缮"],
+		[["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["E","/","右键"],"使用机关，长按修缮"],
 		[["I"],"在营火旁添火"], [["O"],"在营火旁补灯油"],
 		[["Enter"],"在营火旁开始守夜"], [["T"],"环营建造"], [["B"],"白天返回营地"], [["H"],"在营火旁存档"]])
 
@@ -811,7 +811,11 @@ func _key_group(column: VBoxContainer, title: String, bindings: Array) -> void:
 				icon.tooltip_text = key
 				keys.add_child(icon)
 			else:
-				Atlas.label(keys,key,Rect2(),14,Atlas.CREAM)
+				var separator := Atlas.label(keys,key,Rect2(),14,Atlas.MUTED)
+				separator.autowrap_mode = TextServer.AUTOWRAP_OFF
+				separator.custom_minimum_size.x = 16
+				separator.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				separator.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_book_line(row,binding[1])
 
 func _open_saves() -> void:
@@ -955,7 +959,24 @@ func _open_loadout(section := "") -> void:
 			for id: String in legacy.levels:
 				var rank := legacy.strength(id)
 				var form: Array = legacy.Lessons.card(id,rank)
-				var entry := _collection_entry(grid)
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation",12)
+				_collection_entry(grid).add_child(row)
+				var art := Control.new()
+				art.custom_minimum_size = Vector2(64,64)
+				art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				row.add_child(art)
+				var glyph := preload("res://scripts/valley/VigilLessonGlyph.gd").new()
+				glyph.equipment = id
+				glyph.rank = rank
+				glyph.position = art.custom_minimum_size * .5
+				glyph.scale = Vector2.ONE * .40
+				art.add_child(glyph)
+				var entry := VBoxContainer.new()
+				entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				entry.alignment = BoxContainer.ALIGNMENT_CENTER
+				row.add_child(entry)
 				_book_line(entry,"%s　%d 级" % [legacy.Lessons.NAMES[id],rank],true)
 				_book_line(entry,"%s　%s" % [form[0],form[1]])
 			if not run.relics.is_empty(): _book_line(list,"随身遗物",true)
