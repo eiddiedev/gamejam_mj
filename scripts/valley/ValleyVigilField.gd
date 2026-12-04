@@ -197,6 +197,13 @@ func ring_progress() -> Vector2i:
 			built += 1
 	return Vector2i(built, ring_slot_indices.size())
 
+func ring_fully_upgraded() -> bool:
+	for i in ring_slot_indices:
+		var slot = combat.towers[i]
+		if slot.level < TowerSystem.MAX_LEVEL or slot.health <= 0.0:
+			return false
+	return not ring_slot_indices.is_empty()
+
 func barricade_hp_scale() -> float:
 	var s := 1.30 if run.relics.has("重铸铁砧") else 1.0
 	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_barricade_scale"):

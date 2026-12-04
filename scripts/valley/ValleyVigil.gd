@@ -694,10 +694,15 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		if build_mode:
 			var rp: Vector2i = current.ring_progress()
 			if rp.x >= rp.y:
-				announce("围栏已建齐（%d/%d）· 可选未满级的一段升级，按 T 退出。" % [rp.x, rp.y])
+				announce(_ring_build_instruction())
 			else:
 				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
+
+func _ring_build_instruction() -> String:
+	if current.ring_fully_upgraded():
+		return "全营围栏已满级"
+	return "← → 选段 · Enter 或左键建造或升一级"
 
 func _cycle_build_slot(direction: int) -> void:
 	var slots := current.ring_slot_indices
@@ -1552,7 +1557,7 @@ func handle(event: InputEvent) -> bool:
 				current.play_cue("refused")
 				var rp: Vector2i = current.ring_progress()
 				if rp.x >= rp.y:
-					announce("围栏已建齐（%d/%d）· 可选未满级的一段升级，按 T 退出。" % [rp.x, rp.y])
+					announce(_ring_build_instruction())
 				else:
 					announce("点击要建造或升级的围栏，也可用 ← → 选段、Enter 确认。")
 			return true
@@ -2441,7 +2446,7 @@ func _refresh_hud() -> void:
 		elif build_mode:
 			has_world_target = true
 			var rp: Vector2i = current.ring_progress()
-			action.append("← → 选段 · Enter 或左键建造或升一级")
+			action.append(_ring_build_instruction())
 			action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
 		elif _active_relic_poi() >= 0 and world.giant_relics != null:
 			has_world_target = true
@@ -3544,7 +3549,7 @@ func _onboarding_step() -> String:
 	if build_mode and is_instance_valid(current) and not current.night:
 		var rp: Vector2i = current.ring_progress()
 		if rp.x >= rp.y:
-			return "围栏已建齐 %d/%d · 可选段升级 · T 退出" % [rp.x, rp.y]
+			return _ring_build_instruction() + " · T 退出"
 		return "建造 %d/%d · 点虚影或 Enter · T 退出" % [rp.x, rp.y]
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
 		return "未解锁区域 · 按 B 归营"
