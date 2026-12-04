@@ -184,7 +184,7 @@ func update_route() -> void:
 					action = "长按 E 或右键 修旧弩床"
 		if stops.is_empty() and goal.is_empty():
 			goal = "hearth"
-			action = "先沿路搜集物资、加固工事；备妥后回营火按 Enter 入夜"
+			action = "先沿路搜集物资、升级工事；备妥后回营火按 Enter 入夜"
 			stops.append(f.floor_at(Vector2.ZERO))
 	var trail = c.world.trail_guide
 	if goal == route_kind and stops == trail.lesson_stops and action == trail.lesson_title: return

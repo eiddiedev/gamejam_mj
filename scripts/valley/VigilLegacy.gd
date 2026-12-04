@@ -8,6 +8,7 @@ const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST",
 var levels := {}
 var finale_unlocked := false
 var last_family := ""
+var camp_id := ""
 var expedition_picks := 0
 var xp := 0
 var learned := 0
@@ -201,10 +202,13 @@ func lesson_offers() -> Array[String]:
 			if strength(id) > 0:
 				hand.append(id)
 				break
-	for id in pool:
-		if strength(id) == 0:
-			hand.append(id)
-			break
+	if camp_id == "fallen_king" and learned == 0 and "bolt" in pool and "bolt" not in hand:
+		hand.append("bolt")
+	elif hand.size() < 3:
+		for id in pool:
+			if strength(id) == 0:
+				hand.append(id)
+				break
 	for id in pool:
 		if hand.size() == 3: break
 		if id not in hand: hand.append(id)

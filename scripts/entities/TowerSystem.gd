@@ -6,6 +6,8 @@ const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const TowerDef = preload("res://scripts/data/TowerData.gd")
 const FIELD_GOLD := Color("#e8b578")
 const BARRICADE_LIGHT := 76.0
+const MAX_LEVEL := 3
+const BALLISTA_DAMAGE := [18.0, 24.0, 30.0]
 
 var combat: Node2D
 var battle: Node2D
@@ -105,19 +107,76 @@ func build(index: int, kind: String) -> bool:
 
 
 func upgrade(index: int) -> bool:
-	if battle.night or index < 0 or index >= towers.size():
+	if index < 0 or index >= towers.size():
 		return false
 	var slot := towers[index]
 	var data := get_def(slot.kind)
-	if slot.level == 0 or slot.level >= 3 or data == null or not spend(cost(slot.kind,slot.level+1,index)):
+	if slot.level == 0 or slot.level >= MAX_LEVEL or slot.health <= 0.0 or data == null:
 		return false
-	var hp_scale := 1.30 if battle.run.relics.has("重铸铁砧") else 1.0
-	slot.install(slot.kind, slot.level + 1, data.health_at(slot.level + 1) * hp_scale)
+	if battle.night and night_work(index) != &"upgrade":
+		return false
+	var next := slot.level + 1
+	if not spend(cost(slot.kind,next,index)):
+		return false
+	var effect := upgrade_effect(index)
+	var next_health := upgraded_health(slot, data)
+	if battle.night:
+		# Keep the night's cooldowns and one-use effects when raising a rank.
+		slot.level = next
+		slot.max_health = next_health
+		slot.health = next_health
+	else:
+		slot.install(slot.kind, next, next_health)
 	refresh_links()
 	battle.play_cue("wall")
-	battle.announce("%s已加固 · Lv.%d" % [battle.support_name[index], slot.level])
+	battle.announce("%s已升级至 Lv.%d · %s" % [battle.support_name[index], slot.level, effect])
 	combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.57)
 	return true
+
+
+func upgraded_health(slot: Slot, data: TowerDef) -> float:
+	var next := data.health_at(slot.level + 1)
+	if battle.night:
+		return next * (slot.max_health / data.health_at(slot.level))
+	return next * (1.30 if battle.run.relics.has("重铸铁砧") else 1.0)
+
+
+func upgrade_label(index: int) -> String:
+	var level := towers[index].level
+	return "已满级 Lv.%d" % MAX_LEVEL if level >= MAX_LEVEL else "升级至 Lv.%d" % (level + 1)
+
+
+func upgrade_effect(index: int) -> String:
+	var slot := towers[index]
+	var next := slot.level + 1
+	var durability := "耐久 +%d" % roundi(upgraded_health(slot, get_def(slot.kind)) - slot.max_health)
+	var effect := ""
+	match slot.site_trait:
+		"kiln": effect = "每次产出多 1 余烬"
+		"alarm": effect = "警戒半径 +14"
+		"capstan": effect = "拘束半径 +12，拘束延长 0.28 秒"
+		"sluice": effect = "洪流半径 +12，击退力度 +12"
+		_:
+			match slot.kind:
+				"ballista":
+					var extra := "穿透身后 1 名敌人" if next == 2 else "优先狙击精英或重敌，对护甲目标破甲暴击"
+					effect = "单发伤害 +%d，%s" % [BALLISTA_DAMAGE[next - 1] - BALLISTA_DAMAGE[next - 2], extra]
+				"brazier":
+					effect = "照明半径 +60，灼烧照亮的敌人" if next == 2 else "和邻近灯盆连光，减速经过的敌人"
+				"barricade":
+					effect = "反伤 10 点" if next == 2 else "每秒恢复 3.2 耐久，照亮周围"
+				"oil":
+					effect = "火圈半径 +15，每秒伤害 +3，灼烧破甲" if next == 2 else "火圈多燃烧 4 秒，点燃时击退并伤敌"
+	return durability if effect.is_empty() else "%s · %s" % [effect, durability]
+
+
+func night_work(index: int) -> StringName:
+	var slot := towers[index]
+	if slot.level == 0 or slot.health <= 0.0:
+		return &""
+	if slot.health < slot.max_health - 0.01:
+		return &"repair"
+	return &"upgrade" if slot.level < MAX_LEVEL else &""
 
 
 func slot_hint(index: int, night: bool) -> String:
@@ -125,11 +184,18 @@ func slot_hint(index: int, night: bool) -> String:
 	var label: String = battle.support_name[index]
 	if not night:
 		return "E  查看" + label if slot.level == 0 else "E  %s · Lv.%d" % [label, slot.level]
+	match night_work(index):
+		"repair": return "E  修复 %s（%s）" % [label,price_text(repair_price(index))]
+		"upgrade": return "E  %s %s" % [label,upgrade_label(index)]
+	return service_hint(index)
+
+
+func service_hint(index: int) -> String:
+	var label: String = battle.support_name[index]
 	match service_action(index):
 		"sluice": return "E  开闸放水"
 		"relight": return "E  恢复%s（5 余烬）" % label
 		"ignite": return "E  用提灯引燃火油"
-		"repair": return "E  修复 %s（%s）" % [label,price_text(repair_price(index))]
 	return ""
 
 
@@ -386,7 +452,7 @@ func update_oil(slot: Slot, delta: float, enemies: Array[Enemy]) -> void:
 			combat.light_lost(slot.position)
 	elif not slot.spent and ground_target_in(slot.position, oil_radius(slot.level), enemies):
 		var player_pos: Vector2 = battle.player
-		var lamp_radius := 152.0 if not battle.is_harsh_weather() or battle.biome != 0 else 106.4
+		var lamp_radius := 106.4 if battle.biome == 0 and battle.hazards.is_harsh_weather() else 152.0
 		var near_lamp: bool = battle.lantern_on and battle.oil > 0.0 and player_pos.distance_to(slot.position) <= lamp_radius
 		var direction: Vector2 = battle.aim
 		if near_lamp and (player_pos.distance_squared_to(slot.position) <= 20.0 ** 2 or direction.dot(player_pos.direction_to(slot.position)) >= 0.72):
@@ -428,6 +494,7 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 		return false
 	var radius := ballista_radius(slot)
 	var chosen: Enemy
+	var chosen_priority := false
 	var best := INF
 	for foe: Enemy in enemies:
 		if foe.removed or foe.position.distance_squared_to(slot.position) > radius * radius:
@@ -439,14 +506,14 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 		var threat: float = foe.position.distance_squared_to(battle.fire_point)
 		if foe.kind == Enemy.MOTH:
 			threat -= 10500.0
-		if slot.level == 3 and (foe.elite or foe.kind == Enemy.COLOSSUS):
-			threat -= 31000.0
-		if threat < best:
+		var priority := slot.level == MAX_LEVEL and (foe.elite or foe.kind == Enemy.COLOSSUS)
+		if (priority and not chosen_priority) or (priority == chosen_priority and threat < best):
 			chosen = foe
+			chosen_priority = priority
 			best = threat
 	var is_lit: bool = battle.light_manager.is_position_lit(slot.position, slot.high_ground)
 	var modifiers: Dictionary = oath_book.tower_modifiers(combat.owned_oaths(), is_lit, slot.sworn > 0.0, slot.idle, battle.fire_hp)
-	var damage := 16.0 + (slot.level - 1) * 5.0
+	var damage: float = BALLISTA_DAMAGE[slot.level - 1]
 	var muzzle := slot.position
 	if chosen == null:
 		for i in range(battle.crystals.size()):
@@ -473,7 +540,7 @@ func fire_ballista(slot: Slot, enemies: Array[Enemy], is_salvo := false) -> bool
 	damage *= modifiers.power * (1.35 if battle.run.relics.has("重铸铁砧") else 1.0)
 	slot.look = slot.position.direction_to(chosen.position)
 	combat.add_shot(muzzle, chosen.position - Vector2(0.0, 15.0), Color("#ffc582") if critical else Color("#ddc3a0"), 0.20)
-	combat.damage_enemy(chosen, damage)
+	combat.damage_enemy(chosen, damage, false, heavy)
 	if modifiers.power > 1.0:
 		combat.add_ring(chosen.position, 65.0, Color("#ffbc6a"), 0.58)
 		for foe in enemies:

@@ -5,6 +5,7 @@ const Watcher := preload("res://scripts/valley/watcher/lantern_guard.glb")
 
 const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
 const GuardPose := preload("res://scripts/valley/watcher/LanternGuardPose.gd")
+const Cape := preload("res://scripts/valley/watcher/WatcherCape.gd")
 const GUARD_STRIDES := preload("res://scripts/valley/watcher/lantern_strides.res")
 const STRIDES := preload("res://scripts/valley/watcher/directional_strides.res")
 # In this rig +X is the left hand and +Z is forward.
@@ -18,6 +19,7 @@ var _hurt_surfaces: Array[Dictionary] = []
 var _hurt_tween: Tween
 var _player: AnimationPlayer
 var skeleton: Skeleton3D
+var cape: Cape
 var sword: MeshInstance3D
 var wick: OmniLight3D
 var in_combat := false
@@ -80,6 +82,8 @@ func _ready() -> void:
 	skeleton.add_child(pose)
 	if model_scene == Watcher:
 		skeleton.add_child(preload("res://scripts/valley/watcher/TripoMotion.gd").new())
+		cape = Cape.new()
+		skeleton.add_child(cape)
 	_grip = skeleton.get_node_or_null("Hand_R") as BoneAttachment3D
 	if _grip:
 		sword = _grip.get_node("KnightSword") as MeshInstance3D
@@ -242,6 +246,8 @@ func reset_motion() -> void:
 	_player.speed_scale = 1.0
 	skeleton.reset_bone_poses()
 	_player.seek(0.0, true)
+	if cape:
+		cape.reset_motion()
 
 
 func trigger_relic_swing(tool_kind: StringName = &"hammer", duration := 0.52) -> void:
@@ -287,7 +293,7 @@ func walking_twist(travel_yaw: float) -> float:
 	return lerpf(front, back, smoothstep(deg_to_rad(92.0), deg_to_rad(135.0), absf(offset)))
 
 
-func present_pose(delta: float) -> void:
+func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 	var previous_action := layer.clip
 	_select_action(delta)
 	pose.transition = _stride_changed or previous_action != layer.clip
@@ -304,14 +310,17 @@ func present_pose(delta: float) -> void:
 		var meters := maxf(0.0, distance - _presented_distance)
 		_player.speed_scale = meters * _player.current_animation_length / (_cycle_distance * delta)
 	_presented_distance = distance
-	_player.advance(0.0 if paused_on_contact else delta)
+	var motion_delta := 0.0 if paused_on_contact else delta
+	_player.advance(motion_delta)
 	pose.supports = 0
 	if _cycle_distance > 0.0:
 		var phase := _player.current_animation_position / _player.current_animation_length
 		for i in 2:
 			if absf(fposmod(phase + i * .5, 1.0) - .25) < _support_fraction * .5:
 				pose.supports |= 1 << i
-	skeleton.advance(0.0 if paused_on_contact else delta)
+	if cape:
+		cape.drive(motion_delta, in_place_velocity)
+	skeleton.advance(motion_delta)
 	# Resolve the hand socket before this frame's blade trail samples it.
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
 	var hammer_swing := relic_swing_left > 0.0 and relic_swing_tool == &"hammer"

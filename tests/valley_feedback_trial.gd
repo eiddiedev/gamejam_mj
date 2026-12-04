@@ -80,6 +80,18 @@ func play_reward_case(trial) -> void:
 			return
 		while c.training.presenting:
 			await process_frame
+		check("bolt" in c.training.cards, "The opening draft offers the portable crossbow and its next rank")
+		var bolt := c.training.cards.get("bolt") as Button
+		if bolt:
+			check(bolt.get_node("Effect").text.contains("1.65") and bolt.accessibility_name.contains("随身重弩"),
+				"The portable crossbow card states its name and automatic firing cadence")
+			for level in range(1, 7):
+				var row := bolt.get_node("BoltLv%d" % level) as Label
+				check(Rect2(Vector2.ZERO, bolt.size).encloses(row.get_rect())
+					and row.get_theme_font("font").get_string_size(row.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= row.size.x,
+					"Portable crossbow step %d fits inside the card" % level)
+			check("本次" in bolt.get_node("BoltLv%d" % (pick + 1)).text
+				and (pick == 0 or "当前" in bolt.get_node("BoltLv1").text), "The offered and current ranks are highlighted")
 		var key := InputEventKey.new()
 		key.physical_keycode = KEY_1
 		key.keycode = KEY_1
@@ -90,6 +102,11 @@ func play_reward_case(trial) -> void:
 		root.push_input(key, true)
 		await create_timer(.30).timeout
 	check(c.training == null and c.legacy.learned == 2, "Both selections finish and give back control")
+	c._refresh_hud()
+	var skill := c.chronicle.skills.get_node_or_null("bolt") as Panel
+	check(c.chronicle.skills.visible and skill != null and skill.tooltip_text == "随身重弩 · Lv.2"
+		and skill.get_child(0).rank == 2 and skill.get_child(1).text == "2",
+		"The battle HUD keeps the portable crossbow icon and its latest rank beside experience")
 	var swing := InputEventKey.new()
 	swing.physical_keycode = KEY_J
 	swing.pressed = true

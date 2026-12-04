@@ -35,6 +35,13 @@ func run() -> void:
 	var head := socket(scene.guard.skeleton, &"Head_2")
 	var foot := socket(scene.guard.skeleton, &"L_Foot")
 	var timeline := scene.get_node("%Timeline") as HSlider
+	var cape_tip := socket(scene.guard.skeleton, &"CapeC04")
+	scene._select_mode(2)
+	await process_frame
+	var hanging := cape_tip.position.z
+	for i in 60:
+		scene._process(1.0 / 60.0)
+	check(cape_tip.position.z < hanging - .20, "In-place sprint playback lifts the cape behind the turntable guard")
 	var walk_pose := Vector3.ZERO
 	for mode in 3:
 		scene.get_node("%Modes").get_child(mode).pressed.emit()

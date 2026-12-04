@@ -72,6 +72,54 @@ func check_northern_daylight() -> void:
 	world.nearest = nearest_before
 	move_to(original_position)
 
+func check_night_plunge() -> void:
+	var campaign = world.campaign
+	var field = campaign.current
+	var combat = field.combat
+	combat.clear_enemies()
+	field.night = true
+	world.walker.place_at(field.manifest.fire)
+	var landing: Vector3 = world.walker.global_position
+	var center: Vector2 = field.field_point(landing)
+	var nearby = combat.spawn(combat.Enemy.CRAWLER, 0)
+	var distant = combat.spawn(combat.Enemy.CRAWLER, 0)
+	nearby.position = center + Vector2.RIGHT * (2.0 * field.UNITS)
+	distant.position = center + Vector2.RIGHT * (18.0 * field.UNITS)
+	var health_before: float = nearby.health
+	world.walker.plunge_landed.emit(landing)
+	check(nearby.health < health_before and is_equal_approx(nearby.stagger, 1.2),
+		"A nighttime plunge damages and staggers enemies near its landing")
+	check(distant.health == distant.max_health and distant.stagger == 0.0,
+		"A nighttime plunge leaves enemies outside the impact radius alone")
+
+	for drum: Dictionary in world.giant_relics.pois:
+		if drum.kind != "war_drum":
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(drum.position + Vector3.UP * 7.0, drum.position - Vector3.UP * 7.0, 1, [world.walker.get_rid()])
+		var hit: Dictionary = world.walker.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty():
+			continue
+		campaign._drum_wave_cooldown = 0.0
+		world.walker.place_at_world(hit.position)
+		landing = world.walker.global_position
+		center = field.field_point(landing)
+		var before_push: Vector2 = center + Vector2.RIGHT * (12.0 * field.UNITS)
+		nearby.position = before_push
+		nearby.knock = Vector2.ZERO
+		nearby.stagger = 0.0
+		distant.position = center + Vector2.RIGHT * (18.0 * field.UNITS)
+		health_before = nearby.health
+		world.walker.plunge_landed.emit(landing)
+		check(nearby.health < health_before and is_equal_approx(nearby.stagger, 2.8),
+			"Plunging onto a war drum damages and staggers an enemy twelve meters away")
+		check(nearby.knock.x > 0.0 and distant.health == distant.max_health and distant.stagger == 0.0,
+			"The war drum pushes nearby enemies and leaves distant enemies alone")
+		health_before = nearby.health
+		world.walker.plunge_landed.emit(landing)
+		check(nearby.health == health_before, "The war drum cannot hit again during its cooldown")
+		return
+	check(false, "The valley has a war drum for the nighttime plunge")
+
 func run() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
@@ -216,6 +264,7 @@ func run() -> void:
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
 	check_drums()
+	check_night_plunge()
 	world.free()
 	print("Relic interaction regression: %d errors" % errors)
 	quit(1 if errors else 0)

@@ -1,6 +1,8 @@
 extends Control
 
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
+const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
 const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
@@ -38,6 +40,8 @@ var _last_oil_tip := ""
 var _last_ember_tip := ""
 var _last_bone_tip := ""
 var rank: Label
+var skills: HBoxContainer
+var displayed_levels := {}
 var note: Panel
 var bulletin: Panel
 var headline: Label
@@ -110,9 +114,11 @@ func _receipt(pack: Control, y: float, color: Color) -> MaterialReceipt:
 	return line
 
 func show_gain(embers: int, bones: int) -> void:
+	gain_label.start_y = -97. if skills.visible else -55.
 	if gain_label.record(embers,bones): gain_sound_requested.emit()
 
 func show_spend(embers: int, bones: int) -> void:
+	spend_label.start_y = -129. if skills.visible else -87.
 	spend_label.record(-embers,-bones)
 
 func _ready() -> void:
@@ -287,7 +293,6 @@ func _ready() -> void:
 	rank.offset_bottom = -62
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	outline(rank)
-
 	hud_tooltip = plate(Control.PRESET_TOP_LEFT, Rect2(0, 0, 200, 32))
 	hud_tooltip.z_index = 14
 	hud_tooltip.hide()
@@ -296,6 +301,15 @@ func _ready() -> void:
 	hud_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for chip_id in ["object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
 		world_chips[chip_id] = _make_world_chip(chip_id)
+	skills = HBoxContainer.new()
+	skills.name = "LearnedSkills"
+	skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	skills.add_theme_constant_override("separation", 4)
+	add_child(skills)
+	skills.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	skills.offset_left = 20
+	skills.offset_top = -124
+	skills.hide()
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -568,6 +582,31 @@ func _refresh_hud_tooltip(anchor: Control, below: bool) -> void:
 	hud_tooltip_label.size = Vector2(w - 20.0, 24.0)
 	hud_tooltip.show()
 
+func refresh_skills(levels: Dictionary, night: bool) -> void:
+	skills.visible = night and not levels.is_empty()
+	if not skills.visible or displayed_levels == levels:
+		return
+	displayed_levels = levels.duplicate()
+	for child in skills.get_children():
+		skills.remove_child(child)
+		child.queue_free()
+	for id: String in levels:
+		var level: int = levels[id]
+		var slot := Atlas.panel(skills, Rect2(), Color("#111714e8"), Color("#71674d"))
+		slot.name = id
+		slot.custom_minimum_size = Vector2(42, 36)
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		slot.tooltip_text = "%s · Lv.%d" % [Lessons.NAMES[id], level]
+		var glyph := Glyph.new()
+		glyph.equipment = id
+		glyph.rank = level
+		glyph.small = true
+		glyph.position = Vector2(17, 17)
+		slot.add_child(glyph)
+		var number := Atlas.label(slot, str(level), Rect2(24, 19, 14, 14), 11, GOLD, true)
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		outline(number)
+
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
 		moonlit = field.night
@@ -598,6 +637,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		_refresh_hud_tooltip(a, _hover_key == "fire")
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
+	refresh_skills(legacy.levels, field.night)
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:

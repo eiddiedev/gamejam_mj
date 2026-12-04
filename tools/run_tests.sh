@@ -19,9 +19,17 @@ COMBAT_TESTS=(
   "tests/valley_camp_routes.gd"
 )
 
+UI_TESTS=(
+  "tests/valley_field_guide.gd"
+  "tests/valley_feedback_trial.gd"
+  "tests/valley_vitality.gd"
+  "tests/valley_interaction_audio.gd"
+)
+
 ACTION_TESTS=(
   "tests/valley_watcher_actions.gd"
   "tests/valley_climbing.gd"
+  "tests/valley_watcher_cape.gd"
 )
 
 SAVE_TESTS=(
@@ -35,9 +43,10 @@ usage() {
 分组选项（可多选，默认 --fast）:
   --fast       日常核心快检（3 个：守夜冒烟、刷怪寻路、营地推进，约 18s）
   --combat     战斗 / 技能 / 怪物 AI / 路线（6 个）
-  --action     角色操作 / 攀爬（2 个）
+  --ui         引导 / 选卡 / 战斗 HUD / 交互反馈（4 个）
+  --action     角色操作 / 攀爬 / 披风（3 个）
   --save       新旧存档与远征流程（1 个）
-  --all        全部 12 个核心回归测试
+  --all        全部 17 个核心回归测试
   --list       列出所有分组与测试文件
   -h, --help   显示帮助
 
@@ -45,7 +54,7 @@ usage() {
   ./tools/run_tests.sh                       # 跑核心快检（约 18s）
   ./tools/run_tests.sh --fast --combat       # 核心快检 + 战斗专项
   ./tools/run_tests.sh valley_climbing       # 只跑单个测试
-  ./tools/run_tests.sh --all                 # 合并前全量回归（12 个）
+  ./tools/run_tests.sh --all                 # 合并前全量回归（17 个）
 EOF
 }
 
@@ -61,6 +70,7 @@ print_group() {
 list_groups() {
   print_group "fast" "${FAST_TESTS[@]}"
   print_group "combat" "${COMBAT_TESTS[@]}"
+  print_group "ui" "${UI_TESTS[@]}"
   print_group "action" "${ACTION_TESTS[@]}"
   print_group "save" "${SAVE_TESTS[@]}"
 }
@@ -123,10 +133,11 @@ else
     case "$1" in
       --fast) add_tests "${FAST_TESTS[@]}" ;;
       --combat) add_tests "${COMBAT_TESTS[@]}" ;;
+      --ui) add_tests "${UI_TESTS[@]}" ;;
       --action) add_tests "${ACTION_TESTS[@]}" ;;
       --save) add_tests "${SAVE_TESTS[@]}" ;;
       --all)
-        add_tests "${FAST_TESTS[@]}" "${COMBAT_TESTS[@]}" "${ACTION_TESTS[@]}" "${SAVE_TESTS[@]}"
+        add_tests "${FAST_TESTS[@]}" "${COMBAT_TESTS[@]}" "${UI_TESTS[@]}" "${ACTION_TESTS[@]}" "${SAVE_TESTS[@]}"
         ;;
       --list)
         list_groups
@@ -183,6 +194,9 @@ TOTAL_START="$(date +%s)"
 
 for test_path in "${SELECTED[@]}"; do
   cmd=("$GODOT" "--path" "$ROOT" "--headless" "--fixed-fps" "60" "--script" "res://${test_path}")
+  if [[ "$test_path" == "tests/valley_field_guide.gd" ]]; then
+    cmd+=("--" "--test-guide")
+  fi
 
   start_ts="$(date +%s)"
   log_file="$(mktemp)"
@@ -193,7 +207,7 @@ for test_path in "${SELECTED[@]}"; do
   elapsed=$(( $(date +%s) - start_ts ))
 
   has_script_err=0
-  if grep -qE 'SCRIPT ERROR:|Parse Error:|Failed to load script' "$log_file"; then
+  if grep -qE 'SCRIPT ERROR:|Parse Error:|Failed to load script|^ERROR:' "$log_file"; then
     has_script_err=1
   fi
 
