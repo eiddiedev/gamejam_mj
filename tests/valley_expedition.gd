@@ -249,12 +249,23 @@ func verify_builds() -> void:
 		var after: float=foe.health
 		f._advance_skills(.016)
 		check(foe.health==after,"Ring contact is debounced per enemy and ring")
-	c.legacy.levels.lamp=5
-	check(f.lamp_fans().size()==4,"Upgraded lamp automatically lights four directions")
-	f.aim=Vector2.RIGHT
+	# Sample away from the hearth and installations so only the carried lamp can reveal these points.
+	f.player = origin + Vector2(1200, 1200)
+	var prior_radius := 0.0
+	for rank in 4:
+		c.legacy.levels.lamp = rank
+		var radius: float = f.lamp_reach()
+		check(radius > prior_radius, "Each early lamp upgrade extends the lit radius")
+		prior_radius = radius
+		f.refresh_lights()
+		for side in 8:
+			var direction := Vector2.from_angle(TAU * side / 8.)
+			check(f.light_manager.is_position_lit(f.player + direction * radius * .95, true), "Rank %d illuminates bearing %d" % [rank, side])
+			check(not f.light_manager.is_position_lit(f.player + direction * radius * 1.05, true), "Light ends beyond its radius")
+	f.player = origin
+	c.legacy.levels.lamp = 5
+	f.aim = Vector2.RIGHT
 	f.refresh_lights()
-	for angle: float in f.lamp_fans():
-		check(f.light_manager.is_position_lit(origin+Vector2.RIGHT.rotated(angle)*100.,true),"Four-way lamp illuminates each arm")
 	foe=f.combat.spawn(3,0)
 	foe.position=origin+Vector2.LEFT*100.
 	hp=foe.health
@@ -263,7 +274,6 @@ func verify_builds() -> void:
 	f.combat.enemy_sys.step_enemy(foe,.3)
 	check(foe.health<hp,"Lamp burn deals damage over time")
 	c.legacy.levels.lamp=1
-	check(f.lamp_fans().size()==1,"First rank has one beam")
 func verify_keep_supplies() -> void:
 	var works = c.works[c.Sites.index_of("root_keep")]
 	var points: Array[Vector2] = []

@@ -229,19 +229,10 @@ func lantern() -> void:
 	var burning := rank >= 5
 	var iron := STEEL if winter else BRASS
 	var rim := ICE if winter else GOLD
-	# Show the forward light, the two extra windows, and finally the rear light.
-	var beams := [0.]
-	if rank >= 2:
-		beams.append_array([PI * .5, -PI * .5])
-	if rank >= 3:
-		beams.append(PI)
 	var glass := FROST if winter else FIRE if burning else GOLD
-	for direction: float in beams:
-		place(Vector2.ZERO, direction - PI * .22)
-		# Light widens and fades away from the glass. A thin glint cuts through it.
-		draw_polygon(vertices([16,-2,71,-17,76,9,16,3]),
-				PackedColorArray([Color(glass,.78),Color(glass,.035),Color(glass,.035),Color(glass,.78)]))
-		face([30,-1,66,-7,54,-3], Color(glass,.85))
+	var radius := 48.0 + 8.0 * mini(rank, 3)
+	for band in range(6, 0, -1):
+		draw_circle(Vector2.ZERO, radius * band / 6.0, Color(glass, .09), true, -1.0, true)
 	place(Vector2.ZERO, 0., .84 if rank >= 2 else .9)
 	# Wrought handle, split reflector and glass frame.
 	draw_arc(Vector2(0,-50),14.,PI-.1,TAU+.1,32,iron,4.,true)

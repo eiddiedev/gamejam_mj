@@ -836,14 +836,7 @@ func refresh_lights() -> void:
 	if fire_hp > 0.:
 		sources.append({"position":fire_point,"radius":lerpf(62.,219.,fire_hp/100.)*radius_scale,"energy":1.33,"height":1.15})
 	if lantern_on and oil > 0.:
-		var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-		var lamp := {"position":player,"radius":lamp_reach(rule.radius),"energy":.70,"height":1.15,"through_rails":true}
-		if rule.radius < 2.:
-			for angle: float in lamp_fans():
-				var beam := lamp.duplicate()
-				beam.aim = aim.rotated(angle)
-				sources.append(beam)
-		else: sources.append(lamp)
+		sources.append({"position":player,"radius":lamp_reach(),"energy":.70,"height":1.15,"through_rails":true})
 	for source in combat.light_sources():
 		var copy: Dictionary = source.duplicate()
 		copy.radius *= radius_scale
@@ -1014,16 +1007,14 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 
 	return true
 
-func lamp_fans() -> Array:
-	if skill("lamp")>=3: return [0.,PI*.5,PI,-PI*.5]
-	if skill("lamp")>=2: return [0.,PI*.46,-PI*.46]
-	return [0.]
+func lamp_reach() -> float:
+	var rank_scale := 1.0 + 0.15 * mini(skill("lamp"), 3)
+	var oath := OathDatabase.lantern_modifiers(run.oaths, still)
+	var relic_scale := 1.35 if "焦油灯罩" in run.relics else 1.0
+	return 152.0 * rank_scale * light_radius_scale() * float(oath.radius) * relic_scale
 
-func lamp_range() -> float:
-	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")>=3 else 1.)
-
-func lamp_reach(oath_radius: float) -> float:
-	return 152.*lamp_range()*light_radius_scale()*oath_radius*(1.35 if "焦油灯罩" in run.relics else 1.)
+func lamp_reaches(point: Vector2, radius: float) -> bool:
+	return player.distance_squared_to(point) <= radius * radius and not light_manager.light_blocked(player, point, 1.15)
 
 func release_blade_wave(at: Vector2, dir: Vector2, combo_index: int, heavy: bool, connected: bool, damage: float) -> void:
 	primary.blade_cut(at,dir,skill("blade"),combo_index,heavy,connected,damage)
@@ -1113,44 +1104,28 @@ func _advance_skills(delta: float) -> void:
 	var lamp_debut: String = stage.campaign.skill_debuts.get("lamp", "")
 	if not lamp_debut.is_empty() and lamp_rank < 4 and lantern_on and oil > 0.:
 		if consume_skill_debut("lamp"):
-			var lamp_rule := OathDatabase.lantern_modifiers(run.oaths, still)
-			for angle in lamp_fans():
-				var axis := aim.rotated(angle)
-				var reach := lamp_reach(lamp_rule.radius)
-				combat.add_shot(player + axis * 14., player + axis * reach, Color("#ffd58e"), .24)
+			combat.add_ring(player, lamp_reach(), Color("#ffd58e"), .24)
 	if (frost == 0. and brand == 0.) or not lantern_on or oil <= 0.: return
-	var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-	var reach_squared := lamp_reach(rule.radius)**2
-	var directions: Array = lamp_fans().map(func(angle: float): return aim.rotated(angle))
+	var radius := lamp_reach()
 	for foe in combat.enemies:
-		if foe.removed: continue
-		var offset: Vector2 = foe.position-player
-		if offset.length_squared()>reach_squared: continue
-		var covered: bool = rule.radius>=2. or offset.length_squared()<=225.
-		if not covered:
-			var bearing := offset.normalized()
-			for direction: Vector2 in directions:
-				if direction.dot(bearing)>=.72:
-					covered=true
-					break
-		if covered and not light_manager.light_blocked(player,foe.position,1.15):
-			if not lamp_debut.is_empty() and lamp_rank >= 4 and consume_skill_debut("lamp"):
-				var light_ink := Color("#bfe2dd") if lamp_rank in [4,6] else Color("#f9ab73")
-				combat.add_ring(foe.position, foe.radius + 13., light_ink, .32)
-			if frost > 0.:
-				foe.lamp_frost_left = .7
-				chill(foe, frost * .01, .7)
-				if lamp_rank >= 6 and foe.frost_immunity <= 0. and foe.frozen_left <= 0.:
-					foe.frost_exposure = minf(1.2, foe.frost_exposure + delta)
-					foe.frost_lit_at = night_age
-					if foe.frost_exposure >= 1.19:
-						foe.frozen_left = .42 if not foe.boss_title.is_empty() or foe.kind == combat.Enemy.HERALD else 1.55
-						foe.frost_immunity = foe.frozen_left + 2.
-						foe.frost_exposure = 0.
-			if brand > 0.:
-				foe.provoke()
-				foe.lamp_brand_left = maxf(foe.lamp_brand_left, 4. if lamp_rank >= 5 else 1.5)
-				foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
+		if foe.removed or not lamp_reaches(foe.position, radius): continue
+		if not lamp_debut.is_empty() and lamp_rank >= 4 and consume_skill_debut("lamp"):
+			var light_ink := Color("#bfe2dd") if lamp_rank in [4,6] else Color("#f9ab73")
+			combat.add_ring(foe.position, foe.radius + 13., light_ink, .32)
+		if frost > 0.:
+			foe.lamp_frost_left = .7
+			chill(foe, frost * .01, .7)
+			if lamp_rank >= 6 and foe.frost_immunity <= 0. and foe.frozen_left <= 0.:
+				foe.frost_exposure = minf(1.2, foe.frost_exposure + delta)
+				foe.frost_lit_at = night_age
+				if foe.frost_exposure >= 1.19:
+					foe.frozen_left = .42 if not foe.boss_title.is_empty() or foe.kind == combat.Enemy.HERALD else 1.55
+					foe.frost_immunity = foe.frozen_left + 2.
+					foe.frost_exposure = 0.
+		if brand > 0.:
+			foe.provoke()
+			foe.lamp_brand_left = maxf(foe.lamp_brand_left, 4. if lamp_rank >= 5 else 1.5)
+			foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
 
 func chill(foe, fraction: float, duration: float) -> void:
 	if foe.chill_left <= 0. or fraction >= foe.chill_fraction:

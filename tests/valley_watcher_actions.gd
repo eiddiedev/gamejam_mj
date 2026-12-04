@@ -60,11 +60,11 @@ func check_keyboard_facing_and_mouse_ignored(fps: int, moving: bool) -> void:
 		campaign.present(dt)
 		check(campaign.current.aim.dot(before_aim) > .999, "Mouse motion does not alter aim at %d Hz, moving=%s" % [fps, moving])
 		check(absf(angle_difference(figure.rotation.y, before_yaw)) < .001 and absf(figure.layer.torso_yaw) < .001, "Mouse motion does not twist or turn the watcher at %d Hz, moving=%s" % [fps, moving])
-		if campaign.current.night:
-			check(campaign.lighting.torch.global_position.is_equal_approx(figure.wick.global_position),
-				"The beam starts at the animated wick while standing and walking")
-			var lit_axis: Vector3 = -campaign.lighting.torch.global_basis.z
-			check(Vector2(lit_axis.x, lit_axis.z).normalized().dot(before_aim) > .999, "Lantern follows character facing rather than cursor at %d Hz" % fps)
+		var lantern: OmniLight3D = campaign.lighting.lantern
+		check(lantern.visible and lantern.global_position.is_equal_approx(figure.wick.global_position),
+			"The lantern lights the world from the animated wick while standing and walking")
+		check(is_equal_approx(lantern.omni_range, campaign.current.lamp_reach() / campaign.current.UNITS),
+			"The rendered radius matches the gameplay radius at %d Hz" % fps)
 
 
 func present() -> void:
@@ -316,7 +316,14 @@ func run() -> void:
 	check(actor.player_move_factor() == 1.0 and figure.layer.action == &"GuardLit", "Standing restores movement and the raised lamp")
 	key(KEY_F)
 	present()
-	check(figure.layer.action == &"Guard" and not figure.wick.visible, "Extinguishing the lantern lowers it")
+	check(figure.layer.action == &"Guard" and not figure.wick.visible and not campaign.lighting.lantern.visible, "Extinguishing the lantern lowers it")
+	var oil: float = field.oil
+	field.lantern_on = true
+	field.oil = 0.
+	present()
+	check(not figure.wick.visible and not campaign.lighting.lantern.visible, "An empty lamp lights neither the guard nor the ground")
+	field.oil = oil
+	field.lantern_on = false
 	actor.safety_grace = 0.0
 	fight.hurt_player(1000, field.player)
 	present()

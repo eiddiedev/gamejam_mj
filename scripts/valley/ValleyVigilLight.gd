@@ -36,10 +36,6 @@ func strength_at(point: Vector2, ignore_occlusion := false) -> float:
 		var radius: float = source["radius"]
 		if distance_sq > radius * radius:
 			continue
-		if source.has("aim") and distance_sq > 225.0:
-			var facing: Vector2 = source["aim"]
-			if facing.dot(origin.direction_to(point)) < 0.72:
-				continue
 		if not ignore_occlusion and not source.get("ignore_occlusion", false):
 			if light_blocked(origin, point, source.get("height", 0.93), source.get("through_rails", false)):
 				continue
