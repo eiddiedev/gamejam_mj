@@ -26,7 +26,7 @@ const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
-var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
+var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
 var notice_key := ""
@@ -110,7 +110,6 @@ var _pickup_visibility_passes := 0
 
 func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world = valley
-	guide.campaign = self
 	run = get_node("/root/RunState")
 	survey = "--walk-only" in OS.get_cmdline_user_args()
 	if not survey:
@@ -151,7 +150,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		sync_ghost_companion(true)
 		apply_active_skin()
 		if not budget:
-			guide.setup(self)
+			guide.setup()
 	if survey:
 		world.update_hints()
 

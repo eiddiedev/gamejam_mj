@@ -544,7 +544,7 @@ func advance(axes: Vector2, delta: float) -> void:
 			var turn := signf(lateral) * deg_to_rad(36.0)
 			var wrap_in := inward.rotated(Vector3.UP, turn)
 			var wrapped := _face(next + Vector3.UP * .85 - wrap_in * .18, wrap_in, 1.05)
-			if not wrapped.is_empty() and wrapped.normal.dot(normal) > .55:
+			if not wrapped.is_empty() and wrapped.normal.dot(normal) > .55 and wrapped.normal.dot(normal) < .985:
 				face = wrapped
 	if face.is_empty():
 		# An input crossing a sharp flat side edge stops there. A vanished support drops us.

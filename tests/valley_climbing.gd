@@ -229,6 +229,12 @@ func inside_corner() -> void:
 	await tick(Vector2.UP, 45)
 	check(walker.climbing.state == Climb.State.WALL and walker.position.y > height + .85,
 		"Upward climbing remains available after rounding the inside corner")
+	await spawn(-22.7, .32)
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP, 25)
+	await tick(Vector2.LEFT, 70)
+	check(walker.climbing.state == Climb.State.WALL,
+		"Holding sideways at a flat wall edge stops cleanly instead of dropping")
 	front.queue_free()
 	side.queue_free()
 

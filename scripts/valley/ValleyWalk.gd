@@ -24,7 +24,7 @@ const FOLLOW_DISTANCE := 35.0
 const MIN_ZOOM := 8.0
 const MAX_ZOOM := 22.0
 const DEFAULT_ZOOM := 13.8
-const FIELD_FPS := 60
+const PROLOGUE_FPS := 60
 const SAVER_FPS := 30
 const BACKGROUND_FPS := 12
 const MAP_INK_LAYER := 1 << 13
@@ -149,7 +149,7 @@ func begin_watch() -> void:
 		startup_loading = false
 		apply_frame_limit()
 		if campaign and not campaign.survey:
-			campaign.guide.setup(campaign)
+			campaign.guide.setup()
 
 func set_prologue_open(open: bool) -> void:
 	prologue_open = open
@@ -187,10 +187,14 @@ func set_foreground(active: bool) -> void:
 
 func apply_frame_limit() -> void:
 	if manages_frame_limit:
-		var limit := SAVER_FPS if power_saver or in_overview else FIELD_FPS
-		# While staging, this limit also applies to the loading video.
+		# In the field, let VSync and the caller's FPS limit govern presentation.
+		var limit := previous_fps
 		if not foreground and not startup_loading:
 			limit = BACKGROUND_FPS
+		elif power_saver or in_overview:
+			limit = SAVER_FPS
+		elif startup_loading or prologue_open:
+			limit = PROLOGUE_FPS
 		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
 	get_viewport().disable_3d = in_overview or not foreground or (prologue_open and not prologue_preview) or startup_loading
 
@@ -251,7 +255,7 @@ func adjust_display() -> void:
 	var extent := get_window().size
 	if extent.x < 1 or extent.y < 1:
 		return
-	var pixel_budget := 740_000.0 if power_saver else 1_440_000.0
+	var pixel_budget := 740_000.0 if power_saver else 1_600_000.0
 	var scale_factor := clampf(sqrt(pixel_budget / float(extent.x * extent.y)),.5,1.0)
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	if scale_factor < .94:

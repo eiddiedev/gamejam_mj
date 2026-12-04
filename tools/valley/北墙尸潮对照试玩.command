@@ -36,7 +36,7 @@ if [[ ! -e .godot/global_script_class_cache.cfg ]]; then "$runner" --headless --
 user_args=()
 if $classic; then user_args+=(--classic); fi
 if $bench; then
-  "$runner" --resolution 1280x800 --disable-vsync --script res://tools/valley/profile_feedback.gd -- --horde "${user_args[@]}" "${args[@]}"
+  "$runner" --resolution 1280x800 --disable-vsync --script res://tools/valley/profile_feedback.gd -- --horde --skip-opening --no-tips "${user_args[@]}" "${args[@]}"
 else
   "$runner" "$scene" -- "${user_args[@]}" "${args[@]}"
 fi

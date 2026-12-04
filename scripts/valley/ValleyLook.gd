@@ -28,6 +28,10 @@ func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial, s
 	ink = illustration
 	key = daylight.get_node("ValleyMoonlight")
 	bounce = daylight.get_node("WesternSkyBounce")
+	# At full zoom-out, level ground at the top of the field view is about
+	# 55 m from the camera. Leave room for slopes in the same shadow map.
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_max_distance = 64.0
 	key.shadow_blur = 1.42
 	key.shadow_normal_bias = .44
 	bounce.light_specular = .20

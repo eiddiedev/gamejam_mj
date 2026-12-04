@@ -19,7 +19,7 @@ uniform sampler2D frost_micro : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D peat_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D lichen_color : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D weathering : repeat_enable, filter_linear_mipmap;
-uniform sampler2D field_pen : repeat_enable, filter_linear_mipmap;
+uniform sampler2D field_pen : repeat_enable, filter_linear_mipmap_anisotropic;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 uniform sampler2D plant_beds : hint_default_black, repeat_disable, filter_linear_mipmap;
 #endif
@@ -57,10 +57,8 @@ void fragment() {
 	bool valley_visible = sandstone_cover < .999 && snow < .999;
 	bool stone_visible = snow < .999 && (sandstone_cover > .001 || scarp > .001);
 	vec3 silt = vec3(0.);
-	vec3 silt_detail = vec3(.5,.5,1.);
 	if (valley_visible || road > .001) {
 		silt = texture(earth_color, silt_uv).rgb;
-		silt_detail = texture(earth_micro, silt_uv).rgb;
 	}
 	vec3 sandstone = vec3(0.);
 	vec3 stone_detail = vec3(.5,.5,1.);
@@ -89,7 +87,7 @@ void fragment() {
 		valley = mix(valley, humus, understorey*.61);
 		valley = mix(valley, lichen, (.22+understorey*.20+scarp*.46)*clamp(1.0-road,0.0,1.0));
 		valley = mix(valley, peat, wet_litter);
-		valley_detail = mix(moss_detail, silt_detail, bare);
+		valley_detail = mix(moss_detail, texture(earth_micro, silt_uv).rgb, bare);
 		float washed = smoothstep(.32,.78,exposure.b);
 		valley *= mix(vec3(.84,.91,.83), vec3(1.10,1.08,.94), washed);
 		vec3 grey_scree = vec3(dot(sandstone,vec3(.29,.53,.18))) * vec3(.62,.64,.65);
@@ -137,7 +135,7 @@ void fragment() {
 	float moss_edge = 1.-smoothstep(.38,.67,bed.g - dry_leaf*.22);
 	vec3 litter = mix(vec3(.124,.094,.055),vec3(.21,.177,.087),dry_leaf);
 	vec3 turf = mix(field_wash,litter,(1.-loose_rock)*(1.-snow)*(1.-wet_bank)*moss_edge*.56);
-	vec3 field = mix(turf,ground,.37);
+	vec3 field = mix(turf,ground,.44);
 	// Wet peat gathers around reed rhizomes, while leaf mould and moss spread
 	// underneath groups of ferns. The bed map comes from their real transforms.
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -172,7 +170,7 @@ void fragment() {
 	ROUGHNESS = mix(.95 - .04*road, .44, film);
 	SPECULAR = mix(.13, .42, film);
 
-	vec2 grit = (detail.rg * 2.0 - 1.0) * mix(.19,.065,snow) * (1.-.62*road) * (1.-.30*film);
+	vec2 grit = (detail.rg * 2.0 - 1.0) * mix(.28,.09,snow) * (1.-.50*road) * (1.-.30*film);
 	vec3 tangent = normalize(vec3(1.,0.,0.) - n*n.x + vec3(.0001));
 	vec3 bitangent = normalize(cross(tangent,n));
 	vec3 bumped = normalize(n + tangent*grit.x + bitangent*grit.y);
