@@ -7,6 +7,7 @@ extends Node3D
 
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
+const Water := preload("res://scripts/valley/ValleyWater.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const Mark := preload("res://scripts/valley/look/VigilMark.gd")
@@ -354,7 +355,7 @@ func _build_npc(spec: Dictionary) -> void:
 			sub_nodes.append({"node": cn, "outline": outline, "xz": cx, "hits": 0, "done": false})
 	elif qkind == "pilings":
 		for k in 3:
-			var px := _safe_world_point(xz + Vector2(3.5 + float(k) * 4.5, -2.0 + float(k % 2) * 3.2), 1.4, 5.0)
+			var px := _safe_world_point(xz + Vector2(-3.5 - float(k) * 3.8, -1.8 + float(k % 2) * 3.2), 1.4, 5.0)
 			var py := Relief.height_at(px)
 			var pn := Node3D.new()
 			pn.position = Vector3(px.x, py, px.y)
@@ -453,6 +454,7 @@ func _build_creature(spec: Dictionary) -> void:
 		"kind": kind,
 		"title": spec.title,
 		"biome": spec.biome,
+		"spawn_xz": xz,
 		"home_xz": xz,
 		"xz": xz,
 		"node": root,
@@ -637,9 +639,126 @@ func _build_action(spec: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 # Frame Simulation (NPC Quest Logic + Living Creature AI + Reef Top Touch)
 # ---------------------------------------------------------------------------
+func _spot_clear_3d(xz: Vector2, radius := 0.85, check_slope := true) -> bool:
+	var half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5 - Vector2(4.0, 4.0)
+	if absf(xz.x) > half.x or absf(xz.y) > half.y:
+		return false
+	var y: float = Relief.height_at(xz)
+	var water_h: float = Water.surface_at(xz)
+	if water_h > -9000.0 and y < water_h + 0.16:
+		return false
+	if check_slope:
+		for off: Vector2 in [Vector2(0.7, 0.0), Vector2(-0.7, 0.0), Vector2(0.0, 0.7), Vector2(0.0, -0.7)]:
+			if absf(Relief.height_at(xz + off) - y) > 0.65:
+				return false
+	if get_world_3d() == null:
+		return true
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var q_up := PhysicsRayQueryParameters3D.create(Vector3(xz.x, y + 16.0, xz.y), Vector3(xz.x, y + 0.30, xz.y), 1)
+	if not space.intersect_ray(q_up).is_empty():
+		return false
+	var shape := SphereShape3D.new()
+	shape.radius = radius
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1
+	for h: float in [0.85, 1.40]:
+		q.transform = Transform3D(Basis.IDENTITY, Vector3(xz.x, y + h, xz.y))
+		for hit in space.intersect_shape(q, 8):
+			if hit.collider.name != &"RiverValleyGround":
+				return false
+	return true
+
+func _point_unlocked_with_margin(xz: Vector2, trail, margin := 4.5) -> bool:
+	if trail == null:
+		return true
+	if not trail.point_unlocked(xz):
+		return false
+	if margin <= 0.0:
+		return true
+	for off: Vector2 in [Vector2(margin, 0.0), Vector2(-margin, 0.0), Vector2(0.0, margin), Vector2(0.0, -margin)]:
+		if not trail.point_unlocked(xz + off):
+			return false
+	return true
+
+func _path_clear_3d(from_xz: Vector2, to_xz: Vector2, trail) -> bool:
+	var dist := from_xz.distance_to(to_xz)
+	var steps := clampi(ceili(dist / 1.05), 2, 16)
+	for i in range(1, steps + 1):
+		var pt := from_xz.lerp(to_xz, float(i) / float(steps))
+		if trail != null and not trail.point_unlocked(pt):
+			return false
+		if not _spot_clear_3d(pt, 0.72, false):
+			return false
+	return true
+
+func _pick_stag_flee_target(cr: Dictionary, cur_xz: Vector2, away: Vector2, trail) -> Vector2:
+	var spawn_xz: Vector2 = cr.get("spawn_xz", cr.home_xz)
+	var base_dir := away.normalized() if not away.is_zero_approx() else Vector2.RIGHT
+	var base_ang := base_dir.angle()
+	for dist: float in [10.0, 8.2, 6.5, 5.0]:
+		for deg: float in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 105.0, -105.0, 135.0, -135.0, 165.0, -165.0, 180.0]:
+			var ang := base_ang + deg_to_rad(deg)
+			var cand := cur_xz + Vector2(cos(ang), sin(ang)) * dist
+			if cand.distance_to(spawn_xz) > 26.0:
+				continue
+			if not _point_unlocked_with_margin(cand, trail, 4.5):
+				continue
+			if not _spot_clear_3d(cand, 0.95, true):
+				continue
+			if _path_clear_3d(cur_xz, cand, trail):
+				return cand
+	# Fallback: steer cleanly back toward spawn point if clear & unlocked.
+	if cur_xz.distance_to(spawn_xz) > 2.5 and _point_unlocked_with_margin(spawn_xz, trail, 2.0) and _spot_clear_3d(spawn_xz, 0.85, true) and _path_clear_3d(cur_xz, spawn_xz, trail):
+		return spawn_xz
+	for dist: float in [4.0, 2.8]:
+		for step in 12:
+			var ang := base_ang + float(step) * (TAU / 12.0)
+			var cand := cur_xz + Vector2(cos(ang), sin(ang)) * dist
+			if cand.distance_to(spawn_xz) > 26.0:
+				continue
+			if (trail == null or trail.point_unlocked(cand)) and _spot_clear_3d(cand, 0.85, true) and _path_clear_3d(cur_xz, cand, trail):
+				return cand
+	return cur_xz
+
+func _rescue_stag_if_needed(cr: Dictionary, trail) -> void:
+	var cur_xz: Vector2 = cr.xz
+	var spawn_xz: Vector2 = cr.get("spawn_xz", cr.home_xz)
+	var spawn_open: bool = trail == null or trail.point_unlocked(spawn_xz)
+	if not spawn_open:
+		return
+	var in_locked: bool = trail != null and not trail.point_unlocked(cur_xz)
+	var clipped: bool = not _spot_clear_3d(cur_xz, 0.65, false)
+	if not in_locked and not clipped:
+		return
+	var anchor := spawn_xz if in_locked else cur_xz
+	var safe := spawn_xz
+	if not _spot_clear_3d(safe, 0.85, true) or not _point_unlocked_with_margin(safe, trail, 3.0):
+		for radius: float in [1.5, 3.0, 4.8, 6.8, 9.0]:
+			var found := false
+			for i in 12:
+				var a := float(i) * (TAU / 12.0)
+				var cand := anchor + Vector2(cos(a), sin(a)) * radius
+				if _point_unlocked_with_margin(cand, trail, 3.0) and _spot_clear_3d(cand, 0.90, true):
+					safe = cand
+					found = true
+					break
+			if found:
+				break
+	cr.xz = safe
+	cr.home_xz = safe
+	cr.target_xz = safe
+	cr.state = "idle"
+	(cr.node as Node3D).position = Vector3(safe.x, Relief.height_at(safe), safe.y)
+	_seat_ring(cr.ring, safe)
+	(cr.ring as Node3D).show()
+	(cr.model as Node3D).position.y = 0.0
+	_markers_dirty = true
+
 func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, is_night: bool, campaign: Node) -> void:
 	_clock += delta
 	var p2 := Vector2(player_pos.x, player_pos.z)
+	var trail = campaign.world.trail_guide if (campaign != null and is_instance_valid(campaign.world)) else null
 
 	# 1) Animate & advance NPC quests
 	for npc in npcs:
@@ -732,18 +851,22 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					_markers_dirty = true
 		elif kind == "stag":
 			if cr.state == "idle":
+				_rescue_stag_if_needed(cr, trail)
+				cur_xz = cr.xz
+				d_p = p2.distance_to(cur_xz)
 				(cr.model as Node3D).position.y = 0.0
 				if not is_night:
 					if d_p <= 7.2 and (lantern_on or sprinting):
-						# Spooked! Flees 11m away and warns player how to calm it
+						# Spooked! Flees along a 3D-clear path strictly inside unlocked territory.
 						var away := (cur_xz - p2).normalized()
 						if away.is_zero_approx():
 							away = Vector2.RIGHT
-						var flee_xz := _safe_world_point(cur_xz + away * 10.5, 1.5, 6.0)
+						var flee_xz := _pick_stag_flee_target(cr, cur_xz, away, trail)
 						cr.target_xz = flee_xz
-						(cr.ring as Node3D).hide()
-						cr.state = "spooked"
-						cr.timer = 0.0
+						if flee_xz.distance_to(cur_xz) > 0.8:
+							(cr.ring as Node3D).hide()
+							cr.state = "spooked"
+							cr.timer = 0.0
 						campaign.current.play_cue("refused")
 						campaign.announce("%s被光亮与急步惊走 · 按 F 熄灭提灯、慢步靠近才能安抚它" % str(cr.title))
 					elif d_p <= 4.3 and not lantern_on and not sprinting:
@@ -763,13 +886,17 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				cr.timer = float(cr.timer) + delta
 				var dest: Vector2 = cr.target_xz
 				var next_xz := cur_xz.move_toward(dest, delta * 7.8)
-				var move_dir := (dest - cur_xz)
-				if move_dir.length_squared() > 0.01:
-					(cr.model as Node3D).rotation.y = atan2(move_dir.x, move_dir.y)
-				root.position = Vector3(next_xz.x, Relief.height_at(next_xz), next_xz.y)
-				(cr.model as Node3D).position.y = absf(sin(_clock * 11.0)) * 0.19
-				cr.xz = next_xz
-				if next_xz.distance_to(dest) < 0.4 or float(cr.timer) > 2.2:
+				var blocked: bool = (trail != null and not trail.point_unlocked(next_xz)) or not _spot_clear_3d(next_xz, 0.72, false)
+				if blocked:
+					next_xz = cur_xz
+				else:
+					var move_dir := (dest - cur_xz)
+					if move_dir.length_squared() > 0.01:
+						(cr.model as Node3D).rotation.y = atan2(move_dir.x, move_dir.y)
+					root.position = Vector3(next_xz.x, Relief.height_at(next_xz), next_xz.y)
+					(cr.model as Node3D).position.y = absf(sin(_clock * 11.0)) * 0.19
+					cr.xz = next_xz
+				if blocked or next_xz.distance_to(dest) < 0.4 or float(cr.timer) > 2.2:
 					cr.state = "idle"
 					cr.home_xz = next_xz
 					_seat_ring(cr.ring, next_xz)

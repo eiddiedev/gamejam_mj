@@ -381,7 +381,7 @@ func is_site_unlocked(index: int) -> bool:
 		return false
 	if index < Sites.MAIN_COUNT:
 		return index <= chapter or (next_camp and index == active and index == chapter + 1)
-	return index in side_spent
+	return index in side_spent or index == active
 
 func can_discover_side(index: int) -> bool:
 	if not Sites.SIDE_CLUES.has(index) or index in side_spent:
@@ -389,17 +389,22 @@ func can_discover_side(index: int) -> bool:
 	var source_index: int = Sites.SIDE_CLUES[index][0]
 	return cleared_sites.has(Sites.CAMPS[source_index].id)
 
+func _commit_side_unlock(index: int) -> void:
+	if index in side_spent:
+		return
+	side_spent.append(index)
+	mark_hint_used("side_clue")
+	_refresh_map_access()
+	Checkpoint.write(self, "day")
+	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
+
 func unlock_side_clue(index: int) -> bool:
 	if not can_discover_side(index) or next_camp or current.night or current.ended or failed:
 		return false
 	var at_clue: bool = world.walker.global_position.distance_to(side_clue_target(index)) < 4.
 	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
 		return false
-	side_spent.append(index)
-	mark_hint_used("side_clue")
-	_refresh_map_access()
-	Checkpoint.write(self, "day")
-	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
+	_commit_side_unlock(index)
 	return true
 
 func hard_available(index: int) -> bool:
@@ -630,6 +635,10 @@ func step(delta: float) -> void:
 				world.minimap.set_living_pois(lm)
 				world.trail_guide.set_living_pois(lm)
 		if not current.night and not current.ended and not next_camp:
+			if is_instance_valid(world.trail_guide):
+				var walk_reg: int = world.trail_guide.region_at(Vector2(world.walker.global_position.x, world.walker.global_position.z))
+				if walk_reg >= Sites.MAIN_COUNT and can_discover_side(walk_reg):
+					_commit_side_unlock(walk_reg)
 			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
 			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
 				_locked_tip_cd = 4.5
