@@ -218,19 +218,25 @@ godot --path .
   - **5 位需要帮助的旅人**（老渡船匠捞沉水铜钟、熬汤妇人举灯引燃冷灶、受困学徒清理寒晶、落单老石匠敲紧桥桩、河岸老兵提灯扫泥寻守夜铜牌）——提供真实空间小任务、父亲往事剧情与递进骨材/余烬/蓝图/远征经验。
   - **10 只非敌对活生灵**（4 只守夜渡鸦振翅带路寻宝、3 只河谷白鹿需按 `F` 熄灯慢步安抚赠角、3 群灯蛾需开提灯引向暗灯龛点亮回油）。
   - **10 处动作交互点**（4 簇寒晶与 2 只藤缠补给箱需在白昼靠近后按 **E** 敲开；4 座河岸礁石跳台需 按 C 攀爬登顶取匣）。
-- **16 处巨人遗物与 8 只裂纹油罐**。锅旁举灯并长按右键点火，能看到火和蒸汽。战号靠灯唤醒，完整的焦油罐可以登顶取物，开裂的油罐可在夜战中引爆。
-- **48 处 4 境叙事旷野景观填充**（[ValleyGuidance.gd](scripts/valley/look/ValleyGuidance.gd)，5 套 Blender 5.3 原创 `.glb`：陨王遗谷断链锚桩与苔石荆丛、风口砂岩采石拱门、运河废弃民居断壁、极北雪原石冢拒马），与 28 处中世纪路肩小景共同填满空白旷野且严格退让道路与营地战斗区。地图拓扑结构图保存在 [design/maps/valley_topology_map.svg](design/maps/valley_topology_map.svg) 与 [valley_topology_map.png](design/maps/valley_topology_map.png)。
+- **26 处巨人遗物（14 大类战争与生活巨器）与 8 只裂纹油罐**（可交互大世界 POI 中巨人族占比 **52.2%**）。锅旁举灯并长按右键点火，能看到火和蒸汽。战号靠灯唤醒，完整的焦油罐可以登顶取物，开裂的油罐可在夜战中引爆；新增铜箍战鼓、巨裔断矛桩、行军铁靴、残骨营帐、残铸铁砧与迁徙巨车轮 6 套风格对齐 Blender `.glb`。
+- **48 处 4 境叙事旷野景观填充 + 28 处路肩小景**（[ValleyGuidance.gd](scripts/valley/look/ValleyGuidance.gd)，其中 30/48 旷野地标与 14/28 路肩小景为半埋/斜插的十五米巨裔战争与迁徙残器，大世界静态景观中巨人族占比 **60.5%**），严格退让道路与营地战斗区并保留全部 9 座可穿行砂岩采石拱门。地图拓扑结构图保存在 [design/maps/valley_topology_map.svg](design/maps/valley_topology_map.svg) 与 [valley_topology_map.png](design/maps/valley_topology_map.png)。
 
 | 类别 | 巨人遗物 | 专属动作与机制奖励 |
 | --- | --- | --- |
 | 战争 1 | 焦油罐 / 裂纹油罐 | 白天按 C 攀上完整罐体，按 E 取物。夜里用左键挥剑击中裂罐四次，前三下罐身摇晃、裂响渐强，第四下引爆，造成 48 点范围火伤与 4.5 秒余燃，回 14 点灯油。 |
 | 战争 2 | 旧鸢盾 | 靠近后**按右键两次**撬下青铜铆钉（+6/+10 骨材，下座新修围栏耐久 +25%）。 |
 | 战争 3 | 旧战号 | 按 F 举灯，靠近号口 1.5 秒让战号鸣响，标出附近隐藏补给并使下夜前 20 秒来敌移速 -25%。 |
-| 战争 4 | 斥候铁盔 | 按 `E` 探入盔檐搜寻旧阵笔记（+12/+16 远征经验并预告下夜主攻方向）。 |
+| 战争 4 | 斥候铁盔 | 按右键探入盔檐搜寻旧阵笔记（+12/+16 远征经验并预告下夜主攻方向）。 |
+| 战争 5 | 铜箍战鼓 | **右键擂响两次**，得余烬与骨材、标出周边隐藏补给并使下夜初段敌速 -25%。 |
+| 战争 6 | 巨裔断矛桩 | **右键撬取两次**青铜矛箍，得余烬与骨材，下座新修围栏耐久 +25%。 |
+| 战争 7 | 残铸铁砧 | **右键锤锻两次**，得余烬与骨材并使本次远征剑伤 +12%（可与磨剑石叠加至 2 层）。 |
 | 生活 1 | 营地汤锅 | 举灯并长按右键生火 1.5 秒。熬汤后立即回满生命、灯油，下一次守夜每秒恢复 1.5 生命。 |
 | 生活 2 | 封蜡酒桶 | **右键揭开** `HOME` 红蜡封口，得余烬。下一夜前 35 秒剑伤提高 25%，挥剑命中会附上 3 秒燃烧。 |
 | 生活 3 | 搁浅船桨 | 靠近后**点两次右键**取防水柏木获 1 捆干柴（回营火按 `Q` 恢复 38 火势）。 |
 | 生活 4 | 磨剑石 | **右键研磨 3 次**取火石粉，本次远征剑伤 +12%（可叠 2 层）并补满灯油。 |
+| 生活 5 | 行军铁靴 | **右键探查**靴筒，得余烬、骨材并恢复 35 点灯油。 |
+| 生活 6 | 残骨营帐 | **右键搜检**火塘与兽油囊，得余烬与骨材并回满生命与灯油。 |
+| 生活 7 | 迁徙巨车轮 | **右键拆取两次**干橡木辐条与铁箍，得余烬、骨材并额外获 1 捆干柴。 |
 
 **遗物**随身生效，能改变后续营地的取舍。守住巨骨猎场等精英营地、帮助守灯人都能取得遗物。北墙誓物由终局 Boss 单独掉落，在黎明结算。
 
@@ -289,20 +295,12 @@ godot --path .
 
 [本轮 26 项改动与实测结果](design/河谷单关与战斗打磨计划.md) 记录了新档、旧档、重守以及同机 30／60 帧的表现。协作约定见 [AGENTS.md](AGENTS.md)。修改脚本或场景后，先检查资源引用，再用 Godot 运行相关回归。
 
-入口和关卡回归覆盖正式启动、营地切换、围栏、敌潮寻路与守夜结算。
+核心关卡回归覆盖营地切换、围栏、敌潮寻路、战斗技能、攀爬与守夜结算。
 
 ```sh
 python3 .agents/skills/godot-nodes-scenes/scripts/check_godot_project.py .
-godot --headless --path . --script res://tests/valley_startup.gd -- --test-guide
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_vigil_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_progression.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_routes.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_enemy_assault.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_ossuary_champion.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_expedition.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_lesson_cards.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_relic_feedback.gd -- --fresh-start
-godot --headless --path . --script res://tests/valley_field_guide.gd -- --test-guide
+./tools/run_tests.sh --fast   # 日常核心快检（3 个，约 18s）
+./tools/run_tests.sh --all    # 合并前全量核心回归（12 个）
 ```
 
 如需采集 30／60 帧耗时与混音，在图形窗口运行 `godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects`。
@@ -310,5 +308,5 @@ godot --headless --path . --script res://tests/valley_field_guide.gd -- --test-g
 ## AI 使用与素材声明（2026 开源游戏开发大赛合规说明）
 
 - **引擎与开源协议**：本项目基于开源引擎 **Godot 4.7.2** 开发，核心脚本、玩法逻辑、UI 矢量绘制、音频混音与自动化测试均为团队在 16 天赛期内编写与迭代。
-- **AI 辅助工具与 3D 资产说明**：开发过程中使用 AI 编程助手辅助 GDScript 编码、关卡测试脚本与文档整理；场景内部分远古石构遗迹由 Tripo 3D 辅助生成（见各目录下 `ASSET_SOURCES.md`），8 大类巨人遗物与铸铁灯柱（9 套，见 `assets/maps/valley/giants/README.md`）以及活世界友善 NPC、非敌对生灵、可劈障碍、礁石跳台与 4 境旷野叙事景观（12 套，见 `assets/maps/valley/living/README.md`）共 21 套 `.glb` 模型由团队使用 **Blender** 原创建模并按 CC BY 4.0 协议开放。所有资产均经人工筛选、比例校准、碰撞重建与风格统一调整后接入游戏。
+- **AI 辅助工具与 3D 资产说明**：开发过程中使用 AI 编程助手辅助 GDScript 编码、关卡测试脚本与文档整理；场景内部分远古石构遗迹由 Tripo 3D 辅助生成（见各目录下 `ASSET_SOURCES.md`），14 大类巨人遗物与铸铁灯柱（15 套，见 `assets/maps/valley/giants/README.md`）以及活世界友善 NPC、非敌对生灵、可劈障碍、礁石跳台与 4 境旷野叙事景观（12 套，见 `assets/maps/valley/living/README.md`）共 27 套 `.glb` 模型由团队使用 **Blender** 原创建模并按 CC BY 4.0 协议开放（整库巨人族 `.glb` 占比达 50.0%）。所有资产均经人工筛选、比例校准、碰撞重建与风格统一调整后接入游戏。
 - **字体与第三方素材授权**：项目内嵌字体均为 **SIL Open Font License (OFL 1.1)** 开源字体（`NotoSansCJKsc-Regular.otf`、`NotoSerifCJKsc-Regular.otf`、`ZCOOLXiaoWei-Regular.ttf`，已附完整 `OFL-*.txt` 授权文本于 `art/` 目录）；音效为团队程序合成及开放许可素材整理。

@@ -85,6 +85,14 @@ func run() -> void:
 	var f = c.current
 	var relics = world.giant_relics
 	check_northern_daylight()
+	for spear: Dictionary in relics.pois:
+		if spear.id == "south_spear":
+			var bones_before: int = c.run.bone
+			move_to(spear.position)
+			right_click(true)
+			c.step(c.PRY_SECONDS + .01)
+			right_click(false)
+			check(spear.collected and c.run.bone == bones_before + int(spear.bone), "Prying at the broken spear reaches the relic beside the first camp's crossbow")
 	for item: Dictionary in relics.pois:
 		if item.kind == "cauldron":
 			continue

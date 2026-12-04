@@ -92,3 +92,68 @@ static func blast(parent: Node3D, center: Vector3) -> void:
 static func bone_dust(parent: Node3D, center: Vector3) -> void:
 	plume(parent,parent.to_local(center)+Vector3.UP*.12,plume_card(Vector2(1.1,.72),true),36,.99,Vector2(2.,6.),Vector3.UP,78.,Vector3.DOWN*2.7,
 		PackedColorArray([Color("#ceb893c4"),Color("#b9a78c81"),Color("#ab998400")]))
+
+static func forge_sparks(parent: Node3D, at: Vector3) -> void:
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = at
+	var spark_mesh := PrismMesh.new()
+	spark_mesh.size = Vector3(0.08, 0.22, 0.08)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.emission_enabled = true
+	mat.emission = Color("#ffb845")
+	mat.emission_energy_multiplier = 2.6
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mesh.material = mat
+	plume(root, Vector3.ZERO, spark_mesh, 26, 0.62, Vector2(3.2, 7.6), Vector3.UP, 62.0, Vector3.DOWN * 13.5,
+		PackedColorArray([Color("#fff4bd"), Color("#ffb53e"), Color("#d94c1a00")]))
+	var flash := lamplight(root, Vector3.UP * 0.25, 7.5, 4.8)
+	var tw := root.create_tween()
+	tw.tween_property(flash, "light_energy", 0.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.55)
+	tw.tween_callback(root.queue_free)
+
+static func drum_wave(parent: Node3D, ground: Vector3) -> void:
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = ground + Vector3.UP * 0.25
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.85
+	tm.outer_radius = 1.08
+	tm.rings = 32
+	tm.ring_segments = 8
+	ring.mesh = tm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#ffcf6ecc")
+	mat.emission_enabled = true
+	mat.emission = Color("#ffb642")
+	mat.emission_energy_multiplier = 2.4
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(ring)
+	bone_dust(root, ground)
+	var flash := lamplight(root, Vector3.UP * 1.4, 14.0, 5.2)
+	var tw := root.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(9.5, 1.0, 9.5), 0.52).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.52).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(flash, "light_energy", 0.0, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_callback(root.queue_free)
+
+static func tent_hearth(parent: Node3D, ground: Vector3) -> Node3D:
+	var hearth := Node3D.new()
+	parent.add_child(hearth)
+	hearth.global_position = ground
+	var fire := plume(hearth, Vector3.UP * 0.28, plume_card(Vector2(0.85, 1.42)), 24, 0.62, Vector2(0.7, 1.6), Vector3.UP, 20.0, Vector3.UP * 0.55,
+		PackedColorArray([Color("#ffe08e"), Color("#e86c24"), Color("#a0321100")]), true)
+	fire.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	fire.emission_sphere_radius = 0.72
+	var smoke := plume(hearth, Vector3.UP * 1.55, plume_card(Vector2(0.82, 1.1), true), 10, 1.9, Vector2(0.45, 0.95), Vector3.UP, 18.0, Vector3(0.15, 0.14, 0.05),
+		PackedColorArray([Color("#cbbca890"), Color("#dcd5cb52"), Color("#edf0ed00")]), true)
+	smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	smoke.emission_sphere_radius = 0.42
+	lamplight(hearth, Vector3.UP * 1.05, 8.8, 2.55)
+	return hearth

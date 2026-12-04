@@ -12,99 +12,102 @@ const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const LANTERN_GLB := "res://assets/maps/valley/giants/watertown_lantern.glb"
+const GIANTS_DIR := "res://assets/maps/valley/giants/"
 const LIVING_DIR := "res://assets/maps/valley/living/"
+const CONTACTS: MeshLibrary = preload("res://assets/maps/valley/giants/RelicContacts.tres")
 const LANTERN_SPACING_M := 18.0
 
 # 48 surveyed open-meadow / valley pockets filled with 4-biome narrative Blender .glb architecture
+# 30/48 (62.5%) are 15m Giant-clan War & Migration relics; all 9 sandstone quarry arches stay intact.
 const BIOME_FILLERS := [
-	# Biome 0: 陨王遗谷（断链锚桩 + 苔石荆丛）
-	{"px":Vector2(344,857),"glb":"giant_chain_anchor.glb","sc":1.25},
-	{"px":Vector2(524,785),"glb":"moss_thorn_outcrop.glb","sc":1.35},
-	{"px":Vector2(506,761),"glb":"giant_chain_anchor.glb","sc":1.18},
-	{"px":Vector2(633,731),"glb":"moss_thorn_outcrop.glb","sc":1.42},
-	{"px":Vector2(674,876),"glb":"moss_thorn_outcrop.glb","sc":1.30},
+	# Biome 0: 陨王遗谷（断链锚桩 + 巨裔战鼓/断矛/铁靴/车轮/营帐 + 苔石荆丛）
+	{"px":Vector2(356,888),"glb":"giant_chain_anchor.glb","sc":1.25},
+	{"px":Vector2(518,783),"glb":"giant_broken_spear.glb","sc":0.88,"sink":0.16},
+	{"px":Vector2(539,756),"glb":"giant_chain_anchor.glb","sc":1.18},
+	{"px":Vector2(633,731),"glb":"giant_cart_wheel.glb","sc":0.88,"sink":0.14},
+	{"px":Vector2(674,876),"glb":"giant_tent_frame.glb","sc":0.86,"sink":0.12},
 	{"px":Vector2(683,712),"glb":"giant_chain_anchor.glb","sc":1.22},
-	{"px":Vector2(474,764),"glb":"moss_thorn_outcrop.glb","sc":1.25},
+	{"px":Vector2(471,764),"glb":"giant_war_drum.glb","sc":0.86,"sink":0.12},
 	{"px":Vector2(291,806),"glb":"giant_chain_anchor.glb","sc":1.28},
 	{"px":Vector2(228,704),"glb":"moss_thorn_outcrop.glb","sc":1.38},
-	{"px":Vector2(352,710),"glb":"giant_chain_anchor.glb","sc":1.15},
-	{"px":Vector2(427,737),"glb":"moss_thorn_outcrop.glb","sc":1.30},
+	{"px":Vector2(377,723),"glb":"giant_chain_anchor.glb","sc":1.15},
+	{"px":Vector2(434,755),"glb":"giant_stone_boot.glb","sc":0.86,"sink":0.12},
 	{"px":Vector2(491,792),"glb":"moss_thorn_outcrop.glb","sc":1.28},
-	# Biome 1: 蚀沙古台（砂岩采石拱门 + 风蚀岩丛）
+	# Biome 1: 蚀沙古台（保留全部 9 座砂岩采石拱门 + 3 处巨裔残铸/车轮/营帐）
 	{"px":Vector2(280,609),"glb":"sandstone_quarry_arch.glb","sc":1.28},
 	{"px":Vector2(416,617),"glb":"sandstone_quarry_arch.glb","sc":1.18},
-	{"px":Vector2(525,625),"glb":"moss_thorn_outcrop.glb","sc":1.32},
+	{"px":Vector2(525,625),"glb":"giant_anvil.glb","sc":0.88,"sink":0.10},
 	{"px":Vector2(474,425),"glb":"sandstone_quarry_arch.glb","sc":1.25},
 	{"px":Vector2(364,392),"glb":"sandstone_quarry_arch.glb","sc":1.22},
-	{"px":Vector2(396,383),"glb":"moss_thorn_outcrop.glb","sc":1.22},
+	{"px":Vector2(396,383),"glb":"giant_cart_wheel.glb","sc":0.86,"sink":0.14},
 	{"px":Vector2(540,356),"glb":"sandstone_quarry_arch.glb","sc":1.30},
 	{"px":Vector2(543,403),"glb":"sandstone_quarry_arch.glb","sc":1.20},
 	{"px":Vector2(595,429),"glb":"sandstone_quarry_arch.glb","sc":1.26},
 	{"px":Vector2(283,512),"glb":"sandstone_quarry_arch.glb","sc":1.22},
 	{"px":Vector2(392,206),"glb":"sandstone_quarry_arch.glb","sc":1.24},
-	{"px":Vector2(560,210),"glb":"moss_thorn_outcrop.glb","sc":1.35},
-	# Biome 2: 枯木环堡（运河废弃民居断壁 + 苔石）
-	{"px":Vector2(624,638),"glb":"canal_village_ruin.glb","sc":1.30},
+	{"px":Vector2(560,210),"glb":"giant_tent_frame.glb","sc":0.88,"sink":0.12},
+	# Biome 2: 枯木环堡（运河民居断壁 + 8 处巨裔行军渡河遗物）
+	{"px":Vector2(624,638),"glb":"giant_cart_wheel.glb","sc":0.88,"sink":0.14},
 	{"px":Vector2(689,677),"glb":"canal_village_ruin.glb","sc":1.22},
-	{"px":Vector2(773,532),"glb":"canal_village_ruin.glb","sc":1.28},
-	{"px":Vector2(806,518),"glb":"canal_village_ruin.glb","sc":1.25},
+	{"px":Vector2(786,532),"glb":"giant_oar.glb","sc":1.12,"sink":0.10},
+	{"px":Vector2(806,518),"glb":"giant_stone_boot.glb","sc":0.86,"sink":0.12},
 	{"px":Vector2(867,684),"glb":"canal_village_ruin.glb","sc":1.32},
-	{"px":Vector2(916,742),"glb":"canal_village_ruin.glb","sc":1.24},
-	{"px":Vector2(902,511),"glb":"canal_village_ruin.glb","sc":1.28},
+	{"px":Vector2(916,742),"glb":"giant_war_drum.glb","sc":0.86,"sink":0.12},
+	{"px":Vector2(907,523),"glb":"giant_anvil.glb","sc":0.88,"sink":0.10},
 	{"px":Vector2(1007,465),"glb":"canal_village_ruin.glb","sc":1.22},
-	{"px":Vector2(953,787),"glb":"canal_village_ruin.glb","sc":1.26},
-	{"px":Vector2(1056,672),"glb":"canal_village_ruin.glb","sc":1.30},
-	{"px":Vector2(1049,436),"glb":"canal_village_ruin.glb","sc":1.24},
+	{"px":Vector2(953,787),"glb":"giant_tent_frame.glb","sc":0.86,"sink":0.12},
+	{"px":Vector2(1056,672),"glb":"giant_broken_spear.glb","sc":0.88,"sink":0.14},
+	{"px":Vector2(1049,436),"glb":"giant_shield.glb","sc":1.20,"sink":0.14},
 	{"px":Vector2(1189,478),"glb":"canal_village_ruin.glb","sc":1.26},
-	# Biome 3: 黑曜长墙（雪原石冢拒马 + 寒荒锚桩）
-	{"px":Vector2(597,355),"glb":"frost_cairn_chevaux.glb","sc":1.25},
+	# Biome 3: 黑曜长墙（雪原石冢拒马 + 9 处巨裔极北残器与锚桩）
+	{"px":Vector2(597,355),"glb":"giant_broken_spear.glb","sc":0.90,"sink":0.16},
 	{"px":Vector2(669,338),"glb":"frost_cairn_chevaux.glb","sc":1.30},
-	{"px":Vector2(783,356),"glb":"frost_cairn_chevaux.glb","sc":1.22},
-	{"px":Vector2(834,322),"glb":"frost_cairn_chevaux.glb","sc":1.32},
+	{"px":Vector2(814,356),"glb":"giant_war_helm.glb","sc":1.08,"sink":0.24},
+	{"px":Vector2(834,322),"glb":"giant_war_drum.glb","sc":0.86,"sink":0.12},
 	{"px":Vector2(873,318),"glb":"frost_cairn_chevaux.glb","sc":1.26},
-	{"px":Vector2(1013,389),"glb":"frost_cairn_chevaux.glb","sc":1.28},
-	{"px":Vector2(981,214),"glb":"frost_cairn_chevaux.glb","sc":1.30},
-	{"px":Vector2(1148,312),"glb":"frost_cairn_chevaux.glb","sc":1.25},
-	{"px":Vector2(868,195),"glb":"frost_cairn_chevaux.glb","sc":1.28},
+	{"px":Vector2(1013,389),"glb":"giant_tent_frame.glb","sc":0.86,"sink":0.12},
+	{"px":Vector2(981,214),"glb":"giant_stone_boot.glb","sc":0.86,"sink":0.12},
+	{"px":Vector2(1148,312),"glb":"giant_anvil.glb","sc":0.88,"sink":0.10},
+	{"px":Vector2(833,210),"glb":"giant_cart_wheel.glb","sc":0.88,"sink":0.14},
 	{"px":Vector2(945,150),"glb":"frost_cairn_chevaux.glb","sc":1.24},
 	{"px":Vector2(728,265),"glb":"giant_chain_anchor.glb","sc":1.22},
-	{"px":Vector2(1087,187),"glb":"frost_cairn_chevaux.glb","sc":1.30}
+	{"px":Vector2(1087,193),"glb":"giant_war_horn.glb","sc":1.06,"sink":0.14}
 ]
 
-# 28 meadow & road-shoulder Western dark-fantasy prop clusters (extra dense in early valley!)
+# 28 meadow & road-shoulder Western dark-fantasy prop clusters (14/28 = 50% Giant-clan battlefield relics!)
 const FUNNEL_CLUSTERS := [
 	# South valley & Camp 0 -> 1 -> 2 (player's first 10 minutes!)
-	{"id":"south_camp_w","pixel":Vector2(368,832),"yaw":0.3,"count":5,"kind":"ruin"},
+	{"id":"south_camp_w","pixel":Vector2(368,832),"yaw":0.3,"count":4,"kind":"ruin"},
 	{"id":"south_camp_n","pixel":Vector2(422,786),"yaw":-0.4,"count":4,"kind":"cart"},
-	{"id":"south_fork_1","pixel":Vector2(362,764),"yaw":0.4,"count":5,"kind":"ruin"},
-	{"id":"south_road_e","pixel":Vector2(456,826),"yaw":0.8,"count":4,"kind":"fence"},
+	{"id":"south_fork_1","pixel":Vector2(399,722),"yaw":0.4,"count":3,"kind":"giant","glb":"giant_broken_spear.glb"},
+	{"id":"south_road_e","pixel":Vector2(468,821),"yaw":0.8,"count":3,"kind":"giant","glb":"giant_stone_boot.glb"},
 	{"id":"ossuary_s","pixel":Vector2(318,798),"yaw":-0.5,"count":5,"kind":"cart"},
-	{"id":"ossuary_n","pixel":Vector2(278,708),"yaw":0.2,"count":5,"kind":"ruin"},
+	{"id":"ossuary_n","pixel":Vector2(340,690),"yaw":0.2,"count":3,"kind":"giant","glb":"giant_war_drum.glb"},
 	{"id":"kiln_w","pixel":Vector2(262,654),"yaw":0.7,"count":5,"kind":"cart"},
-	{"id":"kiln_e","pixel":Vector2(346,640),"yaw":-0.6,"count":5,"kind":"fence"},
-	{"id":"kiln_n","pixel":Vector2(326,592),"yaw":0.1,"count":5,"kind":"ruin"},
+	{"id":"kiln_e","pixel":Vector2(387,623),"yaw":-0.6,"count":3,"kind":"giant","glb":"giant_anvil.glb"},
+	{"id":"kiln_n","pixel":Vector2(250,624),"yaw":0.1,"count":3,"kind":"giant","glb":"giant_cart_wheel.glb"},
 	# Sandstone transition & Camp 3
-	{"id":"sand_approach_w","pixel":Vector2(360,528),"yaw":0.5,"count":5,"kind":"ruin"},
+	{"id":"sand_approach_w","pixel":Vector2(360,528),"yaw":0.5,"count":3,"kind":"giant","glb":"giant_shield.glb"},
 	{"id":"sand_approach_e","pixel":Vector2(452,554),"yaw":0.9,"count":5,"kind":"cart"},
-	{"id":"sand_w_flank","pixel":Vector2(340,420),"yaw":-0.4,"count":4,"kind":"ruin"},
+	{"id":"sand_w_flank","pixel":Vector2(372,420),"yaw":-0.4,"count":3,"kind":"giant","glb":"giant_broken_spear.glb"},
 	{"id":"sand_n_ridge","pixel":Vector2(448,390),"yaw":0.3,"count":4,"kind":"fence"},
 	# Central river valley & meadows (Camp 3 -> 4 -> 5)
-	{"id":"meadow_mid_1","pixel":Vector2(506,506),"yaw":-0.2,"count":5,"kind":"cart"},
+	{"id":"meadow_mid_1","pixel":Vector2(512,578),"yaw":-0.2,"count":3,"kind":"giant","glb":"giant_tent_frame.glb"},
 	{"id":"meadow_mid_2","pixel":Vector2(548,556),"yaw":-0.3,"count":5,"kind":"ruin"},
-	{"id":"meadow_mid_3","pixel":Vector2(624,554),"yaw":0.6,"count":5,"kind":"fence"},
+	{"id":"meadow_mid_3","pixel":Vector2(621,545),"yaw":0.6,"count":3,"kind":"giant","glb":"giant_cart_wheel.glb"},
 	{"id":"meadow_mid_4","pixel":Vector2(662,534),"yaw":0.5,"count":5,"kind":"cart"},
 	{"id":"mill_n_bank","pixel":Vector2(768,536),"yaw":-0.8,"count":4,"kind":"fence"},
-	{"id":"mill_s_bank","pixel":Vector2(746,628),"yaw":0.4,"count":4,"kind":"cart"},
+	{"id":"mill_s_bank","pixel":Vector2(746,628),"yaw":0.4,"count":3,"kind":"giant","glb":"giant_oar.glb"},
 	{"id":"east_meadow_1","pixel":Vector2(842,566),"yaw":0.2,"count":5,"kind":"ruin"},
-	{"id":"east_meadow_2","pixel":Vector2(884,560),"yaw":-0.7,"count":5,"kind":"cart"},
+	{"id":"east_meadow_2","pixel":Vector2(877,547),"yaw":-0.7,"count":3,"kind":"giant","glb":"giant_stone_boot.glb"},
 	{"id":"east_meadow_3","pixel":Vector2(1018,574),"yaw":0.5,"count":5,"kind":"ruin"},
 	# Keep & High Bridge & North Wall (Camp 5 -> 6 -> 7)
 	{"id":"keep_s_field","pixel":Vector2(1102,628),"yaw":-0.3,"count":4,"kind":"fence"},
-	{"id":"bridge_w_field","pixel":Vector2(1078,496),"yaw":0.2,"count":5,"kind":"ruin"},
+	{"id":"bridge_w_field","pixel":Vector2(1078,496),"yaw":0.2,"count":3,"kind":"giant","glb":"giant_war_drum.glb"},
 	{"id":"bridge_n_slope","pixel":Vector2(1088,368),"yaw":-0.5,"count":4,"kind":"cart"},
-	{"id":"north_field_1","pixel":Vector2(984,262),"yaw":0.4,"count":4,"kind":"ruin"},
+	{"id":"north_field_1","pixel":Vector2(1021,203),"yaw":0.4,"count":3,"kind":"giant","glb":"giant_anvil.glb"},
 	{"id":"north_field_2","pixel":Vector2(836,244),"yaw":-0.6,"count":4,"kind":"fence"},
-	{"id":"north_outpost_road","pixel":Vector2(420,280),"yaw":0.3,"count":4,"kind":"ruin"}
+	{"id":"north_outpost_road","pixel":Vector2(420,280),"yaw":0.3,"count":3,"kind":"giant","glb":"giant_war_helm.glb"}
 ]
 
 var lantern_count := 0
@@ -241,6 +244,8 @@ func _place_meadow_obstacles() -> void:
 		for i in count:
 			var ang := yaw + float(i) * 1.38
 			var rad := 1.2 + float(i) * 1.65
+			if kind == "giant":
+				rad = 0.0 if i == 0 else (6.4 + float(i - 1) * 1.8)
 			var xz := center + Vector2.from_angle(ang) * rad
 			if Roads.verge_distance(xz) < 2.6:
 				continue
@@ -248,7 +253,16 @@ func _place_meadow_obstacles() -> void:
 				continue
 			if not _far_from_camps(xz, 9.5):
 				continue
-			if kind == "ruin":
+			if kind == "giant":
+				if i == 0:
+					var g_name := str(spec.get("glb", "giant_cart_wheel.glb"))
+					var g_sc := 0.80 if g_name in ["giant_war_drum.glb", "giant_broken_spear.glb", "giant_stone_boot.glb", "giant_tent_frame.glb", "giant_anvil.glb", "giant_cart_wheel.glb"] else 0.95
+					_spawn_giant_wreckage(xz, yaw, g_name, g_sc, 0.12, str(spec.id))
+				elif i % 2 == 1:
+					_spawn_boulder(xz, ang, 0.82 + 0.14 * float(i % 3))
+				else:
+					_spawn_fallen_log(xz, ang + 0.4)
+			elif kind == "ruin":
 				if i == 0:
 					_spawn_ruin_wall(xz, yaw)
 				elif i % 2 == 1:
@@ -403,6 +417,34 @@ func _add_cyl(parent: Node3D, top_r: float, bot_r: float, h: float, segs: int, p
 	parent.add_child(mi)
 	return mi
 
+func _load_filler_scene(glb_name: String) -> PackedScene:
+	if _filler_cache.has(glb_name):
+		return _filler_cache[glb_name]
+	var dir := GIANTS_DIR if (glb_name.begins_with("giant_") and glb_name != "giant_chain_anchor.glb") else LIVING_DIR
+	var path := dir + glb_name
+	_filler_cache[glb_name] = load(path) as PackedScene if ResourceLoader.exists(path) else null
+	return _filler_cache[glb_name]
+
+func _spawn_giant_wreckage(xz: Vector2, yaw: float, glb_name: String, sc := 1.0, sink := 0.14, tag := "") -> void:
+	var packed := _load_filler_scene(glb_name)
+	if packed == null:
+		return
+	var y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.name = "GiantWreck_" + (tag if not tag.is_empty() else glb_name.get_basename())
+	body.position = Vector3(xz.x, y - sink, xz.y)
+	body.rotation.y = yaw
+	add_child(body)
+	var inst := packed.instantiate() as Node3D
+	inst.scale = Vector3.ONE * sc
+	body.add_child(inst)
+	var item := CONTACTS.find_item_by_name(glb_name)
+	if item >= 0:
+		var col := CollisionShape3D.new()
+		col.shape = CONTACTS.get_item_shapes(item)[0]
+		col.scale = Vector3.ONE * sc
+		body.add_child(col)
+
 func _place_narrative_biome_fillers() -> void:
 	var placed: Array[Vector2] = []
 	for idx in BIOME_FILLERS.size():
@@ -412,27 +454,25 @@ func _place_narrative_biome_fillers() -> void:
 		if not is_finite(xz.x):
 			continue
 		var glb_name := str(spec.glb)
-		if not _filler_cache.has(glb_name):
-			var path := LIVING_DIR + glb_name
-			_filler_cache[glb_name] = load(path) as PackedScene if ResourceLoader.exists(path) else null
-		var packed: PackedScene = _filler_cache[glb_name]
+		var packed := _load_filler_scene(glb_name)
 		if packed == null:
 			continue
 		var y := Relief.height_at(xz)
+		var sink := float(spec.get("sink", 0.08))
 		var body := StaticBody3D.new()
 		body.name = "BiomeFiller_%02d" % idx
-		body.position = Vector3(xz.x, y - 0.08, xz.y)
+		body.position = Vector3(xz.x, y - sink, xz.y)
 		body.rotation.y = fmod(float(idx) * 1.17 + 0.35, TAU)
 		add_child(body)
 		var inst := packed.instantiate() as Node3D
 		var sc := float(spec.sc)
 		inst.scale = Vector3.ONE * sc
 		body.add_child(inst)
-		# The ruined walls, arch, cairn and outcrop carry their own contact meshes.
-		if glb_name == "giant_chain_anchor.glb":
-			var contacts := preload("res://assets/maps/valley/giants/RelicContacts.tres")
+		# Mount baked contact mesh for all giant_* props (living ruins/arches/cairns carry embedded -colonly).
+		var item := CONTACTS.find_item_by_name(glb_name)
+		if item >= 0:
 			var col := CollisionShape3D.new()
-			col.shape = contacts.get_item_shapes(contacts.find_item_by_name(glb_name))[0]
+			col.shape = CONTACTS.get_item_shapes(item)[0]
 			col.scale = Vector3.ONE * sc
 			body.add_child(col)
 		placed.append(xz)
