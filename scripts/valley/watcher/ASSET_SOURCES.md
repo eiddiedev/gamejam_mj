@@ -1,5 +1,9 @@
 # 河谷巡行者
 
+玩家模型 `lantern_guard.glb` 来自本项目的[正、左、右、背四张角色设定图](../../../design/characters/lantern_guard)和 [Tripo 私有资产「中世纪骑士3d模型」](https://studio.tripo3d.com/workspace/rigging/c23ae561-d069-44d4-a2b8-88a687099538)。Tripo 生成几何体、2K 底色贴图和 41 骨人形蒙皮。游戏将整个人物等比缩放至约 1.76 米，并沿用原始关节层级和四肢比例。身体和长剑共 10,505 个三角面。
+
+游戏的 22 个动作控制骨按新角色的关节位置设置。`TripoMotion.gd` 在步态、动作叠加和攀爬 IK 之后驱动 Tripo 的变形骨。披风下摆使用衣摆控制骨，提灯按提手刚性绑定到 `Lamp`。原模型的剑独立挂在右手工具挂点上，局部 +Y 从握柄中心指向剑尖。剑迹取自网格的实际长度。`field_watcher.glb` 继续用于逃兵 NPC 和原动作烘焙。
+
 风化大衣、双层披肩、兜帽、围巾、皮带、行囊、靴子及提灯在本项目中使用 Blender 建模。提灯玻璃的火光贴图为本项目绘制。模型沿用原有 22 根骨骼、逆绑定矩阵以及 Idle、Walk、Run 三个原地循环。
 
 兜帽内的面部取自 MakeHuman 的 CC0 人体基础网格，保留原有面部拓扑和双眼。布料与皮具复用本目录中 Poly Haven 的 CC0 Rough Linen 和 Brown Leather 法线贴图。底色和粗糙度贴图由本目录既有的衣料和皮带纹理调制，与顶点染色一起打包在 GLB 内。
@@ -10,7 +14,33 @@
 
 河谷地面走跑使用卡内基梅隆大学 Graphics Lab 的真人动捕。行走取自 16_15，奔跑取自 09_11。两个循环已重定向到巡行者骨架，提灯手的摆幅经过收敛。重定向后的循环存放在 `tools/valley/watcher_mocap.tres`。运行 `tools/valley/bake_watcher_strides.gd` 会根据角色步幅重新生成八方向动画。该动捕数据库由 NSF Grant #0196217 支持。[CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) · [行走原始数据](https://mocap.cs.cmu.edu/subjects/16/16_15.amc) · [奔跑原始数据](https://mocap.cs.cmu.edu/subjects/09/09_11.amc)
 
-地面步态和战斗沿用上述工作区素材。Idle 来自角色 GLB，Wade、战斗和交互动作来自本项目的 `watcher_actions.tres`。24 条派生步幅存放在 `directional_strides.res`。烘焙保留走跑的上身摆动和摆动腿的靴尖角度，按实际位移重新求解支撑腿、侧移步宽和涉水提脚曲线。
+主角的慢步、常速跑、冲刺和涉水各有八个方向，烘焙到 `lantern_strides.res`。慢步和冲刺使用相应的人体动捕，常速跑按相同步相混合两段动捕。待机来自角色 GLB，涉水、战斗和交互的源片段在 `watcher_actions.tres`。旧角色使用 `directional_strides.res`。
+
+## 在 Godot 手调主角动作
+
+在编辑器打开 [WatcherMotionPreview.tscn](../../../scenes/valley/WatcherMotionPreview.tscn) 并按 **F6**。右侧切换行走、慢跑、冲刺或挥剑。挥剑可以选择三段轻击或重击。拖动底部时间轴暂停并定位，拖动模型区域旋转，滚轮缩放。运行时滑杆会立刻作用于当前角色，暂停时也能看到区别。**保存到游戏** 会写入本目录的 `lantern_motion_settings.tres`。**还原修改** 回到上次保存的姿势。
+
+游戏每帧先用移动距离选取步态帧，再按战斗计时覆盖攻击涉及的关节。`LanternGuardPose.gd` 调整握剑、提灯和站姿。`WatcherPose.gd` 平滑过渡，并用双骨逆运动学（IK）让脚贴地、手够到攀爬点。最后 `TripoMotion.gd` 将结果传给蒙皮骨骼，模型顶点按骨骼权重随之移动。
+
+在文件系统双击本目录的 **lantern_motion_settings.tres**，在检查器修改并保存。每次改一个参数，再用同一动作对照。
+
+| 想调整的效果 | 检查器字段 | 试调方法 |
+| --- | --- | --- |
+| 灯提得更高或更靠前 | Lantern Offset | Y 从 −0.34 改到 −0.29，会把左腕的目标位置抬高 5 厘米。Z 增大会把目标移向身前。实际手位还混入原动作的摆臂。 |
+| 挥剑时手腕弯曲的幅度 | Wrist Limit | 默认 47°。改到 35° 后观察挥剑经过身前的姿势。 |
+| 持剑站姿 | Guard Stagger | 默认 0.105 米。数值越大，两脚前后距离越远。 |
+| 步频和常速跑姿 | Step Distance、Sprint Distance、Jog Mix | Distance 是同一只脚连续两次落地的前进距离。同速下，距离越短，步频越快。Jog Mix 越接近 1，常速跑越接近冲刺动捕。 |
+
+手腕、提灯和站姿改完后重启游戏即可。修改「烘焙步态」分组后，在项目根目录运行下列命令，并重新启动试玩。
+
+```sh
+../Godot_mono.app/Contents/MacOS/Godot --headless --path . \
+  --script res://tools/valley/bake_watcher_strides.gd -- --lantern-guard
+```
+
+要改变某一剑的挥动路线，在动画库 `watcher_actions.tres` 中编辑对应的 `LightAttack1`、`LightAttack2`、`LightAttack3` 或 `HeavyAttack`。可在编辑器中新建从主角 GLB 继承的场景，选中 AnimationPlayer，通过「管理动画库」加载上述资源，选中动作并在时间轴上修改 `Chest`、`Arm.R`、`Fore.R`、`Hand.R` 的旋转关键帧，保存该动画库。预览场景用于看关键帧，最终握姿和脚底接触以运行游戏为准。
+
+攻击片段的 0.30 秒对应蓄力结束，0.50 秒对应命中，0.67 秒对应挥出结束。只改外观时保留这些时刻并调整关节角度。实际出手速度由 `PlayerCombat.gd` 的 `STRIKE_TIMINGS` 控制。
 
 ## 自由攀爬与撑缘翻越动捕
 

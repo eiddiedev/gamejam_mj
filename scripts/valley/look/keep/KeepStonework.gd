@@ -5,6 +5,7 @@ const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Postern := preload("res://scripts/valley/look/keep/KeepPostern.gd")
 const Court := preload("res://scripts/valley/look/keep/HearthCourt.gd")
+const Roots := preload("res://scripts/valley/look/keep/ButtressRoots.gd")
 const CENTER := Vector2(1091, 663)
 const RADIUS := Vector2(141, 108)
 var stone := SurfaceTool.new()
@@ -79,7 +80,7 @@ func build(parent: Node3D, material: Material) -> void:
 			continue
 		_tower(p,angle)
 	# Individual displaced stones fill the old inner lip of the curtain at the root plate.
-	var stem := Layout.pixels_to_world(Vector2(1186,588))
+	var stem := Layout.pixels_to_world(Roots.STEM)
 	var radial := (stem-Layout.pixels_to_world(CENTER)).normalized()
 	var course := radial.orthogonal()
 	var fire_pit := Layout.pixels_to_world(Court.HEARTH_PIXEL)
@@ -109,6 +110,10 @@ func build(parent: Node3D, material: Material) -> void:
 func _place(a: float) -> Vector3:
 	var radius := RADIUS * (1.0+.019*sin(a*3.0+.6)+.008*cos(a*7.0))
 	var p := Layout.pixels_to_world(CENTER + Vector2(cos(a),sin(a))*radius)
+	# Bend the short stretch on both sides of the postern around the hearth court.
+	var postern_angle := TAU * Postern.AXIS_BAY / 132.
+	var setback := 1. - smoothstep(.09, .32, absf(angle_difference(a, postern_angle)))
+	p += Vector2(3.2, -3.5) * setback
 	return Vector3(p.x, Relief.height_at(p)-.22, p.y)
 
 

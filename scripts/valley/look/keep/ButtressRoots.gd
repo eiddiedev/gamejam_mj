@@ -5,7 +5,7 @@ const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Cover := preload("res://scripts/valley/look/GroundCover.gd")
-const STEM := Vector2(1186,588)
+const STEM := Vector2(1191,576)
 const WARD_CENTER := Vector2(1091,663)
 
 static func build(parent:Node3D, root_mesh:Mesh, bark:Material) -> void:

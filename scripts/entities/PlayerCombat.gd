@@ -24,6 +24,7 @@ const FIELD_TARGET_LIMITS: Array[Vector3i] = [
 const DASH_TIME := 0.134
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
+const VITALITY_HEAL_SECONDS := 4.0
 
 var combat: Node2D
 var battle: Node2D
@@ -34,6 +35,11 @@ var slash_left := 0.0
 var dash_left := 0.0
 var player_hp_max := 100.0
 var player_hp := 100.0
+var vitality_rank := 0
+var vitality_wait := 0.0
+var vitality_time_left := 0.0
+var vitality_rate := 0.0
+var vitality_hp_before_hit := 0.0
 var injury := 0.0
 var recovery_left := 0.0
 var safety_grace := 0.0
@@ -43,6 +49,7 @@ var combo := 0
 var combo_left := 0.0
 var strike_heavy := false
 var strike_facing := Vector2.RIGHT
+var strike_step := 0.0
 var strike_clock := -1.0
 var strike_timing := Vector3.ZERO
 var strike_total := 0.0
@@ -89,6 +96,47 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	if injury <= 0.0 and (not battle.night or (battle.player as Vector2).distance_squared_to(battle.fire_point) <= 42.0 ** 2):
 		player_hp = minf(player_hp_max, player_hp + delta * (11.0 if not battle.night else 4.0))
 
+	_tick_vitality(delta)
+
+
+func set_vitality_rank(rank: int) -> void:
+	rank = clampi(rank, 0, 6)
+	var bonus := float(mini(3, rank) - mini(3, vitality_rank)) * 20.0
+	if rank == vitality_rank:
+		return
+	vitality_rank = rank
+	player_hp_max += bonus
+	if player_hp > 0.0:
+		player_hp = minf(player_hp_max, player_hp + maxf(0.0, bonus))
+	if rank < 4:
+		clear_vitality_recovery()
+
+
+func clear_vitality_recovery() -> void:
+	vitality_wait = 0.0
+	vitality_time_left = 0.0
+	vitality_rate = 0.0
+
+
+func is_vitality_healing() -> bool:
+	return vitality_time_left > 0.0 and vitality_wait <= 0.0
+
+
+func _tick_vitality(delta: float) -> void:
+	if vitality_time_left <= 0.0:
+		return
+	var ceiling := minf(player_hp_max, vitality_hp_before_hit)
+	if not battle.night or player_hp <= 0.0 or player_hp >= ceiling:
+		clear_vitality_recovery()
+		return
+	var waiting := minf(vitality_wait, delta)
+	vitality_wait -= waiting
+	var healing := minf(vitality_time_left, delta - waiting)
+	player_hp = minf(ceiling, player_hp + healing * vitality_rate)
+	vitality_time_left -= healing
+	if player_hp >= ceiling or vitality_time_left <= 0.00001:
+		clear_vitality_recovery()
+
 
 func reset_cooldowns() -> void:
 	slash_left = 0.0
@@ -126,8 +174,13 @@ func slash(heavy := false) -> bool:
 	strike_heavy = heavy
 	combo = 1 if heavy else 1 + combo % 3
 	strike_facing = battle.aim.normalized()
-	if battle.has_method("sword_lock_direction"):
-		strike_facing = battle.sword_lock_direction(strike_facing, sword_reach(heavy, combo))
+	strike_step = 0.0
+	if battle.has_method("sword_lock_offset"):
+		var reach := sword_reach(heavy, combo)
+		var contact: Vector2 = battle.sword_lock_offset(strike_facing, reach)
+		if not contact.is_zero_approx():
+			strike_facing = contact.normalized()
+			strike_step = maxf(0.0, contact.length() - reach)
 	if strike_facing.is_zero_approx():
 		strike_facing = Vector2.RIGHT
 	combo_left = 1.18
@@ -182,7 +235,8 @@ func sword_targets(enemies: Array[Enemy], origin: Vector2, aim: Vector2, reach: 
 		var offset := foe.position-origin
 		var distance := offset.length_squared()
 		var contact := foe.position
-		if distance > reach*reach or (distance > 21.**2 and offset.normalized().dot(aim) < cone):
+		var beyond_reach := distance > reach * reach and not is_equal_approx(distance, reach * reach)
+		if beyond_reach or (distance > 21.**2 and offset.normalized().dot(aim) < cone):
 			if foe.kind != Enemy.HERALD or distance > (reach + foe.radius)**2: continue
 			# The larger herald can meet the outer arc or either side of the swing.
 			var angle := clampf(aim.angle_to(offset), -acos(cone), acos(cone))
@@ -213,9 +267,14 @@ func advance_strike(delta: float, enemies: Array[Enemy]) -> void:
 	if prior < strike_timing.x and advanced >= strike_timing.x:
 		combat.blade_cuts.emit(battle.player, strike_facing, strike_heavy)
 	var unloading := maxf(0.0, minf(crossing, advanced) - maxf(strike_timing.x, prior))
-	if unloading > 0.0:
-		var motion := strike_facing * unloading * (185.0 if strike_heavy else 112.0)
-		battle.player = battle.move_watcher_in_world(battle.player, motion, 12.0)
+	var swing_speed := 185.0 if strike_heavy else 112.0
+	var distance := unloading * swing_speed
+	# The swing already advances a few units. Close only the remaining gap during wind-up.
+	var extra := maxf(0.0, strike_step - (crossing - strike_timing.x) * swing_speed)
+	var windup := minf(advanced, strike_timing.x) - minf(prior, strike_timing.x)
+	distance += extra * windup / strike_timing.x
+	if distance > 0.0:
+		battle.player = battle.move_watcher_in_world(battle.player, strike_facing * distance, 12.0)
 	strike_clock = advanced
 	if prior < crossing and advanced >= crossing:
 		strike_clock = crossing
@@ -379,9 +438,16 @@ func begin_recovery() -> void:
 
 
 func hurt_player(amount: float, attacker: Vector2) -> bool:
-	if not battle.night or safety_grace > 0.0:
+	if not battle.night or safety_grace > 0.0 or amount <= 0.0 or player_hp <= 0.0:
 		return false
+	clear_vitality_recovery()
+	vitality_hp_before_hit = player_hp
 	player_hp = maxf(0.0, player_hp - amount)
+	if vitality_rank >= 4 and player_hp > 0.0:
+		vitality_wait = 2.0 if vitality_rank == 6 else 4.0
+		vitality_time_left = VITALITY_HEAL_SECONDS
+		var fraction := 0.25 * (vitality_rank - 3)
+		vitality_rate = (vitality_hp_before_hit - player_hp) * fraction / VITALITY_HEAL_SECONDS
 	injury = INJURY_TIME
 	injured.emit()
 	# Give a new watcher enough time to step out or finish one swing after a

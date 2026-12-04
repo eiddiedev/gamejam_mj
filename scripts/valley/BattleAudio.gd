@@ -30,8 +30,10 @@ const CUE_GAIN_DB := {
 	"refused": -10.0,
 	"wall": -6.0,
 	"fuel": -7.0,
+	"hearth_hit": -5.5,
 	"burn": -7.5,
 	"hit": -16.0,
+	"player_hurt": -5.0,
 	"moth": -15.0,
 	"shadow": -15.0,
 	"wave": -13.0,
@@ -43,6 +45,8 @@ const CUE_GAIN_DB := {
 const PITCHED_CUES := ["map_zoom", "pickup", "wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
 const CUE_COOLDOWN_MS := 45
 const VOICE_PRIORITY := {
+	"hearth_hit": 5,
+	"player_hurt": 6,
 	"jaw_strike": 5, "jar_burst": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,
 	"kill": 4, "charge_ready": 4, "dash": 4, "swish": 3, "shear": 3,
 	"iron": 3, "bone": 3, "thud": 3, "hammer": 2, "rite": 2,

@@ -8,6 +8,9 @@ extends Node3D
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Mark := preload("res://scripts/valley/look/VigilMark.gd")
+const GOLD_BEAM := Color("#ffca74")
+const CYAN_BEAM := Color("#80e6cf")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const LABEL_FONT: Font = preload("res://heading.tres")
 const LIVING_DIR := "res://assets/maps/valley/living/"
@@ -309,10 +312,11 @@ func _build_npc(spec: Dictionary) -> void:
 		bell_m.material_override = _mat_gold
 		bell_m.position.y = 0.34
 		bn.add_child(bell_m)
-		bn.add_child(_make_ring(0.95, _mat_gold, 0.12))
+		var beam := Mark.make_beam(GOLD_BEAM, 2.4, .15)
+		bn.add_child(beam)
 		bn.add_child(_make_badge("沉水铜钟\n【靠近按 E 捞取】", Color("#ffe48c"), 1.35))
 		bn.hide()
-		sub_nodes.append({"node": bn, "xz": bx, "done": false})
+		sub_nodes.append({"node": bn, "beam": beam, "xz": bx, "done": false})
 	elif qkind == "hearth":
 		var hx := _safe_world_point(xz + base_off, 1.4, 5.0)
 		var hy := Relief.height_at(hx)
@@ -337,11 +341,11 @@ func _build_npc(spec: Dictionary) -> void:
 		flame.position.y = 0.82
 		flame.hide()
 		hn.add_child(flame)
-		var h_ring := _make_ring(1.15, _mat_gold, 0.12)
-		hn.add_child(h_ring)
+		var beam := Mark.make_beam(GOLD_BEAM, 2.6, .19)
+		hn.add_child(beam)
 		var h_badge := _make_badge("冷石灶\n【开提灯(F)贴近引火】", Color("#ffe48c"), 1.55)
 		hn.add_child(h_badge)
-		sub_nodes.append({"node": hn, "flame": flame, "ring": h_ring, "badge": h_badge, "xz": hx, "heat": 0.0, "done": false})
+		sub_nodes.append({"node": hn, "flame": flame, "beam": beam, "badge": h_badge, "xz": hx, "heat": 0.0, "done": false})
 	elif qkind == "crystals":
 		for k in 2:
 			var ang := float(k) * 1.65 + 0.4
@@ -353,9 +357,10 @@ func _build_npc(spec: Dictionary) -> void:
 			var cm := _spawn_glb("frost_crystal_cluster.glb", Vector3(0.75, 0.75, 0.75))
 			if cm != null:
 				cn.add_child(cm)
-			cn.add_child(_make_ring(1.05, _mat_cyan, 0.12))
+			var beam := Mark.make_beam(CYAN_BEAM, 2.8, .18)
+			cn.add_child(beam)
 			cn.add_child(_make_badge("封路寒晶\n【按 E 敲碎】", Color("#9beeff"), 1.65))
-			sub_nodes.append({"node": cn, "xz": cx, "hits": 0, "done": false})
+			sub_nodes.append({"node": cn, "beam": beam, "xz": cx, "hits": 0, "done": false})
 	elif qkind == "pilings":
 		for k in 3:
 			var px := _safe_world_point(xz + Vector2(3.5 + float(k) * 4.5, -2.0 + float(k % 2) * 3.2), 1.4, 5.0)
@@ -373,11 +378,11 @@ func _build_npc(spec: Dictionary) -> void:
 			post.position.y = 0.56
 			post.rotation.z = 0.24
 			pn.add_child(post)
-			var p_ring := _make_ring(0.90, _mat_gold, 0.12)
-			pn.add_child(p_ring)
+			var beam := Mark.make_beam(GOLD_BEAM, 2.6, .15)
+			pn.add_child(beam)
 			var p_badge := _make_badge("松动石桩\n【按 E 敲紧】", Color("#ffe48c"), 1.65)
 			pn.add_child(p_badge)
-			sub_nodes.append({"node": pn, "post": post, "ring": p_ring, "badge": p_badge, "xz": px, "done": false})
+			sub_nodes.append({"node": pn, "post": post, "beam": beam, "badge": p_badge, "xz": px, "done": false})
 	elif qkind == "mud_tags":
 		for k in 3:
 			var mx := _safe_world_point(xz + Vector2(4.0 + float(k) * 5.2, 2.5 - float(k % 2) * 4.0), 1.1, 5.0)
@@ -393,10 +398,11 @@ func _build_npc(spec: Dictionary) -> void:
 			glint.material_override = _mat_gold
 			glint.position.y = 0.22
 			mn.add_child(glint)
-			mn.add_child(_make_ring(0.95, _mat_gold, 0.10))
+			var beam := Mark.make_beam(GOLD_BEAM, 2.4, .15)
+			mn.add_child(beam)
 			mn.add_child(_make_badge("泥中微光\n【开灯(F)走过寻牌】", Color("#ffe48c"), 1.25))
 			mn.hide()
-			sub_nodes.append({"node": mn, "xz": mx, "done": false})
+			sub_nodes.append({"node": mn, "beam": beam, "xz": mx, "done": false})
 
 	npcs.append({
 		"id": spec.id,
@@ -489,7 +495,8 @@ func _build_creature(spec: Dictionary) -> void:
 		chest.material_override = _mat_gold
 		chest.position.y = 0.24
 		stash.add_child(chest)
-		stash.add_child(_make_ring(0.95, _mat_gold, 0.10))
+		rec.extra_beam = Mark.make_beam(GOLD_BEAM, 2.4, .15)
+		stash.add_child(rec.extra_beam)
 		stash.add_child(_make_badge("渡鸦指路暗匣\n【靠近按 E 拾取】", Color("#ffe48c"), 1.30))
 		stash.hide()
 		rec.extra_node = stash
@@ -517,7 +524,8 @@ func _build_creature(spec: Dictionary) -> void:
 		shrine.add_child(sl)
 		var sb := _make_badge("暗灯龛\n【带灯蛾靠近点亮】", Color("#ffe48c"), 2.25)
 		shrine.add_child(sb)
-		shrine.add_child(_make_ring(1.15, _mat_gold, 0.12))
+		rec.extra_beam = Mark.make_beam(GOLD_BEAM, 3.4, .18)
+		shrine.add_child(rec.extra_beam)
 		rec.extra_node = shrine
 		rec.shrine_light = sl
 		rec.shrine_badge = sb
@@ -569,7 +577,8 @@ func _build_action(spec: Dictionary) -> void:
 			cache.mesh = box
 			cache.position.y = 0.22
 			chest_node.add_child(cache)
-		chest_node.add_child(_make_ring(0.62, _mat_cyan, 0.028))
+		var beam := Mark.make_beam(CYAN_BEAM, 2.4, .15)
+		chest_node.add_child(beam)
 		var badge := _make_badge(str(spec.title) + "\n【Space 跳上顶台取匣】", Color("#a2ecff"), 1.45)
 		chest_node.add_child(badge)
 		var top_world := chest_node.global_position
@@ -583,6 +592,7 @@ func _build_action(spec: Dictionary) -> void:
 			"top_pos": top_world,
 			"node": root,
 			"visual": chest_node,
+			"beam": beam,
 			"badge": badge,
 			"hits": 0,
 			"hits_need": 0,
@@ -621,9 +631,9 @@ func _build_action(spec: Dictionary) -> void:
 			mi.material_override = _mat_cyan
 			mi.position.y = 0.65
 			body.add_child(mi)
-		var ring := _make_ring(0.92, _mat_cyan, 0.10)
-		body.add_child(ring)
-		_seat_ring(ring, xz)
+		var height := 3.4 if kind == "frost" else 2.6
+		var beam := Mark.make_beam(CYAN_BEAM, height, .20)
+		body.add_child(beam)
 		var badge := _make_badge(str(spec.title) + "\n【按 E 敲碎】", Color("#a2ecff"), 2.05)
 		body.add_child(badge)
 		actions.append({
@@ -636,6 +646,7 @@ func _build_action(spec: Dictionary) -> void:
 			"top_pos": Vector3(xz.x, y + 0.8, xz.y),
 			"node": root,
 			"visual": body,
+			"beam": beam,
 			"col": col,
 			"badge": badge,
 			"hits": 0,
@@ -680,7 +691,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					if float(sub.heat) >= 2.0:
 						sub.done = true
 						(sub.flame as Node3D).show()
-						(sub.ring as Node3D).hide()
+						(sub.beam as Node3D).hide()
 						(sub.badge as Label3D).text = "石灶已燃"
 						_complete_npc_quest(npc, campaign)
 			elif qkind == "mud_tags":
@@ -815,6 +826,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					cr.state = "done"
 					cr.done = true
 					root.hide()
+					cr.extra_beam.hide()
 					if is_instance_valid(cr.shrine_light):
 						(cr.shrine_light as Node3D).show()
 					if is_instance_valid(cr.shrine_badge):
@@ -908,7 +920,7 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 					campaign.current.play_cue("bone")
 				else:
 					(sub.post as Node3D).rotation.z = 0.0
-					(sub.ring as Node3D).hide()
+					(sub.beam as Node3D).hide()
 					(sub.badge as Label3D).text = "石桩已稳"
 					campaign.current.play_cue("hammer")
 				var remain := 0
@@ -1074,6 +1086,7 @@ func reset_all() -> void:
 		var qkind := str(npc.quest)
 		for sub: Dictionary in npc.subs:
 			sub.done = false
+			sub.beam.show()
 			if qkind == "bell" or qkind == "mud_tags":
 				(sub.node as Node3D).hide()
 			else:
@@ -1081,14 +1094,14 @@ func reset_all() -> void:
 			if qkind == "hearth":
 				sub.heat = 0.0
 				(sub.flame as Node3D).hide()
-				(sub.ring as Node3D).show()
 				(sub.badge as Label3D).text = "冷石灶\n【开提灯(F)贴近引火】"
 			elif qkind == "pilings":
 				(sub.post as Node3D).rotation.z = 0.24
-				(sub.ring as Node3D).show()
 				(sub.badge as Label3D).text = "松动石桩\n【按 E 敲紧】"
 	for cr in creatures:
 		cr.done = false
+		if cr.has("extra_beam"):
+			cr.extra_beam.show()
 		cr.state = "idle"
 		cr.timer = 0.0
 		cr.xz = cr.home_xz
@@ -1112,6 +1125,7 @@ func reset_all() -> void:
 	for act in actions:
 		act.done = false
 		act.hits = 0
+		act.beam.show()
 		if is_instance_valid(act.visual):
 			(act.visual as Node3D).show()
 		if act.has("col") and is_instance_valid(act.col):
@@ -1151,11 +1165,11 @@ func restore_snapshot(data: Dictionary) -> void:
 			match npc.quest:
 				"hearth":
 					sub.flame.show()
-					sub.ring.hide()
+					sub.beam.hide()
 					sub.badge.text = "石灶已燃"
 				"pilings":
 					sub.post.rotation.z = 0.
-					sub.ring.hide()
+					sub.beam.hide()
 					sub.badge.text = "石桩已稳"
 				_: sub.node.hide()
 	for animal in creatures:
@@ -1174,6 +1188,7 @@ func restore_snapshot(data: Dictionary) -> void:
 			animal.extra_node.visible = animal.state == "landed"
 			if animal.state == "landed": animal.badge.text = "暗匣已现 · E 拾取"
 		if animal.kind == "wisp" and animal.done:
+			animal.extra_beam.hide()
 			animal.shrine_light.show()
 			animal.shrine_badge.text = "灯龛已亮"
 	for act in actions:
@@ -1195,15 +1210,18 @@ func sync_region_locks(trail) -> void:
 			npc.badge.visible = ok
 		if is_instance_valid(npc.ring):
 			npc.ring.visible = ok and npc.state != "done"
+		for sub: Dictionary in npc.subs:
+			sub.beam.visible = not sub.done and trail.point_unlocked(sub.xz)
 	for animal: Dictionary in creatures:
 		var ok: bool = trail.point_unlocked(animal.xz)
 		if is_instance_valid(animal.badge):
 			animal.badge.visible = ok and not animal.done
 		if is_instance_valid(animal.ring):
 			animal.ring.visible = ok and animal.state == "idle"
+		if animal.has("extra_beam"):
+			animal.extra_beam.visible = not animal.done and trail.point_unlocked(animal.target_xz)
 	for act: Dictionary in actions:
 		var ok: bool = trail.point_unlocked(act.xz)
 		if is_instance_valid(act.badge):
 			act.badge.visible = ok and not act.done
-		if act.has("ring") and is_instance_valid(act.ring):
-			act.ring.visible = ok and not act.done
+		act.beam.visible = ok and not act.done

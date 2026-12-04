@@ -11,6 +11,7 @@ var failed := false
 var reveal_enabled := true
 
 func _initialize() -> void:
+	root.unfocusable = true
 	run.call_deferred()
 
 func run() -> void:
@@ -20,12 +21,15 @@ func run() -> void:
 		return
 	game = Stage.instantiate()
 	root.add_child(game)
+	# Native captures must keep rendering and simulating while another window is active.
+	root.focus_exited.disconnect(game.set_foreground.bind(false))
+	game.set_foreground(true)
 	game.set_process(false)
 	game.walker.input_enabled = false
 	game.walker.figure.get_node("FieldWatcher/AnimationPlayer").pause()
 	game.hud.hide()
 	await check_site("leaf canopy",Vector2(345,587),"ValleyLandmarks/ValleyEcology")
-	await check_site("stone arch",Vector2(1205,596.6),"ValleyLandmarks/RootKeep")
+	await check_site("stone arch",Vector2(1214,590.5),"ValleyLandmarks/RootKeep")
 	await check_site("elevated bridge",Vector2(1088.5,356.8),"RiverAndCrossings")
 	await check_site("open crossroads",Vector2(401,502))
 	await check_site("side canopy beside clear tread",Vector2(318,634.4))
@@ -76,7 +80,7 @@ func check_solid_bone_contact() -> void:
 func check_oak_foot() -> void:
 	var walker: CharacterBody3D = game.walker
 	var starts := [Vector2(1184,608), Vector2(1177,608), Vector2(1171,603)]
-	var stem := Vector2(1186,588)
+	var stem := preload("res://scripts/valley/look/keep/ButtressRoots.gd").STEM
 	walker.set_physics_process(false)
 	for start: Vector2 in starts:
 		walker.place_at(start)

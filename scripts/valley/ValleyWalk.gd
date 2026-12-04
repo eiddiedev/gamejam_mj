@@ -19,6 +19,7 @@ const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vecto
 const FIELD_YAW := deg_to_rad(-37.0)
 const FIELD_PITCH := deg_to_rad(29.0)
 const FIELD_DIRECTION := Vector3(sin(FIELD_YAW)*cos(FIELD_PITCH),sin(FIELD_PITCH),cos(FIELD_YAW)*cos(FIELD_PITCH))
+const OUTPOST_PITCH := deg_to_rad(43.0)
 const FOLLOW_DISTANCE := 35.0
 const MIN_ZOOM := 8.0
 const MAX_ZOOM := 22.0
@@ -37,10 +38,10 @@ var guide_camera := Camera3D.new()
 var hud := CanvasLayer.new()
 var stamina_ring := preload("res://scripts/valley/ValleyStaminaRing.gd").new()
 var location_name := Label.new()
-var coordinates_label := Label.new()
 var controls := Label.new()
 var focus := Vector3.ZERO
 var zoom_size := DEFAULT_ZOOM
+var outpost_center := Layout.pixels_to_world(VigilSites.CAMPS[VigilSites.index_of("wood_outpost")].fire)
 var target_zoom := DEFAULT_ZOOM
 var in_overview := false
 var terrain_only := false
@@ -312,7 +313,6 @@ func _process(delta: float) -> void:
 	else:
 		walker.figure.present_pose(delta)
 	var feet := walker.global_position
-	coordinates_label.text = "坐标   X %.2f   Y %.2f   Z %.2f" % [feet.x, feet.y, feet.z]
 	var pos2 := Vector2(feet.x, feet.z)
 	var p := Layout.world_to_pixels(pos2)
 	var which := 0
@@ -363,7 +363,7 @@ func update_camera(delta: float) -> void:
 	zoom_size = lerpf(zoom_size,target_zoom,1-exp(-14.0*delta))
 	camera.size = zoom_size
 	var center := focus + Vector3.UP*.92 - Vector3(sin(FIELD_YAW),0.0,cos(FIELD_YAW))*zoom_size*.12
-	camera.look_at_from_position(center+FIELD_DIRECTION*FOLLOW_DISTANCE,center,Vector3.UP)
+	camera.look_at_from_position(center+field_view_direction(Vector2(focus.x,focus.z))*FOLLOW_DISTANCE,center,Vector3.UP)
 	guide_camera.size = camera.size
 	guide_camera.global_transform = camera.global_transform
 	# The combat impulse uses ground-plane coordinates and pixel-sized amplitudes.
@@ -375,6 +375,14 @@ func update_camera(delta: float) -> void:
 		camera.global_position += (rig.x*across.x + rig.y*across.y) * zoom_size / 800.0
 	occlusion_view.follow(camera,feet,true,delta)
 
+func field_view_direction(point: Vector2) -> Vector3:
+	# The snowbank in front of the outpost rises above the usual low field view.
+	var distance := point.distance_to(outpost_center)
+	if distance >= 24.: return FIELD_DIRECTION
+	var blend := 1. - smoothstep(7., 24., distance)
+	var pitch := lerpf(FIELD_PITCH, OUTPOST_PITCH, blend)
+	return Vector3(0.,sin(pitch),cos(pitch)).rotated(Vector3.UP,FIELD_YAW)
+
 func _play_map_zoom() -> void:
 	if campaign and not campaign.survey:
 		campaign.current.play_cue("map_zoom")
@@ -383,6 +391,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if campaign and not campaign.survey and campaign.handle(event):
 		get_viewport().set_input_as_handled()
 		return
+	if in_overview and event is InputEventKey and event.pressed:
+		if trail_guide.handle_map_key(event.physical_keycode):
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseButton:
 		if not in_overview and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var steps: float = event.factor if event.factor > .0 else 1.0
@@ -397,6 +409,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				if not campaign or campaign.survey:
 					walker.request_jump()
+			KEY_EQUAL, KEY_KP_ADD:
+				target_zoom = clampf(target_zoom * .88, MIN_ZOOM, MAX_ZOOM)
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				target_zoom = clampf(target_zoom / .88, MIN_ZOOM, MAX_ZOOM)
+			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+				if not in_overview: minimap.zoom_by(-1. if event.physical_keycode == KEY_BRACKETRIGHT else 1.)
+			KEY_TAB:
+				if not in_overview and not get_viewport().gui_get_focus_owner() and minimap.is_visible_in_tree():
+					minimap.focus_filter()
+					get_viewport().set_input_as_handled()
 			KEY_M:
 				set_atlas_open(not in_overview)
 			KEY_F2:
@@ -429,6 +451,7 @@ func set_atlas_open(open: bool, sound := true) -> void:
 	apply_frame_limit()
 	update_camera(0.0)
 	trail_guide.update_position(walker.render_feet(),open)
+	if open: trail_guide.close_button.grab_focus()
 	update_hints()
 	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
 
@@ -445,13 +468,6 @@ func make_hud(fires: Node3D) -> void:
 	location_name.add_theme_color_override("font_outline_color",Color("#162019"))
 	location_name.add_theme_constant_override("outline_size",4)
 	location_name.position = Vector2(26,20)
-	location_name.add_child(coordinates_label)
-	coordinates_label.position = Vector2(0, 70)
-	coordinates_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	coordinates_label.add_theme_font_size_override("font_size", 15)
-	coordinates_label.add_theme_color_override("font_color", Color("#f3e8cb"))
-	coordinates_label.add_theme_color_override("font_outline_color", Color("#162019"))
-	coordinates_label.add_theme_constant_override("outline_size", 4)
 	hud.add_child(trail_guide)
 	var starts: Array = START_PIXELS.duplicate()
 	var titles: Array = Layout.CAMP_NAMES.duplicate()
@@ -501,9 +517,9 @@ func make_hud(fires: Node3D) -> void:
 func update_hints() -> void:
 	var terrain_hint := "显示景观" if terrain_only else "单看地形"
 	if in_overview:
-		controls.text = "M  收起地图"
+		controls.text = "WASD 平移   + / − 缩放   Tab 选项   Enter 确认   M 收起"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 拾取   右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 拾取   K/右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD 行走     Space 跳跃     C 攀爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:

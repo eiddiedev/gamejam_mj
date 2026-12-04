@@ -206,7 +206,7 @@ func trial_button(parent: Container, label: String, action: Callable) -> Button:
 		ink.set_content_margin(SIDE_RIGHT, 5.)
 	b.custom_minimum_size = Vector2(70, 29)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.focus_mode = Control.FOCUS_NONE
+	b.focus_mode = Control.FOCUS_ALL
 	return b
 
 func update_controls() -> void:
@@ -250,6 +250,10 @@ func command(key: Key) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_TAB and not get_viewport().gui_get_focus_owner() and is_instance_valid(reveal_button) and reveal_button.is_visible_in_tree() and not world.campaign.modal_open():
+			reveal_button.grab_focus()
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode in [KEY_F3, KEY_F6, KEY_F7] or (event.physical_keycode == KEY_F8 and scenario == 1):
 			get_viewport().set_input_as_handled()
 			command(event.physical_keycode)

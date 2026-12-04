@@ -35,7 +35,6 @@ var usable := false
 var build_mode := false
 var build_hover_index := -1
 var build_hover_affordable := true
-var gateway_marker: Node3D
 var ghost_mat := StandardMaterial3D.new()
 var ghost_hover_ok := StandardMaterial3D.new()
 var ghost_hover_no := StandardMaterial3D.new()
@@ -73,13 +72,17 @@ func populate(budget: BuildBudget = null) -> void:
 		if budget: await budget.checkpoint()
 		var spec: Array = field.manifest.sites[i]
 		var station := _anchor(spec[0],field.slot_points[i],spec[5])
-		if spec[4] == "ring_gate":
-			# Lay both footings against the sampled bank, slope or bridge tread.
-			var axis: Vector2 = Vector2(station.basis.x.x,station.basis.x.z) * (1.56 * field.UNITS)
+		var is_ring: bool = spec[4] == "ring_gate"
+		var rail_size := Vector3.ZERO
+		if is_ring or spec[4] == "gate":
+			rail_size = field.navigation.rail_dimensions(i)
+		if is_ring:
+			var axis: Vector2 = Vector2(station.basis.x.x, station.basis.x.z) * (rail_size.x * 0.5 * field.UNITS)
 			var left: Vector3 = field.floor_at(field.slot_points[i] - axis)
 			var right: Vector3 = field.floor_at(field.slot_points[i] + axis)
-			station.rotate_object_local(Vector3.BACK,atan2(right.y-left.y,3.12))
-			station.position.y = (left.y + right.y) * .5 - .06
+			station.rotate_object_local(Vector3.BACK, atan2(right.y - left.y, rail_size.x))
+			station.position.y = (left.y + right.y) * 0.5 - 0.06
+			rail_size.x = left.distance_to(right)
 		var height: float = spec[7]
 		var stone := _stone(CAMP_TINT[field.biome])
 		var scores := Brush.new()
@@ -111,8 +114,7 @@ func populate(budget: BuildBudget = null) -> void:
 					Devices.build_ruin(scores,"capstan",field.biome,i)
 					_mesh(station,scores,paint)
 				elif spec[4]=="ring_gate":
-					for x in [-1.52,1.52]:
-						scores.block(Vector3(x,0,0),.28,.16,.28,.0,LIMESTONE.darkened(.08),.03,.04,false)
+					scores.block(Vector3(-rail_size.x * .5,0,0),.28,.16,.28,.0,LIMESTONE.darkened(.08),.03,.04,false)
 					_mesh(station,scores,stone)
 				else:
 					for x in [-1.55,1.55]:
@@ -138,24 +140,24 @@ func populate(budget: BuildBudget = null) -> void:
 		equipment.material_override = paint
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
-		var is_ring: bool = spec[4] == "ring_gate"
 		var ghost: MeshInstance3D = null
 		if is_ring:
 			var gb := Brush.new()
-			_rail(gb, 1)
-			gb.block(Vector3(0.0, 0.04, 0.0), 3.46, 0.06, 0.56, 0.0, BONE, 0.0, 0.0, false)
+			_rail(gb, 1, rail_size.x, true)
+			gb.block(Vector3(0.0, 0.04, 0.0), rail_size.x + .16, 0.06, 0.56, 0.0, BONE, 0.0, 0.0, false)
 			ghost = MeshInstance3D.new()
 			ghost.mesh = _solid_mesh(gb)
 			ghost.material_override = ghost_mat
 			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ghost.hide()
 			station.add_child(ghost)
-		var collider := _blocker(station,field.navigation.rail_dimensions(spec[4]),Vector3.UP*.66) if spec[4] in ["gate","ring_gate"] else null
+		var collider := _blocker(station,rail_size,Vector3.UP*.66) if rail_size.x > 0.0 else null
 		if collider:
 			# Fence geometry casts no shadow in the watcher’s lantern beam.
 			station.get_child(0).layers = field.RAIL_RENDER_LAYER
 			equipment.layers = field.RAIL_RENDER_LAYER
 			collider.add_to_group(field.SWORD_THROUGH_RAIL)
+			collider.add_to_group(&"vaultable_rail")
 			field.navigation.exclude_rail(collider)
 			collider.collision_layer = 0
 		var light := OmniLight3D.new()
@@ -174,9 +176,7 @@ func populate(budget: BuildBudget = null) -> void:
 		flame.hide()
 		var mark := Mark.new()
 		mark.attach(station,maxf(.9, height + .74))
-		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ring":is_ring})
-	if field.ring_gateway_world != Vector3.INF and not field.ring_slot_indices.is_empty():
-		_build_gateway_marker()
+		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ring":is_ring,"rail_span":rail_size.x if is_ring else 3.12})
 	if budget: await budget.checkpoint()
 	for loot: Array in field.manifest.cache:
 		caches.append(make_pickup(loot))
@@ -309,7 +309,7 @@ func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> v
 
 func _bridge_guardians() -> void:
 	var statues := preload("res://scripts/valley/ruins/vigil_effigy.glb")
-	for point: Vector2 in [Vector2(1123,408),Vector2(1120,434)]:
+	for point: Vector2 in [Vector2(1123,408),Vector2(1117,442)]:
 		var bank := _anchor("Ancient guardian at the bridge",field.to_field(point),.73)
 		var plinth := Brush.new()
 		plinth.block(Vector3(0,-.18,0),1.8,.42,1.72,.0,LIMESTONE,.18,.09,false)
@@ -428,7 +428,7 @@ func _set_dressing() -> void:
 			_mesh(spot,salvage,_stone(CAMP_TINT[field.biome]))
 
 func _ship() -> void:
-	var keel := _anchor("Wreck of the watchers supply boat",field.to_field(Vector2(480,901)),.72)
+	var keel := _anchor("Wreck of the watchers supply boat",field.to_field(Vector2(491,895)),.72)
 	var ship_path := ROOT+"supply_wreck.glb"
 	if ResourceLoader.exists(ship_path):
 		var hull := _import_model(keel,ship_path,Vector3(8.4,3.15,3.7))
@@ -463,13 +463,13 @@ func _plant_landmarks() -> void:
 		"charcoal_kilns":[Vector2(268,622),Vector2(330,669)],
 		"fallen_king": [Vector2(348,845),Vector2(437,801),Vector2(368,763),Vector2(326,748)],
 		"sandstone": [Vector2(414,512),Vector2(474,488),Vector2(390,501)],
-		"root_keep": [Vector2(1152,655),Vector2(1136,652),Vector2(1196,658)],
+		"root_keep": [Vector2(1152,686),Vector2(1136,652),Vector2(1196,658)],
 		"obsidian_wall": [Vector2(870,236),Vector2(968,210),Vector2(936,185),Vector2(944,258)],
-		"wreck": [Vector2(475,927),Vector2(450,923),Vector2(434,884)],
-		"wood_outpost": [Vector2(378,120),Vector2(426,138),Vector2(416,155)],
+		"wreck": [Vector2(475,927),Vector2(435,923),Vector2(434,884)],
+		"wood_outpost": [Vector2(352,109),Vector2(426,138),Vector2(416,155)],
 		"ossuary_hunt": [Vector2(344,780),Vector2(350,827),Vector2(305,798)],
-		"high_bridge": [Vector2(1124,448),Vector2(1146,414),Vector2(1132,384)],
-		"snow_stele": [Vector2(1103,103),Vector2(1106,138),Vector2(1158,128)]
+		"high_bridge": [Vector2(1140,459),Vector2(1146,414),Vector2(1132,384)],
+		"snow_stele": [Vector2(1103,103),Vector2(1095,154),Vector2(1158,128)]
 	}
 	var snow: bool = field.biome==3
 	var file := ROOT+("snow_spruce.glb" if snow else "road_oak.glb")
@@ -527,59 +527,10 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 		var distance: float = field.player.distance_squared_to(field.to_field(field.manifest.lever))
 		winch_mark.show_at(usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
 
-func _build_gateway_marker() -> void:
-	gateway_marker = Node3D.new()
-	gateway_marker.name = "RingGatewayMarker"
-	gateway_marker.position = field.ring_gateway_world
-	gateway_marker.rotation.y = field.ring_gateway_yaw
-	add_child(gateway_marker)
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.55, 0.92, 0.82, 0.65)
-	mat.emission_enabled = true
-	mat.emission = Color("#8ee6cf")
-	mat.emission_energy_multiplier = 1.4
-	for side in [-1.52, 1.52]:
-		var post := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.08
-		cm.bottom_radius = 0.13
-		cm.height = 0.88
-		cm.radial_segments = 8
-		post.mesh = cm
-		post.material_override = mat
-		post.position = Vector3(side, 0.44, 0.0)
-		post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		gateway_marker.add_child(post)
-	var strip := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(2.9, 0.05, 0.22)
-	strip.mesh = bm
-	strip.material_override = mat
-	strip.position = Vector3(0.0, 0.06, 0.0)
-	strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	gateway_marker.add_child(strip)
-	var tag := Label3D.new()
-	tag.text = "进出豁口"
-	tag.font = LABEL_FONT
-	tag.font_size = 28
-	tag.pixel_size = 0.011
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.no_depth_test = true
-	tag.modulate = Color("#b8f5e5")
-	tag.outline_modulate = Color("#101b1a")
-	tag.outline_size = 8
-	tag.position = Vector3(0.0, 1.25, 0.0)
-	gateway_marker.add_child(tag)
-	gateway_marker.hide()
-
 func set_build_mode(enabled: bool) -> void:
 	build_mode = enabled
 	if not enabled:
 		build_hover_index = -1
-	if is_instance_valid(gateway_marker):
-		gateway_marker.visible = enabled and not field.night
 	_refresh_ring_ghosts()
 
 func set_build_hover(slot_index: int, affordable: bool) -> void:
@@ -631,7 +582,7 @@ func sync(shadowed_lamps := true) -> void:
 					match slot.kind:
 						"ballista": Fittings.bow(mesh,rank)
 						"brazier": Fittings.brazier(mesh,rank)
-						"barricade": _rail(mesh,rank)
+						"barricade": _rail(mesh,rank,placement.rail_span,placement.ring)
 						"oil": Fittings.oil_bed(mesh,rank)
 			placement.equipment.mesh = _solid_mesh(mesh)
 			if placement.collider:
@@ -655,17 +606,16 @@ func sync(shadowed_lamps := true) -> void:
 		if crossing_door.collision_layer != int(field.detour_open):
 			crossing_door.collision_layer = int(field.detour_open)
 			field.navigation.invalidate_terrain()
-	if is_instance_valid(gateway_marker):
-		gateway_marker.visible = build_mode and not field.night
 	_refresh_ring_ghosts()
 
-func _rail(brush: RefCounted,rank: int) -> void:
-	# Full-road fortified timber & giant-bone palisade (~3.35m wide, 1.25m-1.70m tall)
+func _rail(brush: RefCounted,rank: int,span: float,between_flags: bool) -> void:
 	var main := BONE if field.biome==0 else TIMBER.lightened(.18)
 	var iron := Color("#3d4245")
 	var brass := Color("#c69d52")
 	# Flanking heavy timber/stone anchor gateposts
-	for side in [-1.56, 1.56]:
+	var bays := maxi(1, roundi(span / 3.12))
+	for post in range(1 if between_flags else 0, bays if between_flags else bays + 1):
+		var side := span * (float(post) / bays - 0.5)
 		brush.block(Vector3(side, 0.0, 0.0), 0.46, 0.36, 0.50, 0.0, LIMESTONE, 0.05, 0.06, false)
 		var post_h := 1.38 + float(rank) * 0.14
 		brush.block(Vector3(side, 0.16, 0.0), 0.26, post_h, 0.26, 0.0, TIMBER.darkened(0.08), 0.03, 0.04, false)
@@ -673,29 +623,35 @@ func _rail(brush: RefCounted,rank: int) -> void:
 		brush.block(Vector3(side, 1.02, 0.0), 0.30, 0.10, 0.30, 0.0, iron, 0.015, 0.0, false)
 		if rank >= 3:
 			brush.block(Vector3(side, post_h + 0.18, 0.0), 0.28, 0.22, 0.28, 0.0, brass, 0.02, 0.0, false)
-	# 11 thick sharpened giant-bone / oak palisade logs spanning -1.40m to +1.40m
-	for j in 11:
-		var x := (float(j) - 5.0) * 0.275
+	# Maintain the spacing and thickness of the stakes on longer faces.
+	var stakes := maxi(2, roundi(span / .28))
+	for j in stakes:
+		var x := ((j + .5) / stakes - .5) * span
 		var top := 1.18 + float(rank) * 0.18 + 0.14 * sin(j * 3.7)
 		brush.smooth_tube(PackedVector3Array([Vector3(x, .04, 0.0), Vector3(x, top * 0.56, .02 * sin(j)), Vector3(x + .05 * sin(j), top, -.12)]),
 			PackedFloat32Array([.095, .086, .026]), main.darkened(.035 * (j % 4)), 7, .35, false)
 	# Heavy twin full-width cross-beams + iron straps
 	for level in range(2):
-		brush.block(Vector3(0.0, 0.42 + 0.46 * level, 0.09), 3.32, 0.15, 0.16, 0.0, TIMBER, 0.03, 0.02, false)
-		brush.block(Vector3(0.0, 0.42 + 0.46 * level, -0.09), 3.24, 0.13, 0.12, 0.0, HEMP, 0.025, 0.0, false)
+		brush.block(Vector3(0.0, 0.42 + 0.46 * level, 0.09), span + .20, 0.15, 0.16, 0.0, TIMBER, 0.03, 0.02, false)
+		brush.block(Vector3(0.0, 0.42 + 0.46 * level, -0.09), span + .12, 0.13, 0.12, 0.0, HEMP, 0.025, 0.0, false)
 	# 3 rear diagonal timber buttresses braced into the earth
-	for edge in [-1.18, 0.0, 1.18]:
+	var braces := maxi(2, roundi(span / 1.16))
+	for brace in braces:
+		var edge := (float(brace) / (braces - 1) - .5) * (span - .6)
 		brush.tube(PackedVector3Array([Vector3(edge, .06, .88), Vector3(edge, .96, .08)]),
 			PackedFloat32Array([.085, .072]), TIMBER.darkened(.12), 6, .10, false)
 	# Lv2+: Forward-angled anti-charge chevaux-de-frise bone/iron pikes
 	if rank >= 2:
-		for k in 6:
-			var px := -1.25 + float(k) * 0.50
+		var pikes := maxi(2, roundi(span / .52))
+		for k in pikes:
+			var px := ((k + .5) / pikes - .5) * span
 			brush.tube(PackedVector3Array([Vector3(px, .46, .02), Vector3(px, 1.05, -.74)]),
 				PackedFloat32Array([.072, .016]), iron if k % 2 == 0 else main, 6, .08, false)
 	# Lv3: Bolted wrought-iron battle plates across the barricade face
 	if rank >= 3:
-		for sx in [-0.92, 0.0, 0.92]:
+		var plates := maxi(1, roundi(span / 1.04))
+		for plate in plates:
+			var sx := ((plate + .5) / plates - .5) * span
 			brush.block(Vector3(sx, 0.66, -0.17), 0.72, 0.66, 0.08, 0.0, iron.lightened(0.10), 0.02, 0.0, false)
 			brush.block(Vector3(sx, 0.66, -0.22), 0.56, 0.09, 0.04, 0.0, brass, 0.01, 0.0, false)
 
@@ -704,7 +660,6 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 	var is_boss: bool = field.manifest.id == "ossuary_hunt"
 	var is_side: bool = field.optional
 	var plinth_r := 2.45 if is_boss else (1.98 if not is_side else 1.72)
-	var pillars := 6 if is_boss else (4 if not is_side else 3)
 	var pillar_h := 3.15 if is_boss else (2.55 if not is_side else 2.10)
 	var flame_w := 3.15 if is_boss else (2.55 if not is_side else 2.15)
 	var flame_h := 3.85 if is_boss else (3.10 if not is_side else 2.55)
@@ -783,13 +738,14 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 		camp_lit_nodes.append(r2)
 
 	# 4. Perimeter tall wrought-iron Watchman lantern standards & pennants (strictly outer rim!)
-	for k in pillars:
-		var ang := float(k) * TAU / float(pillars) + 0.35
-		var px := cos(ang) * (plinth_r - 0.12)
-		var pz := sin(ang) * (plinth_r - 0.12)
+	var flags := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(field.manifest)
+	for k in flags.size():
+		var offset := flags[k]
 		var post := Node3D.new()
-		post.position = Vector3(px, 0.08, pz)
-		post.rotation.y = -ang
+		post.name = "CampFlag%d" % (k + 1)
+		var foot: Vector3 = field.floor_at(offset * field.UNITS)
+		post.position = Vector3(offset.x, foot.y - parent.global_position.y, offset.y)
+		post.rotation.y = -offset.angle()
 		parent.add_child(post)
 		var pole := MeshInstance3D.new()
 		var cm := CylinderMesh.new()

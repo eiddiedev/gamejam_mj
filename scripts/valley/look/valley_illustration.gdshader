@@ -124,7 +124,9 @@ void fragment() {
 			float footprint = max(fwidth(press.x),fwidth(press.y));
 			vec2 stagger = press+vec2(.5*mod(floor(press.y),2.),0.);
 			float aa = clamp(.45*footprint,.025,.22);
-			float dot_ink = 1.-smoothstep(.265-aa,.265+aa,length(fract(stagger)-.5));
+			// Let the gaps between ink dots survive downsampling in smaller windows.
+			float ink_radius = mix(.265,.225,smoothstep(.16,.36,footprint));
+			float dot_ink = 1.-smoothstep(ink_radius-aa,ink_radius+aa,length(fract(stagger)-.5));
 			dot_ink = mix(dot_ink,.22,smoothstep(.48,.72,footprint));
 			float opening = smoothstep(-nib_width,nib_width,boundary)*(1.-dot_ink);
 			float lip = (1.-smoothstep(0.,nib_width,abs(boundary)))*.62;

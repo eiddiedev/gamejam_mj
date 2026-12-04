@@ -1,5 +1,7 @@
 extends RefCounted
 
+signal vitality_changed(rank: int)
+
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"],"spark":["DUST","MIGHT","MARK","FIGHT"],"step":["FAST","STOP","NEAR","WRAP"]}
 # Godot dictionaries preserve insertion order, which is also the order of the five slots.
@@ -113,6 +115,8 @@ func restore_expedition(data: Dictionary) -> void:
 	for key: String in EXPEDITION_KEYS:
 		if data.has(key):
 			set(key, data[key].duplicate(true) if data[key] is Dictionary else data[key])
+	if data.has("levels"):
+		vitality_changed.emit(strength("vitality"))
 
 func remember_blueprints(learned_plans: Dictionary) -> void:
 	for kind in learned_plans:
@@ -121,6 +125,7 @@ func remember_blueprints(learned_plans: Dictionary) -> void:
 func start_expedition() -> void:
 	new_seed()
 	levels.clear()
+	vitality_changed.emit(0)
 	xp = 0
 	learned = 0
 	pending = 0
@@ -217,6 +222,8 @@ func learn(id: String) -> bool:
 		pending = 0
 		xp = 0
 	journal["upgrade"] = true
+	if id == "vitality":
+		vitality_changed.emit(strength(id))
 	save()
 	return true
 

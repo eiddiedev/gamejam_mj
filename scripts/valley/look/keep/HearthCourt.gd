@@ -38,10 +38,10 @@ func build(parent: Node3D) -> void:
 	# upright seats resume to its right, clear of the arch's walkable opening.
 	_slab(-21, -4, 2.74, .73, .026, .061, Color("#788475"), false)
 	_slab(-3, 15, 2.70, .80, .055, .068, Color("#879084"), true)
-	_slab(16, 33, 2.68, .77, .49, .42, Color("#738579"), false)
-	_slab(34, 54, 2.65, .69, .39, .18, Color("#7d897a"), true)
+	_slab(16, 33, 3.63, .77, .49, .42, Color("#738579"), false)
+	_slab(34, 54, 3.60, .69, .39, .18, Color("#7d897a"), true)
 	_slab(115, 131, 2.83, .59, .15, .22, Color("#657769"), false)
-	_slab(132, 152, 2.92, .63, .24, .28, Color("#748576"), true)
+	_slab(132, 152, 3.54, .63, .24, .28, Color("#748576"), true)
 	_slab(156, 166, 2.98, .50, .18, .06, Color("#65776c"), false)
 
 	# A few broad, nearly buried flags continue the curve into the path.

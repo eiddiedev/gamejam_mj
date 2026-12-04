@@ -123,17 +123,20 @@ func run() -> void:
 	press(KEY_F)
 	check(voice_playing("fuel"),"Toggling the lamp did not play a cue")
 	field.fire_hp = 64.
+	field.oil = 42.
 	stand(field.manifest.fire)
 	press(KEY_Q)
-	check(field.fire_hp > 64. and voice_playing("fuel"),"Fuel interaction failed")
+	check(field.fire_hp == 92. and field.oil == 42. and voice_playing("fuel"),"Fuel interaction failed")
 	field.fire_hp = 100.
 	field.oil = 60.
 	var before_fuel: int = campaign.run.embers
 	campaign.wood_carried = 1
 	press(KEY_Q)
 	check(campaign.wood_carried == 1 and campaign.run.embers == before_fuel and field.oil == 60., "A full fire refuses wood even when the lamp needs oil")
+	field.fire_hp = 70.
 	press(KEY_Q,true)
-	check(campaign.wood_carried == 0 and field.fire_hp == 100. and field.oil == 93., "Only the separate oil action spends wood and refills the lamp")
+	check(campaign.wood_carried == 0 and field.fire_hp == 70. and field.oil == 93., "Refilling the lamp spends one bundle and leaves the damaged hearth alone")
+	field.fire_hp = 100.
 	press(KEY_Q)
 	check(campaign.run.embers == before_fuel, "A full fire refuses embers")
 	press(KEY_Q,true)

@@ -187,7 +187,6 @@ func _high_bridge() -> void:
 	_curve(
 		PackedVector2Array(
 			[
-				Vector2(1117, 423),
 				Vector2(1118, 411),
 				Vector2(1112, 395),
 				Vector2(1096, 385),
@@ -216,7 +215,7 @@ func _high_bridge() -> void:
 		_pier(s, s < 0.01 or s > _length - .01)
 	_deck_collision(BRIDGE_HALF - .32, .9, 3.6)
 	_shore_approach(
-		PackedVector2Array([Vector2(1151, 402), Vector2(1139, 416), Vector2(1130, 420), Vector2(1117, 423)])
+		PackedVector2Array([Vector2(1113.4, 428.3), Vector2(1116.3, 423.3), Vector2(1117.9, 417.6), Vector2(1118, 411)])
 	)
 	_shore_approach(PackedVector2Array([Vector2(889, 254), Vector2(912, 252), Vector2(931, 249)]))
 	var s := 0.0
@@ -557,7 +556,7 @@ func _lower_gallery() -> void:
 	# tread to the surveyed ground, with a continuous walking surface at its nose.
 	_curve(
 		PackedVector2Array(
-			[Vector2(1117, 423), Vector2(1136, 417), Vector2(1149, 404), Vector2(1159, 394)]
+			[Vector2(1136, 417), Vector2(1149, 404), Vector2(1159, 394)]
 		),
 		0.
 	)

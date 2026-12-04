@@ -4,10 +4,13 @@ const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
+const LOW_HEALTH_RATIO := 0.30
+var danger_edges := ColorRect.new()
 var phase_text: Label
 var chapter: Label
 var emblem: Control
 var health: ProgressBar
+var healing: Label
 var oil: ProgressBar
 var hearth: ProgressBar
 var inventory: Label
@@ -67,6 +70,14 @@ func show_gain(embers: int, bones: int) -> void:
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	danger_edges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	danger_edges.color = Color("#b51823")
+	var edge_material := ShaderMaterial.new()
+	edge_material.shader = preload("res://scripts/valley/low_health_edges.gdshader")
+	danger_edges.material = edge_material
+	add_child(danger_edges)
+	danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	danger_edges.hide()
 	var clock := plate(Control.PRESET_CENTER_TOP,Rect2(-146,12,292,80))
 	emblem = Control.new()
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -85,6 +96,10 @@ func _ready() -> void:
 	watcher.offset_top = -106
 	watcher.offset_bottom = -26
 	health = gauge(watcher,"生命",Rect2(0,26,192,9),Color("#cf5851"))
+	healing = Atlas.label(watcher,"护心坠回血",Rect2(120,1,72,23),12,Color("#a9e7c6"))
+	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	outline(healing)
+	healing.hide()
 	oil = gauge(watcher,"灯油",Rect2(0,68,192,7),Color("#87b8c6"))
 	loot_ring = Control.new()
 	loot_ring.name = "LootProgressRing"
@@ -97,6 +112,9 @@ func _ready() -> void:
 	loot_ring.offset_top = -68
 	loot_ring.offset_bottom = -30
 	loot_ring.draw.connect(_draw_loot_ring)
+	loot_ring.focus_mode = Control.FOCUS_ALL
+	loot_ring.focus_entered.connect(_on_loot_ring_hover.bind(true))
+	loot_ring.focus_exited.connect(_on_loot_ring_hover.bind(false))
 	loot_ring.mouse_entered.connect(_on_loot_ring_hover.bind(true))
 	loot_ring.mouse_exited.connect(_on_loot_ring_hover.bind(false))
 	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -146, 236, 34))
@@ -328,7 +346,12 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	hearth.value = field.fire_hp
 	health.max_value = field.combat.player_hp_max
 	health.value = field.combat.player_hp
+	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
+	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
+	if danger_edges.visible:
+		danger_edges.modulate.a = 0.77 * clampf(1.0 - fraction / LOW_HEALTH_RATIO, 0.0, 1.0)
 	health.get_node("Readout").text = "生命     %d / %d" % [ceili(health.value),ceili(health.max_value)]
+	healing.visible = field.night and field.combat.player_sys.is_vitality_healing()
 	oil.value = field.oil
 	oil.get_node("Readout").text = "灯油     %d / 100" % ceili(oil.value)
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]

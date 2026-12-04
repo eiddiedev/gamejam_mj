@@ -175,7 +175,12 @@ func reroute(lane := -1) -> void:
 	enemy_sys.reroute(lane)
 
 
+func set_vitality_rank(rank: int) -> void:
+	player_sys.set_vitality_rank(rank)
+
+
 func reset_night() -> void:
+	player_sys.clear_vitality_recovery()
 	tower_sys.reset_night()
 
 

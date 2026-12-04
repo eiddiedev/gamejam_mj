@@ -4,14 +4,15 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
 const Flame = preload("res://scripts/valley/look/ember_fire.gdshader")
 const Survey = preload("res://scripts/valley/look/field/riverbank_surveys.glb")
-const HearthCourt = preload("res://scripts/valley/look/keep/HearthCourt.gd")
+const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
+const BUILT_IN_SITES := [0, 3, 5, 7]
 const LABEL_FONT: Font = preload("res://heading.tres")
 const FIRE_ENERGY := 6.8
 const HEARTH_SPECS := [
-	{"title":"锈剑营火","tier":"主线烽台","boss":false,"plinth_r":2.12,"pillars":4,"pillar_h":2.65,"flame":Vector2(2.75,3.35)},
-	{"title":"风口驿营","tier":"★ 境域主烽台","boss":true,"plinth_r":2.58,"pillars":6,"pillar_h":3.20,"flame":Vector2(3.30,4.05)},
-	{"title":"水门营火","tier":"★ 境域主烽台","boss":true,"plinth_r":2.52,"pillars":6,"pillar_h":3.15,"flame":Vector2(3.25,3.95)},
-	{"title":"北墙烽台","tier":"★ 终局主烽台","boss":true,"plinth_r":2.75,"pillars":6,"pillar_h":3.45,"flame":Vector2(3.55,4.35)}
+	{"title":"锈剑营火","tier":"主线烽台","boss":false,"plinth_r":2.12,"pillar_h":2.65,"flame":Vector2(2.75,3.35)},
+	{"title":"风口驿营","tier":"★ 境域主烽台","boss":true,"plinth_r":2.58,"pillar_h":3.20,"flame":Vector2(3.30,4.05)},
+	{"title":"水门营火","tier":"★ 境域主烽台","boss":true,"plinth_r":2.52,"pillar_h":3.15,"flame":Vector2(3.25,3.95)},
+	{"title":"北墙烽台","tier":"★ 终局主烽台","boss":true,"plinth_r":2.75,"pillar_h":3.45,"flame":Vector2(3.55,4.35)}
 ]
 
 var fires: Array[OmniLight3D] = []
@@ -67,22 +68,19 @@ func _ready() -> void:
 	iron_mat.roughness = 0.56
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31415
-	var camps := Layout.camps()
-	# Inside the keep the fire is tucked against the tree and broken inner curb.
-	var fire_sites := [camps[0]+Vector2(1,-1),camps[1]+Vector2(4,-2),HearthCourt.HEARTH_PIXEL,camps[3]+Vector2(-15,10)]
 	shrine_lit_groups.clear()
-	for i in fire_sites.size():
+	for i in BUILT_IN_SITES.size():
+		var site: Dictionary = Sites.CAMPS[BUILT_IN_SITES[i]]
 		var spec: Dictionary = HEARTH_SPECS[i]
 		var is_boss: bool = bool(spec.boss)
 		var plinth_r: float = float(spec.plinth_r)
-		var pillars: int = int(spec.pillars)
 		var pillar_h: float = float(spec.pillar_h)
 		var flame_sz: Vector2 = spec.flame
 		var lit_group: Array[Node3D] = []
 
 		var hearth := Node3D.new()
 		hearth.name = "Hearth%d" % (i+1)
-		var xz := Layout.pixels_to_world(fire_sites[i])
+		var xz := Layout.pixels_to_world(site.fire)
 		hearth.position = Vector3(xz.x,Relief.height_at(xz),xz.y)
 		add_child(hearth)
 
@@ -177,13 +175,13 @@ func _ready() -> void:
 			lit_group.append(rune2)
 
 		# Perimeter tall wrought-iron Watchman standards + war pennants + top lanterns
-		for k in pillars:
-			var ang := float(k) * TAU / float(pillars) + 0.42
-			var px := cos(ang) * (plinth_r - 0.10)
-			var pz := sin(ang) * (plinth_r - 0.10)
+		var flags := Sites.flag_posts(site)
+		for k in flags.size():
+			var offset := flags[k]
 			var post := Node3D.new()
-			post.position = Vector3(px, 0.08, pz)
-			post.rotation.y = -ang
+			post.name = "CampFlag%d" % (k + 1)
+			post.position = Vector3(offset.x, Relief.height_at(xz + offset) - hearth.position.y, offset.y)
+			post.rotation.y = -offset.angle()
 			hearth.add_child(post)
 			var pole := MeshInstance3D.new()
 			var cm := CylinderMesh.new()

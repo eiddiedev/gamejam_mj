@@ -33,11 +33,23 @@ func run() -> void:
 		foe.lit = kind != Enemy.SHADE
 		foes.append(foe)
 	figures.sync(.01)
+	for foe in foes:
+		var body: StandardMaterial3D = figures.actors[foe].material
+		check(body.next_pass == (null if foe.kind == Enemy.SHADE else figures.enemy_edge),
+			"Living enemies share the occluded outline and hidden shades have none")
 	for foe in foes: field.combat.damage_enemy(foe,5.,true)
 	figures.sync(.05)
 	check(echoes.events.size()==6,"Only six visible enemies have a wound")
 	check(not (echoes.events.any(func(trace): return trace.kind == Enemy.SHADE)),"Shadow remains hidden behind the contact")
-	foes[Enemy.SHADE].lit = true
+	var shade = foes[Enemy.SHADE]
+	var shade_body: StandardMaterial3D = figures.actors[shade].material
+	shade.lit = true
+	figures.sync(.28)
+	check(shade_body.next_pass == figures.enemy_edge,"The lantern reveals the shade's outline")
+	shade.lit = false
+	figures.sync(.01)
+	check(shade_body.next_pass == null,"Losing the lantern immediately removes the outline during fade-out")
+	shade.lit = true
 	figures.sync(.10)
 	for foe in foes:
 		field.combat.damage_enemy(foe,10000.,true,true)

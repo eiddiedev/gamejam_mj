@@ -94,6 +94,8 @@ func play_reward_case(trial) -> void:
 	swing.physical_keycode = KEY_J
 	swing.pressed = true
 	c.handle(swing)
+	swing.pressed = false
+	c.handle(swing)
 	check(c.current.combat.player_sys.strike_clock >= 0., "First combat input after the second stamp starts a swing")
 	for frame in 570:
 		c.step(1./60.)

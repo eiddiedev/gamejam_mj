@@ -313,7 +313,7 @@ func test() -> void:
 	c.collect(c.works[0].caches.size()-1)
 	world.walker.place_at(f.manifest.fire)
 	c._refresh_hud()
-	# A broken west segment makes all seven available in the same building session.
+	# A broken west segment makes every authored flag span available in the same session.
 	f.combat.towers[0].health = 0.
 	press(KEY_T)
 	c._clear_announcements()
@@ -331,7 +331,8 @@ func test() -> void:
 			check(c.notice_key == "fixture_lesson","Remaining segment placements do not interrupt the facility introduction")
 		if placed == 3: c.notice("旧弩床","修好的弩床会射击西路敌人。","",1,"fixture_lesson")
 		check(c.notice_queue.all(func(item): return item.key != "ring_build" and not item.title.contains("围栏已修复")), "No superseded building message waits in the queue")
-	check(f.ring_progress() == Vector2i(7,7), "All seven first-camp fence segments were placed through the camera")
+	var span_count: int = c.Sites.flag_posts(f.manifest).size()
+	check(placed == span_count and f.ring_progress() == Vector2i(span_count,span_count), "Every first-camp flag span was placed through the camera")
 	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
 	check(c.notice_queue.is_empty() and c.notice_key != "ring_build", "Starting the watch immediately discards all queued preparation messages")
 	c._refresh_hud()

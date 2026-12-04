@@ -13,6 +13,32 @@ var glyph := Sprite3D.new()
 var surfaces: Array[MeshInstance3D] = []
 var highlighted := false
 
+static func make_beam(tint: Color, height: float, base_radius: float) -> MeshInstance3D:
+	var column := CylinderMesh.new()
+	column.top_radius = base_radius * 0.19
+	column.bottom_radius = base_radius
+	column.height = height
+	column.radial_segments = 10
+	column.cap_top = false
+	column.cap_bottom = false
+
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(tint, 0.14)
+	glow.emission_enabled = true
+	glow.emission = tint
+	glow.emission_energy_multiplier = 1.15
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var beam := MeshInstance3D.new()
+	beam.name = "ItemLightColumn"
+	beam.mesh = column
+	beam.material_override = glow
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position.y = height * 0.5
+	return beam
+
 func attach(root: Node3D, height: float, supply := false) -> void:
 	if not rim:
 		rim = ShaderMaterial.new()

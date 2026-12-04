@@ -3,12 +3,9 @@ extends "res://tools/valley/feedback_trial.gd"
 class HordeCampaign extends TrialCampaign:
 	var benchmark_bearing := Vector2.ZERO
 
-	func sync_aim_to_facing(_prefer_travel := false) -> void:
-		aim_at_pointer(world.get_viewport().get_mouse_position())
-
-	func aim_at_pointer(pointer: Vector2) -> void:
+	func sync_aim_to_facing(prefer_travel := false) -> void:
 		if benchmark_bearing.is_zero_approx():
-			super(pointer)
+			super(prefer_travel)
 		else:
 			current.aim = benchmark_bearing
 
@@ -18,9 +15,10 @@ const LOADOUTS := [
 	["ring","hook","step","lamp","oil"],
 	["blade","bolt","lamp","step","spark"],
 	["spark","oil","hook","ring","bolt"],
+	["vitality"],
 ]
 const CLASSIC_BRANCHES := {"blade":["blade_quick","blade_heavy"], "ring":["ring_spin","ring_catch"], "spark":["spark_chain","spark_burst"], "step":["step_edge","step_oil"], "lamp":["lamp_frost","lamp_brand"]}
-const TITLES := ["五系齐发","断阵重斩","六环齐放","飞烬齐射","霜火灯","踏火破阵","收网","破城弩","焚路","贴身穿阵","引怪成列","绕火聚怪"]
+const TITLES := ["五系齐发","断阵重斩","六环齐放","飞烬齐射","霜火灯","踏火破阵","收网","破城弩","焚路","贴身穿阵","引怪成列","绕火聚怪","护心坠"]
 const MOB_TYPES := [Enemy.CRAWLER,Enemy.CRAWLER,Enemy.SHADE,Enemy.CRAWLER,Enemy.COLOSSUS,Enemy.CRAWLER,Enemy.CRAWLER,Enemy.SHADE]
 var classic := "--classic" in OS.get_cmdline_user_args()
 const FORMATIONS := ["四面围攻","狭路纵列","精英混编"]
@@ -146,13 +144,15 @@ func start_trial() -> void:
 	if not classic:
 		formation_chooser.select(formation)
 		seed_chooser.select(BATTLE_SEEDS.find(battle_seed))
-	fight_button.text = "点击迎战"
+	fight_button.text = "迎战（Enter）"
+	fight_button.grab_focus()
 	get_window().title = "长夜守望者 · 北墙尸潮对照"
 	apply_shake()
 	get_tree().paused = true
 	restarted.emit()
 
 func engage() -> void:
+	fight_button.release_focus()
 	get_tree().paused = false
 	fight_button.text = "F6  重开"
 

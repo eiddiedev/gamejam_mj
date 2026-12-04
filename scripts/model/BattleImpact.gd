@@ -432,7 +432,7 @@ func step_wave(delta: float) -> void:
 	wave.surface_end()
 	wave_view.show()
 
-func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> void:
+func trace_blade(delta: float, grip: MeshInstance3D, swinging: bool, heavy: bool) -> void:
 	swinging = swinging and combat.blade_is_released()
 	quick_echo = maxf(0.,quick_echo-delta)
 	var charge_fraction := clampf(float(combat.player_sys.charge_seconds)/.42,0.,1.)
@@ -443,8 +443,9 @@ func trace_blade(delta: float, grip: Node3D, swinging: bool, heavy: bool) -> voi
 		if blade_marks[index].life <= 0.0:
 			blade_marks.remove_at(index)
 	if swinging:
-		var root := to_local(grip.to_global(Vector3(0.0, 0.33, 0.0)))
-		var edge := to_local(grip.to_global(Vector3(0.0, 0.73, 0.0)))
+		var blade_length := grip.get_aabb().end.y
+		var root := to_local(grip.to_global(Vector3.UP * blade_length * .45))
+		var edge := to_local(grip.to_global(Vector3.UP * blade_length))
 		if not light_contacts.is_empty() and not heavy:
 			capture_contact_edge(edge)
 		var rim := edge + (edge - root) * (0.30 if heavy else 0.12)

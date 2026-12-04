@@ -98,6 +98,7 @@ func measure(mode: String) -> bool:
 		if index > 0 and "--first-watch" in OS.get_cmdline_user_args(): break
 		if mode == "idle_control" and index not in [2,3]: continue
 		var f = c.encounters[index]
+		if locked: f.combat.set_vitality_rank(c.legacy.strength("vitality"))
 		c.failed = false
 		c.retreat_left = 0.
 		c.dawn_left = 0.

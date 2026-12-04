@@ -64,8 +64,10 @@ func _cache_art() -> bool:
 	startup_resources.append(load("res://scripts/valley/look/trail_surface.gdshaderinc"))
 	startup_resources.append(load("res://scripts/valley/look/field/crown_wash.gdshaderinc"))
 	var paths: Array[String] = [
+		"res://scripts/valley/watcher/lantern_guard.glb",
 		"res://scripts/valley/watcher/field_watcher.glb",
 		"res://scripts/valley/watcher/directional_strides.res",
+		"res://scripts/valley/watcher/lantern_strides.res",
 		"res://scripts/valley/watcher/watcher_actions.tres",
 		"res://assets/maps/valley/RiverValleyField.tres",
 		"res://assets/maps/valley/giants/RelicContacts.tres",
@@ -143,3 +145,4 @@ func _load_failed() -> void:
 		warmup.queue_free()
 		warmup = null
 	retry.show()
+	retry.grab_focus()

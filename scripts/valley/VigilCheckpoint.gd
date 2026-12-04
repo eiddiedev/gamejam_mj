@@ -14,7 +14,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 			var t = f.combat.towers[slot_index]
 			slots.append([t.kind,t.level,t.health,t.max_health,t.lit,t.spent,f.manifest.sites[slot_index][0]])
 		sites[f.manifest.id] = {"towers":slots,"fire":f.fire_hp,"oil":f.oil,"hp":f.combat.player_hp,"herald_slain":f.herald_slain,"hard_giants":f.hard_giants_slain,
-			"iron":f.combat.iron_heart_equipped,"four_way":f.four_way,"hp_max":f.combat.player_hp_max,"crystals":f.crystals,"detour":f.detour_open,
+			"iron":f.combat.iron_heart_equipped,"hollow":f.combat.hollow_bone_equipped,"four_way":f.four_way,"hp_max":f.combat.player_hp_max,"crystals":f.crystals,"detour":f.detour_open,
 			"lantern":f.lantern_on,"kills":f.combat.kills,"cache":c.works[i].caches.map(func(item): return item.available)}
 	var state := {}
 	for key in ["cycle","embers","bone","blueprints","relics","oaths","ally","speed_bonus"]:
@@ -90,9 +90,14 @@ static func restore(c, rebuild := false) -> void:
 		f.oil = data.oil
 		f.lantern_on = data.get("lantern", true)
 		f.combat.enemy_sys.kills = data.get("kills", 0)
+		f.combat.player_sys.clear_vitality_recovery()
 		f.combat.player_hp_max = data.hp_max
 		f.combat.player_hp = data.hp
 		f.combat.iron_heart_equipped = data.iron
+		# Before the charm existed, a reduced cap recorded whether the casket
+		# had already taken effect at this particular camp.
+		var old_full_hp := 120.0 if f.combat.iron_heart_equipped else 100.0
+		f.combat.hollow_bone_equipped = data.get("hollow", "空壳骨匣" in c.run.relics and data.hp_max < old_full_hp)
 		f.four_way = data.four_way
 		f.detour_open = data.detour
 		f.crystals.assign(data.crystals.duplicate(true))
@@ -108,9 +113,10 @@ static func restore(c, rebuild := false) -> void:
 				tower_id = f.legacy_tower_ids[i]
 			else:
 				continue
-			var prior: Array = by_id.get(tower_id, [])
-			if prior.is_empty() or row[1] > prior[1] or (row[1] == prior[1] and row[2] > prior[2]):
-				by_id[tower_id] = row
+			for id_now: String in f.legacy_rail_destinations.get(tower_id, [tower_id]):
+				var prior: Array = by_id.get(id_now, [])
+				if prior.is_empty() or row[1] > prior[1] or (row[1] == prior[1] and row[2] > prior[2]):
+					by_id[id_now] = row
 		for i in f.combat.towers.size():
 			var row: Array = by_id.get(f.manifest.sites[i][0], [])
 			var t = f.combat.towers[i]

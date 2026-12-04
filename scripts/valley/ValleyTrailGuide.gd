@@ -161,6 +161,7 @@ func _build_atlas_sidebar() -> void:
 	atlas_sidebar.hide()
 
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	atlas_sidebar.add_child(scroll)
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.offset_left = 12.
@@ -422,6 +423,22 @@ func _atlas_input(event: InputEvent) -> void:
 		_update_atlas_window()
 		atlas_ink.accept_event()
 
+func handle_map_key(key: Key) -> bool:
+	match key:
+		KEY_W: atlas_center.y -= .06 / atlas_zoom
+		KEY_S: atlas_center.y += .06 / atlas_zoom
+		KEY_A: atlas_center.x -= .06 / atlas_zoom
+		KEY_D: atlas_center.x += .06 / atlas_zoom
+		KEY_EQUAL, KEY_KP_ADD:
+			zoom_at(atlas_rect().get_center(), 1.35)
+			return true
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			zoom_at(atlas_rect().get_center(), 1. / 1.35)
+			return true
+		_: return false
+	_update_atlas_window()
+	return true
+
 func zoom_at(at: Vector2, factor: float) -> void:
 	var frame := atlas_rect()
 	var offset := (at-frame.get_center()) / frame.size
@@ -523,7 +540,7 @@ func build_network(starts: Array) -> void:
 			nodes.append(id)
 		ids.append(nodes)
 	# A camera bearing must stay on the occupied deck at the stacked crossing.
-	fit_deck(ids[3],28,68,Vector2(1117,423),Vector2(931,249),.72)
+	fit_deck(ids[3],30,68,Vector2(1118,411),Vector2(931,249),.72)
 	fit_deck(ids[1],40,51,Vector2(658,584),Vector2(750,583),.17)
 	fit_deck(ids[8],13,19,Vector2(1083,421),Vector2(1080,371),.055,true)
 	for road in ids:
@@ -768,7 +785,7 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
-		draw_string(atlas_font,Vector2(142,33),"滚轮缩放地图 · 拖动平移 · 点击已点亮的营火前往" if campaign_map else "滚轮缩放地图 · 拖动平移 · 点击营地规划路线",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
+		draw_string(atlas_font,Vector2(142,33),"WASD 平移 · + / − 缩放 · Tab 选营火 · Enter 前往" if campaign_map else "WASD 平移 · + / − 缩放 · Tab 选营地 · Enter 规划路线",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
 		return

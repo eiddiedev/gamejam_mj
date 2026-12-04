@@ -4,7 +4,6 @@ extends RefCounted
 const River := preload("res://scripts/valley/ValleyWater.gd")
 const CELL := 24.0
 const TILE := 12
-const WALL_WEIGHT := 4.5
 const RAIL_DEPTH_M := 0.44
 const INVALID_CELL := Vector2i(2147483647, 2147483647)
 
@@ -12,10 +11,15 @@ const INVALID_CELL := Vector2i(2147483647, 2147483647)
 # edges when validating a route so the next search can go around either end.
 class TerrainGrid extends AStarGrid2D:
 	var blocked_edges := {}
+	var rail_edges := {}
 
 	func _compute_cost(a: Vector2i, b: Vector2i) -> float:
-		if blocked_edges.has(Vector4i(a.x, a.y, b.x, b.y)):
+		var edge := Vector4i(a.x, a.y, b.x, b.y)
+		if blocked_edges.has(edge):
 			return INF
+		if rail_edges.has(edge):
+			# One breach costs more than walking any simple open route on this grid.
+			return 2.0 * region.get_area()
 		return Vector2(a).distance_to(Vector2(b))
 
 	func block_edge(a: Vector2i, b: Vector2i) -> void:
@@ -24,7 +28,6 @@ class TerrainGrid extends AStarGrid2D:
 
 class Map:
 	var grid := TerrainGrid.new()
-	var wall_weight := WALL_WEIGHT
 	var sampled := {}
 	var components: Dictionary[Vector2i, int] = {}
 	var full := false
@@ -60,8 +63,9 @@ func invalidate_terrain() -> void:
 	maps.clear()
 	revision += 1
 
-func rail_dimensions(trait_name: String) -> Vector3:
-	return Vector3(3.65 if trait_name == "ring_gate" else 3.38, 1.32, RAIL_DEPTH_M)
+func rail_dimensions(index: int) -> Vector3:
+	var spec: Array = field.manifest.sites[index]
+	return Vector3(float(spec[8]) if spec[4] == "ring_gate" else 3.38, 1.32, RAIL_DEPTH_M)
 
 func sync_walls() -> void:
 	var mask := 0
@@ -78,7 +82,7 @@ func sync_walls() -> void:
 			continue
 		var slot = field.combat.towers[i]
 		var yaw: float = field.manifest.sites[i][5]
-		var half_length: float = rail_dimensions(slot.site_trait).x * 0.5 * field.UNITS
+		var half_length: float = rail_dimensions(i).x * 0.5 * field.UNITS
 		var half_span := Vector2(cos(yaw), -sin(yaw)) * half_length
 		if mask & (1 << i):
 			slot.rail_half_span = half_span
@@ -87,14 +91,7 @@ func sync_walls() -> void:
 		else:
 			wall_segments.erase(i)
 		for map: Map in maps.values():
-			var extent: Vector2 = half_span.abs() + Vector2.ONE * (map.radius + CELL)
-			var lo := cell_at(slot.position - extent)
-			var hi := cell_at(slot.position + extent)
-			for y in range(lo.y, hi.y + 1):
-				for x in range(lo.x, hi.x + 1):
-					var id := Vector2i(x, y)
-					if map.grid.is_in_boundsv(id):
-						set_weight(map, id)
+			refresh_rail_edges(map, slot.position - half_span, slot.position + half_span)
 	revision += 1
 
 func wall_on_segment(a: Vector2, b: Vector2, radius: float) -> int:
@@ -113,19 +110,30 @@ func wall_on_segment(a: Vector2, b: Vector2, radius: float) -> int:
 func pursuit_distance(start: Vector2, route: PackedVector2Array, radius: float) -> float:
 	var length := 0.0
 	var prior := start
-	var previous_wall := -1
 	for point in route:
+		if wall_on_segment(prior, point, radius) >= 0:
+			return INF
 		length += prior.distance_to(point)
-		var wall := wall_on_segment(prior, point, radius)
-		if wall >= 0 and wall != previous_wall:
-			length += CELL * (WALL_WEIGHT - 1.0)
-		previous_wall = wall
 		prior = point
 	return length
 
-func set_weight(map: Map, id: Vector2i) -> void:
-	var p := Vector2(id) * CELL
-	map.grid.set_point_weight_scale(id, map.wall_weight if wall_on_segment(p, p, map.radius + CELL * 0.25) >= 0 else 1.0)
+func refresh_rail_edges(map: Map, a: Vector2, b: Vector2) -> void:
+	var padding: float = map.radius + CELL * 2.0 + RAIL_DEPTH_M * field.UNITS
+	var bounds := Rect2i(cell_at(a.min(b) - Vector2.ONE * padding), Vector2i.ONE)
+	bounds = bounds.expand(cell_at(a.max(b) + Vector2.ONE * padding)).intersection(region)
+	for y in range(bounds.position.y, bounds.end.y):
+		for x in range(bounds.position.x, bounds.end.x):
+			var from := Vector2i(x, y)
+			for step: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1), Vector2i(-1, 1)]:
+				var to := from + step
+				var forward := Vector4i(x, y, to.x, to.y)
+				var reverse := Vector4i(to.x, to.y, x, y)
+				if wall_on_segment(Vector2(from) * CELL, Vector2(to) * CELL, map.radius) >= 0:
+					map.grid.rail_edges[forward] = true
+					map.grid.rail_edges[reverse] = true
+				else:
+					map.grid.rail_edges.erase(forward)
+					map.grid.rail_edges.erase(reverse)
 
 func cell_at(p: Vector2) -> Vector2i:
 	return Vector2i((p / CELL).round())
@@ -163,19 +171,20 @@ func clear_segment(a: Vector2, b: Vector2, radius: float) -> bool:
 		prior = next
 	return true
 
-func map_for(radius: float, siege: bool) -> Map:
-	var key := Vector2i(ceili(radius), int(siege))
+func map_for(radius: float) -> Map:
+	var key := ceili(radius)
 	if maps.has(key):
 		return maps[key]
 	var map := Map.new()
-	map.radius = key.x
-	map.wall_weight = 2.6 if siege else WALL_WEIGHT
+	map.radius = key
 	map.grid.region = region
 	map.grid.cell_size = Vector2.ONE * CELL
 	map.grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	map.grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	map.grid.update()
 	map.grid.fill_solid_region(region, true)
+	for segment: PackedVector2Array in wall_segments.values():
+		refresh_rail_edges(map, segment[0], segment[1])
 	maps[key] = map
 	return map
 
@@ -197,8 +206,6 @@ func sample(map: Map, area: Rect2i) -> void:
 					var id := Vector2i(x, y)
 					if walkable(Vector2(id) * CELL, map.radius):
 						map.grid.set_point_solid(id, false)
-						if wall_mask:
-							set_weight(map, id)
 
 func connected_cell(map: Map, p: Vector2) -> Vector2i:
 	var center := cell_at(p)
@@ -209,12 +216,14 @@ func connected_cell(map: Map, p: Vector2) -> Vector2i:
 			var id := Vector2i(x, y)
 			var at := Vector2(id) * CELL
 			var distance := at.distance_squared_to(p)
+			if wall_on_segment(p, at, map.radius) >= 0:
+				distance += CELL * CELL * 100.0
 			if distance < shortest and region.has_point(id) and not map.grid.is_point_solid(id) and clear_segment(p, at, map.radius):
 				best = id
 				shortest = distance
 	return best
 
-func path(a: Vector2, b: Vector2, radius: float, siege := false) -> PackedVector2Array:
+func path(a: Vector2, b: Vector2, radius: float, _siege := false) -> PackedVector2Array:
 	sync_walls()
 	if not region.has_point(cell_at(a)) or not region.has_point(cell_at(b)):
 		return []
@@ -222,7 +231,7 @@ func path(a: Vector2, b: Vector2, radius: float, siege := false) -> PackedVector
 		return []
 	if wall_on_segment(a, b, radius) < 0 and clear_segment(a, b, radius):
 		return [b]
-	var map := map_for(radius, siege)
+	var map := map_for(radius)
 	var area := Rect2i(cell_at(a), Vector2i.ONE).expand(cell_at(b)).grow(5)
 	sample(map, area)
 	var start := connected_cell(map, a)
@@ -232,7 +241,7 @@ func path(a: Vector2, b: Vector2, radius: float, siege := false) -> PackedVector
 	if not map.components.is_empty() and map.components[start] != map.components[goal]:
 		return []
 	var raw := checked_grid_path(map, start, goal)
-	if raw.is_empty() and not map.full:
+	if not map.full and (raw.is_empty() or (wall_mask != 0 and not is_finite(pursuit_distance(a, raw, radius)))):
 		sample(map, region)
 		map.full = true
 		raw = checked_grid_path(map, start, goal)
@@ -266,7 +275,9 @@ func index_components(map: Map) -> void:
 
 func checked_grid_path(map: Map, start: Vector2i, goal: Vector2i) -> PackedVector2Array:
 	while true:
-		var route := map.grid.get_point_path(start, goal)
+		# Search outwards from the hearth. A sealed ring has a tiny interior.
+		var route := map.grid.get_point_path(goal, start)
+		route.reverse()
 		if route.is_empty():
 			return []
 		var valid := true

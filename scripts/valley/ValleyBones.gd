@@ -117,11 +117,11 @@ func _reclaimed_ground(king: Node3D) -> void:
 	rubble.name = "SiltBankErratics"
 	add_child(rubble)
 	var stone_shapes := {}
+	var hearth := Layout.pixels_to_world(preload("res://scripts/valley/ValleyVigilSites.gd").CAMPS[1].fire)
 	for site: Vector2 in sites:
 		var patch := king.to_global(Vector3(site.x,0,site.y))
 		for i in 14:
 			var at := Vector2(patch.x+rng.randfn(0,1.13),patch.z+rng.randfn(0,.86))
-			var height := Relief.height_at(at)
 			var species := (6 if i < 2 else 9) + rng.randi_range(0,2)
 			var size := rng.randf_range(1.75,3.5) if i < 2 else rng.randf_range(1.4,2.77)
 			var vertical := 1.0
@@ -131,8 +131,10 @@ func _reclaimed_ground(king: Node3D) -> void:
 				species = rng.randi_range(0,2)
 				size = rng.randf_range(.16,.49)
 				vertical = rng.randf_range(.63,.89)
+			if species < 3 and at.distance_to(hearth) < 3.7:
+				at = hearth + hearth.direction_to(at) * 3.7
 			var tr := Transform3D(Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(size,size*vertical,size)),
-				Vector3(at.x,height-.055,at.y))
+				Vector3(at.x,Relief.height_at(at)-.055,at.y))
 			if species < 3 and size > .37:
 				if not stone_shapes.has(species):
 					stone_shapes[species] = catalog[species].mesh.create_convex_shape(true,true)

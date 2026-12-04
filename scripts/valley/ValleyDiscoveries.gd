@@ -45,6 +45,7 @@ func setup(owner: Node3D) -> void:
 		campaign.add_child(sign)
 		signs.append(sign)
 	var wagon := Layout.pixels_to_world(PLACES[3][1]) + Vector2(.75,.35)
+	deserter.model_scene = preload("res://scripts/valley/watcher/field_watcher.glb")
 	deserter.position = Vector3(wagon.x,Relief.height_at(wagon),wagon.y)
 	deserter.rotation.y = -.64
 	deserter.hide()
@@ -79,6 +80,7 @@ func open(i: int, blueprints := false) -> void:
 	if i < 0 or i != nearest():
 		return
 	close(false)
+	campaign.cancel_pointer_charge()
 	campaign.current.play_cue("page_turn")
 	var shade := ColorRect.new()
 	shade.color = Color("#08120fba")

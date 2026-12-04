@@ -1,0 +1,130 @@
+extends SceneTree
+
+const Enemy := preload("res://scripts/entities/EnemyController.gd")
+var failures := 0
+var hit_count := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+
+func count_hit(_remaining: float) -> void:
+	hit_count += 1
+
+func run() -> void:
+	var profile := OS.get_cache_dir().path_join("hearth-damage-%d.save" % OS.get_process_id())
+	OS.set_environment("NIGHTWATCH_PROFILE", profile)
+	var world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	await physics_frame
+	await physics_frame
+	var campaign = world.campaign
+	campaign.guide.enabled = false
+	campaign.run.relics.append("嗜血断刃")
+	for field in campaign.encounters:
+		field.hearth_damaged.connect(count_hit)
+		field.begin_guard(1)
+		field.spawner.schedule.clear()
+		# One remaining point makes even slow passive losses noticeable.
+		field.fire_hp = 1.0
+		while field.night:
+			field.step_guard(1.0)
+		check(field.fire_hp == 1.0 and field.night_age == field.watch_length,
+			"%s must last the full empty watch at one fire, including weather and relics" % field.manifest.id)
+	check(hit_count == 0, "A quiet watch must produce zero attack warnings")
+
+	var field = campaign.current
+	field.fire_hp = 100.0
+	campaign.discoveries.accept(5, "relic")
+	check(field.fire_hp == 80.0 and hit_count == 0, "The agreed relic price must not trigger the attack alarm")
+	field.begin_guard(1)
+	field.fire_hp = 100.0
+	campaign._clear_announcements()
+	campaign.notice("东侧来敌", "守住入口", "", 2, "wave")
+	campaign.run.relics.erase("嗜血断刃")
+	var audio = campaign.audio
+	if audio.cue_pool.is_empty():
+		audio.setup()
+	var stream: AudioStream = audio.resolve_stream("hearth_hit")
+	check(stream != null and stream.get_length() > 0.05 and stream.get_length() < 0.35,
+		"The defensive alarm must resolve to a short clip")
+	var system = field.combat.enemy_sys
+	var crawler = field.combat.spawn(Enemy.CRAWLER, 0)
+	crawler.position = field.fire_point + Vector2.RIGHT * 100.0
+	system.prepare_enemy_attack(crawler, Enemy.TARGET_FIRE, field.fire_point)
+	system.update_enemy_attack(crawler, 1.0)
+	check(hit_count == 0 and field.fire_hp == 100.0, "An attack outside contact range must miss silently")
+	audio.ambience.stream_paused = true
+	audio.drone.stream_paused = true
+	for voice in audio.cue_pool: voice.stop()
+	var capture := AudioEffectCapture.new()
+	AudioServer.add_bus_effect(0, capture)
+	var effect_index := AudioServer.get_bus_effect_count(0) - 1
+	await create_timer(0.12).timeout
+	capture.clear_buffer()
+	crawler.attack_pose = 0.0
+	crawler.position = field.fire_point + Vector2.RIGHT * 10.0
+	system.prepare_enemy_attack(crawler, Enemy.TARGET_FIRE, field.fire_point)
+	system.update_enemy_attack(crawler, 1.0)
+	check(hit_count == 1 and field.fire_hp == 100.0 - crawler.power,
+		"A landed ground attack must take exactly its power from the hearth")
+	check(campaign.chronicle.bulletin.visible and campaign.chronicle.headline.text == "篝火受击"
+			and campaign.chronicle.dispatch.text.contains("%d/100" % ceili(field.fire_hp)),
+		"The first hit must replace the top bulletin immediately and show remaining fire")
+	check(audio.cue_pool.any(func(voice): return voice.playing and voice.stream == stream),
+		"The first hit must immediately start the hearth sound")
+	var peak := 0.0
+	var deadline := Time.get_ticks_msec() + 500
+	while peak < 0.05 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		var available := capture.get_frames_available()
+		if available == 0: continue
+		for sample in capture.get_buffer(available):
+			peak = maxf(peak, sample.abs().x)
+	check(peak >= 0.05, "An actual hearth hit must produce an audible signal on the master bus")
+	AudioServer.remove_bus_effect(0, effect_index)
+	campaign.run.relics.append("嗜血断刃")
+	field.lantern_on = false
+	var previous_fire: float = field.fire_hp
+	var moth = field.combat.spawn(Enemy.MOTH, 0)
+	moth.position = field.fire_point
+	system.move_moth(moth, 1.0, 0.1)
+	check(hit_count == 2 and field.fire_hp == previous_fire - 15 * 1.25,
+		"The fire moth's collision must use the same damage event and the relic cost")
+	field.hurt_fire(20.0, true)
+	field.hurt_fire(20.0, true)
+	field.hurt_fire(0.0, true)
+	check(hit_count == 4 and campaign.chronicle.headline.text.contains("即将熄灭")
+			and campaign.chronicle.dispatch.text.contains("%d/100" % ceili(field.fire_hp)),
+		"Grouped hits refresh the live total and change the warning at low fire")
+	check(campaign.notice_queue.any(func(item): return item.key == "wave")
+			and not campaign.notice_queue.any(func(item): return item.key == "hearth_hit" or item.title.contains("撞上篝火"))
+			and campaign.notice_left <= 2.0, "Rapid hits keep a single short warning and preserve wave instructions")
+	check(audio.cue_pool.filter(func(voice): return voice.playing and voice.stream == stream).size() == 1,
+		"A group hitting together plays only one warning sound")
+	field.heal_fire(90.0)
+	field.watcher_fell()
+	check(field.rescued and hit_count == 4 and field.fire_hp == 75.0,
+		"The explicit rescue cost must not sound like a monster attacking the hearth")
+	field.night_age += 0.5
+	audio.last_played_ms.erase("hearth_hit")
+	field.hurt_fire(400.0, true)
+	check(hit_count == 5 and audio.last_played_ms.has("hearth_hit")
+			and campaign.chronicle.headline.text == "营火失守" and campaign.notice_queue.is_empty(),
+		"The final blow must clear previous alerts and report the loss immediately")
+	field.hurt_fire(20.0, true)
+	check(hit_count == 5, "No hit can be announced after that watch ends")
+	print("Hearth damage feedback: ", campaign.encounters.size(), " quiet watches, ", failures, " errors, alarm peak ", linear_to_db(peak), " dBFS")
+	audio.stop_all()
+	stream = null
+	world.free()
+	await create_timer(0.35).timeout
+	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
+	quit(1 if failures else 0)

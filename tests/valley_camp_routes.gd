@@ -33,6 +33,8 @@ func run() -> void:
 			failures += 1
 			push_error("%s: the real campaign camera must frame the defended hearth" % field.manifest.id)
 		field.begin_guard(1)
+		# The march tests the fire as an unattended objective.
+		field.player = Vector2(5000., 5000.)
 		field.refresh_lights()
 		# Use each camp's widest actual formation, including the first night's
 		# wider vanguard and the narrow ranks designed for the bridges.

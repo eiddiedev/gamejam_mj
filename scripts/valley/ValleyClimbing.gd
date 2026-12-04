@@ -12,7 +12,18 @@ const MAX_LEDGE := 1.80
 const CLIMB_SPEED := 1.25
 const COST_PER_METRE := .105
 const KICK_COST := .18
+const VAULTABLE_RAIL := &"vaultable_rail"
 enum State { FREE, WALL, MANTLING }
+static var rail_stride := _rail_stride()
+
+static func _rail_stride() -> Animation:
+	var clip := MANTLE.duplicate() as Animation
+	clip.resource_name = "RailVault"
+	for track in range(clip.get_track_count() - 1, -1, -1):
+		var bone := String(clip.track_get_path(track).get_subname(0)).get_slice(".", 0)
+		if bone not in ["Thigh", "Calf", "Foot"]:
+			clip.remove_track(track)
+	return clip
 
 @onready var body := get_parent() as CharacterBody3D
 var figure: Figure
@@ -30,6 +41,7 @@ var _brace := Vector3.ZERO
 var _lip := Vector3.ZERO
 var _landing := Vector3.ZERO
 var _duration := 1.0
+var _over_rail := false
 var _contacts: Dictionary[StringName, Transform3D] = {}
 var _weights: Dictionary[StringName, float] = {}
 
@@ -88,15 +100,17 @@ func _face(at: Vector3, inward: Vector3, reach: float) -> Dictionary:
 		return {}
 	return hit
 
-func try_grab(inward: Vector3) -> bool:
+func try_grab(inward: Vector3, rails_only := false) -> bool:
 	if exhausted or state != State.FREE or not _allowed(body.global_position):
 		return false
 	for height: float in [.85, .20, 1.40]:
 		var hit := _face(body.global_position + Vector3.UP * height, inward, .72)
-		if hit.is_empty():
+		if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
 			continue
 		normal = hit.normal
 		if not _plan_mantle(hit, MAX_LEDGE):
+			if hit.collider.is_in_group(VAULTABLE_RAIL):
+				return false
 			# A short face without a safe tread cannot support the torso.
 			if height < .3:
 				continue
@@ -147,18 +161,37 @@ func _plan_mantle(face: Dictionary, reach: float) -> bool:
 	var rise: float = top.position.y - feet.y
 	if rise < .295 or rise > reach + .003:
 		return false
+	# A palisade has a narrow crest. Probe the ground beyond its far face so
+	# the same climb input lands the watcher outside or inside the camp.
+	var rail: bool = face.collider.is_in_group(VAULTABLE_RAIL)
 	var destination: Vector3 = top.position + inward * .32
-	var support := _ray(destination + Vector3.UP * .32, destination - Vector3.UP * .32)
+	var support: Dictionary
+	if rail:
+		var far_face := _ray(face.position + inward * 1.65, face.position + inward * .02)
+		if far_face.is_empty() or far_face.collider != face.collider or far_face.normal.dot(inward) < .55:
+			return false
+		destination = far_face.position + inward * (STANDOFF + .17)
+		destination.y = top.position.y
+		support = _ray(destination + Vector3.UP * .04, destination - Vector3.UP * (MAX_LEDGE + .22))
+	else:
+		support = _ray(destination + Vector3.UP * .32, destination - Vector3.UP * .32)
 	if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
+		return false
+	if rail and (support.collider.is_in_group(VAULTABLE_RAIL) or support.position.y > top.position.y - .15):
 		return false
 	destination = support.position
 	if not _allowed(top.position) or not _allowed(destination):
 		return false
-	var lift := maxf(destination.y, top.position.y) + .055 - feet.y
+	var clearance := .055 + (.22 * rise if rail else 0.0)
+	var lift := maxf(destination.y, top.position.y) + clearance - feet.y
 	var raised := body.global_transform.translated(Vector3.UP * lift)
 	var cross := Vector3(destination.x - feet.x, 0, destination.z - feet.z)
 	if body.test_move(body.global_transform, Vector3.UP * lift) or body.test_move(raised, cross):
 		return false
+	if rail:
+		var descent := destination.y + .05 - raised.origin.y
+		if body.test_move(raised.translated(cross), Vector3.UP * descent):
+			return false
 	_lip = top.position
 	_landing = destination
 	_start = feet
@@ -166,9 +199,10 @@ func _plan_mantle(face: Dictionary, reach: float) -> bool:
 	if absf(normal.y) < .05:
 		_brace += inward * maxf(0, (edge-feet).dot(inward) - .045 - STANDOFF)
 	_age = 0.0
-	_duration = .63 + rise * .24
+	_duration = .39 + rise * .13 if rail else .63 + rise * .24
+	_over_rail = rail
 	state = State.MANTLING
-	figure.set_traversal_action(MANTLE, 0.0)
+	figure.set_traversal_action(rail_stride if rail else MANTLE, 0.0)
 	return true
 
 func advance(axes: Vector2, delta: float) -> void:
@@ -236,9 +270,17 @@ func _mantle_tick(delta: float) -> void:
 	_relax_lean(delta)
 	var t := minf(1.0, _age / _duration)
 	var raised_y := maxf(_lip.y, _landing.y) + .055
-	var goal := _start.lerp(_brace, smoothstep(0, .23, t)).lerp(_landing, smoothstep(.65, .95, t))
-	goal.y = lerpf(_start.y, raised_y, smoothstep(.28, .65, t))
-	goal.y = lerpf(goal.y, _landing.y + .002, smoothstep(.95, 1.0, t))
+	var goal: Vector3
+	if _over_rail:
+		# Move up to the face on takeoff, clear the crest in flight and land beyond it.
+		goal = _start.lerp(_brace, smoothstep(0., .28, t)).lerp(_landing, smoothstep(.22, .81, t))
+		var apex := raised_y + .22 * (_lip.y - _start.y)
+		var ground := _start.y if t < .5 else _landing.y + .002
+		goal.y = lerpf(apex, ground, pow(absf(2.0 * t - 1.0), 2.5))
+	else:
+		goal = _start.lerp(_brace, smoothstep(0, .23, t)).lerp(_landing, smoothstep(.65, .95, t))
+		goal.y = lerpf(_start.y, raised_y, smoothstep(.28, .65, t))
+		goal.y = lerpf(goal.y, _landing.y + .002, smoothstep(.95, 1.0, t))
 	var tread := _ray(_landing + Vector3.UP * .08, _landing - Vector3.UP * .08)
 	if not _allowed(goal) or tread.is_empty() or tread.normal.y < cos(body.floor_max_angle):
 		release()
@@ -250,8 +292,11 @@ func _mantle_tick(delta: float) -> void:
 	if body.global_position.distance_to(goal) > .025:
 		release()
 		return
-	figure.set_traversal_action(MANTLE, t * MANTLE.length)
-	_probe_limbs(t, delta)
+	if _over_rail:
+		figure.set_traversal_action(rail_stride, t * rail_stride.length)
+	else:
+		figure.set_traversal_action(MANTLE, t * MANTLE.length)
+		_probe_limbs(t, delta)
 	if t >= 1.0:
 		release()
 		body.floor_snap_length = .43

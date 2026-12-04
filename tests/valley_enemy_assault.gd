@@ -22,7 +22,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	await physics_frame
 	await physics_frame
-	await kiln_gate()
+	await camp_perimeters()
 	await kiln_column()
 	ossuary_crowd()
 	check_mechanism_footprints()
@@ -37,59 +37,97 @@ func check(ok: bool, detail: String) -> void:
 		failures += 1
 		push_error(detail)
 
-func kiln_gate() -> void:
-	var field = world.campaign.encounters[2]
-	var works = world.campaign.works[2]
-	field.night = true
-	field.player = Vector2(9000., 9000.)
-	var durability: float = field.combat.tower_sys.get_def("barricade").health_at(1)
-	check(field.ring_slot_indices.size() == 6, "Expected the six buildable kiln rails")
-	for index: int in field.ring_slot_indices:
-		field.combat.towers[index].install("barricade", 1, durability)
-	works.sync()
-	await physics_frame
-	await physics_frame
-	# A walker displaced from its column to the outside face of this rail has
-	# a shorter route through it. Leave target selection and every hit to the AI.
-	var lane := 1
-	var hit_slot := -1
-	field.navigation.sync_walls()
-	var rail = field.combat.towers[field.ring_slot_indices[0]]
-	var approach: Vector2 = rail.position + rail.position.normalized() * 80.0
-	for attempt in 2:
-		field.fire_hp = 100.
-		var foe = field.combat.spawn(Enemy.COLOSSUS if attempt == 0 else Enemy.CRAWLER, lane)
-		check(foe != null, "Kiln northeast lane admits a spawn")
-		if not foe: return
-		foe.position = approach
-		foe.route_revision = -1
-		var at_spawn: Vector2 = foe.position
-		var damaged := false
-		var breached := false
-		for tick in 3600:
-			field.combat.enemy_sys.tick_all(DT)
+func camp_perimeters() -> void:
+	var campaign = world.campaign
+	var openings := 0
+	var expected_openings := 0
+	var approaches := 0
+	for camp in campaign.encounters.size():
+		var field = campaign.encounters[camp]
+		var works = campaign.works[camp]
+		expected_openings += field.ring_slot_indices.size()
+		world.walker.place_at(field.manifest.fire)
+		world.focus = world.walker.position
+		world.update_camera(1.0)
+		campaign.select_site(camp)
+		field.begin_guard(1)
+		field.player = Vector2(9000., 9000.)
+		var walls: Array = field.combat.towers
+		var durability: float = field.combat.tower_sys.get_def("barricade").health_at(1)
+		# Approach from every authored entrance. The attacker chooses which wall
+		# to destroy, then must pass that breach before striking the hearth.
+		var before := failures
+		for lane in field.paths.size():
 			for index: int in field.ring_slot_indices:
-				var wall = field.combat.towers[index]
-				if attempt == 0 and wall.health < durability:
-					if hit_slot < 0: hit_slot = index
-					damaged = true
-					if wall.level == 0 and not breached:
-						breached = true
-						works.sync()
-						await physics_frame
-						await physics_frame
-				elif attempt == 1 and index != hit_slot and wall.health < durability:
-					damaged = true
-			if field.fire_hp < 100.: break
-		check(foe.position.distance_to(at_spawn) > 80. and field.fire_hp < 100.,
-			"Kiln northeast approach failed to reach and damage the hearth on attempt %d" % attempt)
-		check(damaged and breached if attempt == 0 else not damaged,
-			"An intact rail must take damage and break; its open breach must admit the next crawler")
-		field.combat.clear_enemies()
-	print("Kiln assault crossed rail ", hit_slot, " and reused its breach")
+				walls[index].install("barricade", 1, durability)
+			await sync_fences(field, works)
+			await assault_perimeter(field, works, lane, -1, durability)
+			approaches += 1
+		for sector in field.ring_slot_indices.size():
+			var missing: int = field.ring_slot_indices[sector]
+			for index: int in field.ring_slot_indices:
+				if index == missing:
+					walls[index].clear()
+				else:
+					walls[index].install("barricade", 1, durability)
+			await sync_fences(field, works)
+			# Rotate which real entry an attacker comes from to exercise detours
+			# around the ring, including gaps on the far side of the approach.
+			await assault_perimeter(field, works, sector % field.paths.size(), missing, durability)
+			openings += 1
+		for index: int in field.ring_slot_indices: walls[index].clear()
+		await sync_fences(field, works)
+		field.night = false
+		print("%s perimeter: full ring and %d individual gaps, %d failures" % [
+			field.manifest.id, field.ring_slot_indices.size(), failures - before])
+	check(approaches == 32, "Expected a sealed-ring assault from all 32 entrances")
+	check(openings == expected_openings and openings > 0, "Expected a single-gap assault at every flag span")
+	campaign.select_site(0)
+
+func sync_fences(field, works) -> void:
+	works.sync()
+	field.navigation.sync_walls()
+	await physics_frame
+	await physics_frame
+
+func assault_perimeter(field, works, lane: int, missing: int, durability: float) -> void:
+	field.fire_hp = 100.
+	var label := "%s lane %d, missing %d" % [field.manifest.id, lane, missing]
+	var kind := Enemy.COLOSSUS if lane == 1 and missing == -1 else Enemy.CRAWLER
+	var foe = field.combat.spawn(kind, lane)
+	check(foe != null, label + ": must spawn at its entrance")
+	if not foe: return
+	var intact: int = field.ring_progress().x
+	var initial_path: PackedVector2Array = foe.path.duplicate()
+	var first_contact := Vector2.INF
+	var first_struck := -1
+	var hit_wall := false
+	var destroyed := false
+	for tick in 4500:
+		field.combat.enemy_sys.step_enemy(foe, DT)
+		for index: int in field.ring_slot_indices:
+			if index != missing and field.combat.towers[index].health < durability:
+				if not hit_wall:
+					first_contact = foe.position
+					first_struck = index
+				hit_wall = true
+		if field.ring_progress().x < intact and not destroyed:
+			destroyed = true
+			await sync_fences(field, works)
+		if field.fire_hp < 100.: break
+	if field.fire_hp >= 100.0 or (missing >= 0 and hit_wall):
+		print("ASSAULT ", label, ": initial path ", initial_path, "; ended ", foe.position, " waypoint ", foe.waypoint, "/", foe.path.size(), " final segment ", foe.path, "; first strike ", first_struck, " at ", first_contact)
+	check(field.fire_hp < 100., label + ": reaches and actually damages the fire")
+	if missing == -1:
+		check(hit_wall and destroyed, label + ": must destroy a wall before hitting the fire")
+	else:
+		check(not hit_wall and not destroyed, label + ": enters through the gap without hitting another wall")
+	field.combat.clear_enemies()
 
 func kiln_column() -> void:
 	var field = world.campaign.encounters[2]
+	field.night = true
+	field.player = Vector2(9000., 9000.)
 	var works = world.campaign.works[2]
 	var durability: float = field.combat.tower_sys.get_def("barricade").health_at(1)
 	for index: int in field.ring_slot_indices:

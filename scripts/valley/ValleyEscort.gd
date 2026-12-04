@@ -35,23 +35,43 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int)
 	progress_time = 0.
 
 func advance(walker: CharacterBody3D, delta: float) -> bool:
+	if walker.climbing.state != walker.Climbing.State.FREE:
+		return false
 	var here := walker.global_position
 	var feet := Vector2(here.x,here.z)
 	if feet.distance_to(Vector2(destination.x,destination.z)) <= 1.65 and absf(here.y-destination.y)<1.65:
-		return true
+		var eye := Vector3.UP * .8
+		var ray := PhysicsRayQueryParameters3D.create(here + eye, destination + eye, walker.collision_mask, [walker.get_rid()])
+		var ahead := walker.get_world_3d().direct_space_state.intersect_ray(ray)
+		if ahead.is_empty() or not ahead.collider.is_in_group(walker.Climbing.VAULTABLE_RAIL):
+			return true
 	while cursor < path.size()-1:
 		var next := path[cursor]
 		if feet.distance_to(Vector2(next.x,next.z)) > .48:
 			break
 		cursor += 1
+	var target := path[cursor]
+	walker.travel = feet.direction_to(Vector2(target.x,target.z))
+	if walker.is_on_floor() and walker.is_on_wall():
+		for index in walker.get_slide_collision_count():
+			var hit := walker.get_slide_collision(index)
+			var obstacle := hit.get_collider() as Node
+			if not is_instance_valid(obstacle) or not obstacle.is_in_group(walker.Climbing.VAULTABLE_RAIL): continue
+			var face := hit.get_normal()
+			var inward := -Vector3(face.x,0.,face.z).normalized()
+			if walker.travel.dot(Vector2(inward.x,inward.z)) < .15: continue
+			if walker.climbing.try_grab(inward, true):
+				# A road waypoint can fall on the crest itself. Resume beyond it.
+				while cursor < path.size()-1 and Vector2(path[cursor].x,path[cursor].z).distance_to(feet) < 1.35:
+					cursor += 1
+				progress_time = 0.
+				return false
 	progress_time += delta
 	if progress_time >= .65:
 		if feet.distance_squared_to(last_progress) < .28 ** 2:
 			_detour(walker,feet)
 		progress_time = 0.
 		last_progress = feet
-	var target := path[cursor]
-	walker.travel = feet.direction_to(Vector2(target.x,target.z))
 	return false
 
 # A repaired barricade or a player finishing behind a ruin can block the

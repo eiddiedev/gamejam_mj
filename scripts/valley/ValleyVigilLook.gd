@@ -135,7 +135,6 @@ func bind(attached: Node2D) -> void:
 	add_child(figures)
 	figures.prepare_blocker_faces = valley.occlusion_view.picker.prepare_faces
 	figures.setup(self,field)
-	valley.walker.figure.equip_sword(figures)
 	impact = Impact.new()
 	add_child(impact)
 	impact.setup(self,field.combat,field.audio_sys)

@@ -32,6 +32,7 @@ func _draw() -> void:
 		"hook": hunter_hook()
 		"bolt": crossbow()
 		"oil": oil_flask()
+		"vitality": heart_pendant()
 
 # Everything below shares a 152-unit drawing area. Slots have larger solid shapes
 # and omit etching so they still read at a glance beside a rank number.
@@ -56,6 +57,39 @@ func stroke(xy: PackedFloat32Array, tint: Color, width := 1.8) -> void:
 
 func jewel(x: float, y: float, radius: float, tint: Color) -> void:
 	face([x, y-radius, x+radius*.65, y, x, y+radius, x-radius*.65, y], tint)
+
+func heart_pendant() -> void:
+	var enamel := Color("#a3374f")
+	var ruby := Color("#dd5972")
+	var leaf := Color("#71cba8")
+	# The chain leads into a ruby locket. The later ranks sprout pairs of leaves
+	# around the bezel as the pendant gains its recovery effect.
+	for side: int in [-1, 1]:
+		stroke([side*40,-63, side*31,-44, side*14,-29, side*4,-20], BRONZE, 6.)
+		stroke([side*40,-63, side*31,-45, side*14,-30, side*4,-21], GOLD, 2.3)
+		if rank >= 4:
+			stroke([0,49, side*25,39, side*43,23], BRASS, 4.)
+			face([side*21,40, side*27,25, side*51,13, side*45,31, side*34,40], leaf)
+		if rank >= 5:
+			stroke([side*40,30, side*52,9, side*53,-2], BRASS, 3.)
+			face([side*47,19, side*46,4, side*61,-17, side*63,1, side*56,13], leaf)
+		if rank >= 6:
+			face([side*51,0, side*42,-14, side*43,-38, side*56,-25, side*58,-11], ICE)
+	draw_arc(Vector2(0,-23), 8., 0., TAU, 24, GOLD, 4., true)
+	face([0,-8,-12,-19,-27,-17,-38,-6,-38,9,-29,24,0,51,29,24,38,9,38,-6,27,-17,12,-19], BRASS)
+	face([0,0,-14,-12,-25,-11,-31,-4,-31,7,-22,20,0,41,22,20,31,7,31,-4,25,-11,14,-12], enamel)
+	face([-25,-11,-14,-12,0,0,-9,11,-30,5,-31,-4], ruby)
+	face([-30,6,-9,11,0,40,-22,20], RED)
+	face([0,0,14,-12,25,-11,30,-4,9,10,-9,11], Color("#bf4358"))
+	stroke([-36,0,-33,-8,-26,-15,-14,-16], IVORY, 2.8)
+	if rank >= 2:
+		for side: int in [-1,1]:
+			face([side*18,32, side*34,17, side*43,2, side*43,14, side*36,27, side*23,38], GOLD)
+	if rank >= 3:
+		jewel(0,50,12., GOLD)
+		jewel(0,50,7., ruby)
+	if rank == 6:
+		stroke([-20,8,-10,8,-5,1,1,16,7,4,11,8,20,8], IVORY, 3.5)
 
 # One end of a forged ribbon tapers to a point as it follows the circumference.
 func ribbon(center: Vector2, radius: float, start: float, finish: float, width: float, tint: Color) -> void:

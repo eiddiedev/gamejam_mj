@@ -4,6 +4,8 @@ extends SceneTree
 ## to the distance the character controller actually travels.
 const Footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd")
 const MODEL := preload("res://scripts/valley/watcher/field_watcher.glb")
+const GUARD := preload("res://scripts/valley/watcher/lantern_guard.glb")
+const GUARD_SETTINGS := preload("res://scripts/valley/watcher/lantern_motion_settings.tres")
 const ACTIONS := preload("res://scripts/valley/watcher/watcher_actions.tres")
 const MOCAP := preload("res://tools/valley/watcher_mocap.tres")
 const OUTPUT := "res://scripts/valley/watcher/directional_strides.res"
@@ -24,13 +26,18 @@ func _initialize() -> void:
 
 
 func bake() -> void:
-	var model := MODEL.instantiate()
+	var lantern_guard := "--lantern-guard" in OS.get_cmdline_user_args()
+	var model := (GUARD if lantern_guard else MODEL).instantiate()
 	root.add_child(model)
 	rig = model.find_child("*Skeleton*", true, false)
 	player = model.find_child("AnimationPlayer", true, false)
 	var sources := {"Walk": MOCAP.get_animation(&"Walk"), "Run": MOCAP.get_animation(&"Run"), "Wade": ACTIONS.get_animation(&"Wade")}
-	var output := OUTPUT
+	if lantern_guard:
+		sources["Step"] = sources["Walk"]
+	var output := "res://scripts/valley/watcher/lantern_strides.res" if lantern_guard else OUTPUT
 	for arg in OS.get_cmdline_user_args():
+		if arg == "--lantern-guard":
+			continue
 		var pair := arg.split("=", true, 1)
 		if pair.size() == 2 and pair[0] == "output":
 			output = pair[1]
@@ -50,7 +57,12 @@ func bake() -> void:
 		player.play("Capture/" + gait, 0.0)
 		for direction: String in DIRECTIONS:
 			var name := gait + direction
-			var clip := bake_cycle(source, DIRECTIONS[direction].normalized(), gait)
+			var travel: Vector2 = DIRECTIONS[direction].normalized()
+			var clip: Animation
+			if lantern_guard and gait != "Wade":
+				clip = bake_capture(sources["Walk"], sources["Run"], gait, travel)
+			else:
+				clip = bake_cycle(source, travel, gait)
 			clip.resource_name = name
 			library.add_animation(name, clip)
 	var result := ResourceSaver.save(library, output, ResourceSaver.FLAG_COMPRESS)
@@ -171,4 +183,80 @@ func bake_cycle(source: Animation, direction: Vector2, gait: String) -> Animatio
 				clip.position_track_insert_key(track, time, rig.get_bone_pose_position(bones[i]))
 			else:
 				clip.rotation_track_insert_key(track, time, rig.get_bone_pose_rotation(bones[i]))
+	return clip
+
+
+## Preserve the captured heel recovery, pelvis dip and arm counter-swing. Extend
+## the ankle path along travel to cover the controller's distance per cycle.
+func bake_capture(walk: Animation, run: Animation, gait: String, travel: Vector2) -> Animation:
+	var mix := 1.0 if gait == "Run" else (GUARD_SETTINGS.jog_mix if gait == "Walk" else 0.0)
+	var lateral := absf(travel.x)
+	var distance := lerpf(GUARD_SETTINGS.step_distance, GUARD_SETTINGS.sprint_distance, mix) * lerpf(1.0, .70, lateral)
+	var support := lerpf(.50, .23, mix)
+	var source_distance := lerpf(1.30, 2.40, mix)
+	var clip := Animation.new()
+	clip.length = lerpf(walk.length, run.length, mix)
+	clip.loop_mode = Animation.LOOP_LINEAR
+	var bones := PackedInt32Array()
+	var walk_tracks := PackedInt32Array()
+	var run_tracks := PackedInt32Array()
+	var channels := MOCAP.get_animation(&"Walk")
+	for i in channels.get_track_count():
+		var path := channels.track_get_path(i)
+		var type := channels.track_get_type(i)
+		clip.add_track(type)
+		clip.track_set_path(i, path)
+		bones.append(rig.find_bone(path.get_subname(0)))
+		walk_tracks.append(walk.find_track(path, type))
+		run_tracks.append(run.find_track(path, type))
+	var centers := PackedVector3Array()
+	for side: String in Footwork.SIDES:
+		centers.append(rig.get_bone_global_rest(rig.find_bone("Foot." + side)).origin)
+	clip.set_meta(&"cycle_distance_m", distance)
+	clip.set_meta(&"support_fraction", support)
+	clip.set_meta(&"ankle_centers", centers)
+	for frame in SAMPLES + 1:
+		var phase := float(frame % SAMPLES) / SAMPLES
+		rig.reset_bone_poses()
+		for i in bones.size():
+			if clip.track_get_type(i) == Animation.TYPE_POSITION_3D:
+				var rest := rig.get_bone_rest(bones[i]).origin
+				var a := walk.position_track_interpolate(walk_tracks[i], phase * walk.length) if walk_tracks[i] >= 0 else rest
+				var b := run.position_track_interpolate(run_tracks[i], phase * run.length) if run_tracks[i] >= 0 else rest
+				rig.set_bone_pose_position(bones[i], a.lerp(b, mix))
+			else:
+				var rest := rig.get_bone_rest(bones[i]).basis.get_rotation_quaternion()
+				var a := walk.rotation_track_interpolate(walk_tracks[i], phase * walk.length) if walk_tracks[i] >= 0 else rest
+				var b := run.rotation_track_interpolate(run_tracks[i], phase * run.length) if run_tracks[i] >= 0 else rest
+				rig.set_bone_pose_rotation(bones[i], a.slerp(b, mix))
+		var feet: Array[Transform3D] = []
+		var drop := 0.0
+		for i in 2:
+			var side: String = Footwork.SIDES[i]
+			var foot := rig.find_bone("Foot." + side)
+			var ankle := rig.get_bone_global_pose(foot)
+			var longitudinal := ankle.origin.z - centers[i].z
+			longitudinal += (distance - source_distance) * sin(TAU * (.25 - phase - i * .5)) / TAU
+			var sign_x := 1.0 if i == 0 else -1.0
+			var x := ankle.origin.x + travel.x * longitudinal
+			ankle.origin.x = sign_x * maxf(.055, sign_x * x)
+			ankle.origin.z = centers[i].z + travel.y * longitudinal
+			# A sidestep rolls the sole less than a forward heel strike.
+			var rest := rig.get_bone_global_rest(foot).basis
+			var roll := ankle.basis * rest.inverse()
+			if travel.y < 0.0:
+				roll = roll.inverse()
+			ankle.basis = Basis.IDENTITY.slerp(roll, absf(travel.y)) * rest
+			feet.append(ankle)
+			drop = maxf(drop, Footwork.required_drop(rig, side, ankle.origin))
+		var hips := rig.find_bone("Hips")
+		rig.set_bone_pose_position(hips, rig.get_bone_pose_position(hips) - Vector3.UP * drop)
+		for i in 2:
+			Footwork.solve_leg(rig, Footwork.SIDES[i], feet[i].origin, lateral, feet[i].basis)
+		for i in bones.size():
+			var time := float(frame) * clip.length / SAMPLES
+			if clip.track_get_type(i) == Animation.TYPE_POSITION_3D:
+				clip.position_track_insert_key(i, time, rig.get_bone_pose_position(bones[i]))
+			else:
+				clip.rotation_track_insert_key(i, time, rig.get_bone_pose_rotation(bones[i]))
 	return clip

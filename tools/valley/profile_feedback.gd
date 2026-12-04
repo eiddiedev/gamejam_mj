@@ -76,10 +76,7 @@ func drive_input() -> void:
 			nearest = foe
 	if nearest != null:
 		field.aim = field.player.direction_to(nearest.position)
-	var event := InputEventKey.new()
-	event.physical_keycode = KEY_J
-	event.pressed = true
-	campaign.handle(event)
+	send_key(campaign, KEY_J)
 
 func drive_horde(campaign, field) -> void:
 	var phase := tick % 150
@@ -116,6 +113,8 @@ func send_key(campaign, key: Key) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = key
 	event.pressed = true
+	campaign.handle(event)
+	event.pressed = false
 	campaign.handle(event)
 
 func record_swing(_origin: Vector2, _direction: Vector2, heavy: bool) -> void:

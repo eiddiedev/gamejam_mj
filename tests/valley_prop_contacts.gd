@@ -67,7 +67,7 @@ func run() -> void:
 	await verify_camp_fences()
 	verify_legacy_fences()
 	await verify_west_fence()
-	print("Prop contacts: ballista pillar, 73 fences in 11 camps, west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
+	print("Prop contacts: ballista pillar, 49 flag-to-flag fences in 11 camps, west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
 	stage.free()
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if failures else 0)
@@ -76,12 +76,11 @@ func verify_camp_fences() -> void:
 	var campaign = stage.campaign
 	var space := walker.get_world_3d().direct_space_state
 	var body := BoxShape3D.new()
-	body.size = Vector3(3.63,1.02,1.24)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = body
 	query.collision_mask = 1
 	query.exclude = [walker.get_rid()]
-	var counts := [7,7,6,7,7,5,6,7,7,7,7]
+	var counts := [4,6,4,6,4,6,4,6,3,3,3]
 	var total := 0
 	for i in campaign.encounters.size():
 		var f = campaign.encounters[i]
@@ -92,28 +91,48 @@ func verify_camp_fences() -> void:
 		stage.update_camera(1.)
 		await physics_frame
 		check(f.ring_slot_indices.size() == counts[i], "%s changed saved ring sectors" % f.manifest.id)
+		var shrine: Node3D = work.fire
+		if f.manifest.id in campaign.BUILT_IN_HEARTHS:
+			shrine = stage.scenery.get_node("CampHearths/Hearth%d" % (1 + int(campaign.BUILT_IN_HEARTHS[f.manifest.id])))
+		var flags := shrine.find_children("CampFlag*", "Node3D", false, false)
+		check(flags.size() == counts[i], "%s visible standard count" % f.manifest.id)
+		var posts := PackedVector3Array()
+		var ends := PackedVector3Array()
 		for slot_id in f.ring_slot_indices:
 			total += 1
 			var site = work.sites[slot_id]
 			var anchor: Node3D = site.anchor
 			var pose := anchor.global_transform
 			var where := "%s/%s" % [f.manifest.id, anchor.name]
+			var span: float = site.collider.get_child(0).shape.size.x
+			posts.append(pose * Vector3(-span * .5, 0., 0.))
+			ends.append(pose * Vector3(span * .5, 0., 0.))
+			body.size = Vector3(span,1.02,1.24)
 			query.transform = pose * Transform3D(Basis.IDENTITY,Vector3.UP*.86)
 			check(space.intersect_shape(query,1).is_empty(), where + " crosses terrain or scenery")
 			var center := pose * Vector3(0,.65,0)
 			var screen: Vector2 = stage.guide_camera.unproject_position(center)
 			check(campaign._ring_slot_under_mouse(screen) == slot_id, where + " cannot be selected at the visible fence")
-			for end: float in [-1.56,1.56]:
+			for end: float in [-span*.5,span*.5]:
 				var foot := pose * Vector3(end,0,0)
 				var terrain: Vector3 = f.floor_at(f.field_point(foot))
 				check(absf(terrain.y - foot.y) < .32 and f.River.depth_at(terrain) < .62, where + " has an unsupported foot")
-			for across: float in [-1.2,0,1.2]:
+			for across: float in [-span*.38,0,span*.38]:
 				var tip := pose * Vector3(across,1.03,0)
-				var ray := PhysicsRayQueryParameters3D.create(tip + stage.FIELD_DIRECTION * 8.,tip,1,[walker.get_rid()])
+				var ray := PhysicsRayQueryParameters3D.create(tip + stage.field_view_direction(f.xz_origin) * stage.FOLLOW_DISTANCE,tip,1,[walker.get_rid()])
 				check(space.intersect_ray(ray).is_empty(), where + " is covered by nearby scenery")
+		var polygon := PackedVector2Array()
+		for n in posts.size():
+			polygon.append(Vector2(posts[n].x, posts[n].z))
+			var flag: Vector3 = flags[n].global_position
+			check(Vector2(flag.x, flag.z).distance_to(polygon[-1]) < .015 and absf(flag.y - posts[n].y) < .18,
+				"%s fence %d must touch the foot of its visible flag" % [f.manifest.id, n])
+			check(ends[n].distance_to(posts[(n+1) % posts.size()]) < .015,
+				"%s fence panels %d and %d have an open seam" % [f.manifest.id, n, (n+1) % posts.size()])
+		check(Geometry2D.is_point_in_polygon(f.xz_origin, polygon), "%s fences must enclose the actual hearth" % f.manifest.id)
 		for spec: Array in f.manifest.sites:
 			check(spec[4] != "gate" or spec[0] == "bridge_chain", "Duplicate passive fence: " + str(spec[0]))
-	check(total == 73, "Expected 73 measured ring slots across eleven camps")
+	check(total == 49, "Expected one fence between every pair of flags across eleven camps")
 	campaign.select_site(0)
 	walker.place_at(campaign.current.manifest.fire)
 	stage.focus = walker.position
@@ -121,27 +140,55 @@ func verify_camp_fences() -> void:
 
 func verify_legacy_fences() -> void:
 	var campaign = stage.campaign
-	var clean: Dictionary = campaign.Checkpoint.build_snapshot(campaign,"day")
-	var old := clean.duplicate(true)
-	for f in campaign.encounters:
-		var rows := []
-		for id in f.legacy_tower_ids:
-			rows.append(["",0,0.,0.,false,false])
-		for i in f.base_site_count:
-			var id: String = f.legacy_tower_ids[i]
-			if id.begins_with("ring_rail_"):
-				rows[i] = ["barricade",2,91.,180.,false,false]
-				rows[f.legacy_tower_ids.rfind(id)] = ["barricade",1,110.,110.,false,false]
-		old.sites[f.manifest.id].towers = rows
-	campaign.legacy.checkpoint = old
-	campaign.Checkpoint.restore(campaign,true)
-	for f in campaign.encounters:
-		for i in f.base_site_count:
-			if not f.legacy_tower_ids[i].begins_with("ring_rail_"): continue
-			var wall = f.combat.towers[i]
-			check(wall.level == 2 and wall.health == 91., "%s lost its legacy fence" % f.manifest.id)
+	var clean: Dictionary = campaign.Checkpoint.build_snapshot(campaign, "day")
+	var historical_counts := [7,7,6,7,7,5,6,7,7,7,7]
+	for named in [false, true]:
+		var old := clean.duplicate(true)
+		for k in campaign.encounters.size():
+			var f = campaign.encounters[k]
+			var rows := []
+			for i in f.legacy_tower_ids.size():
+				var id: String = f.legacy_tower_ids[i]
+				var row := ["",0,0.,0.,false,false]
+				if id.begins_with("ring_rail_"):
+					row = ["barricade",1,81.,110.,false,false]
+				elif f.manifest.get("old_rails", {}).has(id):
+					row = ["barricade",2,91.,180.,false,false]
+				if named:
+					row.append(id)
+				rows.append(row)
+			check(rows.size() == f.base_site_count + historical_counts[k],
+				"%s lost an old numerical save position" % f.manifest.id)
+			old.sites[f.manifest.id].towers = rows
+		campaign.legacy.checkpoint = old
+		campaign.Checkpoint.restore(campaign, true)
+		for f in campaign.encounters:
+			check(f.ring_progress().x == f.ring_slot_indices.size(), "%s lost a completed perimeter" % f.manifest.id)
+			for i in f.base_site_count:
+				var id: String = f.legacy_tower_ids[i]
+				if f.manifest.get("old_rails", {}).has(id):
+					var wall = f.combat.towers[i]
+					check(wall.level == 2 and wall.health == 91., "%s lost its reinforced %s" % [f.manifest.id, id])
+
+	# Two old west panels can map to one flag span. Keep the healthier panel
+	# when both have the same rank, including after another save and reload.
+	var first = campaign.encounters[0]
+	var merged := clean.duplicate(true)
+	merged.sites[first.manifest.id].towers = [
+		["barricade",2,60.,180.,false,false,"ring_rail_6"],
+		["barricade",2,125.,180.,false,false,"ring_rail_7"]]
+	campaign.legacy.checkpoint = merged
+	campaign.Checkpoint.restore(campaign, true)
+	first = campaign.encounters[0]
+	check(first.ring_progress().x == 1 and first.combat.towers[0].health == 125.,
+		"Two west panels should merge into the tutorial flag span without filling another gap")
+	campaign.legacy.checkpoint = campaign.Checkpoint.build_snapshot(campaign, "day")
+	campaign.Checkpoint.restore(campaign, true)
+	first = campaign.encounters[0]
+	check(first.ring_progress().x == 1 and first.combat.towers[0].health == 125.,
+		"Saving a migrated flag span must not apply the migration twice")
 	campaign.legacy.checkpoint = clean
-	campaign.Checkpoint.restore(campaign,true)
+	campaign.Checkpoint.restore(campaign, true)
 
 func verify_ballista_pillar() -> void:
 	var reported_feet := Vector3(-106.67, 3.97, 88.77)
@@ -167,6 +214,7 @@ func verify_west_fence() -> void:
 	var yaw: float = field.manifest.sites[0][5]
 	var normal := Vector3.BACK.rotated(Vector3.UP, yaw)
 	var along := Vector3.RIGHT.rotated(Vector3.UP, yaw)
+	var half_span: float = field.navigation.rail_dimensions(0).x * .5
 	# Run the campaign's actual physics clock, including proximity-based fixture updates.
 	stage.set_physics_process(true)
 	await start_on_ground(center - normal * 1.5)
@@ -180,11 +228,22 @@ func verify_west_fence() -> void:
 		await start_on_ground(center + normal * side * 1.5)
 		await walk_to(center - normal * side * 1.5, false)
 		check((walker.position - center).dot(normal) * side > .25, "Walked through west fence from side %d" % side)
-		var post := center + along * 1.56 * side
+		var climb_key := InputEventKey.new()
+		climb_key.pressed = true
+		climb_key.physical_keycode = KEY_C
+		stage._unhandled_input(climb_key)
+		walker.travel = Vector2.ZERO
+		walker._physics_process(TICK)
+		check(walker.climbing.state == walker.Climbing.State.MANTLING, "C vaults the intact fence from side %d" % side)
+		for tick in 90:
+			await physics_frame
+			walker._physics_process(TICK)
+		check(walker.is_on_floor() and (walker.position - center).dot(normal) * side < -.45, "Vault lands on the ground beyond the fence from side %d" % side)
+		var post := center + along * (half_span - .10) * side
 		await start_on_ground(post + normal * 1.5)
 		await walk_to(post - normal * 1.5, false)
 		check((walker.position - post).dot(normal) > .25, "Walked through a west fence end post")
-	var outside := center + along * 2.6
+	var outside := center + along * (half_span + 1.)
 	check(await walk_to(outside + normal * 1.5, false) and await walk_to(outside - normal * 1.5, false),
 		"Cannot walk around the end of the west fence")
 

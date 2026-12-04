@@ -14,6 +14,11 @@ const OAK := preload("res://scripts/valley/look/keep/tripo/ruin_oak.glb")
 const DEAD := preload("res://scripts/valley/look/keep/deadking_tree.glb")
 const BANK := preload("res://scripts/valley/look/keep/grove.glb")
 const BARK := preload("res://scripts/valley/look/keep/withering_bark.gdshader")
+# Replant these four canopy trees away from the bridge lamp and ferry stores.
+const GROVE_TRANSPLANTS := {
+	Vector2i(350,856):Vector2(314,848), Vector2i(372,843):Vector2(403,864),
+	Vector2i(354,866):Vector2(419,910), Vector2i(377,926):Vector2(396,938)
+}
 const MATERIALS := {
 	"wall":[preload("res://scripts/valley/look/keep/mossy_stone_wall_color.jpg"),preload("res://scripts/valley/look/keep/mossy_stone_wall_normal.jpg")],
 	"RootCollar":[preload("res://scripts/valley/look/keep/rootcollar_a.jpg"),preload("res://scripts/valley/look/keep/rootcollar_n.jpg")],
@@ -77,7 +82,8 @@ func _ready() -> void:
 	var oak := OAK.instantiate() as Node3D
 	oak.name = "TripoAncientOak"
 	oak.position = origin
-	oak.rotation.y = -2.07
+	# Open the view from the water gate to the northern flag span.
+	oak.rotation.y = deg_to_rad(-148.6)
 	var tree_paint := ShaderMaterial.new()
 	tree_paint.shader = preload("res://scripts/valley/look/keep/ink_oak.gdshader")
 	tree_paint.set_shader_parameter("pigment", preload("res://scripts/valley/look/keep/tripo/ruin_oak_AncientOakBark.jpg"))
@@ -219,6 +225,10 @@ func _broadleaf_pockets() -> void:
 				continue
 			var scale_factor:=rng.randf_range(1.24,2.18)
 			var basis:=Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(scale_factor,scale_factor*rng.randf_range(.93,1.10),scale_factor))
+			var planted := Vector2i(p.round())
+			if GROVE_TRANSPLANTS.has(planted):
+				f = Layout.pixels_to_world(GROVE_TRANSPLANTS[planted])
+				h = Relief.height_at(f)
 			var t:=Transform3D(basis,Vector3(f.x,h-.12,f.y))
 			var cell:=Vector2i(floori(f.x/48.),floori(f.y/48.))
 			if not groves.has(cell):

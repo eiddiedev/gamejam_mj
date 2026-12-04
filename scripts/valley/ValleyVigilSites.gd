@@ -2,12 +2,10 @@ extends RefCounted
 
 const MAIN_COUNT := 8
 # Atlas pixels share the terrain survey, the illustrated map and the walking graph.
-# Ring plots are clockwise after the gateway: atlas X, atlas Y, yaw in radians.
-# Empty sectors stay open. Replaced fence IDs also locate their historical save rows.
+# Flag offsets are metres from the hearth, clockwise. Each pair of adjacent standards supports one fence.
 const CAMPS := [
 	{"id":"fallen_king","title":"锈剑营火","biome":0,"nights":1,"fire":Vector2(413,819),
-	 "ring_plots":[Vector3(416.01, 809.71, 0.036), Vector3(424.52, 809.65, -0.889), Vector3(427.82, 819.50, -1.605),
-		Vector3(423.86, 829.11, -2.320), Vector3(414.56, 833.75, -3.036), Vector3(404.50, 831.16, 2.532), Vector3(398.61, 822.60, 1.816)],
+	 "flag_posts":[Vector2(1.844, 0.824), Vector2(-0.824, 1.844), Vector2(-1.844, -0.824), Vector2(0.824, -1.844)],
 	 "old_rails":{"bone_rail":7},
 	 "entries":[Vector2(330,761),Vector2(365,815),Vector2(444,851)],
 	 "approaches":{
@@ -24,8 +22,7 @@ const CAMPS := [
 		"bridge_bowl":"照亮桥口，使影潜者显形"},
 	 "mud":[[Vector2(388,831),Vector2(7,3.8)],[Vector2(428,846),Vector2(6,4.4)]]},
 	{"id":"ossuary_hunt","salvage_piles":2,"title":"巨骨猎场","biome":0,"nights":1,"elite":true,"fire":Vector2(260,753),
-	 "ring_plots":[Vector3(263.11, 767.50, -2.930), Vector3(254.26, 768.04, 2.777), Vector3(252.53, 759.29, 1.922),
-		Vector3(250.32, 735.61, 0.857), Vector3(258.31, 729.36, 0.421), Vector3(269.62, 735.58, -0.504), Vector3(275.85, 745.91, -1.150)],
+	 "flag_posts":[Vector2(2.189, 0.799), Vector2(0.402, 2.295), Vector2(-1.786, 1.496), Vector2(-2.189, -0.799), Vector2(-0.402, -2.295), Vector2(1.786, -1.496)],
 	 "old_rails":{"rib_rail":1},
 	 "entries":[Vector2(311,786),Vector2(265,714),Vector2(283,806)],
 	 "approaches":{
@@ -42,27 +39,25 @@ const CAMPS := [
 	 "cache":[[Vector2(285,779),"旧军绳",8,4],[Vector2(292,852),"旧陷阱遗骨",12,4],[Vector2(279,875),"猎人退路余烬",3,13]],
 	 "mud":[[Vector2(262,836),Vector2(7,4.)]]},
 	{"id":"charcoal_kilns","title":"灰炭窑场","biome":0,"nights":1,"fire":Vector2(304,653),
-	 "ring_plots":[Vector3(291.91, 659.16, 2.042), Vector3(291.10, 648.81, 1.257), Vector3(297.84, 640.91, 0.471),
-		Vector3.ZERO, Vector3(316.09, 646.84, -1.100), Vector3(316.90, 657.19, -1.885), Vector3(310.16, 665.09, -2.670)],
+	 "flag_posts":[Vector2(1.747, 0.638), Vector2(-0.638, 1.747), Vector2(-1.747, -0.638), Vector2(0.638, -1.747)],
 	 "old_rails":{"kiln_gate":3},
 	 "entries":[Vector2(291,693),Vector2(337,626)],
 	 "approaches":{0:[Vector2(291,693),Vector2(291,681),Vector2(294,669),Vector2(298,663),Vector2(304,653)],
 		1:[Vector2(337,626),Vector2(324,636),Vector2(312,645),Vector2(304,653)]},
 	 "industry":"bellows","building":Vector2(271,640),
 	 "story":"河谷炭工借十五米巨裔军团遗落的铁箍油瓮改建双窑，平日烧炭炼焦油，战时鼓风成火墙。找回风箱皮，亲手把热浪送进窑道。",
-	 "sites":[["kiln_bellows",Vector2(297,655),"brazier","旧窑风箱","bellows",0.,"风箱皮",0.],["kiln_gate",Vector2(312,641),"barricade","运炭车挡","gate",.7,"",0.]],
+	 "sites":[["kiln_bellows",Vector2(293,655),"brazier","旧窑风箱","bellows",0.,"风箱皮",0.],["kiln_gate",Vector2(312,641),"barricade","运炭车挡","gate",.7,"",0.]],
 	 "uses":{"kiln_bellows":"守夜时消耗 3 余烬，喷火烧伤所选窑道上的敌人。","kiln_gate":"拦住沿东北窑道进营的地面敌人。"},
 	 "cache":[[Vector2(294,669),"风箱皮",2,3],[Vector2(319,629),"炭工的遗炭",0,9]]},
 	{"id":"sandstone","salvage_piles":2,"title":"风口驿营","biome":1,"nights":1,"fire":Vector2(412,456),
-	 "ring_plots":[Vector3(397.40, 465.95, 2.169), Vector3(393.49, 453.82, 1.454), Vector3(401.17, 444.09, 0.738),
-		Vector3(411.67, 441.17, 0.023), Vector3(423.10, 442.64, -0.344), Vector3(435.39, 452.17, -1.409), Vector3(429.62, 465.25, -2.054)],
+	 "flag_posts":[Vector2(2.264, 1.011), Vector2(0.256, 2.467), Vector2(-2.008, 1.455), Vector2(-2.264, -1.011), Vector2(-0.256, -2.467), Vector2(2.008, -1.455)],
 	 "old_rails":{"wind_wall":7, "rear_rail":1},
 	 "entries":[Vector2(406,507),Vector2(354,485),Vector2(450,507)],
 	 "story":"石匠用砂岩与巨王崩碎的攻城盾片围起高台驿堡，将引水渠改成火油沟。守住风沙高台，后半夜提防首领「鸣钟沙主」敲钟催兵。",
 	 "sites":[
 		["wind_wall",Vector2(416,475),"barricade","迎风矮墙","gate",.16,"挡风石",0.],
 		["wind_bowl",Vector2(423,474),"brazier","迎风火盆","beacon",0.,"",0.],
-		["cut_bow",Vector2(425,453),"ballista","砂岩砦高台箭位","battery",-.65,"箭塔转轴",3.4],
+		["cut_bow",Vector2(433,454),"ballista","砂岩砦高台箭位","battery",-.65,"箭塔转轴",3.4],
 		["step_oil",Vector2(410,484),"oil","石阶脚火油渠","tar",.17,"",0.],
 		["rear_rail",Vector2(404,466),"barricade","背坡木拒马","gate",.1,"",0.],
 		["dune_bowl",Vector2(398,458),"brazier","驿营内侧火盆","beacon",0.,"",0.],
@@ -70,8 +65,7 @@ const CAMPS := [
 	 "cache":[[Vector2(349,493),"挡风石",10,4],[Vector2(406,478),"箭塔转轴",6,5],
 		[Vector2(449,511),"破炭篓",0,18],[Vector2(364,530),"战后骨材",14,2]]},
 	{"id":"watermill","title":"断桨水磨","biome":2,"nights":1,"fire":Vector2(766,585),
-	 "ring_plots":[Vector3(757.63, 562.83, 0.012), Vector3(769.97, 566.79, -0.564), Vector3(776.55, 574.57, -0.791),
-		Vector3(776.93, 583.52, -1.786), Vector3(774.29, 592.28, -2.292), Vector3(765.93, 597.30, 3.136), Vector3(757.04, 595.19, 2.421)],
+	 "flag_posts":[Vector2(1.747, 0.638), Vector2(-0.638, 1.747), Vector2(-1.747, -0.638), Vector2(0.638, -1.747)],
 	 "entries":[Vector2(771,520),Vector2(809,590),Vector2(784,615)],
 	 "approaches":{0:[Vector2(771,520),Vector2(753,534),Vector2(742,551),Vector2(734,568),Vector2(731,577),Vector2(735,587),Vector2(753,584),Vector2(766,585)],1:[Vector2(809,590),Vector2(785,587),Vector2(766,585)],2:[Vector2(784,615),Vector2(776,600),Vector2(766,585)]},
 	 "industry":"clutch","mill_intake":Vector2(735,587),"building":Vector2(754,573),
@@ -80,8 +74,7 @@ const CAMPS := [
 	 "uses":{"mill_clutch":"启动水轮，用粮链把河岸的地面敌人往回拖。","mill_lamp":"照出南岸的隐身敌人。"},
 	 "cache":[[Vector2(781,586),"木齿",8,4],[Vector2(794,600),"搁浅的磨工货箱",12,8]]},
 	{"id":"root_keep","salvage_piles":2,"title":"水门营火","biome":2,"nights":1,"fire":Vector2(1191,598),
-	 "ring_plots":[Vector3(1175.05, 588.37, 1.028), Vector3(1186.49, 572.16, 0.522), Vector3(1198.76, 575.60, -0.682),
-		Vector3(1206.61, 581.89, -0.770), Vector3.ZERO, Vector3(1199.03, 611.96, -2.620), Vector3.ZERO],
+	 "flag_posts":[Vector2(2.210, 0.987), Vector2(0.250, 2.407), Vector2(-1.959, 1.420), Vector2(-2.210, -0.987), Vector2(-0.250, -2.407), Vector2(1.959, -1.420)],
 	 "old_rails":{"postern":4, "west_rail":1},
 	 "entries":[Vector2(1151,621),Vector2(1121,538),Vector2(1174,566)],
 	 "story":"护城河与水门环堡是河谷领地的最后内城。找回吊桥铁链控住水门与泄水口，后半夜点亮灯火逼出首领「渡潮影魁」。",
@@ -94,12 +87,11 @@ const CAMPS := [
 		["postern_lamp",Vector2(1209,592),"brazier","门楣火盆","beacon",0.,"",0.],
 		["sluice",Vector2(1184,612),"oil","庭院泄水口","sluice",0.,"",0.],
 		["hearth_coal",Vector2(1196,608),"brazier","旧窑","kiln",0.,"",0.]],
-	 "cache":[[Vector2(1144,631),"旧梁",14,6],[Vector2(1197,565),"备用弩臂",10,6],
+	 "cache":[[Vector2(1144,631),"旧梁",14,6],[Vector2(1217,574),"备用弩臂",10,6],
 		[Vector2(1208,590),"吊桥铁链",6,8],[Vector2(1158,547),"弃置炭袋",0,22]],
 	 "lever":Vector2(1206,602)},
 	{"id":"high_bridge","title":"双像高桥","biome":2,"nights":1,"fire":Vector2(1125,421),
-	 "ring_plots":[Vector3(1138.13, 402.81, -0.625), Vector3(1143.56, 413.81, -1.550), Vector3(1141.71, 425.73, -1.498),
-		Vector3(1137.27, 435.02, -2.423), Vector3(1130.55, 440.11, -2.859), Vector3.ZERO, Vector3(1111.56, 419.16, 1.434)],
+	 "flag_posts":[Vector2(1.747, 0.638), Vector2(-0.638, 1.747), Vector2(-1.747, -0.638), Vector2(0.638, -1.747)],
 	 "entries":[Vector2(1103,392),Vector2(1154,391),Vector2(1099,444)],
 	 "approaches":{1:[Vector2(1156,397),Vector2(1139,414),Vector2(1139,415),Vector2(1132,422),
 		Vector2(1130,423),Vector2(1129,423),Vector2(1128,422),Vector2(1126,422),Vector2(1125,421)]},
@@ -114,8 +106,7 @@ const CAMPS := [
 		["west_chain",Vector2(1114,432),"barricade","旧石桩绞索","capstan",-.8,"",0.]],
 	 "cache":[[Vector2(1100,442),"旧链轴",12,6],[Vector2(1158,394),"桥栏弃置骨材",14,4],[Vector2(1096,385),"信号油布",0,22,"upper_deck"]]},
 	{"id":"obsidian_wall","salvage_piles":2,"title":"北墙烽台","biome":3,"nights":1,"fire":Vector2(909,219),
-	 "ring_plots":[Vector3(906.30, 234.87, 2.973), Vector3(901.53, 227.12, 2.048), Vector3(895.63, 212.58, 1.123),
-		Vector3(903.92, 210.66, 0.198), Vector3(912.34, 208.49, 0.041), Vector3(923.41, 208.78, -0.605), Vector3(926.66, 219.50, -1.599)],
+	 "flag_posts":[Vector2(2.420, 1.081), Vector2(0.274, 2.636), Vector2(-2.146, 1.555), Vector2(-2.420, -1.081), Vector2(-0.274, -2.636), Vector2(2.146, -1.555)],
 	 "old_rails":{"west_gate":7, "ice_rail":1},
 	 "entries":[Vector2(931,250),Vector2(955,168),Vector2(925,202)],
 	 "story":"山脊上的北墙烽台一片漆黑，三百年前的寒潮残怨化作永夜先驱盘踞于此。扛柴重燃北墙主烽火并守到黎明，让西路再度看见北墙的亮灯回应！",
@@ -124,7 +115,7 @@ const CAMPS := [
 		["west_gate",Vector2(915,224),"barricade","西门石堡落闸","gate",.02,"军车铁件",0.],
 		["wall_bow",Vector2(922,214),"ballista","西门旧箭垛","battery",.32,"",1.30],
 		["wall_lamp",Vector2(920,225),"brazier","墙垛风灯","beacon",0.,"灯罩",0.],
-		["snow_kiln",Vector2(894,224),"brazier","守夜人储柴仓","kiln",.11,"仓门铁销",0.],
+		["snow_kiln",Vector2(887,225),"brazier","守夜人储柴仓","kiln",.11,"仓门铁销",0.],
 		["ice_oil",Vector2(915,231),"oil","雪阶火油渠","tar",.03,"",0.],
 		["ice_rail",Vector2(902,230),"barricade","撤退道木栅","gate",.14,"",0.],
 		["ridge_bow",Vector2(940,233),"ballista","墙外射台","battery",.32,"",1.3],
@@ -133,8 +124,7 @@ const CAMPS := [
 		[Vector2(851,255),"仓门铁销",0,26],[Vector2(979,158),"遗落骨片",18,4]],
 	 "crystals":[Vector2(933,235),Vector2(916,240)]},
 	{"id":"wreck","title":"废渡口","biome":0,"optional":true,"nights":1,"fire":Vector2(474,904),
-	 "ring_plots":[Vector3(470.89, 885.63, -0.181), Vector3(480.39, 889.22, -0.408), Vector3(488.52, 897.04, -1.124),
-		Vector3(491.02, 907.43, -1.770), Vector3(483.83, 916.75, -2.485), Vector3(473.12, 918.81, 3.082), Vector3(462.91, 913.85, 2.297)],
+	 "flag_posts":[Vector2(1.503, 0.549), Vector2(-1.227, 1.027), Vector2(-0.276, -1.576)],
 	 "old_rails":{"dock_gate":1},
 	 "entries":[Vector2(420,897),Vector2(447,864),Vector2(404,879)],
 	 "story":"父亲独自北上查探长墙失联前，曾乘这艘补给船渡河搁浅；舱壁刻着他留给你的字迹：「北墙未亮，我先往北查探。取走船中路障图谱守好后路。」",
@@ -147,21 +137,19 @@ const CAMPS := [
 		[Vector2(392,883),"骨材和军粮",10,5]],
 	 "mud":[[Vector2(453,904),Vector2(5,3.0)]]},
 	{"id":"wood_outpost","title":"旧烽火台","biome":1,"optional":true,"nights":1,"fire":Vector2(391,136),
-	 "ring_plots":[Vector3(392.92, 153.26, -2.682), Vector3(384.68, 160.15, 3.235), Vector3(376.63, 139.67, 1.821),
-		Vector3(372.97, 131.28, 1.664), Vector3(397.09, 125.31, -0.169), Vector3(402.61, 131.93, -1.233), Vector3(401.97, 134.78, -1.460)],
+	 "flag_posts":[Vector2(1.503, 0.549), Vector2(-1.227, 1.027), Vector2(-0.276, -1.576)],
 	 "old_rails":{"bridge_gate":1},
 	 "entries":[Vector2(426,164),Vector2(415,153),Vector2(402,148)],
 	 "story":"林线后的旧圆塔留着父亲染血的披风与半壶鲸油——他曾在此独守石桥掩护斥候南撤，临行前将一枚「巡夜油芯」封入塔龛留给你。",
 	 "sites":[
-		["round_tower",Vector2(383,126),"ballista","林中旧圆塔箭位","battery",-.33,"弩轴",3.45],
+		["round_tower",Vector2(379,122),"ballista","林中旧圆塔箭位","battery",-.33,"弩轴",3.45],
 		["bridge_gate",Vector2(400,144),"barricade","林桥拒马","gate",1.4,"",0.],
 		["round_lamp",Vector2(387,141),"brazier","塔门灯盆","beacon",0.,"",0.],
 		["ditch_oil",Vector2(406,148),"oil","岩径旧油渠","tar",0.,"",0.]],
 	 "cache":[[Vector2(412,156),"弩轴",8,7],[Vector2(448,171),"塌棚余烬",0,19],
 		[Vector2(476,183),"旧营骨片",12,4]]},
 	{"id":"snow_stele","title":"雪盆孤碑","biome":3,"optional":true,"nights":1,"fire":Vector2(1123,114),
-	 "ring_plots":[Vector3(1114.76, 104.87, 0.386), Vector3(1119.76, 103.45, 0.298), Vector3(1143.15, 104.13, -1.115),
-		Vector3(1140.36, 113.67, -1.901), Vector3(1135.01, 122.70, -2.198), Vector3(1125.14, 127.40, -2.983), Vector3(1115.04, 124.99, 2.515)],
+	 "flag_posts":[Vector2(1.503, 0.549), Vector2(-1.227, 1.027), Vector2(-0.276, -1.576)],
 	 "old_rails":{"stele_rail":1},
 	 "entries":[Vector2(1073,122),Vector2(1109,114),Vector2(1097,120)],
 	 "story":"雪碑下埋着父亲折断的旧剑与绝笔石匣：「寒潮并非恶魔，只是三百年前迷途的亡魂。取出匣中誓文点亮北墙，送他们与故乡一同迎来黎明。」",
@@ -195,6 +183,9 @@ const SIDE_CLUES := {
 	10: [6, Vector2(1132, 421), "桥头巡夜记录", "旧巡夜记录指出雪盆中的孤碑，碑龛已标在地图上。"]
 }
 const DISCOVERY_OATHS := {0:"NEAR", 2:"ASK", 6:"STOP"}
+
+static func flag_posts(site: Dictionary) -> PackedVector2Array:
+	return PackedVector2Array(site.flag_posts)
 
 static func oath_for(index: int, hard := false) -> String:
 	if index < 0 or index >= FIRST_OATHS.size():

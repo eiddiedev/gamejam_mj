@@ -63,7 +63,7 @@ func refresh(first := false) -> void:
 	for i in order.size():
 		add_offer(order[i], i)
 	if not campaign.legacy.journal.has("upgrade"):
-		var tip := Atlas.label(panel, "本次远征可选五件装备。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
+		var tip := Atlas.label(panel, "九件装备中，每次远征最多可选五件。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	presenting = not original
@@ -127,18 +127,19 @@ func add_offer(id: String, index: int) -> void:
 	var glyph := Glyph.new()
 	glyph.equipment = family
 	glyph.rank = rank
-	glyph.position = Vector2(CARD_W * .5, 122)
+	glyph.position = Vector2(CARD_W * .5, 119)
 	b.add_child(glyph)
 	centered(b, title, 13, 35, 25, Atlas.CREAM, true)
-	var description := centered(b, effect, 216, 39, 17, Atlas.CREAM)
+	var description := centered(b, effect, 197, 50, 17, Atlas.CREAM)
 	description.name = "Effect"
 	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	Atlas.fill(b, Rect2(32, 259, CARD_W-64, 1), Color("#8f805955"))
+	description.add_theme_constant_override("line_spacing", 0)
+	Atlas.fill(b, Rect2(32, 271, CARD_W-64, 1), Color("#8f805955"))
 	var rank_text := "第 %d 级" % rank
 	if rank == 5:
 		var preview := "%s · %s" % [Lessons.card(id, 6)[0], "终阶已开放" if campaign.legacy.finale_unlocked else "解锁第五关后可选"]
-		centered(b, preview, 239, 18, 12, Atlas.GOLD)
-	var rank_line := centered(b, rank_text, 263, 29, 16, Atlas.GOLD, true)
+		centered(b, preview, 252, 18, 12, Atlas.GOLD)
+	var rank_line := centered(b, rank_text, 272, 26, 16, Atlas.GOLD, true)
 	rank_line.name = "Rank"
 
 func centered(parent: Control, caption: String, y: int, height: int, points: int, ink: Color, heading := false) -> Label:
@@ -163,7 +164,8 @@ func choose(id: String) -> void:
 	if original:
 		finish_choice()
 		return
-	campaign.skill_debuts[Lessons.family(id)] = id
+	if Lessons.family(id) != "vitality":
+		campaign.skill_debuts[Lessons.family(id)] = id
 	var picked := cards[id]
 	var rank_line := picked.get_node("Rank") as Label
 	rank_line.text = "已习得 · 第 %d 级" % book.strength(id)

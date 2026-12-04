@@ -1,6 +1,7 @@
 extends Node2D
 
 signal report(message: String)
+signal hearth_damaged(remaining_fire: float)
 signal blade_wave_impact(direction: Vector2, terminal: bool)
 signal weapon_impact(direction: Vector2, strength: float)
 signal missile_contact(at: Vector2, direction: Vector2, ember: bool, heavy: bool)
@@ -13,6 +14,7 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
 const NativeLight := preload("res://scripts/valley/ValleyVigilLight.gd")
 const UNITS := 40.0
+const SWORD_STEP_LIMIT := 0.5 * UNITS
 const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":180., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
@@ -88,7 +90,7 @@ var watch_length := 100.
 var horn_dread_left := 0.0
 var wine_flame_left := 0.0
 var cauldron_regen_active := false
-var crisis_warned := false
+var next_hearth_hit_sound := 0.0
 var dawn_warned := false
 var millstone_stacks := 0
 
@@ -109,13 +111,28 @@ var decks := PackedVector3Array()
 var base_site_count := 0
 var ring_slot_indices: Array[int] = []
 var legacy_tower_ids: Array[String] = []
-var ring_gateway_world := Vector3.INF
-var ring_gateway_yaw := 0.0
+var legacy_rail_destinations := {}
+
+# Flag span order follows the standards clockwise. Each group lists the IDs of
+# the old ring sectors that defended the same approach. At the keep, old sector
+# 6 covered what are now the first two spans.
+const LEGACY_RAIL_SECTORS := {
+	"fallen_king": [[4, 5], [6, 7], [1], [2, 3]],
+	"ossuary_hunt": [[1], [2], [3], [4], [5, 6], [7]],
+	"charcoal_kilns": [[7], [1, 2], [3], [5, 6]],
+	"sandstone": [[7], [1], [2], [3], [4, 5], [6]],
+	"watermill": [[5, 6], [7], [1, 2], [3, 4]],
+	"root_keep": [[6], [6], [1], [2], [3], [4]],
+	"high_bridge": [[4, 5], [7], [1], [2, 3]],
+	"obsidian_wall": [[1], [2], [3], [4], [5], [6, 7]],
+	"wreck": [[5, 6, 7], [1], [2, 3, 4]],
+	"wood_outpost": [[1, 2], [3, 4], [5, 6, 7]],
+	"snow_stele": [[5, 6, 7], [1, 2], [3, 4]],
+}
 var navigation := preload("res://scripts/valley/VigilNavigation.gd").new()
 const SPAWN_MARGIN := 72.0
 var spawn_retry_at := 0.0
-const RING_RADIUS_M := 4.45
-const RING_SECTORS := 8
+const ASSAULT_APPROACH_END_M := 4.45
 
 
 func configure(valley: Node3D, site: Dictionary) -> void:
@@ -135,39 +152,42 @@ func _append_ring_barricade_slots() -> void:
 	ring_slot_indices.clear()
 	legacy_tower_ids.clear()
 	var uses: Dictionary = manifest.get("uses", {}).duplicate()
-	var entry_dir := Vector2(-1.0, 0.0)
-	if manifest.has("entries") and not manifest.entries.is_empty():
-		var first_entry: Vector2 = Layout.pixels_to_world(manifest.entries[0]) - xz_origin
-		if first_entry.length_squared() > 0.04:
-			entry_dir = first_entry.normalized()
-	var base_angle := atan2(entry_dir.y, entry_dir.x)
-	var gate_xz := xz_origin + Vector2(cos(base_angle), sin(base_angle)) * RING_RADIUS_M
-	ring_gateway_world = Vector3(gate_xz.x, Relief.height_at(gate_xz), gate_xz.y)
-	ring_gateway_yaw = atan2(-cos(base_angle), -sin(base_angle))
 	var old_rails: Dictionary = manifest.get("old_rails", {})
 	var replacement_slots := {}
+	legacy_rail_destinations.clear()
 	for i in base_site_count:
 		var id: String = raw_sites[i][0]
+		legacy_tower_ids.append(id)
 		if old_rails.has(id):
-			var sector: int = old_rails[id]
-			replacement_slots[sector] = i
-			legacy_tower_ids.append("ring_rail_%d" % sector)
-		else:
-			legacy_tower_ids.append(id)
-	for sector in range(1, RING_SECTORS):
-		var plot: Vector3 = manifest.ring_plots[sector - 1]
-		if plot == Vector3.ZERO:
-			continue
-		var id := "ring_rail_%d" % sector
-		var row := [id, Vector2(plot.x,plot.y), "barricade", "环营围栏", "ring_gate", plot.z, "", 0.]
-		var index: int = replacement_slots.get(sector, raw_sites.size())
+			replacement_slots[old_rails[id]] = i
+	var posts := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(manifest)
+	var old_sectors: Array = LEGACY_RAIL_SECTORS[manifest.id]
+	for n in posts.size():
+		var start := posts[n]
+		var end := posts[(n + 1) % posts.size()]
+		var edge := end - start
+		var id := "flag_rail_%d" % (n + 1)
+		var center := Layout.world_to_pixels(xz_origin + (start + end) * 0.5)
+		var row := [id, center, "barricade", "环营围栏", "ring_gate", -edge.angle(), "", 0., edge.length()]
+		var index := raw_sites.size()
+		for sector: int in old_sectors[n]:
+			var old_id := "ring_rail_%d" % sector
+			legacy_rail_destinations.get_or_add(old_id, []).append(id)
+			if replacement_slots.has(sector):
+				index = replacement_slots[sector]
 		if index == raw_sites.size():
 			raw_sites.append(row)
 		else:
 			raw_sites[index] = row
-		legacy_tower_ids.append(id)
 		ring_slot_indices.append(index)
 		uses[id] = "拦住撞上这段围栏的地面敌人。"
+	# The earliest numeric format stored fixed works, then every old ring slot.
+	for sector in range(1, 8):
+		var old_id := "ring_rail_%d" % sector
+		if legacy_rail_destinations.has(old_id):
+			legacy_tower_ids.append(old_id)
+	for id: String in old_rails:
+		legacy_rail_destinations[id] = legacy_rail_destinations["ring_rail_%d" % old_rails[id]]
 	manifest["uses"] = uses
 
 func ring_progress() -> Vector2i:
@@ -205,6 +225,8 @@ func _ready() -> void:
 	combat = Combat.new()
 	add_child(combat)
 	combat.setup(self)
+	stage.campaign.legacy.vitality_changed.connect(combat.set_vitality_rank)
+	combat.set_vitality_rank(skill("vitality"))
 	# A full opening combo kills a fresh crawler; a single charged slash wounds it.
 	combat.enemy_sys.get_def(combat.Enemy.CRAWLER).base_health = 112. if manifest.id == "fallen_king" else 88.
 	combat.blade_cuts.connect(_blade_debut)
@@ -351,12 +373,17 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 	var result := PackedVector2Array()
 	var at := start
 	for i in range(nearest, road.size() - 1):
-		if road[i].distance_to(fire_point) < RING_RADIUS_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
+		if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
 			continue
 		var leg := navigation.path(at, road[i], radius, siege)
-		if not leg.is_empty():
-			result.append_array(leg)
-			at = road[i]
+		if leg.is_empty():
+			continue
+		# Roads guide the approach. A road marker behind a wall is not an
+		# objective: let the final route find the open gate or the blocking rail.
+		if navigation.wall_mask != 0 and not is_finite(navigation.pursuit_distance(at, leg, radius)):
+			break
+		result.append_array(leg)
+		at = road[i]
 	var finish := navigation.path(at, fire_point, radius, siege)
 	if finish.is_empty():
 		return []
@@ -404,10 +431,11 @@ func motion_against_world(start: Vector2, motion: Vector2, radius: float, airbor
 	return finish
 
 # The camera is fixed: select a direction once per swing, including buffered combo hits.
-func sword_lock_direction(facing: Vector2, reach: float) -> Vector2:
+# Offset to the nearest reachable contact point. The herald can be hit at its rim.
+func sword_lock_offset(facing: Vector2, reach: float) -> Vector2:
 	var best_distance := INF
 	var best_alignment := -2.
-	var result := facing
+	var result := Vector2.ZERO
 	for foe in combat.enemies:
 		if foe.removed or foe.health <= 0. or (foe.kind == combat.Enemy.SHADE and not foe.lit):
 			continue
@@ -416,14 +444,14 @@ func sword_lock_direction(facing: Vector2, reach: float) -> Vector2:
 		if distance < .01: continue
 		var bearing := delta / distance
 		var contact_distance := maxf(0., distance - foe.radius) if foe.kind == combat.Enemy.HERALD else distance
-		if contact_distance > reach: continue
+		if contact_distance > reach + SWORD_STEP_LIMIT and not is_equal_approx(contact_distance, reach + SWORD_STEP_LIMIT): continue
 		var alignment := bearing.dot(facing)
 		if is_finite(best_distance) and is_equal_approx(contact_distance,best_distance):
 			if alignment <= best_alignment: continue
 		elif contact_distance > best_distance:
 			continue
-		if sword_reaches(player, player + bearing * minf(reach,distance)):
-			result = bearing
+		if sword_reaches(player, player + bearing * minf(distance, maxf(reach, contact_distance))):
+			result = bearing * maxf(.01, contact_distance)
 			best_distance = contact_distance
 			best_alignment = alignment
 	return result
@@ -502,7 +530,7 @@ func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
 	stage_boss_spawned = false
-	crisis_warned = false
+	next_hearth_hit_sound = 0.0
 	dawn_warned = false
 	primary = PrimaryArms.new(self)
 	ring_origin = Vector2.INF
@@ -519,6 +547,7 @@ func begin_guard(number: int) -> void:
 	prepare_sign(number)
 	_clear_echo()
 	hazards.reset_weather()
+	combat.set_vitality_rank(skill("vitality"))
 	combat.reset_night()
 	night_age = 0.
 	night = true
@@ -562,9 +591,6 @@ func step_guard(delta: float) -> void:
 		delta = minf(delta,maxf(0.,watch_length-night_age))
 		night_age = minf(watch_length,night_age+delta)
 		hazards.tick(delta)
-		hurt_fire(delta*18./watch_length*(1.25 if "嗜血断刃" in run.relics else 1.))
-		if ended:
-			return
 		if night_age >= watch_length:
 			finish_guard(true)
 			return
@@ -666,16 +692,19 @@ func heal_fire(amount: float) -> void:
 	if not ended:
 		fire_hp = minf(100.0, fire_hp + amount)
 
-func hurt_fire(amount: float,_enemy_hit := false) -> void:
-	if not night or ended:
+func hurt_fire(amount: float, enemy_hit := false) -> void:
+	if not night or ended or amount <= 0.0 or fire_hp <= 0.0:
 		return
-	fire_hp = maxf(0.,fire_hp-amount)
+	if enemy_hit and "嗜血断刃" in run.relics:
+		amount *= 1.25
+	fire_hp = maxf(0., fire_hp - amount)
+	if enemy_hit:
+		if night_age >= next_hearth_hit_sound:
+			play_cue("hearth_hit")
+			next_hearth_hit_sound = night_age + 0.45
+		hearth_damaged.emit(fire_hp)
 	if fire_hp <= 0.:
 		finish_guard(false)
-	elif not crisis_warned and fire_hp < 30.0:
-		crisis_warned = true
-		play_cue("wave")
-		announce("危急警钟 · 营火将熄！寒雾逼近火塘，速回营心按 Q 添火死守")
 
 func finish_guard(won: bool) -> void:
 	if ended:
@@ -1104,8 +1133,8 @@ func sound_bridge_alarm(lane: int) -> void:
 
 func machine_hint() -> String:
 	if machine_wait>0.: return "%d 秒后可再次启动"%ceili(machine_wait)
-	if manifest.id == "high_bridge": return "右键  落下西北桥头链闸"
-	return "右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "右键  启动水轮，向后拖拽敌人"
+	if manifest.id == "high_bridge": return "K / 右键  落下西北桥头链闸"
+	return "K / 右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "K / 右键  启动水轮，向后拖拽敌人"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false

@@ -288,18 +288,24 @@ func set_living_pois(items: Array[Dictionary]) -> void:
 	living_pois = items
 	queue_redraw()
 
+func focus_filter() -> void:
+	_filter_btn.grab_focus()
+
+func zoom_by(wheel_step: float) -> void:
+	var previous := view_meters
+	view_meters = clampf(view_meters * pow(ZOOM_STEP, wheel_step), NEAREST_METERS, FARTHEST_METERS)
+	if not is_equal_approx(previous, view_meters):
+		zoom_changed.emit()
+	pixels_per_meter = RADIUS*2./view_meters
+	illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.position.distance_to(MID) < RADIUS:
 		var wheel_step: float = event.factor if event.factor > 0.0 else 1.0
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			wheel_step = -wheel_step
-		var previous := view_meters
-		view_meters = clampf(view_meters * pow(ZOOM_STEP, wheel_step), NEAREST_METERS, FARTHEST_METERS)
-		if not is_equal_approx(previous, view_meters):
-			zoom_changed.emit()
-		pixels_per_meter = RADIUS*2./view_meters
-		illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
-		queue_redraw()
+		zoom_by(wheel_step)
 		accept_event()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.position.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:

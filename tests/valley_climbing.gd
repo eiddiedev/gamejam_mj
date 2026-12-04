@@ -58,6 +58,7 @@ func run() -> void:
 	check(worst_target_error < .003, "Solved hand and boot sockets reach their raycast targets within 3mm")
 	await exhaust_and_recover()
 	await jump_and_release()
+	await rail_vault()
 	for i in 3:
 		var h: float = [.30, .95, 1.80][i]
 		var x := -6.0 - i * 4.0
@@ -77,6 +78,35 @@ func tick(axes := Vector2.ZERO, count := 1) -> void:
 		walker.present_facing()
 		walker.figure.present_pose(DT)
 		ring.follow(camera, walker.render_feet(), walker.climbing.stamina, DT, true)
+
+func rail_vault() -> void:
+	var rail := block(Vector3(3, 1.32, .44), Vector3(-24, GROUND+.66, 0))
+	rail.add_to_group(Climb.VAULTABLE_RAIL)
+	for side: float in [-1., 1.]:
+		await spawn(-24, .60 * side)
+		walker.heading = PI if side > 0 else 0.
+		walker.request_climb()
+		await tick()
+		check(walker.climbing.state == Climb.State.MANTLING, "One climb press starts the fence vault")
+		var moving_down := false
+		var continuous := true
+		var hands_low := true
+		var frames := 0
+		while walker.climbing.state == Climb.State.MANTLING and frames < 60:
+			var previous := walker.position
+			await tick()
+			frames += 1
+			var rise := walker.position.y - previous.y
+			continuous = continuous and (not moving_down or rise < .001)
+			moving_down = moving_down or rise < -.001
+			var rig := walker.figure.skeleton
+			var shoulder := rig.get_bone_global_pose(rig.find_bone("Shoulder.L")).origin.y
+			for hand in ["Hand.L", "Hand.R"]:
+				hands_low = hands_low and rig.get_bone_global_pose(rig.find_bone(hand)).origin.y < shoulder
+		await tick(Vector2.ZERO, 5)
+		check(hands_low and continuous and moving_down and frames < 40, "Vault follows a single arc with both hands below the shoulders")
+		check(walker.is_on_floor() and walker.position.z * side < -.60, "Vault lands on the far side without another input")
+	rail.queue_free()
 
 func contact_error(tip: StringName) -> float:
 	if not walker.climbing._contacts.has(tip):
@@ -294,6 +324,8 @@ func night_hit() -> void:
 		await physics_frame
 		actor._physics_process(DT)
 	key.physical_keycode = KEY_J
+	stage._unhandled_input(key)
+	key.pressed = false
 	stage._unhandled_input(key)
 	check(field.combat.strike_clock >= 0 and actor.jump_buffer == 0, "Night attack swings the sword while climbing")
 	actor.travel = Vector2.ZERO

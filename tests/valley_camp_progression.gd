@@ -30,7 +30,14 @@ func run() -> void:
 	check(not c.begin_night(), "Cannot light the night while exploring")
 	for i in range(1, c.works.size()):
 		check(not c.works[i].opened and not c.works[i].caches[0].node.visible, "Unvisited camp exposes salvage")
-	check(c.travel_to_site(0), "Unlocked node reaches the campfire")
+	press_camp_key(KEY_M)
+	var first_camp: Button = world.trail_guide.camp_buttons[0]
+	for i in 64:
+		if root.gui_get_focus_owner() == first_camp: break
+		press_camp_key(KEY_TAB)
+	check(root.gui_get_focus_owner() == first_camp, "Tab can select an unlocked map destination")
+	press_camp_key(KEY_ENTER)
+	check(not world.in_overview and c.active == 0 and c.current.field_point(world.walker.global_position).length() < c.HEARTH_REACH, "Enter travels to the selected campfire")
 	check(not c.begin_night(), "First visit requires both repairs")
 	c.current.combat.towers[0].install("barricade",1,160.)
 	for pickup in c.wild_supplies: pickup.available = false
@@ -49,10 +56,13 @@ func run() -> void:
 		if index == 2:
 			await verify_walk_back_to_camp()
 		if index == 1:
+			verify_vitality_saves()
 			c.run.bone = 37
 			c.legacy.xp = 11
 			c.current.combat.towers[0].install("barricade",1,134.)
 			check(c.begin_night(), "Begin the hunt from its campfire")
+			c.legacy.pending += 1
+			check(c.legacy.learn("vitality") and c.current.combat.player_hp_max == 180., "A watch upgrade stacks with the iron heart")
 			c.run.bone += 55
 			c.legacy.award("failed-attempt", 55)
 			c.current.combat.towers[0].health = 2.
@@ -64,6 +74,7 @@ func run() -> void:
 			retry_key.pressed = true
 			root.push_input(retry_key, true)
 			check(c.active == 1 and c.run.bone == 37 and c.legacy.xp == 11 and c.legacy.pending == 0 and c.current.combat.towers[0].health == 134., "Retry uses the current camp's pre-watch snapshot, including in a temporary editor session")
+			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
 		if index == 0:
 			check(c.current.watch_length == 180., "Three-minute opening watch")
@@ -141,10 +152,11 @@ func run() -> void:
 		check("挑战达成" in c.rewarded[c.night_key()].summary and "最佳火势" in c.rewarded[c.night_key()].summary, "A completed challenge reports its result and best surviving fire")
 		check(c.Sites.oath_for(index,true) in c.run.oaths, "Successful named hard watch grants its specific oath")
 	check(c.run.oaths.size() == 16 and c.legacy.oath_archive.size() == 16, "All sixteen inscriptions have reachable sources")
-	c.legacy.levels = {"ring":3}
+	await verify_fenced_camp_routes()
 	c.legacy.xp = 12
 	c.continue_cycle()
 	check(c.run.cycle == 2 and c.run.oaths.is_empty() and c.run.relics.is_empty() and c.legacy.levels.is_empty() and c.legacy.xp == 0, "An explicit next cycle resets all combat growth")
+	check(c.current.combat.player_hp_max == 100. and c.current.combat.player_hp == 100., "New expedition removes charm and relic health")
 	check(c.run.bone == 7 and c.run.embers == 9 and c.run.blueprints.barricade == 2 and not c.is_site_unlocked(1) and c.hard_available(0), "New run resets supplies and relights camps while retaining blueprints and hard watches")
 	check(c.legacy.explored.size() == 11 and c.legacy.oath_archive.size() == 16, "The historical map and collected inscriptions survive")
 	print("Camp progression finished with %d errors" % errors)
@@ -152,6 +164,37 @@ func run() -> void:
 	await process_frame
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if errors else 0)
+
+func verify_vitality_saves() -> void:
+	var before: Dictionary = c.Checkpoint.build_snapshot(c, "day")
+	var old_save := before.duplicate(true)
+	var site: Dictionary = old_save.sites[c.current.manifest.id]
+	site.erase("hollow")
+	site.hp_max = 80.
+	site.hp = 64.
+	old_save.state.relics.append("空壳骨匣")
+	c.legacy.checkpoint = old_save
+	c.Checkpoint.restore(c)
+	c.current.combat.apply_watch_relics()
+	check(c.current.combat.player_hp_max == 80. and c.current.combat.player_hp == 64., "An older save preserves an applied casket without subtracting its cost twice")
+	c.legacy.checkpoint = before
+	c.Checkpoint.restore(c)
+	c.current.combat.player_hp = 54.
+	c.encounters[0].combat.player_hp = 70.
+	for seed_value in range(1, 128):
+		c.legacy.seed_value = seed_value
+		if "vitality" in c.legacy.lesson_offers(): break
+	c.legacy.pending = 2
+	check(c.legacy.learn("vitality") and c.legacy.learn("vitality"), "Charm ranks can be selected from normal training offers")
+	check(c.current.combat.player_hp == 94. and c.current.combat.player_hp_max == 140., "Choosing two charm ranks grants the exact capacity and current health increases")
+	check(c.encounters[0].combat.player_hp == 110. and c.encounters[2].combat.player_hp_max == 140., "Visited and future campfields share the charm ranks")
+	c.run.relics.append("寒铁护心")
+	c.current.combat.apply_watch_relics()
+	c.current.combat.player_hp = 103.
+	c.Checkpoint.write_manual(c)
+	for repeat in 2:
+		c.Checkpoint.restore_manual(c)
+		check(c.current.combat.player_hp == 103. and c.current.combat.player_hp_max == 160. and c.encounters[0].combat.player_hp == 110., "Reloading a manual save preserves each camp's wounded health and relic-adjusted cap")
 
 func press_camp_key(key: Key) -> void:
 	for down in [true, false]:
@@ -188,7 +231,11 @@ func verify_walk_back_to_camp() -> void:
 	press_camp_key(KEY_T)
 	check(c.build_mode and c.works[1].build_mode and not c.works[2].build_mode, "T shows only the local hunt's building slots")
 	var ring: int = hunt.ring_slot_indices[0]
-	check(c._try_place_ring_slot(ring) and hunt.combat.towers[ring].level > 0 and kilns.ring_progress().x == 0, "Construction changes only the hunt")
+	press_camp_key(KEY_RIGHT)
+	press_camp_key(KEY_LEFT)
+	check(c.keyboard_build_slot == ring, "Arrow keys select the first local fence again")
+	press_camp_key(KEY_ENTER)
+	check(hunt.combat.towers[ring].level > 0 and kilns.ring_progress().x == 0, "Construction changes only the hunt")
 	var before_save: Dictionary = c.legacy.manual_save.duplicate(true)
 	press_camp_key(KEY_F5)
 	check(c.legacy.manual_save == before_save, "F5 leaves the manual slot untouched")
@@ -260,19 +307,43 @@ func clear_watch() -> bool:
 	await process_frame
 	return not c.current.ended
 
-func walk_to_next_fire() -> bool:
+func verify_fenced_camp_routes() -> void:
+	for index in c.Sites.MAIN_COUNT:
+		var field = c.encounters[index]
+		for slot: int in field.ring_slot_indices:
+			field.combat.towers[slot].install("barricade", 1, 160.)
+		c.works[index].sync()
+	await physics_frame
+	for goal in range(1, c.Sites.MAIN_COUNT):
+		check(c.travel_to_site(goal - 1), "Start the walk inside the completed palisade")
+		c.select_site(goal, true)
+		if not await walk_to_next_fire(true):
+			check(false, "Did not enter the completed palisade at %s" % c.current.manifest.id)
+			return
+
+func walk_to_next_fire(expect_vaults := false) -> bool:
 	var goal: Vector3 = c.current.floor_at(Vector2.ZERO)
 	var origin: Vector3 = world.walker.global_position
 	var last := origin
+	var was_vaulting := false
+	var left_camp := false
+	var entered_camp := false
 	for tick in 7200:
 		c.step(1./60.)
 		world.walker._physics_process(1./60.)
 		var feet: Vector3 = world.walker.global_position
+		var vaulting: bool = world.walker.climbing.state == world.walker.Climbing.State.MANTLING
+		if expect_vaults and vaulting and not was_vaulting:
+			if feet.distance_to(origin) < 4.: left_camp = true
+			if feet.distance_to(goal) < 4.: entered_camp = true
+		was_vaulting = vaulting
 		if Vector2(feet.x-last.x,feet.z-last.z).length() > .5:
 			check(false,"Auto-walk jumped instead of walking at %s on tick %d, from %s to %s" % [c.current.manifest.id,tick,last,feet])
 			return false
 		last = feet
 		if not c.next_camp:
+			if expect_vaults:
+				check(left_camp and entered_camp, "The walk to %s must vault the fence at both campfires" % c.current.manifest.id)
 			if c.active == 1:
 				print("First camp road: %.2f simulated seconds, from %s to %s" % [float(tick+1)/60., origin, feet])
 			return feet.distance_to(goal) < 2.

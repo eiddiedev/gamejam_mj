@@ -85,6 +85,14 @@ func run() -> void:
 	var f = c.current
 	var relics = world.giant_relics
 	check_northern_daylight()
+	for item: Dictionary in relics.pois:
+		if item.kind == "cauldron":
+			continue
+		var marker: Node3D = item.marker
+		var beam := marker.get_node_or_null("ItemLightColumn") as MeshInstance3D
+		check(beam != null and beam.mesh is CylinderMesh, "%s should have a vertical locator beam" % item.id)
+		for mesh: MeshInstance3D in marker.find_children("*", "MeshInstance3D", true, false):
+			check(not mesh.mesh is TorusMesh, "%s should have no ground halo" % item.id)
 	var pots := 0
 	for pot: Dictionary in relics.pois:
 		if pot.kind != "cauldron": continue
@@ -119,9 +127,9 @@ func run() -> void:
 		c.step(2.)
 		check(not pot.collected, "Walking out and back while holding E cannot cook")
 		right_click(false)
-		right_click(true)
+		key(KEY_K, true)
 		c.step(1.55)
-		right_click(false)
+		key(KEY_K, false)
 		check(pot.collected and f.oil == 100. and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
 		f.oil = 68.
 		right_click(true)
@@ -151,6 +159,7 @@ func run() -> void:
 		f.aim = -offset
 		f.combat.player_sys.reset_cooldowns()
 		key(KEY_J,true)
+		key(KEY_J,false)
 		for i in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(not jar.detonated,"Sword aimed away leaves the oil intact")
 		move_to(jar.position + Vector3.RIGHT*2.)
@@ -162,6 +171,7 @@ func run() -> void:
 		for hit in range(1,5):
 			if kind == "key":
 				key(KEY_J,true)
+				key(KEY_J,false)
 			else:
 				world.update_camera(0.)
 				var click := InputEventMouseButton.new()
@@ -193,6 +203,7 @@ func run() -> void:
 		for hit in 4:
 			f.combat.player_sys.reset_cooldowns()
 			key(KEY_J,true)
+			key(KEY_J,false)
 			for tick in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")

@@ -32,11 +32,18 @@ const WOODS := [
 	[1034,905,94,79,16],[1240,831,104,52,18],[1339,683,65,122,23],[1305,526,71,70,12],
 	[871,432,103,57,18],[698,369,64,57,10],[621,242,83,40,12],[531,207,54,38,8]
 ]
-# Keep the original undergrowth and forest seed. Move these four tall trunks
-# to the forest edge so their crowns clear the kiln and ferry barricades.
+# Surveyed transplants keep crowns clear of facilities and every salvage roll.
+# Their original seed positions still control forest spacing and undergrowth.
 const CAMP_EDGE_TREES := {
 	Vector2i(325,658):Vector2(352,690), Vector2i(318,684):Vector2(355,712),
-	Vector2i(420,926):Vector2(363,961), Vector2i(435,948):Vector2(391,925)
+	Vector2i(420,926):Vector2(363,1010), Vector2i(435,948):Vector2(391,925),
+	Vector2i(348,878):Vector2(312,965), Vector2i(266,637):Vector2(243,627),
+	Vector2i(358,935):Vector2(358,996), Vector2i(307,949):Vector2(291,986),
+	Vector2i(762,868):Vector2(799,883), Vector2i(769,845):Vector2(800,845),
+	Vector2i(777,834):Vector2(799,834), Vector2i(811,817):Vector2(854,846),
+	Vector2i(816,781):Vector2(825,826), Vector2i(843,804):Vector2(864,818),
+	Vector2i(742,376):Vector2(757,413), Vector2i(680,317):Vector2(705,317),
+	Vector2i(449,195):Vector2(432,221)
 }
 const FIXED_CANOPY := [
 	Vector2(365,801),Vector2(424,776),Vector2(454,816),Vector2(348,878),

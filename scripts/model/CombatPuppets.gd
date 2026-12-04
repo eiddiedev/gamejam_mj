@@ -3,6 +3,7 @@ extends Node3D
 const Builder = preload("res://scripts/model/MeshBuilder.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
+const OCCLUDED_EDGE := preload("res://scripts/model/enemy_occluded_edge.gdshader")
 const Echoes := preload("res://scripts/model/EnemyEchoes.gd")
 
 const BONE := Color("#d9cdab")
@@ -34,6 +35,7 @@ var floor_model: Node3D
 var battle: Node2D
 var actors: Dictionary = {}
 var fallen: Array[Dictionary] = []
+var enemy_edge: ShaderMaterial
 var echoes: Echoes
 var lantern_asset: PackedScene
 # The hidden rest rigs own the immutable meshes. Each live rig owns its paint
@@ -56,6 +58,9 @@ func setup(model: Node3D, level: Node2D) -> void:
 	combat.moth_contact.connect(release_moth_on_contact)
 	combat.enemy_felled.connect(_remember_fall)
 	if battle.has_method("skill"):
+		enemy_edge = ShaderMaterial.new()
+		enemy_edge.shader = OCCLUDED_EDGE
+		enemy_edge.render_priority = 1 # After translucent, revealed shades stamp their bodies.
 		echoes = Echoes.new()
 		add_child(echoes)
 		echoes.setup(battle)
@@ -177,6 +182,13 @@ func use_actor(source: Node2D, kind: int) -> Dictionary:
 func _copy_enemy_rig(kind: int) -> Dictionary:
 	if not enemy_templates.has(kind):
 		var rest := make_moth() if kind == Enemy.MOTH else make_biped(kind)
+		if enemy_edge:
+			var body: StandardMaterial3D = rest.material
+			body.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
+			body.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE | BaseMaterial3D.STENCIL_FLAG_WRITE_DEPTH_FAIL
+			body.stencil_reference = 1
+			if kind != Enemy.SHADE:
+				body.next_pass = enemy_edge
 		rest.root.hide()
 		enemy_templates[kind] = rest
 		spare_rigs[kind] = []
@@ -781,6 +793,7 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 		var material: StandardMaterial3D = rig.material
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.albedo_color.a = smoothstep(0.,1.,reveal)
+		material.next_pass = enemy_edge if enemy.lit and reveal >= .7 else null
 		rig.reveal = reveal
 		root.visible = reveal > 0.
 		if not root.visible:

@@ -11,11 +11,11 @@ func check(ok: bool, detail: String) -> void:
 		failures += 1
 		push_error(detail)
 
-func key_event(code: Key) -> InputEventKey:
+func key_event(code: Key, down := true) -> InputEventKey:
 	var event := InputEventKey.new()
 	event.keycode = code
 	event.physical_keycode = code
-	event.pressed = true
+	event.pressed = down
 	return event
 
 func mouse_at(point: Vector2, pressed: bool) -> InputEventMouseButton:
@@ -55,6 +55,18 @@ func run() -> void:
 	for i in field.occupants.size():
 		check(field.homes[i].is_equal_approx(field.occupants[i].position), "Dormant creatures stay in their own stations")
 
+	# Exercise the same frame and input handlers used in the visible court.
+	var mouse_motion := InputEventMouseMotion.new()
+	mouse_motion.position = Vector2(15., 15.)
+	for direction: Vector2 in [Vector2.LEFT, Vector2.RIGHT]:
+		scene.walker.travel = direction
+		for frame in 45:
+			scene.walker.animate(direction * 3.0 * FRAME, FRAME)
+			scene._unhandled_input(mouse_motion)
+			scene._physics_process(FRAME)
+		check(field.aim.dot(direction) > .999, "A stationary cursor cannot steer the court watcher during keyboard travel")
+	scene.walker.travel = Vector2.ZERO
+
 	var crawler = field.occupants[0]
 	var target: Vector2 = crawler.position
 	scene.walker.place_at_world(field.floor_at(target + Vector2.DOWN * 44.))
@@ -66,6 +78,41 @@ func run() -> void:
 	scene._unhandled_input(mouse_at(cursor,false))
 	for tick in 22: field.step_guard(FRAME)
 	check(crawler.health < crawler.max_health, "Left mouse release hits the targeted creature")
+	root.push_input(key_event(KEY_TAB), true)
+	root.push_input(key_event(KEY_TAB, false), true)
+	check(root.gui_get_focus_owner() != null, "Tab reaches the practice toolbar without a mouse")
+	if root.gui_get_focus_owner(): root.gui_get_focus_owner().release_focus()
+	var actor: PlayerCombat = field.combat.player_sys
+	var reach := actor.sword_reach(false, 1)
+	for gap: float in [field.SWORD_STEP_LIMIT * .75, field.SWORD_STEP_LIMIT, field.SWORD_STEP_LIMIT + 5.0]:
+		for frame in 90: actor.tick(FRAME, field.combat.enemies)
+		scene.walker.place_at_world(field.floor_at(target + Vector2.DOWN * (reach + gap)))
+		field.player = field.field_point(scene.walker.global_position)
+		crawler.position = target
+		crawler.health = crawler.max_health
+		var start: Vector2 = field.player
+		scene._unhandled_input(key_event(KEY_J))
+		scene._unhandled_input(key_event(KEY_J, false))
+		check(field.player.is_equal_approx(start), "A manual swing starts without teleporting")
+		for frame in 40: actor.tick(FRAME, field.combat.enemies)
+		var distance := start.distance_to(field.player)
+		if gap <= field.SWORD_STEP_LIMIT:
+			check(absf(distance - gap) < .1 and crawler.health < crawler.max_health,
+				"A reachable edge target receives the cut after a short step: gap %.2f, travel %.2f" % [gap, distance])
+		else:
+			check(distance < gap and is_equal_approx(crawler.health, crawler.max_health), "A distant target stays beyond the swing")
+	for frame in 90: actor.tick(FRAME, field.combat.enemies)
+	var press_j := key_event(KEY_J)
+	root.push_input(press_j, true)
+	for frame in 30: actor.tick(FRAME, field.combat.enemies)
+	var repeat_j := key_event(KEY_J)
+	repeat_j.echo = true
+	root.push_input(repeat_j, true)
+	scene._unhandled_input(mouse_at(cursor, false))
+	check(actor.charge_started and actor.charge_seconds >= .42 and actor.strike_clock < 0.,
+		"Holding J winds the blade despite key repeat or an unrelated mouse release")
+	root.push_input(key_event(KEY_J, false), true)
+	check(actor.strike_heavy and actor.strike_clock >= 0., "Releasing J in the court starts a heavy cut")
 	scene.visit_station(0)
 	var originals := [crawler.get_instance_id(), field.occupants[6].get_instance_id()]
 	field.combat.damage_enemy(crawler,99999,true,true)
@@ -86,9 +133,10 @@ func run() -> void:
 	var reachable := {}
 	for page in 3:
 		while menu.presenting: await process_frame
+		check(menu.order.size() == 3, "Each initial page offers three choices")
 		for id in menu.order: reachable[id] = true
 		menu._input(key_event(KEY_TAB))
-	check(reachable.size() == 8, "All eight upgrade lines reachable through three-card pages")
+	check(reachable.size() == 9 and reachable.has("vitality"), "All nine upgrade lines reachable through three-card pages")
 	while menu.presenting or Time.get_ticks_msec() <= menu.accept_click_at: await process_frame
 	var card: Button = menu.cards["ring"]
 	var midpoint := card.get_global_rect().get_center()
@@ -103,7 +151,7 @@ func run() -> void:
 	Engine.set_meta("vigil_original_feedback",true)
 	scene._unhandled_input(key_event(KEY_U))
 	menu = campaign.training
-	for gear in ["ring","lamp","spark","blade","step"]:
+	for gear in ["ring","lamp","spark","blade","vitality"]:
 		while campaign.legacy.strength(gear) < 6:
 			for page in 3:
 				if menu.order.has(gear): break
@@ -112,10 +160,12 @@ func run() -> void:
 				check(false, "Card unavailable before reaching sixth rank: " + gear)
 				break
 			menu.choose(gear)
-	check(campaign.legacy.fully_trained() and campaign.legacy.levels.size() == 5 and campaign.training == null, "Eight-choose-five cap and all sixth ranks work")
+	check(campaign.legacy.fully_trained() and campaign.legacy.levels.size() == 5 and campaign.training == null, "Five of nine items can reach rank six together")
+	check(is_equal_approx(field.combat.player_hp_max,160.), "The court applies the pendant's health cap to the watcher")
 	await process_frame
 	scene.reset_gear()
-	check(campaign.legacy.levels.is_empty() and campaign.legacy.eligible().size() == 8, "Can start a different build")
+	check(campaign.legacy.levels.is_empty() and campaign.legacy.eligible().size() == 9, "Can start a different build")
+	check(is_equal_approx(field.combat.player_hp_max,100.), "Resetting the practice loadout restores the starting health cap")
 	for id in field.occupants: field.combat.damage_enemy(id,99999,true,true)
 	for tick in 60: field.step_guard(FRAME)
 	check(field.combat.enemies.size() == 10 and field.night and not field.ended, "Every species revives together without ending the practice")
@@ -124,7 +174,7 @@ func run() -> void:
 	scene.queue_free()
 	await process_frame
 	await process_frame
-	if failures == 0: print("Practice court: 10 stations, independent 1s respawns, native sword and mouse upgrade, 8x5x6 build and reset passed.")
+	if failures == 0: print("Practice court: 10 stations, independent 1s respawns, native sword and mouse upgrade, 9x5x6 build and reset passed.")
 	quit(1 if failures > 0 else 0)
 
 func check_herald_size(scene) -> void:

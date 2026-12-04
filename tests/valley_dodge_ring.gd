@@ -57,6 +57,8 @@ func run() -> void:
 	normal_input.physical_keycode = KEY_J
 	normal_input.pressed = true
 	c.handle(normal_input)
+	normal_input.pressed = false
+	c.handle(normal_input)
 	check(actor.strike_clock < 0.0,"Ordinary dash retains its attack lockout")
 	var initial_clock: float = f.night_age
 	for i in 4: f.step_guard(.012)

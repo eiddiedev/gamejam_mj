@@ -132,12 +132,11 @@ func route_crosses_rail(start: Vector2, route: PackedVector2Array, radius: float
 	return false
 
 func test_navigation() -> bool:
-	# The eastern segment has clear ground on both sides of the built rail.
+	# Use a flag span with clear ground on both sides.
 	var index: int = field.ring_slot_indices[2]
 	var slot = field.combat.towers[index]
 	var rail: Vector2 = slot.position
 	var outward := rail.normalized()
-	var side := outward.orthogonal()
 	var a := rail + outward * 84.0
 	var b := rail - outward * 72.0
 	var yaw: float = field.manifest.sites[index][5]
@@ -173,15 +172,39 @@ func test_navigation() -> bool:
 	await physics_frame
 	route = field.find_motion_path(a, b, 10.0)
 	check(not route.is_empty() and not route_crosses_rail(a, route, 10.0), "A nearby opening beats breaching an isolated ring rail")
-	var map = field.navigation.map_for(10.0, false)
-	var cell: Vector2i = field.navigation.cell_at(rail)
-	check(not map.grid.is_point_solid(cell) and map.grid.get_point_weight_scale(cell) > 1.0, "Built rail is expensive and traversable")
-	var left := add_box(rail + side * 226.0, Vector3(8.0, 5.0, 0.62), yaw)
-	var right := add_box(rail - side * 226.0, Vector3(8.0, 5.0, 0.62), yaw)
+	var side: Vector2 = slot.rail_half_span.normalized()
+	var wall_normal := side.orthogonal()
+	var defender := Enemy.new()
+	defender.position = rail + wall_normal * 13.0
+	field.player = rail - wall_normal * 13.0
+	var hp_before: float = field.combat.player_hp
+	field.combat.enemy_sys.step_camp_walker(defender, 0., 0.02)
+	check(defender.attack_target != Enemy.TARGET_PLAYER, "The adjacent watcher behind a solid wall cannot trigger a direct attack")
+	field.combat.enemy_sys.prepare_enemy_attack(defender, Enemy.TARGET_PLAYER, field.player)
+	field.combat.enemy_sys.update_enemy_attack(defender, 0.4)
+	check(field.combat.player_hp == hp_before, "A blocked swing cannot hit through an intact wall at impact")
+	defender.free()
+	var attacker := Enemy.new()
+	attacker.radius = 10.
+	attacker.power = 1.
+	attacker.position = rail + outward * 23.
+	field.player = attacker.position + outward * 18.
+	var fire_before: float = field.fire_hp
+	field.combat.enemy_sys.step_camp_walker(attacker, attacker.speed, .02)
+	check(attacker.attack_target == Enemy.TARGET_WALL and attacker.attack_slot == index,
+		"A ground enemy in reach of the blocking rail hits it even with a watcher beside it")
+	field.combat.enemy_sys.update_enemy_attack(attacker, .4)
+	check(slot.health < 2. and field.fire_hp == fire_before and field.combat.player_hp == hp_before,
+		"The blocking rail takes the hit while the watcher and hearth keep their health")
+	attacker.free()
+	slot.install("barricade", 1, 2.)
+	var wall_center: float = slot.rail_half_span.length() + 4.0 * field.UNITS - 3.0
+	var left := add_box(rail + side * wall_center, Vector3(8.0, 5.0, 0.62), yaw)
+	var right := add_box(rail - side * wall_center, Vector3(8.0, 5.0, 0.62), yaw)
 	await physics_frame
 	field.navigation.invalidate_terrain()
 	route = field.find_motion_path(a, b, 10.0)
-	check(not route.is_empty() and route_crosses_rail(a, route, 10.0), "A long detour makes breaching the rail cheaper")
+	check(not route.is_empty() and not route_crosses_rail(a, route, 10.0), "A long but open detour still takes precedence over attacking a rail")
 	var foe: Enemy = field.combat.spawn(Enemy.COLOSSUS, 0)
 	if not foe:
 		return false
@@ -189,13 +212,20 @@ func test_navigation() -> bool:
 	foe.route_revision = -1
 	foe.cooldown = 0
 	field.player = Vector2(5000, 5000)
+	# Confine the approach so the two permanent obstacles meet its boundaries.
+	var original: Rect2i = field.navigation.region
+	field.navigation.region = Rect2i(field.navigation.cell_at(a), Vector2i.ONE).expand(field.navigation.cell_at(field.fire_point)).grow(2)
+	field.navigation.invalidate_terrain()
+	route = field.find_motion_path(a, b, foe.radius)
+	check(not route.is_empty() and route_crosses_rail(a, route, foe.radius), "A sealed corridor yields a route to the blocking rail")
 	for i in 580:
 		field.combat.enemy_sys.step_enemy(foe, 1.0 / 60.0)
 		if slot.level == 0:
 			break
 	check(slot.level == 0, "A walker physically reaches and destroys the blocking fence")
 	route = field.find_motion_path(a, b, 10.0)
-	check(route == PackedVector2Array([b]) and field.navigation.map_for(10.0, false).grid.get_point_weight_scale(cell) == 1.0, "Destruction immediately restores the straight route and normal weight")
+	check(route == PackedVector2Array([b]), "Destruction immediately restores the straight route")
+	field.navigation.region = original
 	world.campaign.works[0].sync()
 	field.combat.clear_enemies()
 	left.free()
@@ -248,7 +278,21 @@ func test_targets() -> bool:
 	field.player = foe.position + Vector2.RIGHT * 60.0
 	foe.aggro_player = 5.5
 	system.step_camp_walker(foe, 0, 1.2)
-	check(foe.objective == Enemy.TARGET_FIRE, "A walker at the hearth commits even when angry")
+	check(foe.objective == Enemy.TARGET_PLAYER, "A nearby watcher defending the hearth takes priority")
+	foe.cooldown = 0.
+	field.player = foe.position + Vector2.RIGHT * 20.0
+	system.step_camp_walker(foe, 0, 0.01)
+	check(foe.attack_target == Enemy.TARGET_PLAYER, "A walker actually strikes the watcher in reach by the hearth")
+	foe.tell = 0.
+	foe.attack_target = Enemy.TARGET_NONE
+	# Repelling a swing in progress must also protect the fire on impact.
+	foe.position = field.fire_point + Vector2.LEFT * 16.0
+	system.prepare_enemy_attack(foe, Enemy.TARGET_FIRE, field.fire_point)
+	foe.position += Vector2.LEFT * 60.0
+	var fire_before: float = field.fire_hp
+	system.update_enemy_attack(foe, 0.5)
+	check(field.fire_hp == fire_before, "A repelled attacker cannot hit the hearth from outside its reach")
+	foe.attack_pose = 0.0
 	# Put the player inside an actual layer-1 obstacle.
 	foe.position = at
 	field.player = at + Vector2.RIGHT * 110.0

@@ -7,10 +7,6 @@ const Walk := preload("res://scripts/valley/ValleyWalk.gd")
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 
 class CourtCampaign extends "res://scripts/valley/ValleyVigil.gd":
-	func sync_aim_to_facing(_prefer_travel := false) -> void:
-		# Clicks and movement in this drill both use the explicitly sampled cursor.
-		world.walker.face_point(world.walker.global_position + Vector3(current.aim.x,0.,current.aim.y))
-
 	func announce(_words: String) -> void:
 		pass
 
@@ -131,20 +127,20 @@ func build_hud() -> void:
 	for title in field.titles: station_list.add_item(title)
 	station_list.item_selected.connect(visit_station)
 	station_list.tooltip_text = "前往怪物所在的靶位"
-	station_list.focus_mode = Control.FOCUS_NONE
+	station_list.focus_mode = Control.FOCUS_ALL
 	open_button = make_button("U  自由升级",open_cards)
 	make_button("重置配装",reset_gear)
 	column.add_child(status)
 	status.add_theme_font_override("font",preload("res://typeface.tres"))
 	status.add_theme_font_size_override("font_size",14)
 	status.modulate = Atlas.MUTED
-	status.text = "WASD 移动 · 左键挥剑 · F 提灯 · Shift 冲刺 · 击倒后 1 秒复活"
+	status.text = "WASD 移动与转向 · J / 左键挥剑，长按松手重斩 · F 提灯 · Shift 冲刺 · Tab 选靶位 · Esc 返回操作"
 	stage_ui()
 
 func make_button(caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.focus_mode = Control.FOCUS_NONE
+	button.focus_mode = Control.FOCUS_ALL
 	button.pressed.connect(callback)
 	toolbar.add_child(button)
 	return button
@@ -186,6 +182,7 @@ func reset_gear() -> void:
 	if is_instance_valid(campaign.training): return
 	campaign.cancel_pointer_charge()
 	campaign.legacy.levels.clear()
+	field.combat.set_vitality_rank(0)
 	campaign.legacy.pending = 0
 	campaign.legacy.learned = 0
 	campaign.legacy.last_family = ""
@@ -217,8 +214,7 @@ func _physics_process(delta: float) -> void:
 	if not warmed: return
 	walker.reading_atlas = is_instance_valid(campaign.training)
 	if walker.reading_atlas: return
-	campaign.aim_at_pointer(get_viewport().get_mouse_position())
-	walker.face_point(walker.global_position + Vector3(field.aim.x,0.,field.aim.y))
+	campaign.sync_aim_to_facing()
 	walker.speed_multiplier = field.combat.player_move_factor()
 	if absf(walker.position.x) > 24. or absf(walker.position.z) > 13.:
 		walker.place_at_world(Vector3(clampf(walker.position.x,-24.,24.),Field.FLOOR_Y+.02,clampf(walker.position.z,-13.,13.)))
@@ -251,11 +247,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			zoom = clampf(zoom * (.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.14),10.,25.)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			campaign.aim_at_pointer(event.position)
 			campaign.handle(event)
-	elif event is InputEventMouseMotion:
-		campaign.aim_at_pointer(event.position)
+	elif event is InputEventKey and event.physical_keycode == KEY_J:
+		campaign.handle(event)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
+			KEY_TAB:
+				if not get_viewport().gui_get_focus_owner():
+					station_list.grab_focus()
+					get_viewport().set_input_as_handled()
+			KEY_ESCAPE:
+				var focused := get_viewport().gui_get_focus_owner()
+				if focused: focused.release_focus()
 			KEY_U: open_cards()
-			KEY_F,KEY_V,KEY_J,KEY_SPACE,KEY_SHIFT,KEY_C: campaign.handle(event)
+			KEY_EQUAL, KEY_KP_ADD: zoom = clampf(zoom * .88, 10., 25.)
+			KEY_MINUS, KEY_KP_SUBTRACT: zoom = clampf(zoom * 1.14, 10., 25.)
+			KEY_F,KEY_V,KEY_SPACE,KEY_SHIFT,KEY_C: campaign.handle(event)

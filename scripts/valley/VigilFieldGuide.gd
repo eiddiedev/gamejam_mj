@@ -13,7 +13,7 @@ const REGIONAL_PAGES := {
 }
 # EnemyController kind order. Each entry describes a real attack and a useful response.
 const ENTRIES := [
-	["沿地爬行，遇到围栏便停下啃咬。越过围栏后，它会扑向营火。","守在西路围栏侧面。等它们聚在一起，按 J 挥剑，或按住鼠标左键蓄力横扫。"],
+	["沿地爬行，遇到挡路的围栏会停下啃咬。打破围栏后，它会扑向营火。","守在西路围栏侧面。等它们聚到一起，轻按 J 或左键挥剑；长按再松开就能蓄力横扫。"],
 	["暗处的身形很难辨认。借着灯光，它才会显形，旧弩床也才能瞄准。","转身将提灯照向它，或退到点亮的灯盆旁。按 F 开关提灯。开灯耗油，回到营火旁按 Shift + Q 可补充灯油。"],
 	["它飞过围栏，直扑附近的光。撞上提灯损失 20 灯油，撞上营火损失 15 火势。","举灯把蛾引向侧翼，在它扑到火源前挥剑。熄灭的灯盆可以重新点亮。"],
 	["厚甲护住正面。它走得慢，一记重击就能让路障损失大量耐久。","等它抬臂时冲向侧后方，从背后出剑。巨骨猎场的颌骨鸣索可以让它失衡。"],
@@ -131,7 +131,7 @@ func update_route() -> void:
 			stops.append(fence)
 			if goal.is_empty():
 				goal = "fence"
-				action = "左键点击西侧虚影，建造围栏" if c.build_mode else "按 T 进入建造，左键点击西侧围栏虚影"
+				action = "← → 选西侧围栏虚影，Enter 或左键建造" if c.build_mode else "按 T 进入建造，← → 选西侧围栏，Enter 放置"
 		if not has_bow:
 			if not c.has_part("弩机零件"):
 				stops.append(c.works[0].caches[0].node.global_position)
@@ -152,7 +152,7 @@ func update_route() -> void:
 				stops.append(bow)
 				if goal.is_empty():
 					goal = "bow"
-					action = "长按右键 修旧弩床"
+					action = "长按 K 或右键 修旧弩床"
 		if stops.is_empty() and goal.is_empty():
 			goal = "hearth"
 			action = "先沿路搜集物资、加固工事；备妥后回营火按 Enter 入夜"
@@ -182,11 +182,11 @@ func night_started() -> void:
 	if enabled and not seen("fire"):
 		remember("fire")
 		var title := "守住营火"
-		var instruction := "回到营火旁按 Q，用余烬添火补油。"
+		var instruction := "在营火旁按 Q 恢复火势，按 Shift + Q 补充提灯的灯油。"
 		if west_road:
 			title = "西路来敌"
 			var fence = campaign.current.combat.towers[0]
-			instruction = "守在骨围栏旁，等爬尸被拦住再挥剑。" if fence.level > 0 and fence.health > 0. else "骨围栏还有缺口，到西路用剑迎敌。"
+			instruction = "守在骨围栏旁，等爬尸被拦住再挥剑。" if fence.level > 0 and fence.health > 0. else "西侧围栏尚未建好，去西路用剑迎敌。"
 		campaign.notice(title,instruction+"火灭即失守，撑到天亮就过关。","burn")
 	else:
 		campaign.announce("西路有动静 · 去断剑围栏迎敌" if west_road else "入夜 · 守住营火直到天亮")

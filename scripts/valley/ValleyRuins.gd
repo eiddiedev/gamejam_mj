@@ -501,7 +501,7 @@ func _stele() -> void:
 # A wayside fire signal. Its low platform and slotted iron basket follow the
 # northern uphill path just past the traveller's stopping point.
 func _old_beacon() -> void:
-	var center := _ground(Vector2(383, 126))
+	var center := _ground(Vector2(379, 122))
 	var soot := Batch.new()
 	var metal := Batch.new()
 	var fuel := Batch.new()
