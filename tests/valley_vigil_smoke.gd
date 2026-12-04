@@ -127,8 +127,55 @@ func verify_preparation() -> void:
 		field.step_guard(1./60.)
 	check(foe.health < starting_hp,"A melee contact at the actual campsite did not damage an enemy")
 	field.combat.clear_enemies()
+	verify_night_upgrades(field)
 	field.night = false
 	await physics_frame
+
+
+func verify_night_upgrades(field) -> void:
+	var tower = field.combat.tower_sys
+	var bow = field.combat.towers[1]
+	for level in range(1, 4):
+		check(tower.cost("ballista", level, 1) == Vector2i(0, [6, 12, 20][level - 1]), "Opening bow costs 6, 12, and 20 bones")
+	place(field.manifest.sites[1][1])
+	campaign.run.bone = 40
+	var keyboard := InputEventKey.new()
+	keyboard.physical_keycode = KEY_E
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	campaign._refresh_hud()
+	check("升级至 Lv.2" in campaign.chronicle.prompt.source and "穿透身后 1 名敌人" in campaign.chronicle.brief.source,
+		"The night HUD previews the bow's cost, rank and pierce")
+	keyboard.pressed = true
+	campaign.handle(keyboard)
+	campaign._step_work(2.49, false)
+	check(campaign.work_site == 1 and bow.level == 1 and campaign.run.bone == 40, "E starts a 2.5-second hold before spending bones")
+	keyboard.pressed = false
+	campaign.handle(keyboard)
+	check(campaign.work_site < 0 and bow.level == 1 and campaign.run.bone == 40, "Releasing E cancels without spending")
+	bow.health -= 20.
+	mouse.pressed = true
+	campaign.handle(mouse)
+	campaign._step_work(2.5, false)
+	mouse.pressed = false
+	campaign.handle(mouse)
+	check(bow.health == bow.max_health and bow.level == 1 and campaign.run.bone == 34,
+		"A damaged bow is repaired for 6 bones before upgrades are offered")
+	var reports: Array[String] = []
+	field.report.connect(func(words: String): reports.append(words))
+	bow.cooldown = 1.1
+	for level in [2, 3]:
+		mouse.pressed = true
+		campaign.handle(mouse)
+		campaign._step_work(2.5, false)
+		mouse.pressed = false
+		campaign.handle(mouse)
+		check(bow.level == level and bow.health == bow.max_health and bow.cooldown == 1.1, "A night upgrade raises rank without resetting cooldown")
+		check(campaign.run.bone == (22 if level == 2 else 2), "Each upgrade spends the price of its destination rank once")
+	check(reports.any(func(words): return "Lv.2" in words and "穿透" in words)
+		and reports.any(func(words): return "Lv.3" in words and "破甲暴击" in words), "Both upgrades report their concrete effects")
+	campaign._refresh_hud()
+	check(campaign.chronicle.note.visible and "已满级 Lv.3" in campaign.chronicle.prompt.source, "The night HUD identifies a maxed fixture")
 
 
 func verify_journey() -> void:

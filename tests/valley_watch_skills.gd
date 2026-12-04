@@ -18,6 +18,7 @@ func verify_opening(campaign) -> void:
 	combat.towers[0].install("barricade",1,160.)
 	combat.towers[1].install("ballista",1,140.)
 	check(campaign.begin_night(), "Start first watch at the defended hearth")
+	check(combat.towers[1].cooldown == 2., "The old bow is ready to fire two seconds into the watch")
 	for tick in 26:
 		field.step_guard(1./60.)
 	check(combat.count_enemies() == 3, "Three crawlers enter the western approach in the opening half second")
@@ -26,6 +27,7 @@ func verify_opening(campaign) -> void:
 		row.append(foe.position)
 		check(foe.kind == combat.Enemy.CRAWLER and field.outside_spawn_view(foe.path[0]) and field.light_manager.strength_at(foe.path[0]) <= 0.0,
 			"The vanguard starts offscreen and in darkness")
+		check(foe.max_health == 76., "Opening crawlers have 76 HP")
 	if row.size() == 3:
 		check(row[0].distance_to(row[2]) > 42., "The opening row must fill the road side by side: %s" % [row])
 		var left: PackedVector2Array = combat.enemies[0].path
@@ -42,11 +44,69 @@ func verify_opening(campaign) -> void:
 			cuts += 1
 			for tick in (84 if spaced else 32):
 				combat.player_sys.tick(1./60., combat.enemies)
-		check(cuts == 3, "Full-health crawler needs three light hits so skills and heavy swings matter")
+		check(foe.removed and cuts == 2, "Two light hits defeat a full-health opening crawler with or without a combo")
 		print("First-watch sword: ", cuts, " light hits, combo reset between swings: ", spaced)
 		for tick in 84: combat.player_sys.tick(1./60.,combat.enemies)
 		combat.clear_enemies()
+	var heavy_target = combat.spawn(combat.Enemy.CRAWLER,0)
+	heavy_target.position = field.player + Vector2.LEFT * 46.
+	combat.start_charge()
+	for tick in 30: combat.player_sys.tick(1./60.,combat.enemies)
+	check(combat.release_attack(), "A charged sword strike can be released")
+	for tick in 78: combat.player_sys.tick(1./60.,combat.enemies)
+	check(heavy_target.removed, "A single charged strike defeats a full-health opening crawler")
+	combat.clear_enemies()
+	verify_ballista(field)
+	verify_opening_experience(campaign)
 	field.night = false
+
+func verify_opening_experience(campaign) -> void:
+	var field = campaign.current
+	var legacy = campaign.legacy
+	var original: Dictionary = legacy.expedition_snapshot()
+	for n in range(1, field.spawner.schedule.size() + 1):
+		# Defeat the roster in reverse order to separate kill order from spawn order.
+		field.spawner.cursor = field.spawner.schedule.size() - n
+		var row: Array = field.spawner.schedule[field.spawner.cursor]
+		if not field.scheduled_spawn(row[1], row[2]):
+			check(false, "Every opening reward can be collected")
+			break
+		field.combat.damage_enemy(field.combat.enemies.back(), 1000., true)
+		check(legacy.pending == int(n == 18 or n >= 44), "Opening choices open at precisely kills 18 and 44")
+		if n == 18:
+			check("bolt" in legacy.lesson_offers() and legacy.learn("bolt"), "First choice guarantees a learnable portable crossbow")
+		field.combat.clear_enemies()
+	check(legacy.xp == 2 and legacy.pending == 1, "Clearing the opening roster pays exactly 124 XP")
+	legacy.restore_expedition(original)
+
+func verify_ballista(field) -> void:
+	var combat = field.combat
+	var bow = combat.towers[1]
+	var direction: Vector2 = field.fire_point.direction_to(bow.position)
+	var light: Array[Dictionary] = [{"position": bow.position, "radius": 350., "energy": 1., "ignore_occlusion": true}]
+	field.light_manager.sources = light
+	var front = combat.spawn(combat.Enemy.CRAWLER, 0)
+	var rear = combat.spawn(combat.Enemy.CRAWLER, 0)
+	front.position = bow.position + direction * 24.
+	rear.position = bow.position + direction * 72.
+	var full_hp: float = front.max_health
+	var tower = combat.tower_sys
+	check(tower.fire_ballista(bow, combat.enemies) and front.health == full_hp - 18. and rear.health == full_hp,
+		"A Lv.1 ballista hits one target for 18")
+	front.health = full_hp
+	bow.level = 2
+	check(tower.fire_ballista(bow, combat.enemies) and front.health == full_hp - 24. and is_equal_approx(rear.health, full_hp - 24. * .72),
+		"A Lv.2 ballista deals 24 and pierces one target behind the first")
+	front.health = full_hp
+	rear.health = full_hp
+	rear.position = bow.position + direction * 240.
+	rear.elite = true
+	rear.armor = .30
+	bow.level = 3
+	check(tower.fire_ballista(bow, combat.enemies) and front.health == full_hp and is_equal_approx(rear.health, full_hp - 30. * 1.8),
+		"A Lv.3 ballista prioritizes an elite at range and lands an armor-piercing critical")
+	bow.level = 1
+	combat.clear_enemies()
 
 func verify_blade_contacts(campaign) -> void:
 	var field = campaign.current
@@ -115,11 +175,18 @@ func verify_early_packs(field, challenge: bool) -> void:
 	var previous := 0.
 	var longest_gap := 0.
 	var lanes := {}
+	var moths := 0
 	for event: Array in arrivals:
 		var at: float = event[0]
 		longest_gap = maxf(longest_gap,at-previous)
 		previous = at
 		lanes[event[2]] = true
+		if opening:
+			if at < field.CampWaves.FIRST_SHADE:
+				check(event[1] == field.CampWaves.C and event[2] == 0, "Only crawlers approach on the west road in the opening act")
+			elif at < field.CampWaves.FIRST_MOTHS:
+				check(event[1] == field.CampWaves.S and event[2] == 1, "Bridge mouth shades own the middle act")
+			moths += int(event[1] == field.CampWaves.M)
 		if event[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M]:
 			check(event.size() == 6, "Ordinary early pack members have an assigned salvage share")
 			if event.size() == 6: budget += event[5]
@@ -128,8 +195,11 @@ func verify_early_packs(field, challenge: bool) -> void:
 	check(budget == expected, "Early pack salvage budget stays fixed for this difficulty")
 	check(lanes.size() == 3 and longest_gap < 17., "Early packs rotate through all approaches without a long pause")
 	if not challenge:
-		check(arrivals.size() >= (140 if opening else 180) and arrivals.size() <= (170 if opening else 220),
+		check(arrivals.size() >= (58 if opening else 180) and arrivals.size() <= (62 if opening else 220),
 			"The first two watches have their intended troop density")
+	if opening:
+		check(field.CampWaves.FIRST_BEATS.size() == 13 and moths == (6 if challenge else 4),
+			"The opening watch has thirteen waves and a small moth contingent")
 	for road: PackedVector2Array in field.paths:
 		check(road[0].length() > 220., "Enemies enter along a camp road outside the defenses")
 		check(road[-1].is_equal_approx(field.fire_point), "Each road leads to the hearth")

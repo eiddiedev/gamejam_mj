@@ -77,7 +77,7 @@ func run() -> void:
 			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
 		if index == 0:
-			check(c.current.watch_length == 180., "Three-minute opening watch")
+			check(c.current.watch_length == 90., "Ninety-second opening watch")
 		else:
 			check(c.current.watch_length >= 300. and c.current.watch_length <= 420., "Five to seven minute later watch")
 		var before := Vector2i(c.run.embers,c.run.bone)

@@ -131,7 +131,7 @@ func check_bulletins() -> void:
 func check_interaction_layout() -> void:
 	var hud = c.chronicle
 	var original_width: float = hud.size.x
-	var actions := "长按 E 或右键  加固旧窑风箱    Enter  开始守夜    T  环营建造（1/12）    H  营火存档    I  添火"
+	var actions := "长按 E 或右键  旧窑风箱 升级至 Lv.2    Enter  开始守夜    T  环营建造（1/12）    H  营火存档    I  添火"
 	var detail := "守夜时消耗 3 余烬，喷火烧伤所选窑道上的敌人。修复需骨材和风箱皮。"
 	for width: float in [1280., 480.]:
 		hud.size.x = width

@@ -17,9 +17,9 @@ const UNITS := 40.0
 const SWORD_STEP_LIMIT := 0.5 * UNITS
 const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
-const WATCH_LENGTH := {"fallen_king":180., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
+const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
 	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
-const BOW_READY := 17.
+const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
 const Hazards := preload("res://scripts/valley/BiomeHazardSystem.gd")
@@ -57,6 +57,7 @@ var clock := 0.0
 var ended := false
 
 var watch_xp := PackedInt32Array()
+var watch_defeats := 0
 var wave_warned := false
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -226,8 +227,7 @@ func _ready() -> void:
 	combat.setup(self)
 	stage.campaign.legacy.vitality_changed.connect(combat.set_vitality_rank)
 	combat.set_vitality_rank(skill("vitality"))
-	# A full opening combo kills a fresh crawler; a single charged slash wounds it.
-	combat.enemy_sys.get_def(combat.Enemy.CRAWLER).base_health = 112. if manifest.id == "fallen_king" else 88.
+	combat.enemy_sys.get_def(combat.Enemy.CRAWLER).base_health = 76. if manifest.id == "fallen_king" else 88.
 	combat.blade_cuts.connect(_blade_debut)
 
 func field_point(world_point: Vector3) -> Vector2:
@@ -255,8 +255,8 @@ func installation_price(index: int,level: int,base: Vector2i) -> Vector2i:
 		if level <= 1:
 			return Vector2i(0, seg)
 		return Vector2i(0, maxi(seg + 4, int(round(float(base.y) * (0.75 if level == 2 else 1.0)))))
-	if site[0] == "watch_bow" and level == 1 and base.y == 14:
-		return Vector2i(0,6)
+	if site[0] == "watch_bow" and (level > 1 or base.y == 14):
+		return Vector2i(0, [6, 12, 20][level - 1])
 	# Major reinforcement is optional. Basic construction still uses local supplies.
 	if level == 3 and manifest.id not in ["fallen_king","ossuary_hunt"]:
 		base *= 5 if site[0] == "kiln_bellows" else 2
@@ -559,6 +559,7 @@ func begin_guard(number: int) -> void:
 	var hard: bool = stage.campaign.get("hard_mode") == true
 	spawner.schedule = CampWaves.arrange(self, rng, hard)
 	watch_xp = CampWaves.xp_shares(self, spawner.schedule)
+	watch_defeats = 0
 	spawner.cursor = 0
 	spawn_retry_at = 0.0
 	if teaching_watch():
@@ -792,10 +793,15 @@ func record_defeat(foe, amount: int) -> void:
 			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
 		announce(echo)
 	if foe.receipt != "":
-		var before: int = stage.campaign.legacy.pending
+		var legacy = stage.campaign.legacy
+		var receipt: String = stage.campaign.night_key()+"/"+foe.receipt
+		var before: int = legacy.pending
 		var earned: int = foe.get_meta("vigil_xp", amount)
-		stage.campaign.legacy.award(stage.campaign.night_key()+"/"+foe.receipt,earned,false)
-		if before == 0 and stage.campaign.legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
+		if manifest.id == "fallen_king" and foe.has_meta("vigil_xp") and not legacy.claims.has(receipt) and watch_defeats < watch_xp.size():
+			earned = watch_xp[watch_defeats]
+			watch_defeats += 1
+		legacy.award(receipt,earned,false)
+		if before == 0 and legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
 			stage.campaign.lesson_beat_left = .12
 
 func drop_bones(at: Vector2, amount: int) -> void:

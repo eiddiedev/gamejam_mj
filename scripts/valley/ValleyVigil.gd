@@ -73,7 +73,7 @@ const DAWN_SECONDS := 3.2
 var dawn_left := 0.
 var work_site := -1
 var work_elapsed := 0.
-var working_at_night := false
+var night_work_action: StringName = &""
 var notification := ""
 var notification_time := 0.
 var next_hud_tick := 0.
@@ -272,6 +272,7 @@ func select_site(index: int, march := false) -> void:
 		_clear_announcements()
 	active = index
 	current = encounters[index]
+	legacy.camp_id = current.manifest.id
 	current.combat.set_vitality_rank(legacy.strength("vitality"))
 	next_camp = march
 	night_number = 1
@@ -1153,6 +1154,10 @@ func handle(event: InputEvent) -> bool:
 		if event.button_index == MOUSE_BUTTON_RIGHT: interact_input = MOUSE_BUTTON_RIGHT
 	if interact_input and not event.is_pressed():
 		if held_interact == interact_input:
+			if work_site >= 0 and current.night and not current.ended and not modal_open() and not world.in_overview and _near_fixture() == work_site:
+				# A tap still operates a device that shares the construction input.
+				if not _operate_machine() and current.combat.tower_sys.service_action(work_site) != &"repair":
+					current.combat.service_slot(work_site)
 			held_interact = 0
 			_end_cooking()
 			_end_relic_holds(true)
@@ -1358,21 +1363,24 @@ func interact() -> void:
 		unlock_side_clue(side)
 		return
 	if not _pos_unlocked(world.walker.global_position): return
+	var installation := _near_fixture()
+	if current.night and installation >= 0 and not next_camp:
+		var tower = current.combat.tower_sys
+		var work: StringName = tower.night_work(installation)
+		if work != &"" and tower.affordable(_work_cost(installation)):
+			_start_work(installation)
+			return
 	if not next_camp and _operate_machine(): return
 	if _try_collect_giant_stash() or next_camp: return
-	var installation := _near_fixture()
-	if installation>=0:
-		if current.night:
-			if current.combat.tower_sys.service_action(installation) == &"repair":
-				_start_work(installation)
-			else:
-				current.combat.service_slot(installation)
-		else:
-			_start_work(installation)
+	if installation < 0: return
+	if current.night and not current.combat.tower_sys.service_hint(installation).is_empty():
+		current.combat.service_slot(installation)
+	else:
+		_start_work(installation)
 
 func _work_cost(index: int) -> Vector2i:
 	var slot = current.combat.towers[index]
-	if current.night:
+	if current.night and current.combat.tower_sys.night_work(index) == &"repair":
 		return current.combat.tower_sys.repair_price(index)
 	var level := 1 if slot.health <= 0. else mini(3,slot.level+1)
 	return current.combat.tower_sys.cost(current.support_kind[index],level,index)
@@ -1403,6 +1411,9 @@ func _leaves_first_repair_material(index: int, price: Vector2i) -> bool:
 func _start_work(index: int) -> void:
 	var slot = current.combat.towers[index]
 	var site: Array = current.manifest.sites[index]
+	var tower = current.combat.tower_sys
+	var night_action: StringName = tower.night_work(index) if current.night else &""
+	if current.night and night_action == &"": return
 	if not current.night and index in current.ring_slot_indices and (slot.level == 0 or slot.health <= 0.):
 		return
 	if work_site >= 0 or (not current.night and slot.level == 3 and slot.health > 0.):
@@ -1421,8 +1432,8 @@ func _start_work(index: int) -> void:
 			need_parts.append("余烬 ×%d" % (price.x - run.embers))
 		if price.y > run.bone:
 			need_parts.append("骨材 ×%d" % (price.y - run.bone))
-		if slot.level >= 1 and not cleared_sites.has(current.manifest.id):
-			_show_missing_callout(index, "升级还缺 %s。现有设施可以守夜，之后再来加固。" % " / ".join(need_parts))
+		if slot.level >= 1 and slot.health > 0.0 and night_action != &"repair" and not cleared_sites.has(current.manifest.id):
+			_show_missing_callout(index, "%s还缺 %s" % [tower.upgrade_label(index), " / ".join(need_parts)])
 			return
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
 		var icon_hint := "橙「焰」/白「骨」" if kind == "both" else ("橙色「焰」菱形" if kind == "embers" else "白色「骨」菱形")
@@ -1436,7 +1447,7 @@ func _start_work(index: int) -> void:
 			for mark in marks: total += int(mark.get("bone", 0))
 			hint = "当前区域可拾取 %d 骨材 · %s" % [total, hint] if total > 0 else hint
 		if kind == "bone" and current.manifest.id == "fallen_king" and current.combat.towers[index].level > 0 and current.combat.towers[1].level == 0:
-			hint += "。先留 %d 骨材修弩床，围栏可以稍后加固" % current.combat.tower_sys.cost("ballista",1,1).y
+			hint += "。先留 %d 骨材修弩床，围栏可以稍后升级" % tower.cost("ballista",1,1).y
 		_offer_supply_run()
 		_show_missing_callout(index, "缺 %s · %s" % [" / ".join(need_parts), hint])
 		return
@@ -1445,7 +1456,7 @@ func _start_work(index: int) -> void:
 	work_site = index
 	callout_time = 0.0
 	callout_text = ""
-	working_at_night = current.night
+	night_work_action = night_action
 	work_elapsed = 0.
 	next_hud_tick = 0.
 	current.play_cue("hammer")
@@ -1453,7 +1464,7 @@ func _start_work(index: int) -> void:
 func _step_work(delta: float,reading: bool) -> void:
 	if work_site < 0:
 		return
-	if reading or next_camp or failed or finished or working_at_night != current.night or _near_fixture() != work_site:
+	if reading or next_camp or failed or finished or current.ended or (night_work_action != &"") != current.night or _near_fixture() != work_site:
 		work_site = -1
 		return
 	var last_beat := floori(work_elapsed/.54)
@@ -1461,10 +1472,10 @@ func _step_work(delta: float,reading: bool) -> void:
 	if work_elapsed >= WORK_SECONDS:
 		var index := work_site
 		work_site = -1
-		if current.night:
-			current.combat.tower_sys.repair(index)
-		else:
-			repair_installation(index)
+		match night_work_action:
+			"repair": current.combat.tower_sys.repair(index)
+			"upgrade": current.combat.upgrade(index)
+			_: repair_installation(index)
 	elif floori(work_elapsed/.54) > last_beat:
 		current.play_cue("hammer")
 
@@ -1968,8 +1979,12 @@ func _refresh_hud() -> void:
 			phase = "距天亮 %d:%02d" % [floori(left/60.),left%60]
 		var fixture := _near_fixture()
 		var supply := -1 if current.night else _near_supply()
+		var tower = current.combat.tower_sys
 		if work_site >= 0:
-			action.append("修缮中 · "+str(current.support_name[work_site]))
+			var working = tower.towers[work_site]
+			var upgrading: bool = night_work_action == &"upgrade" or (not current.night and working.level > 0 and working.health > 0.0)
+			var task: String = tower.upgrade_label(work_site) if upgrading else "修缮中"
+			action.append("%s · %s" % [str(current.support_name[work_site]), task])
 			detail = "松开即可取消"
 		elif side >= 0 and not build_mode:
 			action.append("E 或右键  调查"+str(Sites.SIDE_CLUES[side][2]))
@@ -1981,24 +1996,33 @@ func _refresh_hud() -> void:
 			var row: Array = current.manifest.sites[fixture]
 			var slot = current.combat.towers[fixture]
 			if current.night:
-				var hint: String = current.combat.slot_hint(fixture,true)
+				var work: StringName = tower.night_work(fixture)
 				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
 					action.append("E  从柴仓取柴 · 还剩 %d 捆" % wood_left)
-				elif hint.begins_with("E"):
-					hint = "E 或右键" + hint.substr(1)
-					action.append(("长按 "+hint) if current.combat.tower_sys.service_action(fixture) == &"repair" else hint)
+				if work != &"":
+					var hint: String = tower.slot_hint(fixture,true)
+					action.append("长按 E 或右键" + hint.substr(1))
+				var service: String = tower.service_hint(fixture)
+				if not service.is_empty():
+					action.append(("短按 " if work != &"" else "") + "E 或右键" + service.substr(1))
+				if work == &"upgrade":
+					detail = tower.price_text(_work_cost(fixture)) + "  ·  " + tower.upgrade_effect(fixture)
 			elif slot.level < 3 or slot.health <= 0.:
 				var is_ring_unbuilt: bool = str(row[4]) == "ring_gate" and (slot.level == 0 or slot.health <= 0.0)
 				if is_ring_unbuilt:
 					if current.player.length() >= HEARTH_REACH:
 						action.append("T  进入围栏建造")
 				else:
-					var verb := "加固" if slot.level > 0 and slot.health > 0. else "修复"
-					action.append("长按 E 或右键  " + verb + str(row[3]))
-				detail = current.combat.tower_sys.price_text(_work_cost(fixture))
-				detail = current.fixture_purpose(fixture) + "  ·  " + detail
+					var text: String = "%s %s" % [row[3], tower.upgrade_label(fixture)] if slot.level > 0 and slot.health > 0. else "修复" + str(row[3])
+					action.append("长按 E 或右键  " + text)
+				detail = tower.price_text(_work_cost(fixture))
+				var effect: String = tower.upgrade_effect(fixture) if slot.level > 0 and slot.health > 0. else current.fixture_purpose(fixture)
+				detail = effect + "  ·  " + detail
 				if slot.level == 0 and row[6] != "" and not has_part(row[6]):
 					detail += "  ·  缺少"+str(row[6])
+			if slot.level == tower.MAX_LEVEL and slot.health > 0.:
+				action.append("%s · %s" % [row[3], tower.upgrade_label(fixture)])
+				detail = current.fixture_purpose(fixture)
 		if fixture >= 0 and not build_mode and work_site < 0 and detail.is_empty() and supply < 0 and side < 0:
 			detail = current.fixture_purpose(fixture)
 		if work_site < 0:
@@ -2025,12 +2049,17 @@ func _refresh_hud() -> void:
 					action.append("I  添火（%s）" % _fuel_price())
 				if ceili(current.oil) < 100:
 					action.append("O  补灯油（%s）" % _fuel_price())
+			var tap_to_operate: bool = fixture >= 0 and current.night and tower.night_work(fixture) != &""
+			var operate_key := "短按 E 或右键" if tap_to_operate else "E 或右键"
 			if current.near_machine():
-				action.append(current.machine_hint())
+				var hint: String = current.machine_hint()
+				if tap_to_operate and hint.begins_with("E"):
+					hint = "短按 " + hint
+				action.append(hint)
 			if current.can_ring_jaw():
-				action.append("E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却  %d 秒" % ceili(current.echo_cooldown))
+				action.append(operate_key + "  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却  %d 秒" % ceili(current.echo_cooldown))
 			if not build_mode and current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:
-				action.append("E 或右键  吊桥绞盘")
+				action.append(operate_key + "  吊桥绞盘")
 			if discovery >= 0:
 				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
 			if world.giant_relics != null and area_unlocked:

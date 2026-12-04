@@ -118,7 +118,7 @@ func check_mending() -> void:
 	field.cauldron_regen_active = false
 	field.player = field.fire_point
 	ticks(60)
-	hp(114.15, "hearth still heals at night")
+	hp(113.15, "hearth still heals at night")
 
 func check_saves(old_save: Dictionary) -> void:
 	var field = campaign.current

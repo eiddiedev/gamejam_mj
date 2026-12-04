@@ -13,15 +13,15 @@ const SHADOW := [S,S,S,S,S,S]
 const AIR := [M,M,M,M,M,M]
 const COLUMN := [C,C,C,C,C,C,C,C]
 const ESCORT := [C,C,S,C,C,S]
-# Three-minute opening watch. Times are seconds from lighting the hearth.
-const FIRST_SHADE := 29.
+# Opening watch in seconds: western road, bridge mouth, then a mixed assault.
+const FIRST_SHADE := 28.
+const FIRST_MOTHS := 58.
 const FIRST_BEATS := [
-	[.2,0,[C,C,C]], [2.5,0,FOOT], [6.5,2,FOOT], [17.,0,COLUMN], [23.,1,FOOT],
-	[FIRST_SHADE,1,[S,S,S,S]], [37.,0,COLUMN], [41.,2,FOOT],
-	[50.,1,ESCORT], [56.,0,COLUMN], [61.,2,FOOT], [71.,0,COLUMN], [74.,2,[C,C,C,C,C]],
-	[84.,1,[M,M,C,C,C]], [89.,2,COLUMN], [99.,0,ESCORT], [104.,2,FOOT],
-	[114.,0,COLUMN], [118.,3,ESCORT], [128.,1,[M,S,M,C,C]], [135.,2,COLUMN],
-	[144.,0,COLUMN], [148.,2,ESCORT], [156.,0,COLUMN], [163.,2,[M,M,C,C,M]]]
+	[.2,0,[C,C,C]], [4.,0,FOOT], [10.,0,FOOT], [17.,0,FOOT], [23.,0,[C,C,C,C,C]],
+	[FIRST_SHADE,1,[S,S,S,S,S]], [35.,1,[S,S,S,S,S]],
+	[43.,1,[S,S,S,S,S]], [51.,1,[S,S,S,S,S]],
+	[FIRST_MOTHS,2,[M,M,C,C]], [64.,0,FOOT],
+	[70.,1,[M,M,S,S,C]], [76.,0,[C,C,C,C,C,C,C]]]
 # Northern shadows own the warned section. The south and east columns regroup
 # before the champion, then return in two-sided sorties through dawn.
 const OSSUARY_BEATS := [
@@ -115,7 +115,7 @@ const BEATS := {
 		[.53,3,[G,C,C,C]],[.65,1,[H,S,C,M]],[.76,0,[S,S,S,S,S]],[.89,2,[C,G,C,S,C]]]
 }
 const WARNINGS := {
-	"fallen_king":[.81,"最后一波逼近了。先截住西路爬尸，再回火边拦下飞蛾。"],
+	"fallen_king":[.62,"噬火蛾正飞向营火。先回火边拦下飞蛾，再迎击西路最后一拨爬尸。"],
 	"ossuary_hunt":[.276,"骨缝里有脚步声。举灯照住颌北入口，把影潜者引向颅前。"],
 	"charcoal_kilns":[.285,"尸群将沿西南、东北两条窑道进营。等敌人聚在一条路上，朝那条路鼓风。"],
 	"sandstone":[.285,"风沙里有步兵列队。先守住石阶，听见钟声再出击。"],
@@ -264,15 +264,14 @@ static func distribute_salvage(schedule: Array, budget: Vector2i) -> void:
 
 static func xp_shares(field, schedule: Array) -> PackedInt32Array:
 	if field.manifest.id == "fallen_king":
-		# Give the first two choices while there is still a watch to fight with
-		# them. Both are financed by the original 124 XP.
+		# Reward the 18th and 44th defeats with enough XP for the two early choices.
 		var opening := PackedInt32Array()
 		var paid := 0
 		for n in range(1,schedule.size()+1):
 			var cumulative: int
-			if n <= 32: cumulative = roundi(42.*n/32.)
-			elif n <= 76: cumulative = 42 + roundi(80.*(n-32)/44.)
-			else: cumulative = 122 + roundi((WATCH_XP.fallen_king-122.)*(n-76)/(schedule.size()-76))
+			if n <= 18: cumulative = floori(40.*n/18.)
+			elif n <= 44: cumulative = 40 + floori(82.*(n-18)/26.)
+			else: cumulative = 122 + floori((WATCH_XP.fallen_king-122.)*(n-44)/(schedule.size()-44))
 			opening.append(cumulative-paid)
 			paid = cumulative
 		return opening

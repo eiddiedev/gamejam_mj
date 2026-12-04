@@ -1,6 +1,8 @@
 extends Control
 
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
+const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
 const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
@@ -21,6 +23,8 @@ var oil: ProgressBar
 var hearth: ProgressBar
 var inventory: Label
 var rank: Label
+var skills: HBoxContainer
+var displayed_levels := {}
 var note: Panel
 var bulletin: Panel
 var headline: Label
@@ -92,9 +96,11 @@ func _receipt(pack: Control, y: float, color: Color) -> MaterialReceipt:
 	return line
 
 func show_gain(embers: int, bones: int) -> void:
+	gain_label.start_y = -97. if skills.visible else -55.
 	if gain_label.record(embers,bones): gain_sound_requested.emit()
 
 func show_spend(embers: int, bones: int) -> void:
+	spend_label.start_y = -129. if skills.visible else -87.
 	spend_label.record(-embers,-bones)
 
 func _ready() -> void:
@@ -178,6 +184,15 @@ func _ready() -> void:
 	rank.offset_bottom = -58
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	outline(rank)
+	skills = HBoxContainer.new()
+	skills.name = "LearnedSkills"
+	skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	skills.add_theme_constant_override("separation", 4)
+	add_child(skills)
+	skills.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	skills.offset_left = 20
+	skills.offset_top = -124
+	skills.hide()
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -412,6 +427,31 @@ func _refresh_health(field: Node2D) -> void:
 	healing.text = "营火回血" if actor.is_healing_at_camp() else "护心坠回血"
 	healing.visible = actor.is_healing_at_camp() or (field.night and actor.is_vitality_healing())
 
+func refresh_skills(levels: Dictionary, night: bool) -> void:
+	skills.visible = night and not levels.is_empty()
+	if not skills.visible or displayed_levels == levels:
+		return
+	displayed_levels = levels.duplicate()
+	for child in skills.get_children():
+		skills.remove_child(child)
+		child.queue_free()
+	for id: String in levels:
+		var level: int = levels[id]
+		var slot := Atlas.panel(skills, Rect2(), Color("#111714e8"), Color("#71674d"))
+		slot.name = id
+		slot.custom_minimum_size = Vector2(42, 36)
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		slot.tooltip_text = "%s · Lv.%d" % [Lessons.NAMES[id], level]
+		var glyph := Glyph.new()
+		glyph.equipment = id
+		glyph.rank = level
+		glyph.small = true
+		glyph.position = Vector2(17, 17)
+		slot.add_child(glyph)
+		var number := Atlas.label(slot, str(level), Rect2(24, 19, 14, 14), 11, GOLD, true)
+		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		outline(number)
+
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
 		moonlit = field.night
@@ -433,6 +473,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
+	refresh_skills(legacy.levels, field.night)
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
