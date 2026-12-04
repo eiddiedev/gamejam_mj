@@ -36,6 +36,39 @@ func stand(pixel: Vector2) -> void:
 	campaign.step(.11)
 	world.update_camera(0.)
 
+func check_prompt_fade(field) -> void:
+	var hud = campaign.chronicle
+	var far := Vector2(460,792)
+	var supply: Vector2 = field.manifest.cache[1][0]
+	stand(far)
+	campaign.present(.3)
+	stand(supply)
+	var chip: Dictionary = hud.world_chips["object"]
+	var panel: Panel = chip.panel
+	campaign.present(.06)
+	var entering := panel.modulate.a
+	check(chip.active and panel.visible and entering > 0. and entering < 1., "Approaching a cache fades in its interaction hint")
+	campaign._refresh_hud()
+	check(is_equal_approx(panel.modulate.a, entering), "HUD refresh preserves a partially visible hint")
+	stand(far)
+	campaign.present(.03)
+	var leaving := panel.modulate.a
+	check(not chip.active and panel.visible and leaving < entering and leaving > 0., "Leaving disables interaction while the hint fades out")
+	stand(supply)
+	check(is_equal_approx(panel.modulate.a, leaving), "Re-entering keeps the current opacity")
+	campaign.present(.04)
+	check(panel.modulate.a > leaving and panel.modulate.a < 1., "A quick return reverses the fade")
+	campaign.present(.3)
+	check(panel.modulate.a == 1., "A nearby hint settles at full opacity")
+	stand(field.manifest.sites[1][1])
+	campaign.present(.06)
+	var other: Panel = hud.world_chips["object"].panel
+	check(other != panel and other.modulate.a > 0. and other.modulate.a < 1. and panel.modulate.a > 0. and panel.modulate.a < 1.,
+		"Moving directly from a cache to a fixture crossfades their separately anchored hints")
+	stand(far)
+	campaign.present(.3)
+	check(not panel.visible, "A distant hint hides after its fade finishes")
+
 func voice_playing(id: String) -> bool:
 	var stream: AudioStream = campaign.audio.resolve_stream(id)
 	for player in campaign.audio.cue_pool:
@@ -69,6 +102,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	var field = campaign.current
 	await check_camp_recovery(field)
+	check_prompt_fade(field)
 	var mix := AudioEffectCapture.new()
 	AudioServer.add_bus_effect(0,mix)
 	var effect_index := AudioServer.get_bus_effect_count(0)-1

@@ -57,6 +57,9 @@ var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
 var world_chips: Dictionary = {}
+const PROMPT_FADE_IN := 0.18
+const PROMPT_FADE_OUT := 0.24
+var fading_prompts: Dictionary[Control, bool] = {}
 var epilogue_plate: Panel
 var epilogue_title: Label
 var epilogue_body: Label
@@ -302,7 +305,7 @@ func _ready() -> void:
 	hud_tooltip_label = Atlas.label(hud_tooltip, "", Rect2(10, 4, 180, 24), 13, PAPER, true)
 	hud_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	for chip_id in ["object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
+	for chip_id in ["object", "departing_object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
 		world_chips[chip_id] = _make_world_chip(chip_id)
 	skills = HBoxContainer.new()
 	skills.name = "LearnedSkills"
@@ -703,8 +706,9 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	else:
 		epilogue_mode = ""
 		epilogue_plate.hide()
-	note.visible = not action.is_empty() and not camp.finished and not camp.failed
-	if note.visible:
+	var show_note: bool = not action.is_empty() and not camp.finished and not camp.failed
+	_set_prompt_visible(note, show_note, camp.finished or camp.failed or camp.retreat_left > 0. or camp.dawn_left > 0.)
+	if show_note:
 		_layout_interaction(action, status, progress)
 
 func _layout_interaction(action: String, status: String, progress: float) -> void:
@@ -728,9 +732,35 @@ func _layout_interaction(action: String, status: String, progress: float) -> voi
 	note.offset_bottom = -28.
 	note.offset_top = note.offset_bottom - bottom - 8.
 
+func _set_prompt_visible(panel: Control, wanted: bool, immediate := false) -> void:
+	if immediate:
+		fading_prompts.erase(panel)
+		panel.modulate.a = float(wanted)
+		panel.visible = wanted
+		return
+	if not panel.visible:
+		if not wanted:
+			return
+		panel.modulate.a = 0.
+		panel.show()
+	if panel.modulate.a == float(wanted):
+		fading_prompts.erase(panel)
+		panel.visible = wanted
+	else:
+		fading_prompts[panel] = wanted
+
+func advance_prompt_fades(delta: float) -> void:
+	for panel: Control in fading_prompts.keys():
+		var wanted := fading_prompts[panel]
+		var duration := PROMPT_FADE_IN if wanted else PROMPT_FADE_OUT
+		panel.modulate.a = move_toward(panel.modulate.a, float(wanted), delta / duration)
+		if panel.modulate.a == float(wanted):
+			panel.visible = wanted
+			fading_prompts.erase(panel)
+
 func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) -> void:
 	if not visible_now or text.is_empty():
-		local_callout.hide()
+		_set_prompt_visible(local_callout, false)
 		return
 	local_callout_label.text = text
 	var measured := Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
@@ -744,7 +774,7 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 		clampf(screen_pos.x + 26.0, 14.0, maxf(14.0, vp.x - w - 14.0)),
 		clampf(screen_pos.y - h - 8., 96.0, maxf(96.0, vp.y - 156.0)))
 	local_callout.position = clamped
-	local_callout.show()
+	_set_prompt_visible(local_callout, true)
 
 func _make_world_chip(chip_id: String) -> Dictionary:
 	var is_canopy := chip_id in ["hearth_night", "hearth_save"]
@@ -772,7 +802,7 @@ func _make_world_chip(chip_id: String) -> Dictionary:
 	panel.hide()
 	return {
 		"panel": panel, "hint": hint, "sub": sub, "bar": bar,
-		"active": false, "world_pos": Vector3.ZERO, "offset": Vector2.ZERO, "size": Vector2(44, 34)
+		"active": false, "anchor": null, "world_pos": Vector3.ZERO, "offset": Vector2.ZERO, "size": Vector2(44, 34)
 	}
 
 func _measure_hint_width(words: String) -> float:
@@ -796,20 +826,31 @@ func _measure_hint_width(words: String) -> float:
 		w += font_h.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	return w
 
-func clear_world_chips() -> void:
+func clear_world_chips(immediate := false) -> void:
 	for chip: Dictionary in world_chips.values():
 		chip.active = false
-		if is_instance_valid(chip.panel):
-			chip.panel.hide()
+		if immediate:
+			_set_prompt_visible(chip.panel, false, true)
 
-func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text := "", progress := -1.0, screen_offset := Vector2(26, -20)) -> void:
+func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text := "", progress := -1.0, screen_offset := Vector2(26, -20), moving_anchor: StringName = &"") -> void:
 	if not world_chips.has(chip_id):
 		return
 	var chip: Dictionary = world_chips[chip_id]
 	if text.is_empty():
 		chip.active = false
-		chip.panel.hide()
 		return
+	if chip_id == "object":
+		var anchor: Variant = Vector2(world_pos.x, world_pos.z) if moving_anchor.is_empty() else moving_anchor
+		if chip.panel.visible and not is_same(chip.anchor, anchor):
+			# Keep the outgoing hint on its own object while the new one appears.
+			var next: Dictionary = world_chips["departing_object"]
+			if not is_same(next.anchor, anchor):
+				_set_prompt_visible(next.panel, false, true)
+			chip.active = false
+			world_chips["departing_object"] = chip
+			world_chips["object"] = next
+			chip = next
+		chip.anchor = anchor
 	var hint: InputHints = chip.hint
 	var sub: Label = chip.sub
 	var bar: ProgressBar = chip.bar
@@ -843,6 +884,14 @@ func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text 
 	chip.offset = screen_offset
 	chip.active = true
 
+func _project_chip(chip: Dictionary, cam: Camera3D) -> bool:
+	var panel: Panel = chip.panel
+	if not chip.active and not panel.visible:
+		return false
+	var on_screen := visible and not cam.is_position_behind(chip.world_pos)
+	_set_prompt_visible(panel, chip.active and on_screen, not on_screen)
+	return panel.visible
+
 func sync_world_chips(cam: Camera3D) -> void:
 	if not is_instance_valid(cam):
 		return
@@ -852,10 +901,8 @@ func sync_world_chips(cam: Camera3D) -> void:
 	var canopy_ids: Array[String] = []
 	for cid in ["hearth_night", "hearth_save"]:
 		var c: Dictionary = world_chips[cid]
-		if c.active and visible and not cam.is_position_behind(c.world_pos):
+		if _project_chip(c, cam):
 			canopy_ids.append(cid)
-		else:
-			c.panel.hide()
 	if not canopy_ids.is_empty():
 		var anchor_world: Vector3 = world_chips[canopy_ids[0]].world_pos
 		var sp := cam.unproject_position(anchor_world)
@@ -875,15 +922,13 @@ func sync_world_chips(cam: Camera3D) -> void:
 			var sz: Vector2 = c.size
 			var pos := Vector2(cursor_x, base_y + (max_h - sz.y) * 0.5)
 			c.panel.position = pos
-			c.panel.show()
 			placed.append(Rect2(pos, sz))
 			cursor_x += sz.x + gap
 	# Tier 2 (Object/world interaction layer, z_index=6): stays clear of Tier 1 canopy chips.
-	for chip_id in ["object", "hearth_build", "hearth_fuel"]:
+	for chip_id in ["object", "hearth_build", "hearth_fuel", "departing_object"]:
 		var chip: Dictionary = world_chips[chip_id]
 		var panel: Panel = chip.panel
-		if not chip.active or not visible or cam.is_position_behind(chip.world_pos):
-			panel.hide()
+		if not _project_chip(chip, cam):
 			continue
 		var sp := cam.unproject_position(chip.world_pos)
 		var sz: Vector2 = chip.size
@@ -904,5 +949,4 @@ func sync_world_chips(cam: Camera3D) -> void:
 			if not shifted:
 				break
 		panel.position = pos
-		panel.show()
 		placed.append(Rect2(pos, sz))

@@ -544,8 +544,9 @@ func present(delta: float) -> void:
 		chronicle.sync_world_chips(world.guide_camera)
 		lighting.step(delta)
 	else:
-		chronicle.clear_world_chips()
+		chronicle.clear_world_chips(true)
 		world.walker.figure.present_pose(delta)
+	chronicle.advance_prompt_fades(delta)
 
 func collect(index: int) -> bool:
 	if index < 0 or index >= works[active].caches.size()+wild_supplies.size() or current.ended:
@@ -2611,7 +2612,7 @@ func _refresh_hud() -> void:
 			has_world_target = true
 			var full := str(current.machine_hint())
 			canonical_prompt = full
-			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(28, -24))
+			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(28, -24), "fixture")
 		elif area_unlocked and current.can_ring_jaw():
 			has_world_target = true
 			var full := "E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却 %d 秒" % ceili(current.echo_cooldown)
@@ -2716,7 +2717,7 @@ func _refresh_hud() -> void:
 					var is_wheel := str(climb_hint.get("kind", "")) == "cart_wheel"
 					var full := "长按 Space  攀爬巨轮（登顶按 E 开匣）" if is_wheel else "长按 Space  攀爬（登顶按 E 拾取）"
 					canonical_prompt = full
-					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "长按 Space"), "", -1.0, Vector2(28, -22))
+					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "长按 Space"), "", -1.0, Vector2(28, -22), "climb")
 		if not has_world_target and world.living_world != null and area_unlocked:
 			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
 			if not l_prompt.is_empty():
@@ -2726,7 +2727,7 @@ func _refresh_hud() -> void:
 				var l_cat := str(l_prompt.get("cat", "living"))
 				var l_short := str(l_prompt.get("short", full))
 				canonical_prompt = full
-				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for(l_cat, full, l_short), "", -1.0, Vector2(28, -22))
+				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for(l_cat, full, l_short), "", -1.0, Vector2(28, -22), l_cat)
 
 		# Tier 1 Campfire Canopy (higher UI layer, persistent directly above campfire whenever within hearth reach, auto-hides when leaving).
 		if area_unlocked and not current.night and not is_focus_mode() and current.player.length() < HEARTH_REACH:
