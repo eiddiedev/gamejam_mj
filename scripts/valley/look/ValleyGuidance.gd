@@ -9,6 +9,7 @@ extends Node3D
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 
 const LANTERN_GLB := "res://assets/maps/valley/giants/watertown_lantern.glb"
@@ -217,23 +218,16 @@ func _spawn_lantern_post(xz: Vector2, yaw: float) -> void:
 	col.position.y = 1.05
 	post.add_child(col)
 
-	if _lantern_scene != null:
+	var glass: Node3D
+	if _lantern_scene:
 		var inst := _lantern_scene.instantiate() as Node3D
-		if inst != null:
-			post.add_child(inst)
+		post.add_child(inst)
+		glass = inst.get_node("LanternGlow")
 	else:
 		_add_cyl(post, 0.26, 0.34, 0.36, 8, Vector3(0.0, 0.18, 0.0), _mat_stone)
 		_add_cyl(post, 0.08, 0.10, 1.75, 8, Vector3(0.0, 1.15, 0.0), _mat_iron)
-		_add_box(post, Vector3(0.32, 0.38, 0.32), Vector3(0.0, 1.85, 0.35), Vector3.ZERO, _mat_glow)
-
-	# Warm amber pool illuminating road tread even under dense tree canopies!
-	var light := OmniLight3D.new()
-	light.light_color = Color("#ffc46b")
-	light.light_energy = 1.25
-	light.omni_range = 8.2
-	light.shadow_enabled = false
-	light.position = Vector3(0.0, 1.85, 0.25)
-	post.add_child(light)
+		glass = _add_box(post, Vector3(0.32, 0.38, 0.32), Vector3(0.0, 1.85, 0.35), Vector3.ZERO, _mat_glow)
+	Fire.fixture_light(glass, Vector3.ZERO, Color("#ffc477"), 5.8, 2.15)
 
 func _place_meadow_obstacles() -> void:
 	for spec in FUNNEL_CLUSTERS:

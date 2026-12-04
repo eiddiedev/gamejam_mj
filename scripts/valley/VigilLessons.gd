@@ -16,9 +16,6 @@ const FORMS := {
 	"vitality":[["护心坠","生命上限和当前生命各加 20。"],["加厚护托","生命上限和当前生命再加 20。"],["赤石护心","生命上限和当前生命再加 20。"],["伤后调息","4 秒未受伤，逐渐回复上次损失生命的 25%。"],["深度调息","4 秒未受伤，逐渐回复上次损失生命的 50%。"],["复苏之心","2 秒未受伤，逐渐回复上次损失生命的 75%。"]]
 }
 
-static func family(id: String) -> String:
-	return id.get_slice("_", 0)
-
 static func ring_count(rank: int) -> int:
 	return 6 if rank >= 5 else 4 if rank >= 3 else rank
 

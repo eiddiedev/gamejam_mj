@@ -31,7 +31,7 @@ func run() -> void:
 	var had_profile := OS.has_environment("NIGHTWATCH_PROFILE")
 	profile = OS.get_cache_dir().path_join("vigil-watch-balance-%d-%d.save" % [OS.get_process_id(),Time.get_ticks_usec()])
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
-	var modes := ["no_relic","local_machine","ring_specialist","idle_control","legacy_v3","cycle_two"]
+	var modes := ["no_relic","local_machine","ring_specialist","idle_control","cycle_two"]
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--strategy="):
 			modes.assign([arg.trim_prefix("--strategy=")])
@@ -57,10 +57,6 @@ func measure(mode: String) -> bool:
 	var locked := not fixed_loadout.is_empty()
 	var charge_input := locked or ("--charge-input" in OS.get_cmdline_user_args() and mode in ["no_relic","opening_specialist","ring_specialist"])
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
-	if mode == "legacy_v3":
-		var old := FileAccess.open(profile,FileAccess.WRITE)
-		old.store_var({"version":3,"levels":{"lamp":3,"lamp_frost":3},"last_family":"lamp","expedition_picks":6,"learned":6,"xp":18,"seed_value":SEED})
-		old.close()
 	var world = load(STAGE).instantiate()
 	root.add_child(world)
 	await physics_frame
@@ -74,7 +70,6 @@ func measure(mode: String) -> bool:
 		c.legacy.levels["blade"] = 2
 		c.continue_cycle()
 		if c.run.cycle != 2 or c.legacy.strength("blade") != 0: failed = true
-	if mode == "legacy_v3" and (c.legacy.strength("lamp") != 6 or c.legacy.xp != 18): failed = true
 	c.legacy.seed_value = watch_seed
 	c.run.relics.clear()
 	choices.clear()

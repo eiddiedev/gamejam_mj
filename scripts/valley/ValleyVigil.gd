@@ -196,7 +196,6 @@ func _install_land(budget: BuildBudget = null) -> void:
 				var loot := Salvage.camp_find(site.fire,occupied,legacy.stream(tagged))
 				if loot.is_empty(): continue
 				scenery.caches.append(scenery.make_pickup(loot))
-		# Keep new stores behind historical cache indices for existing checkpoints.
 		for scenery in works:
 			for loot: Array in Sites.STARTER_STORES.get(scenery.field.manifest.id, []):
 				scenery.caches.append(scenery.make_pickup(loot))
@@ -489,7 +488,10 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 	night_number = 1
 	current.ended = false
 	current.player = current.field_point(world.walker.global_position)
-	await lighting.bind(current, budget)
+	var camp_light: OmniLight3D = works[index].camp_glow
+	if BUILT_IN_HEARTHS.has(current.manifest.id):
+		camp_light = world.scenery.get_node("CampHearths").fires[BUILT_IN_HEARTHS[current.manifest.id]]
+	await lighting.bind(current, budget, camp_light)
 	world.trail_guide.set_destination(index)
 	next_hud_tick = 0.
 	_apply_camp_state(previous)
@@ -2214,19 +2216,19 @@ func _begin_dawn() -> void:
 	current.play_cue("dawn")
 	announce("天边泛白，守住了")
 
-func _grant_night_supplies(field: Field, receipt := "", full_watch := true) -> void:
-	if receipt.is_empty(): receipt = night_key()
+func _grant_night_supplies(field: Field) -> void:
+	var receipt := night_key()
 	if rewarded.has(receipt): return
 	rewarded[receipt] = true
 	if field.herald_slain and field.manifest.id=="obsidian_wall" and "北墙誓物" not in run.relics:
 		run.relics.append("北墙誓物")
 		announce("已斩杀永夜先驱 · 获得北墙誓物，后续守夜耗油降低 15%")
-	if full_watch and field.elite and not field.optional and not hard_mode and not cleared_sites.has(field.manifest.id):
+	if field.elite and not field.optional and not hard_mode and not cleared_sites.has(field.manifest.id):
 		run.grant_next_relic()
 	run.ally = false
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
-	var replay := full_watch and cleared_sites.has(field.manifest.id)
+	var replay := cleared_sites.has(field.manifest.id)
 	var biome_embers: int = field.biome * 5 + (24 if replay else 0)
 	var biome_bones: int = field.biome * 4 + (6 if replay else 0)
 	run.gain_materials((28 if field.elite else 16) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0), (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0))

@@ -4,6 +4,14 @@ signal vitality_changed(rank: int)
 
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
+const SAVE_VERSION := 6
+const SAVE_KEYS := [
+	"finale_unlocked", "blueprint_archive", "explored", "challenges", "oath_archive",
+	"journal", "levels", "last_family", "expedition_picks", "xp",
+	"learned", "pending", "seed_value", "claims", "checkpoint",
+	"manual_save", "history", "credits", "special_materials", "active_skin",
+	"ghost_companion", "auto_attack",
+]
 const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"],"spark":["DUST","MIGHT","MARK","FIGHT"],"step":["FAST","STOP","NEAR","WRAP"]}
 # Godot dictionaries preserve insertion order, which is also the order of the five slots.
 var levels := {}
@@ -44,41 +52,17 @@ func setup() -> void:
 		if file:
 			var data = file.get_var(false)
 			file.close()
-			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4, 5]:
-				for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
-					set(key, data.get(key, get(key)))
-				last_family = data.get("last_family", data.get("primary", ""))
-				expedition_picks = data.get("expedition_picks", 0)
-				if data.version < 3 and (not checkpoint.is_empty() or learned > 0):
-					journal["oath"] = true
-					if learned > 0: journal["upgrade"] = true
-				if data.version < 5:
-					levels = migrate_levels(levels)
-					for snapshot: Dictionary in [checkpoint, manual_save]:
-						var expedition: Dictionary = snapshot.get("expedition", {})
-						if expedition.has("levels"):
-							expedition.levels = migrate_levels(expedition.levels)
-				if data.version == 1:
-					if learned == 0:
-						last_family = ""
-					bank_experience()
-				if data.version < 5: save()
+			if data is Dictionary and data.get("version") == SAVE_VERSION and data.has_all(SAVE_KEYS):
+				for key: String in SAVE_KEYS:
+					set(key, data[key])
 	if seed_value == 0:
 		seed_value = maxi(1,RandomNumberGenerator.new().randi())
-
-static func migrate_levels(old: Dictionary) -> Dictionary:
-	var ranks := {}
-	for id: String in old:
-		var gear := Lessons.family(id)
-		if gear in Lessons.NAMES and old[id] > 0 and not id.ends_with("_temper"):
-			ranks[gear] = mini(Lessons.MAX_RANK, int(ranks.get(gear, 0)) + int(old[id]))
-	return ranks
 
 func save() -> void:
 	if file_path.is_empty():
 		return
-	var data := {"version":5}
-	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
+	var data := {"version":SAVE_VERSION}
+	for key: String in SAVE_KEYS:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -119,10 +103,8 @@ func expedition_snapshot() -> Dictionary:
 
 func restore_expedition(data: Dictionary) -> void:
 	for key: String in EXPEDITION_KEYS:
-		if data.has(key):
-			set(key, data[key].duplicate(true) if data[key] is Dictionary else data[key])
-	if data.has("levels"):
-		vitality_changed.emit(strength("vitality"))
+		set(key, data[key].duplicate(true) if data[key] is Dictionary else data[key])
+	vitality_changed.emit(strength("vitality"))
 
 func remember_blueprints(learned_plans: Dictionary) -> void:
 	for kind in learned_plans:
@@ -223,7 +205,7 @@ func learn(id: String) -> bool:
 	if pending <= 0 or id not in lesson_offers():
 		return false
 	levels[id] = strength(id) + 1
-	last_family = Lessons.family(id)
+	last_family = id
 	pending -= 1
 	learned += 1
 	expedition_picks += 1

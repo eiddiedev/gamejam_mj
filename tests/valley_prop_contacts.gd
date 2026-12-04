@@ -65,7 +65,6 @@ func run() -> void:
 		check(not hit.is_empty() and absf(hit.position.y - top.y) < 0.14, "%s lid has no foothold" % stash.id)
 	await verify_ballista_pillar()
 	await verify_camp_fences()
-	verify_legacy_fences()
 	await verify_west_fence()
 	print("Prop contacts: ballista pillar, 49 flag-to-flag fences in 11 camps, west fence, %d arch traversals, %d landings, %d failures." % [passes, landings, failures])
 	stage.free()
@@ -90,7 +89,7 @@ func verify_camp_fences() -> void:
 		stage.focus = walker.position
 		stage.update_camera(1.)
 		await physics_frame
-		check(f.ring_slot_indices.size() == counts[i], "%s changed saved ring sectors" % f.manifest.id)
+		check(f.ring_slot_indices.size() == counts[i], "%s flag-to-flag fence count" % f.manifest.id)
 		var shrine: Node3D = work.fire
 		if f.manifest.id in campaign.BUILT_IN_HEARTHS:
 			shrine = stage.scenery.get_node("CampHearths/Hearth%d" % (1 + int(campaign.BUILT_IN_HEARTHS[f.manifest.id])))
@@ -137,59 +136,6 @@ func verify_camp_fences() -> void:
 	walker.place_at(campaign.current.manifest.fire)
 	stage.focus = walker.position
 	stage.update_camera(1.)
-
-func verify_legacy_fences() -> void:
-	var campaign = stage.campaign
-	var clean: Dictionary = campaign.Checkpoint.build_snapshot(campaign, "day")
-	# Numeric saves contain the original fixed facilities and rails, predating the hunt ballista.
-	var historical_counts := [10,10,8,14,9,13,12,15,11,11,11]
-	for named in [false, true]:
-		var old := clean.duplicate(true)
-		for k in campaign.encounters.size():
-			var f = campaign.encounters[k]
-			var rows := []
-			for i in f.legacy_tower_ids.size():
-				var id: String = f.legacy_tower_ids[i]
-				var row := ["",0,0.,0.,false,false]
-				if id.begins_with("ring_rail_"):
-					row = ["barricade",1,81.,110.,false,false]
-				elif f.manifest.get("old_rails", {}).has(id):
-					row = ["barricade",2,91.,180.,false,false]
-				if named:
-					row.append(id)
-				rows.append(row)
-			check(rows.size() == historical_counts[k],
-				"%s lost an old numerical save position" % f.manifest.id)
-			old.sites[f.manifest.id].towers = rows
-		campaign.legacy.checkpoint = old
-		campaign.Checkpoint.restore(campaign, true)
-		for f in campaign.encounters:
-			check(f.ring_progress().x == f.ring_slot_indices.size(), "%s lost a completed perimeter" % f.manifest.id)
-			for i in f.base_site_count:
-				var id: String = f.legacy_tower_ids[i]
-				if f.manifest.get("old_rails", {}).has(id):
-					var wall = f.combat.towers[i]
-					check(wall.level == 2 and wall.health == 91., "%s lost its reinforced %s" % [f.manifest.id, id])
-
-	# Two old west panels can map to one flag span. Keep the healthier panel
-	# when both have the same rank, including after another save and reload.
-	var first = campaign.encounters[0]
-	var merged := clean.duplicate(true)
-	merged.sites[first.manifest.id].towers = [
-		["barricade",2,60.,180.,false,false,"ring_rail_6"],
-		["barricade",2,125.,180.,false,false,"ring_rail_7"]]
-	campaign.legacy.checkpoint = merged
-	campaign.Checkpoint.restore(campaign, true)
-	first = campaign.encounters[0]
-	check(first.ring_progress().x == 1 and first.combat.towers[0].health == 125.,
-		"Two west panels should merge into the tutorial flag span without filling another gap")
-	campaign.legacy.checkpoint = campaign.Checkpoint.build_snapshot(campaign, "day")
-	campaign.Checkpoint.restore(campaign, true)
-	first = campaign.encounters[0]
-	check(first.ring_progress().x == 1 and first.combat.towers[0].health == 125.,
-		"Saving a migrated flag span must not apply the migration twice")
-	campaign.legacy.checkpoint = clean
-	campaign.Checkpoint.restore(campaign, true)
 
 func verify_ballista_pillar() -> void:
 	var reported_feet := Vector3(-106.67, 3.97, 88.77)

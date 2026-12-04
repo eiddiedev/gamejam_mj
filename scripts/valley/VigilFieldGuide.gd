@@ -175,7 +175,6 @@ func update_route() -> void:
 					stops.append(bone)
 					action = "E 拾散骨 · 还差 %d 骨材" % due
 				else:
-					# A migrated save may have already spent all local salvage.
 					action = "旧弩床还缺 %d 骨材 · 沿河谷寻找物资" % due
 			else:
 				stops.append(bow)

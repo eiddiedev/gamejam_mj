@@ -61,6 +61,8 @@ func check_keyboard_facing_and_mouse_ignored(fps: int, moving: bool) -> void:
 		check(campaign.current.aim.dot(before_aim) > .999, "Mouse motion does not alter aim at %d Hz, moving=%s" % [fps, moving])
 		check(absf(angle_difference(figure.rotation.y, before_yaw)) < .001 and absf(figure.layer.torso_yaw) < .001, "Mouse motion does not twist or turn the watcher at %d Hz, moving=%s" % [fps, moving])
 		if campaign.current.night:
+			check(campaign.lighting.torch.global_position.is_equal_approx(figure.wick.global_position),
+				"The beam starts at the animated wick while standing and walking")
 			var lit_axis: Vector3 = -campaign.lighting.torch.global_basis.z
 			check(Vector2(lit_axis.x, lit_axis.z).normalized().dot(before_aim) > .999, "Lantern follows character facing rather than cursor at %d Hz" % fps)
 

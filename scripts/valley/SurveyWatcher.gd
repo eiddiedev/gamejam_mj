@@ -22,6 +22,7 @@ var skeleton: Skeleton3D
 var cape: Cape
 var sword: MeshInstance3D
 var wick: OmniLight3D
+var _lantern_glass: BaseMaterial3D
 var in_combat := false
 var layer: Layer
 var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
@@ -106,10 +107,21 @@ func _ready() -> void:
 		wick = OmniLight3D.new()
 		wick.name = "Wick"
 		wick.light_color = Color("#ffb46a")
-		wick.light_energy = .49
-		wick.omni_range = 2.15
+		wick.light_energy = .62
+		wick.omni_range = 1.65
+		wick.omni_attenuation = .55
+		wick.light_specular = .08
 		wick.position.y = .255 if model_scene == Watcher else .124
 		socket.add_child(wick)
+		if model_scene == Watcher:
+			var body := model.find_child("LanternGuard", true, false) as MeshInstance3D
+			_lantern_glass = body.get_active_material(0).duplicate() as BaseMaterial3D
+			_lantern_glass.emission_enabled = true
+			_lantern_glass.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			_lantern_glass.emission_texture = preload("res://scripts/valley/watcher/lantern_glass.png")
+			_lantern_glass.emission = wick.light_color
+			_lantern_glass.emission_energy_multiplier = 2.4
+			body.set_surface_override_material(0, _lantern_glass)
 
 
 func flash_injury() -> void:
@@ -120,6 +132,9 @@ func flash_injury() -> void:
 				var base := piece.get_active_material(index) as BaseMaterial3D
 				if base:
 					var red := base.duplicate() as BaseMaterial3D
+					if base == _lantern_glass:
+						red.emission_texture = null
+						red.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 					red.emission_enabled = true
 					red.emission_energy_multiplier = 1.0
 					_hurt_surfaces.append({"piece":piece, "index":index, "base":base, "red":red,
@@ -140,7 +155,7 @@ func _tint_injury(strength: float) -> void:
 	for surface in _hurt_surfaces:
 		var base: BaseMaterial3D = surface.base
 		var red: BaseMaterial3D = surface.red
-		var light := base.emission * base.emission_energy_multiplier if base.emission_enabled else Color.BLACK
+		var light := base.emission * base.emission_energy_multiplier if base.emission_enabled and base != _lantern_glass else Color.BLACK
 		red.albedo_color = base.albedo_color.lerp(Color("#ed3438"), strength * .92)
 		red.emission = light.lerp(Color("#a62b2a"), strength)
 
@@ -262,7 +277,7 @@ func set_battle_pose(night: bool, fight: Node2D) -> void:
 		pickup_left = 0.0
 	in_combat = night
 	_fight = fight.player_sys
-	wick.visible = fight.battle.lantern_on or lantern_focus
+	wick.visible = (fight.battle.lantern_on or lantern_focus) and fight.battle.oil > 0.
 	look_direction = fight.battle.aim
 
 func using_sword_hand() -> bool:
@@ -330,10 +345,12 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 		sword.visible = (in_combat or sword_swing) and layer.action != &"ReadAtlas" and not _hammer.visible
 	_chart.visible = layer.action == &"ReadAtlas" and layer.sample_time > .12
 	if wick:
-		var target_e := 3.1 if lantern_focus else .49
-		var target_r := 8.8 if lantern_focus else 2.15
+		var target_e := 1.5 if lantern_focus else .62
+		var target_r := 3.4 if lantern_focus else 1.65
 		wick.light_energy = lerpf(wick.light_energy, target_e, 1.0 - exp(-10.0 * delta))
 		wick.omni_range = lerpf(wick.omni_range, target_r, 1.0 - exp(-10.0 * delta))
+		if _lantern_glass:
+			_lantern_glass.emission = wick.light_color if wick.visible else Color.BLACK
 
 
 func _select_action(delta: float) -> void:

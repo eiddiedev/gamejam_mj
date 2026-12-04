@@ -120,27 +120,7 @@ var previous_player := Vector2.ZERO
 var detour_open := false
 var optional := false
 var decks := PackedVector3Array()
-var base_site_count := 0
 var ring_slot_indices: Array[int] = []
-var legacy_tower_ids: Array[String] = []
-var legacy_rail_destinations := {}
-
-# Flag span order follows the standards clockwise. Each group lists the IDs of
-# the old ring sectors that defended the same approach. At the keep, old sector
-# 6 covered what are now the first two spans.
-const LEGACY_RAIL_SECTORS := {
-	"fallen_king": [[4, 5], [6, 7], [1], [2, 3]],
-	"ossuary_hunt": [[1], [2], [3], [4], [5, 6], [7]],
-	"charcoal_kilns": [[7], [1, 2], [3], [5, 6]],
-	"sandstone": [[7], [1], [2], [3], [4, 5], [6]],
-	"watermill": [[5, 6], [7], [1, 2], [3, 4]],
-	"root_keep": [[6], [6], [1], [2], [3], [4]],
-	"high_bridge": [[4, 5], [7], [1], [2, 3]],
-	"obsidian_wall": [[1], [2], [3], [4], [5], [6, 7]],
-	"wreck": [[5, 6, 7], [1], [2, 3, 4]],
-	"wood_outpost": [[1, 2], [3, 4], [5, 6, 7]],
-	"snow_stele": [[5, 6, 7], [1, 2], [3, 4]],
-}
 var navigation := preload("res://scripts/valley/VigilNavigation.gd").new()
 const SPAWN_MARGIN := 72.0
 var spawn_retry_at := 0.0
@@ -160,21 +140,12 @@ func configure(valley: Node3D, site: Dictionary) -> void:
 
 func _append_ring_barricade_slots() -> void:
 	var raw_sites: Array = manifest.sites
-	base_site_count = raw_sites.size()
 	ring_slot_indices.clear()
-	legacy_tower_ids.clear()
-	var uses: Dictionary = manifest.get("uses", {}).duplicate()
-	var old_rails: Dictionary = manifest.get("old_rails", {})
-	var replacement_slots := {}
-	legacy_rail_destinations.clear()
-	for i in base_site_count:
-		var id: String = raw_sites[i][0]
-		if id != "hunt_bow": # Added after saves began recording tower IDs.
-			legacy_tower_ids.append(id)
-		if old_rails.has(id):
-			replacement_slots[old_rails[id]] = i
+	var uses: Dictionary = manifest.get("uses", {})
+	var fixed_slots := {}
+	for i in raw_sites.size():
+		fixed_slots[raw_sites[i][0]] = i
 	var posts := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(manifest)
-	var old_sectors: Array = LEGACY_RAIL_SECTORS[manifest.id]
 	for n in posts.size():
 		var start := posts[n]
 		var end := posts[(n + 1) % posts.size()]
@@ -182,25 +153,13 @@ func _append_ring_barricade_slots() -> void:
 		var id := "flag_rail_%d" % (n + 1)
 		var center := Layout.world_to_pixels(xz_origin + (start + end) * 0.5)
 		var row := [id, center, "barricade", "环营围栏", "ring_gate", -edge.angle(), "", 0., edge.length()]
-		var index := raw_sites.size()
-		for sector: int in old_sectors[n]:
-			var old_id := "ring_rail_%d" % sector
-			legacy_rail_destinations.get_or_add(old_id, []).append(id)
-			if replacement_slots.has(sector):
-				index = replacement_slots[sector]
+		var index: int = fixed_slots.get(id, raw_sites.size())
 		if index == raw_sites.size():
 			raw_sites.append(row)
 		else:
 			raw_sites[index] = row
 		ring_slot_indices.append(index)
 		uses[id] = "拦住撞上这段围栏的地面敌人。"
-	# The earliest numeric format stored fixed works, then every old ring slot.
-	for sector in range(1, 8):
-		var old_id := "ring_rail_%d" % sector
-		if legacy_rail_destinations.has(old_id):
-			legacy_tower_ids.append(old_id)
-	for id: String in old_rails:
-		legacy_rail_destinations[id] = legacy_rail_destinations["ring_rail_%d" % old_rails[id]]
 	manifest["uses"] = uses
 
 func ring_progress() -> Vector2i:

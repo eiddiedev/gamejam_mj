@@ -25,7 +25,6 @@ var traces := StandardMaterial3D.new()
 var primary: DirectionalLight3D
 var fill: DirectionalLight3D
 var squall: CPUParticles3D
-var lantern_sparks: CPUParticles3D
 var hearth_embers: CPUParticles3D
 var weather_kind := -1
 var echo_surfaces: Array[Node] = []
@@ -38,13 +37,15 @@ func setup(world: Node3D) -> void:
 	fill = world.field_look.bounce
 	torch = SpotLight3D.new()
 	torch.light_color = Color("#ffbc73")
-	torch.light_energy = 5.4
-	torch.spot_attenuation = 1.15
-	torch.light_specular = .78
-	torch.spot_angle = 47.
-	torch.spot_angle_attenuation = .91
+	torch.light_energy = 3.8
+	torch.spot_attenuation = .84
+	torch.light_specular = .16
+	torch.spot_angle = 44.
+	torch.spot_angle_attenuation = 1.45
 	torch.spot_range = 5.4
-	torch.shadow_caster_mask &= ~preload("res://scripts/valley/ValleyVigilField.gd").RAIL_RENDER_LAYER
+	# The masked glass and wick light the guard. The cage must not block its own beam.
+	torch.light_cull_mask &= ~world.walker.RENDER_LAYER
+	torch.shadow_caster_mask &= ~(world.walker.RENDER_LAYER | preload("res://scripts/valley/ValleyVigilField.gd").RAIL_RENDER_LAYER)
 	torch.shadow_enabled = true
 	torch.shadow_bias = .12
 	torch.shadow_blur = 1.28
@@ -52,9 +53,10 @@ func setup(world: Node3D) -> void:
 	torch.hide()
 	lamp_camp = OmniLight3D.new()
 	lamp_camp.shadow_caster_mask = torch.shadow_caster_mask
+	lamp_camp.light_cull_mask = torch.light_cull_mask
 	lamp_camp.light_color = torch.light_color
-	lamp_camp.omni_attenuation = 1.23
-	lamp_camp.light_specular = .76
+	lamp_camp.omni_attenuation = .88
+	lamp_camp.light_specular = .16
 	lamp_camp.hide()
 	add_child(lamp_camp)
 	for i in 3:
@@ -62,16 +64,6 @@ func setup(world: Node3D) -> void:
 		add_child(side)
 		side.shadow_enabled = false
 		side_lamps.append(side)
-	hearth = OmniLight3D.new()
-	hearth.light_color = Color("#ff9b53")
-	hearth.omni_range = 9.6
-	hearth.light_energy = 6.6
-	hearth.omni_attenuation = 1.28
-	hearth.shadow_blur = 1.38
-	hearth.shadow_enabled = true
-	hearth.shadow_bias = .10
-	add_child(hearth)
-	hearth.hide()
 	traces.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	traces.vertex_color_use_as_albedo = true
 	traces.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -96,16 +88,17 @@ func setup(world: Node3D) -> void:
 	hearth_embers.gravity = Vector3(.18,.22,-.08)
 	hearth_embers.color = Color(2.2,.77,.22,.92)
 	add_child(hearth_embers)
-	lantern_sparks = Look.flecks("LanternSparks", 7, .95, Vector2(.038,.058))
-	lantern_sparks.direction = Vector3.UP
-	lantern_sparks.spread = 24.
-	lantern_sparks.initial_velocity_min = .34
-	lantern_sparks.initial_velocity_max = .68
-	lantern_sparks.gravity = Vector3(.10,.12,0.)
-	add_child(lantern_sparks)
 
 # Must stay synchronous when budget is null; live site switches rely on it.
-func bind(attached: Node2D, budget: BuildBudget = null) -> void:
+func bind(attached: Node2D, budget: BuildBudget = null, camp_light: OmniLight3D = null) -> void:
+	if hearth:
+		hearth.shadow_enabled = false
+	hearth = camp_light
+	if hearth:
+		hearth.shadow_blur = 1.38
+		hearth.shadow_bias = .10
+		hearth.shadow_opacity = .70
+		hearth.light_size = .32
 	if figures:
 		figures.hide()
 		figures.queue_free()
@@ -178,15 +171,13 @@ func step(delta: float) -> void:
 	var feet: Vector3 = valley.walker.render_feet()
 	valley.field_look.update_field(feet, biome, stars, mist, delta)
 	var detailed: bool = valley.field_look.detailed
-	var flicker: float = 1. + .075*sin(field.clock*7.7) + .035*sin(field.clock*16.9)
-	hearth.visible = stars>.07 and field.fire_hp>0. and not valley.campaign.next_camp
-	hearth_embers.visible = hearth.visible and detailed
+	var fire_active: bool = hearth != null and hearth.is_visible_in_tree() and stars > .07 and field.fire_hp > 0. and not valley.campaign.next_camp
+	if hearth:
+		hearth.shadow_enabled = fire_active and detailed
+	hearth_embers.visible = fire_active and detailed
 	hearth_embers.emitting = hearth_embers.visible
-	if hearth.visible:
-		hearth.global_position = field.floor_at(Vector2.ZERO,1.25)
-		hearth.shadow_enabled = detailed
-		hearth.light_energy = 6.8*(.20+.80*field.fire_hp/100.)*stars*flicker
-		hearth_embers.global_position = hearth.global_position + Vector3.UP*.28
+	if hearth_embers.visible:
+		hearth_embers.global_position = hearth.global_position + Vector3.UP * .28
 	var weather: int = field.biome if night_sky and (field.biome==3 or field.biome==1 and flash>0.) else -1
 	if weather >= 0:
 		squall.global_position = feet + Vector3.UP * (2.4 if weather==1 else 5.)
@@ -205,52 +196,17 @@ func step(delta: float) -> void:
 		squall.color = Color("#cba87d80") if sand else Color("#cfdef2c2")
 		var quad := squall.mesh as QuadMesh
 		quad.size = Vector2(.19,.052) if sand else Vector2(.095,.085)
-	var lantern_lit: bool = night_sky and field.lantern_on and field.oil>0.
-	var icy: bool = field.skill("lamp") >= 4
-	var fiery: bool = field.skill("lamp") >= 5
-	var tint := Color("#aba8ed") if icy and fiery else (Color("#9dccf1") if icy else Color("#ffbc73"))
-	var lamp_pulse: float = 1. + .036*sin(field.clock*8.1) + .019*sin(field.clock*15.7)
-	torch.light_energy = 5.4*lamp_pulse
-	lamp_camp.light_energy = 3.7*lamp_pulse
-	lantern_sparks.visible = lantern_lit and detailed
-	lantern_sparks.emitting = lantern_sparks.visible
-	if lantern_sparks.visible:
-		lantern_sparks.global_position = feet + Vector3(field.aim.x*.39,1.26,field.aim.y*.39)
-		lantern_sparks.color = tint
-	torch.light_color = tint
-	lamp_camp.light_color = tint
-	var lantern_rule := OathDatabase.lantern_modifiers(field.run.oaths,field.still)
-	lamp_camp.visible = lantern_lit and lantern_rule.radius>=2.
-	if lamp_camp.visible:
-		lamp_camp.global_position = feet+Vector3.UP*1.2
-		lamp_camp.omni_range = field.lamp_reach(lantern_rule.radius)/field.UNITS
-		lamp_camp.shadow_enabled = not valley.power_saver
-	torch.visible = lantern_lit and not lamp_camp.visible
-	if torch.visible:
-		var direction: Vector2 = field.aim
-		torch.shadow_enabled = not valley.power_saver
-		torch.spot_range = field.lamp_reach(lantern_rule.radius)/field.UNITS
-		torch.global_position = feet+Vector3(direction.x*.39,1.26,direction.y*.39)
-		if not direction.is_zero_approx():
-			torch.look_at(feet+Vector3(direction.x*4.0,.30,direction.y*4.0),Vector3.UP)
-	var fans: Array = field.lamp_fans()
-	for i in side_lamps.size():
-		var light := side_lamps[i]
-		light.visible = torch.visible and fans.size()>i+1
-		if light.visible:
-			var direction: Vector2 = field.aim.rotated(fans[i+1])
-			light.global_position = feet+Vector3.UP*1.2
-			light.spot_range = torch.spot_range
-			light.light_energy = 2.8*lamp_pulse
-			light.light_color = tint
-			light.look_at(feet+Vector3(direction.x*3.8,.2,direction.y*3.8),Vector3.UP)
 	figures.visible = is_night
-	valley.walker.figure.global_position = feet
-	valley.walker.figure.work_time = valley.campaign.active_hammer_time()
-	valley.walker.figure.set_battle_pose(is_night,field.combat)
+	var guard = valley.walker.figure
+	guard.global_position = feet
+	guard.work_time = valley.campaign.active_hammer_time()
+	guard.set_battle_pose(is_night,field.combat)
+	var rank: int = field.skill("lamp")
+	guard.wick.light_color = Color("#aba8ed") if rank >= 5 else (Color("#9dccf1") if rank >= 4 else Color("#ffbc73"))
 	valley.walker.present_facing()
-	valley.walker.figure.present_pose(delta)
-	if is_night: valley.walker.figure.sword.scale.y = field.combat.player_sys.sword_length_scale()
+	guard.present_pose(delta)
+	_update_lantern(guard.wick, night_sky or guard.lantern_focus)
+	if is_night: guard.sword.scale.y = field.combat.player_sys.sword_length_scale()
 	valley.occlusion_view.actor = valley.walker.figure
 	if is_night:
 		impact.show()
@@ -265,6 +221,34 @@ func step(delta: float) -> void:
 	if field.echo_age >= 0. or echo_drawn:
 		_paint_echo(field.echo_age)
 	draw_effects(delta)
+
+func _update_lantern(wick: OmniLight3D, cast_beam: bool) -> void:
+	var lit := cast_beam and wick.visible
+	var rule := OathDatabase.lantern_modifiers(field.run.oaths,field.still)
+	var reach: float = field.lamp_reach(rule.radius) / field.UNITS
+	var pulse: float = 1. + .025 * sin(field.clock * 8.1) + .012 * sin(field.clock * 15.7)
+	var origin := wick.global_position
+	lamp_camp.visible = lit and rule.radius >= 2.
+	if lamp_camp.visible:
+		lamp_camp.global_position = origin
+		lamp_camp.omni_range = reach
+		lamp_camp.light_energy = 3.1 * pulse
+		lamp_camp.light_color = wick.light_color
+		lamp_camp.shadow_enabled = not valley.power_saver
+	var fans: Array = field.lamp_fans()
+	for i in range(1 + side_lamps.size()):
+		var beam := torch if i == 0 else side_lamps[i - 1]
+		beam.visible = lit and not lamp_camp.visible and i < fans.size()
+		if not beam.visible:
+			continue
+		var facing: Vector2 = field.aim.rotated(fans[i])
+		beam.global_position = origin
+		if not facing.is_zero_approx():
+			beam.look_at(origin + Vector3(facing.x, -.29, facing.y), Vector3.UP)
+		beam.spot_range = reach
+		beam.light_color = wick.light_color
+		beam.light_energy = (3.8 if i == 0 else 2.6) * pulse
+		beam.shadow_enabled = not valley.power_saver and (i == 0 or valley.field_look.detailed)
 
 func strike_jaw() -> void:
 	var center: Vector3 = field.floor_at(field.echo_center)

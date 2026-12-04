@@ -8,6 +8,7 @@ extends Node3D
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const Mark := preload("res://scripts/valley/look/VigilMark.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const LABEL_FONT: Font = preload("res://heading.tres")
@@ -266,6 +267,7 @@ func _build_npc(spec: Dictionary) -> void:
 	var lamp_offset := Vector2(1.08, -0.45)
 	lantern.position = Vector3(lamp_offset.x, Relief.height_at(xz + lamp_offset) - y - 0.04, lamp_offset.y)
 	root.add_child(lantern)
+	Fire.fixture_light(lantern.get_node("LanternGlow"), Vector3.ZERO, Color("#ffca87"), 5.6, 2.05)
 	var luggage := _spawn_glb("vine_supply_crate.glb", Vector3.ONE * 0.44)
 	if luggage:
 		var offset := Vector2(-0.95, -0.52)
@@ -284,13 +286,6 @@ func _build_npc(spec: Dictionary) -> void:
 
 	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.95)
 	root.add_child(badge)
-
-	var light := OmniLight3D.new()
-	light.light_color = Color("#ffcf9e")
-	light.light_energy = 1.35
-	light.omni_range = 5.6
-	light.position.y = 1.8
-	root.add_child(light)
 
 	# Build spatial quest sub-nodes
 	var sub_nodes: Array[Dictionary] = []
@@ -508,13 +503,9 @@ func _build_creature(spec: Dictionary) -> void:
 		pillar.material_override = _mat_stone
 		pillar.position.y = 0.82
 		shrine.add_child(pillar)
-		var sl := OmniLight3D.new()
-		sl.light_color = Color("#ffcf6e")
-		sl.light_energy = 2.1
-		sl.omni_range = 8.5
-		sl.position.y = 1.75
+		var sl := Fire.fixture_light(shrine, Vector3.UP * 1.83, Color("#ffcf6e"), 5.2, 2.1)
+		Fire.attach_flame(sl, Vector3.DOWN * .18, Vector2(.62,.72), Fire.flame_material())
 		sl.hide()
-		shrine.add_child(sl)
 		var sb := _make_badge("暗灯龛\n【带灯蛾靠近点亮】", Color("#ffe48c"), 2.25)
 		shrine.add_child(sb)
 		rec.extra_outline = Mark.mark_prop(shrine,shrine)

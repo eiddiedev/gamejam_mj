@@ -4,6 +4,7 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
 const Water = preload("res://scripts/valley/ValleyWater.gd")
 const Figure = preload("res://scripts/valley/SurveyWatcher.gd")
+const RENDER_LAYER := 1 << 12
 const MAX_STEP_HEIGHT := .38
 const STEP_CLEARANCE := .014
 const JUMP_VELOCITY := 5.2
@@ -92,6 +93,8 @@ func _ready() -> void:
 	figure.top_level = true
 	figure.name = "TravellingWatcher"
 	add_child(figure)
+	for piece: VisualInstance3D in figure.find_children("*","VisualInstance3D",true,false):
+		piece.layers = RENDER_LAYER
 	figure.rotation.y = PI
 	climbing.figure = figure
 	add_child(climbing)
