@@ -661,13 +661,12 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 		if is_night or npc.state == "done":
 			continue
 		var d_npc := p2.distance_to(npc.xz as Vector2)
-		if npc.state == "idle" and d_npc <= 4.4:
+		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
 			npc.state = "active"
 			(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
 			for sub: Dictionary in npc.subs:
 				(sub.node as Node3D).show()
 			campaign.current.play_cue("fuel")
-			campaign.announce(str(npc.intro))
 			_markers_dirty = true
 		elif npc.state == "active":
 			var qkind := str(npc.quest)
@@ -696,7 +695,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 						for s2: Dictionary in npc.subs:
 							if s2.done:
 								count_done += 1
-						campaign.announce("已提灯照出守夜铜牌（%d/3）" % count_done)
+						(npc.badge as Label3D).text = "%s\n守夜铜牌 %d/%d" % [npc.title, count_done, npc.subs.size()]
 						_markers_dirty = true
 					else:
 						all_found = false
@@ -866,7 +865,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
 	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
-	campaign.interaction_feedback(str(npc.title), str(npc.done_text))
+	campaign.show_npc_dialog(str(npc.title), str(npc.done_text))
 	_markers_dirty = true
 
 func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
@@ -922,7 +921,7 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 				if remain == 0:
 					_complete_npc_quest(npc, campaign)
 				else:
-					campaign.interaction_feedback(str(npc.title), "剩余 %d 处目标" % remain)
+					(npc.badge as Label3D).text = "%s\n剩余 %d 处目标" % [npc.title, remain]
 				_markers_dirty = true
 				return true
 
@@ -957,6 +956,10 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 				(sub.node as Node3D).hide()
 				_complete_npc_quest(npc, campaign)
 				return true
+	if not campaign.current.night:
+		for npc in npcs:
+			if npc.state == "active" and p2.distance_to(npc.xz as Vector2) <= 4.4:
+				return campaign.show_npc_dialog(str(npc.title), str(npc.hint))
 	# 2) Landed Raven hidden cache
 	for cr in creatures:
 		if not cr.done and str(cr.kind) == "raven" and cr.state == "landed":
@@ -1011,8 +1014,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 					elif qkind == "mud_tags":
 						var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
 						return {"action": m_act, "detail": str(npc.hint), "cat": "living_mud_tags", "short": m_act}
-		if p2.distance_to(npc.xz as Vector2) <= 5.2:
-			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint), "cat": "living_npc", "short": "旅人 · " + str(npc.title)}
+		if npc.state == "active" and p2.distance_to(npc.xz as Vector2) <= 4.4:
+			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint), "cat": "living_npc", "short": "E  交谈"}
 
 	for cr in creatures:
 		if cr.done:

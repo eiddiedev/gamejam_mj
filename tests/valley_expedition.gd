@@ -200,7 +200,7 @@ func verify_old_checkpoint() -> void:
 	old.prep = 43.
 	old.resume_prep = 28.
 	old.state.oaths = ["SWORE"]
-	for key in ["completed","cleared","expedition","watch_serial","hard"]: old.erase(key)
+	for key in ["completed","cleared","expedition","watch_serial","hard","ending_seen"]: old.erase(key)
 	old.rewarded["%d/sandstone/2" % c.run.cycle] = true
 	c.legacy.checkpoint = old
 	c.legacy.save()
@@ -230,7 +230,15 @@ func verify_old_checkpoint() -> void:
 	c.legacy.checkpoint = half
 	c.legacy.save()
 	await reload_world()
-	check(c.cycle_complete() and not c.finished and c.travel_to_site(0), "Completed old campaigns return to playable daylight")
+	check(c.cycle_complete() and c.walking_to_stele, "A completed old campaign receives the previously missing ending")
+	await reload_world()
+	check(c.walking_to_stele and not c.world.walker.input_enabled, "The journey resumes after a reload")
+	c._show_stele_ending()
+	await reload_world()
+	check(c.finished and c.chronicle.epilogue_plate.visible, "The unread ending remains at the monument after a reload")
+	c.close_stele_ending()
+	await reload_world()
+	check(c.ending_seen and not c.walking_to_stele and c.travel_to_site(0), "Dismissing the ending once returns to playable daylight")
 
 	half.phase = "day"
 	half.chapter = "sandstone"
@@ -432,7 +440,22 @@ func verify_boss() -> void:
 		camp("obsidian_wall")
 		c.rewarded.erase(c.night_key())
 		c.begin_night()
-		var boss=c.current.combat.spawn(5,0)
+		var field = c.current
+		var schedule: Array = field.spawner.schedule
+		field.spawner.cursor = schedule.find_custom(func(row): return row[3])
+		var entry: Array = schedule[field.spawner.cursor]
+		check(field.scheduled_spawn(entry[1], entry[2]), "The herald appears on its scheduled route")
+		var boss = field.combat.enemies[-1]
+		c.legacy.levels["blade"] = 6
+		field.aim = Vector2.RIGHT
+		boss.position = field.player + Vector2.RIGHT * 48.
+		for cut in 2:
+			field.combat.player_sys.reset_cooldowns()
+			field.combat.slash(true)
+			for tick in 66:
+				field.combat.player_sys.advance_strike(1./60., field.combat.enemies)
+				field.primary.step_waves(1./60.)
+		check(boss.health > boss.max_health * .5 and boss.health < boss.max_health, "The final boss takes real damage and survives two sixth-rank charged cuts with its sword waves")
 		if slain: c.current.combat.damage_enemy(boss,10000.)
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
@@ -440,7 +463,9 @@ func verify_boss() -> void:
 		c.step(c.DAWN_SECONDS)
 		await process_frame
 		check(("北墙誓物" in c.run.relics)==slain,"Herald trophy requires a kill before dawn")
-		c.finished=false
+		if c.walking_to_stele:
+			c._show_stele_ending()
+			c.close_stele_ending()
 
 func verify_north_wall_builds() -> void:
 	camp("obsidian_wall")

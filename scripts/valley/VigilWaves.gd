@@ -121,7 +121,7 @@ const WARNINGS := {
 	"sandstone":[.285,"风沙里有步兵列队。先守住石阶，听见钟声再出击。"],
 	"watermill":[.435,"水面传来翅声。噬火蛾将飞越水轮，回到引航灯旁。"],
 	"root_keep":[.265,"西道先响，侧道随后。用吊桥改变来路，守住水门。"],
-	"high_bridge":[.345,"一侧桥头有重靴声，另一端随后有暗影。用链闸守住一路。"],
+	"high_bridge":[.345,"桥面上响起重靴声，暗影紧随其后。用链闸守住桥头。"],
 	"obsidian_wall":[.275,"咒术师正在逼近。守住墙垛风灯，趁先驱现身出击。"],
 	"wreck":[.51,"船尾信火招来飞蛾。回码头护灯。"],
 	"wood_outpost":[.35,"林下有人吟咒。离开箭塔，打断灰烬咒术师。"],
@@ -139,6 +139,12 @@ const LATE_SALVAGE_BUDGET := {
 	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
 	"watermill":[Vector2i(20,29),Vector2i(26,34)], "root_keep":[Vector2i(20,28),Vector2i(26,31)],
 	"high_bridge":[Vector2i(21,31),Vector2i(26,36)], "obsidian_wall":[Vector2i(22,29),Vector2i(25,34)]
+}
+# Later camps add a rearguard to existing formations. Keep the same roads,
+# warning windows and XP/salvage budgets as the original watch.
+const REARGUARDS := {
+	"sandstone":[C], "watermill":[C], "root_keep":[C,S],
+	"high_bridge":[S,C], "obsidian_wall":[C,S,H]
 }
 const LEGACY_WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
 	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
@@ -263,9 +269,15 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 	var groups: Array = REINFORCEMENTS[camp]
 	for gi in groups.size():
 		var group: Array = groups[gi]
-		var kinds: Array = group[2]
+		var kinds: Array = group[2].duplicate()
 		if gi % stride != 0 and not (camp == "watermill" and M in kinds):
 			continue
+		if REARGUARDS.has(camp):
+			var extra: Array = REARGUARDS[camp]
+			for member: int in extra:
+				if member == H and gi % (stride * 4) != 0:
+					member = S
+				kinds.append(M if kinds[0] == M else member)
 		var lane: int = group[1]
 		var speed: float = field.combat.enemy_sys.get_def(kinds[0]).base_speed
 		var latest: float = maxf(6.0, field.watch_length - distances[lane]/speed - 9.)

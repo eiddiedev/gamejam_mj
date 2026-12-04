@@ -1,8 +1,15 @@
 extends RefCounted
 
 ## Pixel coordinates refer to the artwork inside the atlas frame.
+const STELE_PIXEL := Vector2(1134, 101)
 const MAP_SIZE := Vector2(1448, 1086)
 const METERS_PER_PIXEL := 0.30
+const HIGH_BRIDGE := [Vector2(1118,411), Vector2(1112,395), Vector2(1096,385), Vector2(1077,380),
+	Vector2(1055,375), Vector2(1022,346), Vector2(983,322), Vector2(946,308), Vector2(934,286),
+	Vector2(932,258), Vector2(931,249)]
+const HIGH_BRIDGE_SOUTH_RAMP := [Vector2(1113.4,428.3), Vector2(1116.3,423.3), Vector2(1117.9,417.6), Vector2(1118,411)]
+const HIGH_BRIDGE_CAMBER := .72
+const HIGH_BRIDGE_WALK_HALF := 2.26
 const MILL_BRIDGE := [Vector2(658, 584), Vector2(686, 583.7), Vector2(723, 583.2), Vector2(750, 583)]
 const MILL_BRIDGE_HALF_WIDTH := 1.85
 const MILL_BRIDGE_CAMBER := 0.17
@@ -16,6 +23,17 @@ static var _widths := PackedFloat32Array()
 
 static func pixels_to_world(pixel: Vector2) -> Vector2:
 	return (pixel - MAP_SIZE * 0.5) * METERS_PER_PIXEL
+
+static func crossing_curve(map_points: PackedVector2Array) -> Curve2D:
+	var curve := Curve2D.new()
+	curve.bake_interval = .22
+	for i in map_points.size():
+		var p := pixels_to_world(map_points[i])
+		var prev := pixels_to_world(map_points[maxi(i - 1, 0)])
+		var next := pixels_to_world(map_points[mini(i + 1, map_points.size() - 1)])
+		var tangent := (next - prev).normalized()
+		curve.add_point(p, -tangent * p.distance_to(prev) / 3., tangent * p.distance_to(next) / 3.)
+	return curve
 
 static func world_to_pixels(point: Vector2) -> Vector2:
 	return point / METERS_PER_PIXEL + MAP_SIZE * 0.5

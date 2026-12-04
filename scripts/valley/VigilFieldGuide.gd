@@ -37,7 +37,7 @@ func setup(c) -> void:
 	var args := OS.get_cmdline_user_args()
 	var is_gui := DisplayServer.get_name() != "headless"
 	enabled = (is_gui or "--test-guide" in args) and "--skip-opening" not in args
-	if enabled and (is_gui or not seen("oath")):
+	if enabled and not c.walking_to_stele and not c.finished and (is_gui or not seen("oath")):
 		open_story(false)
 	update_route()
 

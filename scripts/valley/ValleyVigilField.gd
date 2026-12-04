@@ -20,6 +20,8 @@ const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":75., "ossuary_hunt":90., "charcoal_kilns":135., "watermill":150., "sandstone":145., "root_keep":155.,
 	"high_bridge":165., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
+# Fixed by camp so extra exploration and stronger equipment keep their advantage.
+const LATE_HEALTH := {"sandstone":1.12, "watermill":1.20, "root_keep":1.32, "high_bridge":1.40, "obsidian_wall":1.48}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -37,6 +39,10 @@ var biome := 0
 var elite := false
 var paths: Array[PackedVector2Array] = []
 var mill_channel := PackedVector2Array()
+var high_bridge: Curve2D
+var bridge_ramp: Curve2D
+var bridge_heights := Vector2.ZERO
+var bridge_bounds := Rect2()
 var mill_west := Vector2.ZERO
 var mill_span := Vector2.ZERO
 var mill_deck_heights := Vector2.ZERO
@@ -259,6 +265,16 @@ func to_field(pixel: Vector2) -> Vector2:
 func floor_at(at: Vector2, height := 0.0) -> Vector3:
 	var xz := xz_origin+at/UNITS
 	var bed := Relief.height_at(xz)
+	if high_bridge and bridge_bounds.has_point(xz):
+		var station := high_bridge.get_closest_offset(xz)
+		var lateral := xz.distance_to(high_bridge.sample_baked(station))
+		var ratio := station / high_bridge.get_baked_length()
+		var deck := lerpf(bridge_heights.x, bridge_heights.y, ratio) + sin(PI * ratio) * Layout.HIGH_BRIDGE_CAMBER
+		if lateral <= Layout.HIGH_BRIDGE_WALK_HALF:
+			return Vector3(xz.x, maxf(bed, deck) + height, xz.y)
+		if xz.distance_to(bridge_ramp.get_closest_point(xz)) <= 1.24:
+			var blend := 1. - smoothstep(2.8, 7.8, lateral)
+			return Vector3(xz.x, lerpf(bed, maxf(bed, deck + .025), blend) + .02 + height, xz.y)
 	if not mill_span.is_zero_approx():
 		var along := (xz - mill_west).dot(mill_span) / mill_span.length_squared()
 		if along >= 0.0 and along <= 1.0 and xz.distance_squared_to(mill_west + mill_span * along) <= Layout.MILL_BRIDGE_HALF_WIDTH ** 2:
@@ -322,6 +338,20 @@ func support_trait(index: int) -> String:
 
 func install_lanes() -> void:
 	var graph: AStar3D = stage.trail_guide.network
+	if manifest.id == "high_bridge":
+		high_bridge = Layout.crossing_curve(Layout.HIGH_BRIDGE)
+		var south := high_bridge.get_point_position(0)
+		var north := high_bridge.get_point_position(high_bridge.point_count - 1)
+		bridge_heights = Vector2(Relief.height_at(south), Relief.height_at(north)) + Vector2.ONE * .035
+		bridge_ramp = Curve2D.new()
+		bridge_bounds = Rect2(south, Vector2.ZERO)
+		for point in high_bridge.get_baked_points():
+			bridge_bounds = bridge_bounds.expand(point)
+		for pixel: Vector2 in Layout.HIGH_BRIDGE_SOUTH_RAMP:
+			var point := Layout.pixels_to_world(pixel)
+			bridge_ramp.add_point(point)
+			bridge_bounds = bridge_bounds.expand(point)
+		bridge_bounds = bridge_bounds.grow(Layout.HIGH_BRIDGE_WALK_HALF)
 	if manifest.has("mill_intake"):
 		mill_west = Layout.pixels_to_world(Layout.MILL_BRIDGE.front())
 		var east := Layout.pixels_to_world(Layout.MILL_BRIDGE.back())
@@ -332,6 +362,17 @@ func install_lanes() -> void:
 	for index in manifest.entries.size():
 		var entrance: Vector2 = manifest.entries[index]
 		var lane := PackedVector2Array()
+		if high_bridge:
+			var station := high_bridge.get_closest_offset(Layout.pixels_to_world(entrance))
+			var intervals := ceili(station / .75)
+			for i in range(intervals + 1):
+				var xz := high_bridge.sample_baked(station * (1. - float(i) / intervals))
+				lane.append((xz - xz_origin) * UNITS)
+			for i in range(bridge_ramp.point_count - 2, -1, -1):
+				lane.append((bridge_ramp.get_point_position(i) - xz_origin) * UNITS)
+			lane.append(fire_point)
+			paths.append(lane)
+			continue
 		var beads: Array = manifest.get("approaches", {}).get(index, [])
 		if manifest.has("mill_intake"):
 			beads = [entrance] + Layout.MILL_BRIDGE + [manifest.fire]
@@ -346,8 +387,6 @@ func install_lanes() -> void:
 			paths.append(lane)
 			continue
 		var a := floor_at(to_field(entrance))
-		if manifest.id=="high_bridge" and index==0:
-			a.y += 8.0
 		var start := graph.get_closest_point(a)
 		var road := graph.get_point_path(start,end)
 		for step in road:
@@ -445,8 +484,14 @@ func spawn_route(lane: int, radius: float, airborne: bool, siege := false, later
 	for offset: float in [0., -0.55 * UNITS, 0.55 * UNITS]:
 		if not offsets.has(offset):
 			offsets.append(offset)
+	var bridge_entry := high_bridge.get_closest_offset(xz_origin + entry / UNITS) if high_bridge else 0.
 	for step in 25:
 		var center := entry + outward * (step * 1.5 * UNITS)
+		if high_bridge:
+			var station := minf(bridge_entry + step * 1.5, high_bridge.get_baked_length())
+			var point := high_bridge.sample_baked(station)
+			center = (point - xz_origin) * UNITS
+			shoulder = high_bridge.sample_baked(station - .25).direction_to(point).orthogonal()
 		for offset in offsets:
 			var route := spawn_route_at(center + shoulder * offset, lane, radius, airborne, siege)
 			if not route.is_empty():
@@ -962,10 +1007,12 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 		if spawner.cursor < watch_xp.size():
 			foe.set_meta("vigil_xp", watch_xp[spawner.cursor])
 	if biome > 0:
-		var tier_scale := 1.0 + float(biome) * 0.17
+		var tier_scale := (1.0 + float(biome) * 0.17) * float(LATE_HEALTH.get(manifest.id, 1.))
 		foe.max_health *= tier_scale
 		foe.health = foe.max_health
 	if kind == combat.Enemy.HERALD:
+		foe.max_health *= 3.0
+		foe.health = foe.max_health
 		foe.boss_title = "终局首领 · 永夜先驱"
 		stage_boss_spawned = true
 		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
@@ -980,15 +1027,15 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
 			stage_boss_spawned = true
 			foe.boss_title = "第二境首领 · 鸣钟沙主"
-			foe.max_health *= 1.40
+			foe.max_health *= 1.95
 			foe.health = foe.max_health
 			foe.elite = true
 			announce("第二境首领「鸣钟沙主」现身沙暴 · 切入近战打断钟声")
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
 			foe.boss_title = "第三境首领 · 渡潮影魁"
-			foe.max_health = 240.0
-			foe.health = 240.0
+			foe.max_health *= 8.5
+			foe.health = foe.max_health
 			foe.armor = 0.12
 			foe.elite = true
 			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")

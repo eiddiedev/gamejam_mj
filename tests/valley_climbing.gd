@@ -407,6 +407,13 @@ func low_ledge(x: float, height: float) -> void:
 	check(hand_error < .075, "Both wrists support the %.2fm lip (error %.3fm)" % [height,hand_error])
 
 func prohibited_surfaces() -> void:
+	var bank := block(Vector3(3, 2.5, 2), Vector3(20, GROUND + 1.25, -1))
+	bank.name = "RiverValleyGround"
+	await spawn(20, .38)
+	walker.heading = PI
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP, 5)
+	check(walker.climbing.state == Climb.State.FREE, "A jump into the steep river terrain cannot start a wall climb")
 	var edge := Climb.MAP_LIMIT.x
 	block(Vector3(5, 1, 5), Vector3(edge - 2.4, GROUND-.5, 0))
 	block(Vector3(1, 4, 4), Vector3(edge + .36, GROUND+2, 0))

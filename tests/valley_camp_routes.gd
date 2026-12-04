@@ -73,6 +73,7 @@ func check_march(field, lane: int, spacing: float) -> void:
 	var outward := road[1].direction_to(road[0])
 	var hits := 0
 	var spawned := 0
+	var bridge_samples := 0
 	for tick in steps:
 		field.spawner.release(tick * DT,field.scheduled_spawn)
 		if tick == 15 and spawned < kinds.size():
@@ -93,12 +94,27 @@ func check_march(field, lane: int, spacing: float) -> void:
 					push_error("%s lane %d: enemy appeared on camera or in a light" % [field.manifest.id,lane])
 			field.fire_hp = 100.
 			fight.enemy_sys.step_enemy(foe,DT)
+			if field.manifest.id == "high_bridge" and tick % 12 == 0:
+				var feet: Vector3 = field.floor_at(foe.position)
+				var xz := Vector2(feet.x, feet.z)
+				# The initial march crosses open arches before reaching the bridgehead.
+				if xz.distance_to(field.high_bridge.get_point_position(0)) > 5.:
+					var ray := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * 4., feet - Vector3.UP * 9., 1)
+					var hit: Dictionary = field.stage.get_world_3d().direct_space_state.intersect_ray(ray)
+					if hit.is_empty() or hit.collider.name != &"BridgeAndFordCollision" or absf(hit.position.y - feet.y) > .15:
+						failures += 1
+						push_error("High bridge lane %d left the physical deck at %s: %s" % [lane, feet, hit.get("position")])
+						return
+					bridge_samples += 1
 			if field.fire_hp < 100.:
 				# A front-rank monster vacates its spot only after landing a real hit.
 				foe.removed = true
 				hits += 1
 		fight.enemy_sys.space_ground_enemies(DT)
 		if hits == 3: break
+	if field.manifest.id == "high_bridge" and bridge_samples == 0:
+		failures += 1
+		push_error("High bridge enemies never crossed the deck")
 	field.spawner.schedule = schedule
 	arrivals += hits
 	if hits != 3:

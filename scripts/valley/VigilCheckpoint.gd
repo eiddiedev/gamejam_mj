@@ -26,7 +26,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 	for item in giants.pois:
 		relics[item.id] = [item.collected, item.hits]
 	var jars: Array = giants.cracked_jars.map(func(jar): return 4 if jar.detonated else int(jar.hits))
-	return {"growth_ver":1,"pacing_ver":4,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
+	return {"ending_seen":c.ending_seen,"growth_ver":1,"pacing_ver":4,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
 		"hard":c.hard_mode,"watch_serial":c.watch_serial,"cleared":c.cleared_sites,"completed":c.completed_watches,"gained_oath":c.gained_oath,
 		"expedition":c.legacy.expedition_snapshot(),"elapsed":c.run_elapsed,"buffs":buffs,"giants":relics,"jars":jars,
 		"living":c.world.living_world.snapshot(),"feet":c.world.walker.global_position,"spent":ids(c,c.side_spent),"sites":sites,"state":state,
@@ -74,6 +74,9 @@ static func restore(c, rebuild := false) -> void:
 			var value = s.state[key]
 			c.run.set(key, value.duplicate(true) if value is Dictionary else value)
 	if rebuild: c.reset_land()
+	if c.walking_to_stele: c.escort.stop(c.world.walker)
+	c.walking_to_stele = false
+	c.ending_seen = s.get("ending_seen", false)
 	c.failed = false
 	c.finished = false
 	c.dawn_left = 0.
@@ -239,6 +242,11 @@ static func restore(c, rebuild := false) -> void:
 				phase = "dawn"
 				c._begin_dawn()
 			c.lighting.step(0.)
+	if phase == "stele_ending":
+		c._show_stele_ending()
+	elif phase == "stele_walk" or (phase in ["day","finished"] and c.cycle_complete() and not c.ending_seen):
+		phase = "stele_walk"
+		c._begin_stele_walk()
 	if phase.begins_with("discovery/"):
 		c.discoveries.forge_here(int(phase.get_slice("/",1)),true)
 		if not is_instance_valid(c.discoveries.overlay): phase = "day"

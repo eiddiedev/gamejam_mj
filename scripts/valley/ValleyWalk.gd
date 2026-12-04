@@ -342,7 +342,10 @@ func _physics_process(delta: float) -> void:
 func update_camera(delta: float) -> void:
 	var feet := walker.render_feet()
 	walker.reading_atlas = in_overview or (campaign != null and (campaign.modal_open() or campaign.failed or campaign.finished))
-	minimap.visible = not in_overview and (not campaign or not campaign.modal_open())
+	var finale: bool = campaign != null and (campaign.walking_to_stele or campaign.finished)
+	location_name.visible = not in_overview and not finale
+	trail_guide.visible = not finale
+	minimap.visible = not in_overview and not finale and (not campaign or not campaign.modal_open())
 	if minimap.visible:
 		var heading := lerp_angle(walker.previous_heading,walker.heading,Engine.get_physics_interpolation_fraction())
 		minimap.update_view(feet,heading)
@@ -445,7 +448,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					move_to_camp(event.physical_keycode-KEY_1)
 
 func set_atlas_open(open: bool, sound := true) -> void:
-	if open and campaign and campaign.modal_open(): return
+	if open and campaign and (campaign.modal_open() or campaign.walking_to_stele or campaign.finished): return
 	if sound and open != in_overview and campaign and not campaign.survey:
 		campaign.current.play_cue("map_open" if open else "map_close")
 	in_overview = open

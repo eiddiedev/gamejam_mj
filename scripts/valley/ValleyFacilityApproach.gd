@@ -41,6 +41,12 @@ func plan(walker: CharacterBody3D) -> bool:
 	var start_dist := INF
 	var finish_dist := INF
 	var space := walker.get_world_3d().direct_space_state
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	var chest := SphereShape3D.new()
+	chest.radius = .32
+	clearance.shape = chest
+	clearance.collision_mask = walker.collision_mask
+	clearance.exclude = [walker.get_rid()]
 	var ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, 1, [walker.get_rid()])
 	for z in range(-HALF_GRID, HALF_GRID + 1):
 		for x in range(-HALF_GRID, HALF_GRID + 1):
@@ -51,7 +57,9 @@ func plan(walker: CharacterBody3D) -> bool:
 			if hit.is_empty() or hit.normal.y < .68: continue
 			var point: Vector3 = hit.position
 			var on_prop: bool = facility.is_ancestor_of(hit.collider) or facility == hit.collider
-			if not on_prop and (absf(point.y - walker.global_position.y) > 2. or not walker.can_wade_to(Vector2(point.x, point.z))): continue
+			if not on_prop and not walker.can_wade_to(Vector2(point.x, point.z)): continue
+			clearance.transform.origin = point + Vector3.UP * .55
+			if not space.intersect_shape(clearance, 1).is_empty(): continue
 			var id := surfaces.size()
 			surfaces.append(int(on_prop))
 			cells[Vector2i(x, z)] = id

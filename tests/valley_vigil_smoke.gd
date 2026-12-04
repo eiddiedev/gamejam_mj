@@ -227,8 +227,12 @@ func verify_journey() -> void:
 				place(campaign.current.manifest.fire)
 				campaign.step(1./60.)
 		await process_frame
-	check(nights == 8 and campaign.cycle_complete() and not campaign.finished and "SWORE" in campaign.run.oaths,
-		"Eight main nights relight the wall and leave the valley playable")
+	check(nights == 8 and campaign.cycle_complete() and campaign.walking_to_stele and "SWORE" in campaign.run.oaths,
+		"Eight main nights start the finale with all three optional watches untouched")
+	campaign._show_stele_ending()
+	check(campaign.finished and campaign.chronicle.epilogue_plate.visible, "The main victory shows its ending")
+	campaign.close_stele_ending()
+	check(campaign.travel_to_site(7), "After the finale the atlas can take the player back to the north wall")
 	for id in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
 		check(campaign.unlock_side_clue(id) and campaign.travel_to_site(id),"Patrol notes locate optional camp")
 		var side = campaign.current

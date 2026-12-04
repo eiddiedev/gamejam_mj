@@ -29,6 +29,8 @@ var bone_count_lbl: Label
 var hp_num_lbl: Label
 var oil_num_lbl: Label
 var clock_plate: Panel
+var watcher: Control
+var pack: Panel
 var hp_row: Control
 var oil_row: Control
 var ember_slot: Control
@@ -152,7 +154,7 @@ func _ready() -> void:
 	phase_text = Atlas.label(clock_plate,"",Rect2(68,7,182,32),21,PAPER,true,true)
 	chapter = Atlas.label(clock_plate,"",Rect2(72,38,176,22),13,Atlas.MUTED)
 	hearth = gauge(clock_plate,"营火",Rect2(20,61,218,4),Color("#ffae51"))
-	var watcher := Control.new()
+	watcher = Control.new()
 	watcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(watcher)
 	watcher.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -242,7 +244,7 @@ func _ready() -> void:
 	loot_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
-	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
+	pack = plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
 	inventory = Atlas.label(pack,"",Rect2(10,5,124,24),14,PAPER,true)
 	inventory.hide()
 	ember_slot = Control.new()
@@ -514,7 +516,7 @@ func _on_epilogue_pressed() -> void:
 	if parent_hud and parent_hud.get_parent() and parent_hud.get_parent().get("campaign") != null:
 		var camp = parent_hud.get_parent().campaign
 		if camp.finished:
-			camp.continue_cycle()
+			camp.close_stele_ending()
 		elif camp.failed:
 			camp.retry()
 
@@ -626,6 +628,12 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 		outline(number)
 
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
+	var camp = field.stage.campaign
+	var finale: bool = camp.walking_to_stele or camp.finished
+	pack.visible = not finale
+	watcher.visible = not finale
+	clock_plate.visible = not camp.finished
+	loot_ring.visible = loot_total > 0 and not finale
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
@@ -642,7 +650,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
 	_last_fire_tip = "%s · 营火火势 %d / 100（I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
-	hearth.visible = not marching
+	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
+	hearth.visible = not marching and not finale
 	hearth.value = field.fire_hp
 	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
@@ -687,20 +696,25 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	else:
 		boss_plate.hide()
 	bulletin.position.y = boss_plate.offset_bottom + 6. if boss_plate.visible else 103.
-	var camp = field.stage.campaign
 	if camp.finished or camp.failed:
 		var target_mode: String = "victory" if camp.finished else "defeat"
 		if epilogue_mode != target_mode:
 			epilogue_mode = target_mode
+			epilogue_plate.anchor_top = 1. if camp.finished else .5
+			epilogue_plate.anchor_bottom = epilogue_plate.anchor_top
+			epilogue_plate.offset_top = -310. if camp.finished else -150.
+			epilogue_plate.offset_bottom = epilogue_plate.offset_top + 286.
 			if camp.finished:
-				epilogue_title.text = "破晓终局 · 北墙亮灯回应"
-				epilogue_body.text = "极北山脊上的北墙主烽火终于再度冲破寒雾，向南谷西路遥遥亮起回应的火光，三百年的亡者执念随晨风消散。\n双像高桥、水门环堡与南岸运河城邦次第燃起炊烟——父亲守望多年的那束北墙回光，终于由你亲手点亮。"
-				epilogue_btn.text = "开启下一轮永夜巡守（Enter）"
+				epilogue_title.text = "主线通关 · 巨人归乡"
+				epilogue_body.text = "你把父亲的提灯放在碑脚。一线暖光沿着碑文向上游去。回望来路，八座营火还亮着。\n雪层深处传来一声心跳。巨人的魂终于回到了自己的骨血里。山脊微微起伏，像一个沉睡了三百年的人，翻过身，迎向晨光。\n你提起灯。来时得靠它照路，如今河谷已经亮了。"
+				epilogue_btn.text = "继续探索河谷（Enter）"
+				epilogue_plate.modulate.a = 0.
+				epilogue_plate.create_tween().tween_property(epilogue_plate, "modulate:a", 1., .85)
 			else:
 				epilogue_title.text = "烽火暂熄 · 后继者接灯"
 				epilogue_body.text = "寒雾吞没了这座烽台最后的余温。\n回到本关点火前的营火，调整工事和补给，再试一次。"
 				epilogue_btn.text = "重试本关（Enter）"
-		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本趟习得本领 %d 项" % [
+		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本轮升级 %d 次" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
 		epilogue_plate.show()
 	else:

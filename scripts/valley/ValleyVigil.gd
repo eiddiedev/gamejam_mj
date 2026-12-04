@@ -77,6 +77,8 @@ var tip_overlay_id := ""
 var _confirm_origin := "saves"
 var failed := false
 var finished := false
+var walking_to_stele := false
+var ending_seen := false
 var held_attack := 0
 var held_interact := 0
 var aim_locked: bool:
@@ -300,7 +302,7 @@ func cycle_complete() -> bool:
 	return cleared_sites.has(Sites.CAMPS[Sites.MAIN_COUNT - 1].id)
 
 func _can_choose_camp() -> bool:
-	return is_instance_valid(current) and not restoring and not survey and not failed and not finished \
+	return is_instance_valid(current) and not restoring and not survey and not failed and not finished and not walking_to_stele \
 			and not next_camp and not current.night and not current.ended \
 			and retreat_left <= 0. and dawn_left <= 0. and not modal_open()
 
@@ -445,6 +447,17 @@ func cancel_pointer_charge() -> void:
 		current.combat.cancel_charge()
 
 func step(delta: float) -> void:
+	if walking_to_stele:
+		if escort.advance(world.walker, delta) or escort.is_stalled(world.walker.global_position, delta):
+			_show_stele_ending()
+		else:
+			march_save_left -= delta
+			if march_save_left <= 0.:
+				march_save_left = 4.
+				Checkpoint.write(self, "stele_walk")
+		return
+	if finished:
+		return
 	if survey:
 		return
 	_locked_tip_cd = maxf(0.0, _locked_tip_cd - delta)
@@ -468,6 +481,7 @@ func step(delta: float) -> void:
 			dawn_left = maxf(0.,dawn_left-delta)
 			if dawn_left == 0.:
 				_reward_night(current)
+				if walking_to_stele: return
 	elif next_camp and not reading:
 		current.player = current.field_point(world.walker.global_position)
 		if escort.advance(world.walker,delta):
@@ -552,7 +566,7 @@ func step(delta: float) -> void:
 func present(delta: float) -> void:
 	chronicle.visible = not survey and not world.in_overview and not modal_open()
 	if not world.in_overview:
-		if not modal_open() and not failed and not finished:
+		if not modal_open() and not failed and not finished and not walking_to_stele:
 			sync_aim_to_facing()
 			if build_mode and is_instance_valid(current) and not current.night and active >= 0 and active < works.size():
 				var hover_idx := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
@@ -862,7 +876,7 @@ const TIP_CATALOG := [
 	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
 	["giant_relics", "巨裔遗物交互", "巨裔遗物各有特殊机关：锻锤、撬拆与生火需 长按 E 或 右键，巨靴需 长按 R 聚光探影。\n白天长按 Space 登上鼓面，挥剑敲两下。夜里在鼓旁按 J 或左键击鼓，可震退群怪。白边亮起可再敲。巨轮与高处可按 Space 贴壁攀爬。"],
-	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人按 E 接取委托。"],
+	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人可交谈接取委托，按 E 继续。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"]
 ]
@@ -885,6 +899,14 @@ func show_once_tip(id: String, title: String, body: String) -> bool:
 	if (DisplayServer.get_name() == "headless" and "--test-tips" not in args) or "--no-tips" in args:
 		guide.remember("tip/" + id)
 		return false
+	return _open_text_card(id, title, body)
+
+func show_npc_dialog(title: String, body: String) -> bool:
+	if modal_open():
+		return false
+	return _open_text_card("", title, body)
+
+func _open_text_card(id: String, title: String, body: String) -> bool:
 	cancel_pointer_charge()
 	var curtain := ColorRect.new()
 	curtain.color = Color("#0b0e0cb8")
@@ -903,8 +925,9 @@ func show_once_tip(id: String, title: String, body: String) -> bool:
 	hint_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hint_body.position = Vector2(30, 74)
 	hint_body.set_hint(body, extent.x - 60)
-	Atlas.label(panel, "忘键可随时点右上角「?」或按 Esc 查阅", Rect2(30, extent.y - 52, extent.x - 178, 28), 13, Atlas.MUTED)
-	var ok_btn := Atlas.button(panel, "OK", Rect2(extent.x - 134, extent.y - 60, 104, 38), dismiss_tip_card, true, 16)
+	var footer := "E / Enter　继续" if id.is_empty() else "忘键可随时点右上角「?」或按 Esc 查阅"
+	Atlas.label(panel, footer, Rect2(30, extent.y - 52, extent.x - 178, 28), 13, Atlas.MUTED)
+	var ok_btn := Atlas.button(panel, "继续" if id.is_empty() else "OK", Rect2(extent.x - 134, extent.y - 60, 104, 38), dismiss_tip_card, true, 16)
 	ok_btn.grab_focus()
 	if is_instance_valid(current):
 		current.play_cue("page_turn")
@@ -1539,6 +1562,13 @@ func _request_context_climb() -> void:
 	walker.request_jump_or_climb()
 
 func handle(event: InputEvent) -> bool:
+	if walking_to_stele or finished:
+		if event is InputEventKey and event.pressed and not event.echo:
+			if walking_to_stele and event.physical_keycode == KEY_B:
+				_show_stele_ending()
+			elif finished and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+				close_stele_ending()
+		return true
 	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
 		return world.walker.release_facility_climb()
 	var interact_input := 0
@@ -1578,7 +1608,7 @@ func handle(event: InputEvent) -> bool:
 	if is_instance_valid(tip_overlay):
 		if event is InputEventKey and event.pressed and not event.echo:
 			var tcode: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-			if tcode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+			if tcode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE] or (tip_overlay_id.is_empty() and tcode == KEY_E):
 				dismiss_tip_card()
 		return true
 	if modal_open():
@@ -1601,7 +1631,7 @@ func handle(event: InputEvent) -> bool:
 		if interact_input == KEY_E and not event.is_echo():
 			return collect(_near_supply())
 		return false
-	if failed or finished:
+	if failed:
 		if not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
 			return false
 	if interact_input:
@@ -1668,8 +1698,6 @@ func handle(event: InputEvent) -> bool:
 		KEY_ENTER:
 			if failed:
 				retry()
-			elif finished:
-				continue_cycle()
 			elif work_site < 0 and _active_relic_poi() < 0:
 				begin_night()
 			return true
@@ -2151,7 +2179,7 @@ func _reward_night(field: Field) -> void:
 	if march_on:
 		result += "沿路前往" + str(Sites.CAMPS[active + 1].title) + "。"
 	elif first_clear and id == "obsidian_wall":
-		result += "河谷仍可探索，也可从手册开启新周目。"
+		result += "北墙的火已经亮了。带上提灯，去雪盆孤碑。"
 	for index: int in Sites.SIDE_CLUES:
 		if first_clear and Sites.SIDE_CLUES[index][0] == active:
 			result += "%s有支线线索。" % Sites.SIDE_CLUES[index][2]
@@ -2164,11 +2192,66 @@ func _reward_night(field: Field) -> void:
 			if str(m_item.get("category", "")) == "lore":
 				show_once_tip("lore_" + mat_id, "隐藏叙事解锁 · " + str(m_item.name), str(m_item.body) + "\n\n（已收录至「守夜手册 → 巡夜记录」）")
 				break
-	if march_on:
+	if first_clear and id == "obsidian_wall":
+		_record_history("凯旋")
+		_begin_stele_walk()
+	elif march_on:
 		select_site(active + 1, true)
 	else:
 		Checkpoint.write(self, "day")
-	if first_clear and id == "obsidian_wall": _record_history("凯旋")
+
+func _stele_point() -> Vector3:
+	var xz := Layout.pixels_to_world(Layout.STELE_PIXEL)
+	return Vector3(xz.x, Field.Relief.height_at(xz), xz.y)
+
+func _stele_stand() -> Vector3:
+	var point := _stele_point() + Vector3.BACK * 3.35
+	point.y = Field.Relief.height_at(Vector2(point.x, point.z)) + .08
+	return point
+
+func _begin_stele_walk() -> void:
+	walking_to_stele = true
+	march_save_left = 4.
+	cancel_pointer_charge()
+	world.walker.reading_atlas = false
+	escort.start(world.walker, world.trail_guide, _stele_stand(), Sites.index_of("snow_stele"))
+	_clear_announcements()
+	_refresh_hud()
+	Checkpoint.write(self, "stele_walk")
+
+func _show_stele_ending() -> void:
+	if walking_to_stele: escort.stop(world.walker)
+	walking_to_stele = false
+	finished = true
+	world.walker.place_at_world(_stele_stand())
+	world.walker.face_point(_stele_point())
+	world.walker.reading_atlas = true
+	world.focus = world.walker.position
+	world.update_camera(1.)
+	current.play_cue("dawn")
+	var glow := OmniLight3D.new()
+	world.add_child(glow)
+	glow.global_position = world.walker.global_position + Vector3.UP
+	glow.light_color = Color("#ffcc83")
+	glow.light_energy = 0.
+	glow.omni_range = 4.
+	var rise := glow.create_tween()
+	rise.tween_property(glow, "light_energy", 5., .4)
+	rise.tween_property(glow, "global_position", _stele_point() + Vector3(0., 1.2, .75), .75)
+	rise.tween_property(glow, "global_position", _stele_point() + Vector3(0., 3.8, .75), 1.3)
+	rise.tween_property(glow, "light_energy", 0., 1.4)
+	rise.tween_callback(glow.queue_free)
+	_refresh_hud()
+	Checkpoint.write(self, "stele_ending")
+
+func close_stele_ending() -> void:
+	if not finished: return
+	finished = false
+	ending_seen = true
+	world.walker.reading_atlas = false
+	next_hud_tick = 0.
+	_refresh_hud()
+	Checkpoint.write(self, "day")
 
 func _open_forge(forced: String) -> void:
 	forge = Forge.instantiate()
@@ -2251,6 +2334,9 @@ func _new_expedition(next_cycle: bool) -> void:
 	announce("新远征从锈剑营火出发。")
 
 func reset_land() -> void:
+	if walking_to_stele: escort.stop(world.walker)
+	walking_to_stele = false
+	ending_seen = false
 	if next_camp: escort.stop(world.walker)
 	build_mode = false
 	_end_cooking()
@@ -2540,8 +2626,10 @@ func _refresh_hud() -> void:
 	elif dawn_left > 0.:
 		phase = "破晓"
 	elif finished:
-		phase = "黎明"
-		action.append("Enter  开启下一轮永夜巡守")
+		phase = "主线通关"
+	elif walking_to_stele:
+		phase = "终章 · 归魂"
+		action.append("前往东北方的雪盆孤碑　·　B 直接抵达")
 	elif next_camp:
 		phase = "第 %d 天 · 行军" % day_no
 		detail = "前往%s营火" % current.manifest.title
@@ -3474,7 +3562,7 @@ func _trigger_night_drum_shockwave(drum_idx: int, radius_m := 10.0, dmg := 20.0)
 	announce("已擂响%s！%d 米金色声波震退 %d 名夜魇" % [str(drum.title), roundi(radius_m), stunned] if stunned > 0 else "已擂响%s！金色声波回荡河谷" % str(drum.title))
 
 func can_manual_save() -> bool:
-	return not legacy.fresh_start and not survey and not failed and not finished and not next_camp and current != null and not current.night and not current.ended and current.field_point(world.walker.global_position).length() <= HEARTH_REACH
+	return not legacy.fresh_start and not survey and not failed and not finished and not walking_to_stele and not next_camp and current != null and not current.night and not current.ended and current.field_point(world.walker.global_position).length() <= HEARTH_REACH
 
 func save_at_campfire() -> bool:
 	_recognize_nearby_camp()
@@ -3647,7 +3735,7 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 		world.minimap.guide.set_tracked_materials(marks)
 
 func _onboarding_step() -> String:
-	if guide.campaign == null: return ""
+	if guide.campaign == null or walking_to_stele or finished: return ""
 	if build_mode and is_instance_valid(current) and not current.night:
 		var rp: Vector2i = current.ring_progress()
 		if rp.x >= rp.y:
@@ -3661,7 +3749,7 @@ func _onboarding_step() -> String:
 	return ""
 
 func _check_first_tips(discovery: int, near_giant := false, near_living := false) -> void:
-	if survey or failed or finished or modal_open():
+	if survey or failed or finished or walking_to_stele or modal_open():
 		return
 	if discovery >= 0 and _can_choose_camp() and not tips_shown.has("discovery"):
 		tips_shown["discovery"] = true

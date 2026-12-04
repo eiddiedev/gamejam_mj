@@ -73,14 +73,7 @@ func _vertex_material(roughness: float) -> StandardMaterial3D:
 
 func _curve(map_points: PackedVector2Array, camber: float) -> void:
 	_frames.clear()
-	_path = Curve2D.new()
-	_path.bake_interval = .22
-	for i in map_points.size():
-		var p := Layout.pixels_to_world(map_points[i])
-		var prev := Layout.pixels_to_world(map_points[maxi(i - 1, 0)])
-		var next := Layout.pixels_to_world(map_points[mini(i + 1, map_points.size() - 1)])
-		var tangent := (next - prev).normalized()
-		_path.add_point(p, -tangent * p.distance_to(prev) / 3., tangent * p.distance_to(next) / 3.)
+	_path = Layout.crossing_curve(map_points)
 	_length = _path.get_baked_length()
 	_south_y = Relief.height_at(_path.get_point_position(0)) + .035
 	_north_y = Relief.height_at(_path.get_point_position(_path.point_count - 1)) + .035
@@ -184,24 +177,7 @@ func _deck_collision(half: float, rail_h: float, open_end: float = 0.0) -> void:
 
 
 func _high_bridge() -> void:
-	_curve(
-		PackedVector2Array(
-			[
-				Vector2(1118, 411),
-				Vector2(1112, 395),
-				Vector2(1096, 385),
-				Vector2(1077, 380),
-				Vector2(1055, 375),
-				Vector2(1022, 346),
-				Vector2(983, 322),
-				Vector2(946, 308),
-				Vector2(934, 286),
-				Vector2(932, 258),
-				Vector2(931, 249)
-			]
-		),
-		.72
-	)
+	_curve(Layout.HIGH_BRIDGE, Layout.HIGH_BRIDGE_CAMBER)
 	var overpass := _path.get_closest_offset(Layout.pixels_to_world(Vector2(1082, 381)))
 	var start_bay := clampf(overpass - 5.5, 4., _length - 20.)
 	var end_bay := start_bay + 11.
@@ -213,10 +189,8 @@ func _high_bridge() -> void:
 		_barrel(piers[i], piers[i + 1])
 	for s in piers:
 		_pier(s, s < 0.01 or s > _length - .01)
-	_deck_collision(BRIDGE_HALF - .32, .9, 3.6)
-	_shore_approach(
-		PackedVector2Array([Vector2(1113.4, 428.3), Vector2(1116.3, 423.3), Vector2(1117.9, 417.6), Vector2(1118, 411)])
-	)
+	_deck_collision(Layout.HIGH_BRIDGE_WALK_HALF, .9, 3.6)
+	_shore_approach(Layout.HIGH_BRIDGE_SOUTH_RAMP)
 	_shore_approach(PackedVector2Array([Vector2(889, 254), Vector2(912, 252), Vector2(931, 249)]))
 	var s := 0.0
 	while s < _length - .025:

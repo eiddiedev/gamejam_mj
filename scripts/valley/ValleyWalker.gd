@@ -260,6 +260,8 @@ func _begin_traversal() -> void:
 	heading = atan2(-climbing.normal.x, -climbing.normal.z)
 
 func _try_air_traversal(intent: Vector3, motion: Vector3) -> bool:
+	if not (climbing.jump_in_flight or air_grab_buffer > 0.0 or _ledge_on_approach):
+		return false
 	if reading_atlas or plunge_active or not climbing.can_air_catch():
 		return false
 	if is_on_wall():

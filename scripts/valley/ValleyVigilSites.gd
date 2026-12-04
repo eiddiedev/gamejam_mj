@@ -92,9 +92,7 @@ const CAMPS := [
 	 "lever":Vector2(1206,602)},
 	{"id":"high_bridge","title":"双像高桥","biome":2,"nights":1,"fire":Vector2(1125,421),
 	 "flag_posts":[Vector2(1.747, 0.638), Vector2(-0.638, 1.747), Vector2(-1.747, -0.638), Vector2(0.638, -1.747)],
-	 "entries":[Vector2(1103,392),Vector2(1154,391),Vector2(1099,444)],
-	 "approaches":{1:[Vector2(1156,397),Vector2(1139,414),Vector2(1139,415),Vector2(1132,422),
-		Vector2(1130,423),Vector2(1129,423),Vector2(1128,422),Vector2(1126,422),Vector2(1125,421)]},
+	 "entries":[Vector2(1043,365),Vector2(1055,375),Vector2(1063,377)],
 	 "story":"连接运河内堡与极北关隘的双像石桥。两尊守望石像脚边留着警钟、链闸与火油，替北上的守夜人照亮桥头。",
 	 "uses":{"bridge_chain":"落下链闸，拦住西北桥头的地面敌人 6 秒。"},
 	 "sites":[
@@ -152,7 +150,7 @@ const CAMPS := [
 	 "flag_posts":[Vector2(1.503, 0.549), Vector2(-1.227, 1.027), Vector2(-0.276, -1.576)],
 	 "old_rails":{"stele_rail":1},
 	 "entries":[Vector2(1073,122),Vector2(1109,114),Vector2(1097,120)],
-	 "story":"雪碑下埋着父亲折断的旧剑与绝笔石匣：「寒潮并非恶魔，只是三百年前迷途的亡魂。取出匣中誓文点亮北墙，送他们与故乡一同迎来黎明。」",
+	 "story":"雪碑下埋着父亲折断的旧剑与绝笔石匣：「寒潮并非恶魔，只是三百年前迷途的亡魂。若你在碑前看见北墙的火光，便替我读一遍他们的名字。」",
 	 "sites":[
 		["stele_lamp",Vector2(1122,108),"brazier","石碑引火龛","beacon",0.,"旧誓匣",0.],
 		["stele_rail",Vector2(1112,118),"barricade","碑道防风木栏","gate",.65,"",0.],

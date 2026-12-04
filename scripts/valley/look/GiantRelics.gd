@@ -93,7 +93,7 @@ const GIANT_POIS := [
 	{"id":"bridge_spear","kind":"broken_spear","cat":"war","title":"桥头断矛桩","pixel":Vector2(1144,462),"yaw":-0.50,"embers":4,"bone":8,
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"双像高桥激战时钉入河岸的七米巨裔重矛，宽阔矛翼曾挡下整排弩矢，青铜箍片结实异常。"},
-	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","pixel":Vector2(895,308),"yaw":0.40,"embers":8,"bone":6,
+	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","sink":0.85,"pixel":Vector2(875,306),"yaw":0.40,"embers":8,"bone":6,
 	 "action":"白天登上鼓面敲两下，夜里可在鼓旁挥剑击鼓",
 	 "lore":"半埋北境的五米号令巨鼓，白昼敲击可探明周遭补给，入夜挥剑擂鼓更能震飞逼近的暗影浪潮。"},
 	{"id":"north_tent","kind":"tent_frame","cat":"life","title":"极北巨族巨帐","pixel":Vector2(873,201),"yaw":-0.32,"embers":10,"bone":6,
@@ -299,7 +299,8 @@ func _build_poi(spec: Dictionary) -> void:
 			verb = "salvage"
 			hits_need = 3
 		"war_drum":
-			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_war_drum.glb", 0.10, 4.10)
+			var sink := float(spec.get("sink", .10))
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_war_drum.glb", sink, 4.20 - sink)
 			reach = 6.4
 			verb = "drum"
 			hits_need = 2

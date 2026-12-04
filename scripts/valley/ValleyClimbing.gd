@@ -139,7 +139,7 @@ func free_tick(delta: float, landed: bool) -> void:
 		_weight_contact(tip, 0.0, delta)
 
 func _is_traversable_body(collider: Object) -> bool:
-	return collider is StaticBody3D or collider is AnimatableBody3D
+	return collider is StaticBody3D and collider.name != &"RiverValleyGround"
 
 func _ray(a: Vector3, b: Vector3) -> Dictionary:
 	return body.get_world_3d().direct_space_state.intersect_ray(

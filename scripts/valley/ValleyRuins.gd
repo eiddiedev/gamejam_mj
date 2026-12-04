@@ -473,7 +473,7 @@ func _watch_wall() -> void:
 
 func _stele() -> void:
 	# Leave the pilgrim's destination tile clear beside the marker.
-	var spot := _ground(Vector2(1134, 101))
+	var spot := _ground(Layout.STELE_PIXEL)
 	var basis := Basis(Vector3.UP, -.24)
 	for i in 3:
 		var r := 2.75 - i * .36

@@ -217,12 +217,18 @@ func run() -> void:
 		if npc.quest != "hearth": continue
 		move_to(npc.model.global_position)
 		c.step(.1)
+		check(c.modal_open() and npc.state == "active" and npc.intro not in c.chronicle.dispatch.text, "An NPC introduces the quest in a dialogue")
+		key(KEY_E, true)
+		key(KEY_E, false)
 		var stove_xz: Vector2 = npc.subs[0].xz
 		move_to(Vector3(stove_xz.x, 0., stove_xz.y))
 		f.lantern_on = true
 		var wood_before: int = c.wood_carried
 		c.step(2.1)
 		check(npc.state == "done" and c.wood_carried == wood_before + 1 and not c.pending_cauldron_regen, "The woman's cold hearth has its own lamp quest and firewood reward")
+		check(c.modal_open() and npc.done_text not in c.chronicle.dispatch.text, "Quest completion opens a dialogue")
+		key(KEY_ENTER, true)
+		key(KEY_ENTER, false)
 		for item: Dictionary in relics.pois:
 			if item.kind == "cauldron": check(not item.collected, "The quest cannot use up a campsite pot")
 	for kind in ["mouse_light","mouse_heavy","key"]:
@@ -309,8 +315,13 @@ func check_assisted_drum_climb() -> void:
 	var c = world.campaign
 	var walker = world.walker
 	for drum: Dictionary in world.giant_relics.pois:
-		if drum.id != "ossuary_drum": continue
-		var start: Vector2 = drum.world_xz + Vector2.UP * 3.5
+		if drum.kind != "war_drum": continue
+		var offset := Vector2.UP * 3.5
+		if drum.id == "north_drum":
+			c.chapter = 7
+			c.select_site(7)
+			offset = Vector2(1, 1).normalized() * 6.3
+		var start: Vector2 = drum.world_xz + offset
 		walker.place_at_world(Vector3(start.x, walker.Relief.height_at(start) + .08, start.y))
 		for frame in 12: walker._physics_process(1./60.)
 		key(KEY_SPACE, true)
@@ -319,12 +330,11 @@ func check_assisted_drum_climb() -> void:
 			walker._physics_process(1./60.)
 			if frame % 4 == 0: await physics_frame
 			var feet: Vector3 = walker.global_position
-			if walker.is_on_floor() and absf(feet.x - start.x) > 1.:
+			if walker.is_on_floor() and Vector2(feet.x, feet.z).distance_to(start) > 1.:
 				walked = true
-			if c._standing_drum(feet) >= 0: break
+			if not is_instance_valid(walker.facility_approach.facility) and c._standing_drum(feet) >= 0: break
 		key(KEY_SPACE, false)
-		check(walked and c._standing_drum(walker.global_position) >= 0, "Holding Space at the tall side walks around and climbs onto the playable drum head")
-		return
+		check(walked and c._standing_drum(walker.global_position) >= 0, "Holding Space at %s walks around and climbs onto the playable drum head" % drum.id)
 
 func check_drums() -> void:
 	var c = world.campaign

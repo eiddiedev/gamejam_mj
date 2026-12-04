@@ -111,7 +111,19 @@ func run() -> void:
 				return
 			check(c.is_site_unlocked(index+1) and c.works[index+1].opened and not c.current.night and world.walker.input_enabled, "Arrival lights the fire and returns control in daylight")
 		else:
-			check(not c.next_camp and c.active == index, "The last main camp stays playable after sunrise")
+			check(c.walking_to_stele and not world.walker.input_enabled, "The final dawn starts the walk to the stele")
+			var previous: Vector3 = world.walker.position
+			for tick in 7200:
+				c.step(1./60.)
+				world.walker._physics_process(1./60.)
+				var distance := previous.distance_to(world.walker.position)
+				check(distance < (1.85 if c.finished else .55), "Walk continuously from the north wall to the monument")
+				previous = world.walker.position
+				if c.finished: break
+				if tick % 20 == 0: await physics_frame
+			check(c.finished and previous.distance_to(c._stele_stand()) < .5 and c.chronicle.epilogue_plate.visible, "The walker reaches the stone and reads the ending")
+			c.close_stele_ending()
+			check(world.walker.input_enabled and c.ending_seen, "Exploration resumes without starting a new cycle")
 		check(c.Sites.oath_for(index) in c.run.oaths and c.hard_available(index), "First clear grants its promised oath and challenge")
 		for side: int in c.Sites.SIDE_CLUES:
 			if c.Sites.SIDE_CLUES[side][0] != index: continue

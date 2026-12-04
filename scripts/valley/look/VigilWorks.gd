@@ -327,6 +327,8 @@ func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> v
 	model.mesh = Brush.new()
 
 func _bridge_guardians() -> void:
+	var carved_stone := _stone(Color("#647267"))
+	var recessed_stone := _stone(Color("#343e3d"))
 	var statues := preload("res://scripts/valley/ruins/vigil_effigy.glb")
 	for point: Vector2 in [Vector2(1123,408),Vector2(1117,442)]:
 		var bank := _anchor("Ancient guardian at the bridge",field.to_field(point),.73)
@@ -338,6 +340,8 @@ func _bridge_guardians() -> void:
 		guardian.scale = Vector3.ONE*.66
 		bank.add_child(guardian)
 		for item: MeshInstance3D in guardian.find_children("*","MeshInstance3D",true,false):
+			item.set_surface_override_material(0, carved_stone)
+			item.set_surface_override_material(1, recessed_stone)
 			item.set_meta("occlusion_opaque",true)
 		_blocker(bank,Vector3(1.45,2.5,1.39),Vector3.UP*1.25)
 
