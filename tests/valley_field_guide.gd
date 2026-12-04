@@ -63,6 +63,12 @@ func check_map_input() -> void:
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,true)
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,false)
 	check(mini.view_meters < mini.VIEW_METERS and is_equal_approx(world.target_zoom,camera_zoom),"Minimap wheel changes only its own view")
+	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,true)
+	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,false)
+	check(world.in_overview,"Clicking the minimap opens the atlas")
+	world.trail_guide.close_button.grab_focus()
+	press(KEY_ESCAPE)
+	check(not world.in_overview and not c.modal_open() and c.active == 0,"Esc from the clicked map resumes gameplay in place")
 	press(KEY_M)
 	check(world.in_overview and c.active == 0,"M opens the map at the current camp")
 	var trail = world.trail_guide
@@ -84,6 +90,13 @@ func check_map_input() -> void:
 	check(world.in_overview and c.active==0,"Clicking a locked destination cannot travel")
 	click(trail.camp_buttons[0])
 	check(not world.in_overview and c.current.field_point(world.walker.global_position).length() < .1 and not c.current.night,"A real click on an unlocked node arrives at its fire in daylight")
+
+func open_manual_tab(title: String) -> void:
+	for button: Button in c.settings.find_children("*","Button",true,false):
+		if button.text == title:
+			click(button)
+			return
+	check(false,"Manual is missing tab "+title)
 
 func check_bulletins() -> void:
 	c.notice_left=0.
@@ -118,7 +131,7 @@ func check_bulletins() -> void:
 func check_interaction_layout() -> void:
 	var hud = c.chronicle
 	var original_width: float = hud.size.x
-	var actions := "长按右键  加固旧窑风箱    Enter  开始守夜    T  环营建造（1/12）    H  营火存档    I  添火"
+	var actions := "长按 E 或右键  加固旧窑风箱    Enter  开始守夜    T  环营建造（1/12）    H  营火存档    I  添火"
 	var detail := "守夜时消耗 3 余烬，喷火烧伤所选窑道上的敌人。修复需骨材和风箱皮。"
 	for width: float in [1280., 480.]:
 		hud.size.x = width
@@ -155,7 +168,7 @@ func check_layout(card) -> void:
 
 func check_boss_plates() -> void:
 	c.bestiary_seen_only = false
-	c._open_bestiary()
+	c._open_codex("怪物")
 	var known: Array = guide.known_pages()
 	var hidden := 0
 	for label: Label in c.settings.find_children("*","Label",true,false):
@@ -246,7 +259,10 @@ func test() -> void:
 	c.step(15.)
 	check(story.phase == story.Phase.TITLE and story.title_plate.visible and story.has_live_frame and story.prompt.visible,"The last plate holds until input")
 	check(not c.current.night,"Waiting on the title cannot start the watch")
+	for label: Label in story.title_plate.find_children("*","Label",true,false):
+		check(not label.is_visible_in_tree() or not label.text.contains("白天"),"Daytime instructions wait for title confirmation")
 	click(story)
+	check(c.notice_key == "day_prep_tip","The first daytime briefing appears when the title is confirmed")
 	check(not c.modal_open() and guide.route_kind == "bone","A click on the title immediately starts the first watch")
 	check(not world.get_viewport().disable_3d, "The live valley is rendered again on release")
 	var trail = world.trail_guide
@@ -298,10 +314,10 @@ func test() -> void:
 	f.player = f.slot_points[1]
 	press(KEY_T)
 	c._refresh_hud()
-	check(c.chronicle.note.visible and c.chronicle.prompt.text.contains("退出建造") and not c.chronicle.prompt.text.contains("右键"), "Construction at the bow only offers available controls")
+	check(c.chronicle.note.visible and c.chronicle.prompt.source.contains("退出建造") and not c.chronicle.prompt.source.contains("右键"), "Construction at the bow only offers available controls")
 	press(KEY_T)
 	c._refresh_hud()
-	check(c.chronicle.prompt.text.contains("右键"), "Leaving construction restores the bow repair prompt")
+	check(c.chronicle.prompt.source.begins_with("长按 E 或右键  修复"), "Leaving construction restores the bow repair prompt")
 	c.interact()
 	c._step_work(2.6,false)
 	check(guide.route_kind=="hearth" and c.first_night_ready(),"Both repairs unlock the fire")
@@ -321,7 +337,7 @@ func test() -> void:
 		var progress: Vector2i = f.ring_progress()
 		c._refresh_hud()
 		var counter := "%d/%d" % [placed, progress.y]
-		check(progress.x == placed and c.chronicle.prompt.text.contains(counter),"Each new segment updates the current build count even during another notice")
+		check(progress.x == placed and c.chronicle.prompt.source.contains(counter),"Each new segment updates the current build count even during another notice")
 		if placed < 4:
 			check(c.notice_key == "ring_build" and c.notice_left <= 2. and c.chronicle.headline.text.contains(counter),"Routine segment receipts briefly show the latest total")
 		else:
@@ -342,7 +358,7 @@ func test() -> void:
 		world.walker.global_position = poi.position
 		f.player = f.field_point(poi.position)
 		c._refresh_hud()
-		check(world.giant_relics.nearest_poi(poi.position) >= 0 and (not c.chronicle.note.visible or not c.chronicle.prompt.text.contains("生火")), "A night visit to the soup pot never offers daytime cooking")
+		check(world.giant_relics.nearest_poi(poi.position) >= 0 and (not c.chronicle.note.visible or not c.chronicle.prompt.source.contains("生火")), "A night visit to the soup pot never offers daytime cooking")
 		break
 	world.walker.global_position = camp_position
 	f.player = f.field_point(camp_position)
@@ -390,14 +406,26 @@ func test() -> void:
 	load_world()
 	check(guide.overlay == null and guide.seen("foe/1"),"Reload keeps acknowledged pages")
 	c._open_settings()
-	c._open_journal()
-	c._open_bestiary()
-	check(c.manual_page == "bestiary" and guide.overlay == null,"All known monsters can be read in the shared collection")
+	open_manual_tab("随身行囊")
+	open_manual_tab("物资")
+	check(c.manual_page == "bag" and c.bag_section == "物资","Bag categories switch in place")
+	open_manual_tab("图鉴")
+	open_manual_tab("遗物")
+	check(c.manual_page == "codex" and c.codex_section == "遗物","Landmarks share the codex")
+	open_manual_tab("怪物")
+	check(c.manual_page == "codex" and guide.overlay == null,"All known monsters can be read in the shared collection")
 	var has_counter := false
 	for label: Label in c.settings.find_children("*","Label",true,false):
 		if label.text == "应对　" + str(guide.ENTRIES[0][1]): has_counter = true
 	check(has_counter,"The archive includes tactics without opening a second page")
-	c._open_oath_archive()
+	await process_frame
+	await process_frame
+	for art: TextureRect in c.settings.find_children("Portrait","TextureRect",true,false):
+		var row := art.get_parent()
+		var info := row.get_child(1) as VBoxContainer
+		check(info != null and info.get_child_count() == 3,"Each monster card owns its name, description and tactics")
+		check(info.global_position.x >= art.get_global_rect().end.x,"Each card has its own picture on the left and text on the right")
+	open_manual_tab("碑文")
 	for id: String in root.get_node("OathDatabase").OATHS:
 		if id in c.run.oaths or c.legacy.oath_archive.has(id): continue
 		for label: Label in c.settings.find_children("*","Label",true,false):

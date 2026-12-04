@@ -65,7 +65,6 @@ var herald_slain := false
 var stage_boss_spawned := false
 var main_lane := 0
 var threat := 0
-var four_way := true
 const PrimaryArms := preload("res://scripts/valley/VigilPrimaryArms.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 var primary := PrimaryArms.new(self)
@@ -628,7 +627,7 @@ func step_guard(delta: float) -> void:
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
-			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")>=3 and four_way else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
+			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
@@ -905,12 +904,12 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 	return true
 
 func lamp_fans() -> Array:
-	if skill("lamp")>=3: return [0.,PI*.5,PI,-PI*.5] if four_way else [0.]
+	if skill("lamp")>=3: return [0.,PI*.5,PI,-PI*.5]
 	if skill("lamp")>=2: return [0.,PI*.46,-PI*.46]
 	return [0.]
 
 func lamp_range() -> float:
-	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")>=3 and four_way else 1.)
+	return (1.45 if skill("lamp")>0 else 1.) * (.82 if skill("lamp")>=3 else 1.)
 
 func lamp_reach(oath_radius: float) -> float:
 	return 152.*lamp_range()*light_radius_scale()*oath_radius*(1.35 if "焦油灯罩" in run.relics else 1.)
@@ -1133,8 +1132,8 @@ func sound_bridge_alarm(lane: int) -> void:
 
 func machine_hint() -> String:
 	if machine_wait>0.: return "%d 秒后可再次启动"%ceili(machine_wait)
-	if manifest.id == "high_bridge": return "K / 右键  落下西北桥头链闸"
-	return "K / 右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "K / 右键  启动水轮，向后拖拽敌人"
+	if manifest.id == "high_bridge": return "E 或右键  落下西北桥头链闸"
+	return "E 或右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "E 或右键  启动水轮，向后拖拽敌人"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false

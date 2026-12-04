@@ -150,7 +150,7 @@ func update_route() -> void:
 				stops.append(bow)
 				if goal.is_empty():
 					goal = "bow"
-					action = "长按 K 或右键 修旧弩床"
+					action = "长按 E 或右键 修旧弩床"
 		if stops.is_empty() and goal.is_empty():
 			goal = "hearth"
 			action = "先沿路搜集物资、加固工事；备妥后回营火按 Enter 入夜"

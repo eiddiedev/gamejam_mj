@@ -68,6 +68,7 @@ func run() -> void:
 	world.set_physics_process(false)
 	world.walker.set_physics_process(false)
 	var field = campaign.current
+	await check_camp_recovery(field)
 	var mix := AudioEffectCapture.new()
 	AudioServer.add_bus_effect(0,mix)
 	var effect_index := AudioServer.get_bus_effect_count(0)-1
@@ -93,7 +94,7 @@ func run() -> void:
 	campaign.run.bone = 20
 	var bow_cost: int = field.combat.tower_sys.cost("ballista",1,1).y
 	press(KEY_E)
-	check(campaign.work_site == -1,"E only picks up, even at a repair point")
+	check(campaign.work_site == -1,"Tapping E at a repair point releases the unfinished job")
 	var bones: int = campaign.run.bone
 	campaign.run.embers = 0
 	right_click(true)
@@ -103,12 +104,15 @@ func run() -> void:
 	right_click(false)
 	campaign.step(2.)
 	check(campaign.run.bone == bones and field.combat.towers[1].level == 0,"Cancelled work consumed materials")
-	right_click(true)
+	send_key(KEY_E,true)
+	right_click(false)
+	check(campaign.work_site == 1,"A keyboard hold at the bow survives an unrelated mouse release")
 	for i in 149: campaign.step(1./60.)
 	check(field.combat.towers[1].level == 0,"Holding less than 2.5 seconds completed an installation")
 	campaign.step(.02)
-	right_click(false)
+	send_key(KEY_E,false)
 	check(voice_playing("wall") and field.combat.towers[1].level == 1 and campaign.run.bone == bones-bow_cost,"Bow completion consumes its advertised bone cost and plays construction audio")
+	check(campaign.chronicle.spend_label.text == "骨材 -%d" % bow_cost,"Completing a repair shows the exact bone expense")
 	campaign.run.embers = 55
 	campaign.run.bone = 0
 	stand(field.manifest.sites[2][1])
@@ -139,6 +143,7 @@ func run() -> void:
 	field.fire_hp = 70.
 	press(KEY_O)
 	check(campaign.wood_carried == 0 and field.fire_hp == 70. and field.oil == 93., "Refilling the lamp spends one bundle and leaves the damaged hearth alone")
+	check("干柴 -1" in campaign.chronicle.spend_label.text,"Refueling with wood shows the bundle consumed")
 	field.fire_hp = 100.
 	press(KEY_I)
 	check(campaign.run.embers == before_fuel, "A full fire refuses embers")
@@ -317,3 +322,30 @@ func check_sword_and_mix(field, mix: AudioEffectCapture) -> void:
 		check(launched and peak > .02, "Audible dedicated feedback for %s" % clip)
 		for player in audio.cue_pool: player.stop()
 		await create_timer(.06).timeout
+
+func check_camp_recovery(field) -> void:
+	var hud = campaign.chronicle
+	var actor: PlayerCombat = field.combat.player_sys
+	var start_position: Vector2 = field.player
+	hud._refresh_health(field)
+	actor.player_hp = actor.player_hp_max - 24.
+	hud._refresh_health(field)
+	check(hud.damage_band.visible and is_equal_approx(hud.damage_band.size.x, hud.health.size.x * 24. / actor.player_hp_max),"Only the lost health segment flashes white")
+	await create_timer(.55).timeout
+	check(not hud.damage_band.visible,"The white damage segment drains away")
+	var wounded := actor.player_hp
+	for night: bool in [false,true]:
+		field.night = night
+		field.player = field.fire_point + Vector2.RIGHT * (actor.CAMP_HEAL_RADIUS + 10.)
+		actor.tick(.25,[])
+		check(actor.player_hp == wounded,"Being outside camp does not regenerate health")
+		field.player = field.fire_point + Vector2.RIGHT * (actor.CAMP_HEAL_RADIUS - 10.)
+		actor.tick(.5,[])
+		check(is_equal_approx(actor.player_hp, wounded + .5 * actor.CAMP_HEAL_PER_SECOND),"Standing near the fire heals slowly by day and night")
+		hud._refresh_health(field)
+		check(hud.healing.visible and hud.healing.text == "营火回血" and hud.health.get_theme_stylebox("fill").bg_color == hud.HEAL_COLOR,"Camp recovery turns the health bar green")
+		wounded = actor.player_hp
+	field.night = false
+	actor.player_hp = actor.player_hp_max
+	field.player = start_position
+	hud._refresh_health(field)

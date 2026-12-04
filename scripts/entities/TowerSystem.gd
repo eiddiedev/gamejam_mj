@@ -67,11 +67,9 @@ func price_text(price: Vector2i) -> String:
 
 
 func spend(price: Vector2i) -> bool:
-	if not affordable(price):
+	if not battle.run.spend_materials(price.x, price.y):
 		battle.announce("材料不足 · " + price_text(price))
 		return false
-	battle.run.embers -= price.x
-	battle.run.bone -= price.y
 	return true
 
 

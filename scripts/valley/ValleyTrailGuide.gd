@@ -785,7 +785,7 @@ func _draw() -> void:
 		return
 	if map_open:
 		draw_string(atlas_font,Vector2(24,34),"陨王河谷",HORIZONTAL_ALIGNMENT_LEFT,-1,23,CAMP)
-		draw_string(atlas_font,Vector2(142,33),"WASD 平移 · + / − 缩放 · Tab 选营火 · Enter 前往" if campaign_map else "WASD 平移 · + / − 缩放 · Tab 选营地 · Enter 规划路线",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
+		draw_string(atlas_font,Vector2(142,33),"WASD 平移 · + / − 缩放 · Tab 选营火 · Enter 前往 · Esc 返回" if campaign_map else "WASD 平移 · + / − 缩放 · Tab 选营地 · Enter 规划路线 · Esc 返回",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#cbb98b"))
 		var frame := atlas_rect()
 		draw_rect(frame.grow(1.5),Color("#a18a5c"),false,1.5)
 		return

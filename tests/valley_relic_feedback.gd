@@ -97,8 +97,8 @@ func run() -> void:
 		if item.kind == "cauldron":
 			continue
 		var marker: Node3D = item.marker
-		var beam := marker.get_node_or_null("ItemLightColumn") as MeshInstance3D
-		check(beam != null and beam.mesh is CylinderMesh, "%s should have a vertical locator beam" % item.id)
+		var outline = marker.get_node_or_null("InteractableOutline")
+		check(outline != null and not outline.originals.is_empty(),"%s has an outline on its physical mesh" % item.id)
 		for mesh: MeshInstance3D in marker.find_children("*", "MeshInstance3D", true, false):
 			check(not mesh.mesh is TorusMesh, "%s should have no ground halo" % item.id)
 	var pots := 0
@@ -135,9 +135,9 @@ func run() -> void:
 		c.step(2.)
 		check(not pot.collected, "Walking out and back while holding E cannot cook")
 		right_click(false)
-		key(KEY_K, true)
+		right_click(true)
 		c.step(1.55)
-		key(KEY_K, false)
+		right_click(false)
 		check(pot.collected and f.oil == 100. and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
 		f.oil = 68.
 		right_click(true)
@@ -215,6 +215,69 @@ func run() -> void:
 			for tick in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
+	check_drums()
 	world.free()
 	print("Relic interaction regression: %d errors" % errors)
 	quit(1 if errors else 0)
+
+func drum_cut(mouse: bool) -> void:
+	var c = world.campaign
+	var combat = c.current.combat
+	combat.player_sys.reset_cooldowns()
+	if mouse:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = true
+		c.handle(event)
+		event.pressed = false
+		c.handle(event)
+	else:
+		key(KEY_J,true)
+		key(KEY_J,false)
+	for tick in 35: combat.player_sys.advance_strike(1./60.,combat.enemies)
+
+func check_drums() -> void:
+	var c = world.campaign
+	var relics = world.giant_relics
+	c.chapter = 7
+	c._refresh_map_access()
+	for idx in relics.pois.size():
+		var drum: Dictionary = relics.pois[idx]
+		if drum.verb != "drum": continue
+		c.current.night = true
+		var ray := PhysicsRayQueryParameters3D.create(drum.position+Vector3.UP*7., drum.position-Vector3.UP*7.,1,[world.walker.get_rid()])
+		var hit: Dictionary = world.walker.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty():
+			check(false,"No climbable drum surface at "+str(drum.id))
+			continue
+		c._drum_wave_cooldown = 0.
+		move_to(hit.position+Vector3.RIGHT*3.)
+		drum_cut(false)
+		check(c._drum_wave_cooldown == 0.,"Sword beside the drum cannot trigger it")
+		world.walker.place_at_world(hit.position)
+		var f = c.current
+		f.player = f.field_point(hit.position)
+		var victim = f.combat.spawn(0,0)
+		victim.health = 200.
+		victim.position = f.player + Vector2.RIGHT*7.*f.UNITS
+		check(c._standing_drum(hit.position)==idx,"Feet on the actual drum collider enable strikes at "+str(drum.id))
+		drum_cut(false)
+		check(c._drum_wave_cooldown == 6. and victim.health < 200. and victim.knock.length() > 0.,"J rings the drum, damaging and repelling a foe beyond sword range")
+		c.step(.5)
+		var left: float = c._drum_wave_cooldown
+		drum_cut(true)
+		check(left < 6. and c._drum_wave_cooldown == left,"Nighttime cooldown advances and blocks a second hit")
+		for tick in 60: c.step(.1)
+		drum_cut(true)
+		check(c._drum_wave_cooldown == 6.,"Mouse rings the same drum after cooldown")
+		c.current.night = false
+		c._drum_wave_cooldown = 0.
+		drum_cut(true)
+		check(drum.hits == 1 and not drum.collected,"Daytime sword strikes count toward the drum cache")
+		c._drum_wave_cooldown = 0.
+		drum_cut(false)
+		check(drum.collected,"The second daytime hit awards the supplies")
+		var bone: int = c.run.bone
+		c._drum_wave_cooldown = 0.
+		drum_cut(false)
+		check(c._drum_wave_cooldown == 6. and c.run.bone == bone,"A looted drum still rings without duplicating supplies")

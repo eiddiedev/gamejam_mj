@@ -310,7 +310,7 @@ func verify_builds() -> void:
 		f._advance_skills(.016)
 		check(foe.health==after,"Ring contact is debounced per enemy and ring")
 	c.legacy.levels.lamp=5
-	f.four_way=true
+	check(f.lamp_fans().size()==4,"Upgraded lamp automatically lights four directions")
 	f.aim=Vector2.RIGHT
 	f.refresh_lights()
 	for angle: float in f.lamp_fans():
@@ -322,8 +322,8 @@ func verify_builds() -> void:
 	check(foe.lamp_brand_left>0.,"A side or rear lamp can ignite a target")
 	f.combat.enemy_sys.step_enemy(foe,.3)
 	check(foe.health<hp,"Lamp burn deals damage over time")
-	f.four_way=false
-	check(f.lamp_fans().size()==1,"Focused lamp switches back to one beam")
+	c.legacy.levels.lamp=1
+	check(f.lamp_fans().size()==1,"First rank has one beam")
 func verify_machines() -> void:
 	for id in ["charcoal_kilns","watermill"]:
 		camp(id)
@@ -389,7 +389,6 @@ func verify_north_wall_builds() -> void:
 		f.combat.clear_enemies()
 		stand(f.manifest.fire)
 		f.aim=Vector2.RIGHT
-		f.four_way=true
 		f.lantern_on=true
 		f.refresh_lights()
 		var squad := []

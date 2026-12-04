@@ -25,7 +25,6 @@ var title_plate := Control.new()
 var layers := {}
 var paper := TextureRect.new()
 var prompt: TextureRect
-var prep_tip := Label.new()
 var skip_hint := Label.new()
 var skip_progress := ColorRect.new()
 var hint_time_left := 0.0
@@ -88,7 +87,6 @@ func open(field) -> void:
 	bloom.material = add
 	title_plate.move_child(bloom, 0)
 	prompt = layers["start"]
-	_setup_prep_tip()
 	_setup_skip_hint()
 	get_window().focus_exited.connect(_cancel_hold)
 
@@ -107,24 +105,6 @@ func _full_image(item: TextureRect, texture: Texture2D) -> void:
 	item.texture = texture
 	item.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_fill(content, item)
-
-func _setup_prep_tip() -> void:
-	title_plate.add_child(prep_tip)
-	prep_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prep_tip.anchor_left = 0.08
-	prep_tip.anchor_right = 0.92
-	prep_tip.anchor_top = 0.946
-	prep_tip.anchor_bottom = 0.994
-	prep_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prep_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	prep_tip.text = "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌"
-	prep_tip.add_theme_font_override("font", preload("res://heading.tres"))
-	prep_tip.add_theme_font_size_override("font_size", 19)
-	prep_tip.add_theme_color_override("font_color", Color("#f2dcb0"))
-	prep_tip.add_theme_color_override("font_outline_color", Color("#120e0be6"))
-	prep_tip.add_theme_constant_override("outline_size", 4)
-	prep_tip.modulate.a = 0.0
-	prep_tip.hide()
 
 func _setup_skip_hint() -> void:
 	add_child(skip_hint)
@@ -227,8 +207,6 @@ func _draw_frame(at: float) -> void:
 			_cancel_hold()
 			skip_hint.hide()
 			prompt.create_tween().tween_property(prompt, "modulate:a", 1., 7./fps)
-			prep_tip.show()
-			prep_tip.create_tween().tween_property(prep_tip, "modulate:a", 1., 0.45)
 			set_process(false)
 
 func _opacity(key: String, opacity: float) -> void:

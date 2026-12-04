@@ -23,6 +23,8 @@ var relic_defs: Dictionary[String, RelicDef] = {}
 var cycle := 1
 signal materials_gained(ember_amount: int, bone_amount: int)
 
+signal materials_spent(ember_amount: int, bone_amount: int)
+
 func gain_materials(ember_amount: int, bone_amount: int) -> void:
 	embers += ember_amount
 	bone += bone_amount
@@ -200,9 +202,15 @@ func has_upgradeable_blueprint() -> bool:
 	return false
 
 func spend_embers(amount: int) -> bool:
-	if amount < 0 or embers < amount:
+	return spend_materials(amount, 0)
+
+func spend_materials(ember_amount: int, bone_amount: int) -> bool:
+	if ember_amount < 0 or bone_amount < 0 or embers < ember_amount or bone < bone_amount:
 		return false
-	embers -= amount
+	embers -= ember_amount
+	bone -= bone_amount
+	if ember_amount > 0 or bone_amount > 0:
+		materials_spent.emit(ember_amount, bone_amount)
 	return true
 
 func add_oath(id: String) -> void:

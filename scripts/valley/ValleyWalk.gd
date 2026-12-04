@@ -387,6 +387,11 @@ func _play_map_zoom() -> void:
 	if campaign and not campaign.survey:
 		campaign.current.play_cue("map_zoom")
 
+func _input(event: InputEvent) -> void:
+	if in_overview and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		set_atlas_open(false)
+		get_viewport().set_input_as_handled()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if campaign and not campaign.survey and campaign.handle(event):
 		get_viewport().set_input_as_handled()
@@ -514,9 +519,9 @@ func make_hud(fires: Node3D) -> void:
 func update_hints() -> void:
 	var terrain_hint := "显示景观" if terrain_only else "单看地形"
 	if in_overview:
-		controls.text = "WASD 平移   + / − 缩放   Tab 选项   Enter 确认   M 收起"
+		controls.text = "WASD 平移   + / − 缩放   Tab 选项   Enter 确认   Esc 返回"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键/J 攻击   空格 跳跃、攀爬或松手   T 环营建造   E 拾取   K/右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键/J 攻击   空格 跳跃、攀爬或松手   T 环营建造   E 拾取   E 或右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD 行走     空格 跳跃、攀爬或松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:

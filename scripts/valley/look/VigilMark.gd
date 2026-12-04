@@ -13,33 +13,29 @@ var glyph := Sprite3D.new()
 var surfaces: Array[MeshInstance3D] = []
 var highlighted := false
 
-static func make_beam(tint: Color, height: float, base_radius: float) -> MeshInstance3D:
-	var column := CylinderMesh.new()
-	column.top_radius = base_radius * 0.19
-	column.bottom_radius = base_radius
-	column.height = height
-	column.radial_segments = 10
-	column.cap_top = false
-	column.cap_bottom = false
+class PropOutline extends Node3D:
+	var originals: Dictionary[MeshInstance3D, Material] = {}
+	var material: ShaderMaterial
 
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color(tint, 0.14)
-	glow.emission_enabled = true
-	glow.emission = tint
-	glow.emission_energy_multiplier = 1.15
-	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.cull_mode = BaseMaterial3D.CULL_DISABLED
+	func sync() -> void:
+		for surface in originals:
+			if is_instance_valid(surface):
+				surface.material_overlay = material if is_visible_in_tree() else originals[surface]
 
-	var beam := MeshInstance3D.new()
-	beam.name = "ItemLightColumn"
-	beam.mesh = column
-	beam.material_override = glow
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.position.y = height * 0.5
-	return beam
+static func mark_prop(target: Node3D, owner_node: Node3D) -> PropOutline:
+	_prepare_materials()
+	var mark := PropOutline.new()
+	mark.name = "InteractableOutline"
+	mark.material = white_rim
+	for mesh: MeshInstance3D in target.find_children("*","MeshInstance3D",true,false):
+		if mesh.mesh != null and not mesh.mesh is QuadMesh:
+			mark.originals[mesh] = mesh.material_overlay
+	owner_node.add_child(mark)
+	mark.visibility_changed.connect(mark.sync)
+	mark.sync()
+	return mark
 
-func attach(root: Node3D, height: float, supply := false) -> void:
+static func _prepare_materials() -> void:
 	if not rim:
 		rim = ShaderMaterial.new()
 		rim.shader = Rim
@@ -47,6 +43,9 @@ func attach(root: Node3D, height: float, supply := false) -> void:
 		white_rim.set_shader_parameter("ink",Color.WHITE)
 		cache_icon = preload("res://scripts/valley/look/salvage_mark.svg")
 		site_icon = preload("res://scripts/valley/look/ruin_mark.svg")
+
+func attach(root: Node3D, height: float, supply := false) -> void:
+	_prepare_materials()
 	outline = white_rim if supply else rim
 	for surface: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
 		if not surface.mesh is QuadMesh:

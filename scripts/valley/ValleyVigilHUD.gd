@@ -10,6 +10,12 @@ var phase_text: Label
 var chapter: Label
 var emblem: Control
 var health: ProgressBar
+var damage_band: ColorRect
+var health_tween: Tween
+var heal_tween: Tween
+var health_field_id := 0
+const HEALTH_COLOR := Color("#cf5851")
+const HEAL_COLOR := Color("#87dc9a")
 var healing: Label
 var oil: ProgressBar
 var hearth: ProgressBar
@@ -33,8 +39,9 @@ var epilogue_meta: Label
 var epilogue_btn: Button
 var epilogue_mode := ""
 var work_bar: ProgressBar
-var brief: Label
-var prompt: Label
+const InputHints := preload("res://scripts/ui/VigilInputHints.gd")
+var brief: InputHints
+var prompt: InputHints
 var loot_ring: Control
 var loot_tooltip: Panel
 var loot_tooltip_label: Label
@@ -43,29 +50,52 @@ var loot_total := 0
 var loot_hovered := false
 var moonlit := false
 signal gain_sound_requested
-var gain_label: Label
-var gain_tween: Tween
-var recent_gain := Vector2i.ZERO
-var gain_stamp := -1000
+var gain_label: MaterialReceipt
+var spend_label: MaterialReceipt
+
+class MaterialReceipt extends Label:
+	var tween: Tween
+	var stamp := -1000
+	var totals := Vector3i.ZERO
+	var start_y: float
+
+	func record(embers: int, bones: int, wood := 0) -> bool:
+		var now := Time.get_ticks_msec()
+		var fresh := now - stamp > 300
+		if fresh: totals = Vector3i.ZERO
+		stamp = now
+		totals += Vector3i(embers,bones,wood)
+		var parts := PackedStringArray()
+		if totals.y: parts.append("骨材 %+d" % totals.y)
+		if totals.x: parts.append("余烬 %+d" % totals.x)
+		if totals.z: parts.append("干柴 %+d" % totals.z)
+		text = "　".join(parts)
+		if tween: tween.kill()
+		position.y = start_y
+		modulate.a = 1.
+		tween = create_tween()
+		tween.tween_property(self,"position:y",start_y-15.,.45).set_trans(Tween.TRANS_SINE)
+		tween.tween_interval(.48)
+		tween.tween_property(self,"modulate:a",0.,.32)
+		return fresh
+
+func _receipt(pack: Control, y: float, color: Color) -> MaterialReceipt:
+	var line := MaterialReceipt.new()
+	pack.add_child(line)
+	line.start_y = y
+	line.position = Vector2(2,y)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_theme_font_override("font",Atlas.HEADER)
+	line.add_theme_font_size_override("font_size",16)
+	line.add_theme_color_override("font_color",color)
+	outline(line)
+	return line
 
 func show_gain(embers: int, bones: int) -> void:
-	var now := Time.get_ticks_msec()
-	if now - gain_stamp > 300:
-		recent_gain = Vector2i.ZERO
-		gain_sound_requested.emit()
-	gain_stamp = now
-	recent_gain += Vector2i(embers,bones)
-	var parts := PackedStringArray()
-	if recent_gain.y > 0: parts.append("骨材 +%d" % recent_gain.y)
-	if recent_gain.x > 0: parts.append("余烬 +%d" % recent_gain.x)
-	gain_label.text = "　".join(parts)
-	if gain_tween: gain_tween.kill()
-	gain_label.position.y = -55.
-	gain_label.modulate.a = 1.
-	gain_tween = create_tween()
-	gain_tween.tween_property(gain_label,"position:y",-72.,.45).set_trans(Tween.TRANS_SINE)
-	gain_tween.tween_interval(.48)
-	gain_tween.tween_property(gain_label,"modulate:a",0.,.32)
+	if gain_label.record(embers,bones): gain_sound_requested.emit()
+
+func show_spend(embers: int, bones: int) -> void:
+	spend_label.record(-embers,-bones)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -96,7 +126,15 @@ func _ready() -> void:
 	watcher.offset_right = -28
 	watcher.offset_top = -106
 	watcher.offset_bottom = -26
-	health = gauge(watcher,"生命",Rect2(0,26,192,9),Color("#cf5851"))
+	health = gauge(watcher,"生命",Rect2(0,26,192,9),HEALTH_COLOR)
+	health.step = 0.
+	damage_band = ColorRect.new()
+	damage_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	damage_band.color = Color("#fff7ec")
+	health.add_child(damage_band)
+	health.move_child(damage_band,0)
+	damage_band.size.y = health.size.y
+	damage_band.hide()
 	healing = Atlas.label(watcher,"护心坠回血",Rect2(120,1,72,23),12,Color("#a9e7c6"))
 	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	outline(healing)
@@ -126,8 +164,9 @@ func _ready() -> void:
 	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-54,164,34))
 	inventory = Atlas.label(pack,"",Rect2(10,5,144,24),14,PAPER,true)
-	gain_label = Atlas.label(pack,"",Rect2(2,-55,260,24),16,GOLD,true)
-	outline(gain_label)
+	gain_label = _receipt(pack,-55.,GOLD)
+	spend_label = _receipt(pack,-87.,Color("#ffa78e"))
+	RunState.materials_spent.connect(show_spend)
 	RunState.materials_gained.connect(show_gain)
 	inventory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inventory.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -181,15 +220,14 @@ func _ready() -> void:
 	epilogue_btn = Atlas.button(epilogue_plate, "继续（Enter）", Rect2(140, 224, 360, 44), _on_epilogue_pressed, true, 16)
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-310,-94,620,62))
 	note.hide()
-	prompt = Atlas.label(note,"",Rect2(18,4,584,30),16,GOLD,true)
-	prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	brief = Atlas.label(note,"",Rect2(18,34,584,58),14,PAPER)
-	brief.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	brief.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	for label in [prompt, brief]:
-		label.language = "zh_CN"
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt = InputHints.new()
+	note.add_child(prompt)
+	prompt.configure(16,GOLD)
+	prompt.position = Vector2(18,7)
+	brief = InputHints.new()
+	note.add_child(brief)
+	brief.configure(14,PAPER)
+	brief.position.x = 18.
 
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
@@ -334,6 +372,46 @@ func _on_epilogue_pressed() -> void:
 		elif camp.failed:
 			camp.retry()
 
+func _refresh_health(field: Node2D) -> void:
+	var hp: float = field.combat.player_hp
+	var maximum: float = field.combat.player_hp_max
+	var reset := health_field_id != field.get_instance_id() or not is_equal_approx(health.max_value,maximum)
+	var previous := health.value
+	health_field_id = field.get_instance_id()
+	health.max_value = maximum
+	health.value = hp
+	var fill := health.get_theme_stylebox("fill") as StyleBoxFlat
+	if reset:
+		if health_tween: health_tween.kill()
+		if heal_tween: heal_tween.kill()
+		damage_band.hide()
+		fill.bg_color = HEALTH_COLOR
+	elif hp < previous and not is_equal_approx(hp,previous):
+		if health_tween: health_tween.kill()
+		if heal_tween: heal_tween.kill()
+		fill.bg_color = HEALTH_COLOR
+		var edge := health.size.x * previous / maximum
+		if damage_band.visible: edge = maxf(edge,damage_band.get_rect().end.x)
+		damage_band.position.x = health.size.x * health.ratio
+		damage_band.size.x = edge - damage_band.position.x
+		damage_band.show()
+		health_tween = create_tween()
+		health_tween.tween_interval(.18)
+		health_tween.tween_property(damage_band,"size:x",0.,.32).set_trans(Tween.TRANS_SINE)
+		health_tween.tween_callback(damage_band.hide)
+	elif hp > previous and not is_equal_approx(hp,previous):
+		if health_tween: health_tween.kill()
+		damage_band.hide()
+		if heal_tween: heal_tween.kill()
+		fill.bg_color = HEAL_COLOR
+		heal_tween = create_tween()
+		heal_tween.tween_interval(.17)
+		heal_tween.tween_property(fill,"bg_color",HEALTH_COLOR,.30)
+	health.get_node("Readout").text = "生命     %d / %d" % [ceili(hp),ceili(maximum)]
+	var actor = field.combat.player_sys
+	healing.text = "营火回血" if actor.is_healing_at_camp() else "护心坠回血"
+	healing.visible = actor.is_healing_at_camp() or (field.night and actor.is_vitality_healing())
+
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
 		moonlit = field.night
@@ -345,14 +423,11 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		chapter.text = "返回营地" if opened else "前方营火未燃"
 	hearth.visible = not marching
 	hearth.value = field.fire_hp
-	health.max_value = field.combat.player_hp_max
-	health.value = field.combat.player_hp
+	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
 	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
 	if danger_edges.visible:
 		danger_edges.modulate.a = 0.77 * clampf(1.0 - fraction / LOW_HEALTH_RATIO, 0.0, 1.0)
-	health.get_node("Readout").text = "生命     %d / %d" % [ceili(health.value),ceili(health.max_value)]
-	healing.visible = field.night and field.combat.player_sys.is_vitality_healing()
 	oil.value = field.oil
 	oil.get_node("Readout").text = "灯油     %d / 100" % ceili(oil.value)
 	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
@@ -410,30 +485,12 @@ func _layout_interaction(action: String, status: String, progress: float) -> voi
 	note.offset_left = -panel_width * .5
 	note.offset_right = panel_width * .5
 	var text_width := panel_width - 36.
-	prompt.size.x = text_width
-	var font := prompt.get_theme_font("font")
-	var points := prompt.get_theme_font_size("font_size")
-	var rows := PackedStringArray()
-	for paragraph in action.split("\n"):
-		var row := ""
-		for shortcut in paragraph.split("    ", false):
-			var candidate := shortcut if row.is_empty() else row + "    " + shortcut
-			if not row.is_empty() and font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x > text_width:
-				rows.append(row)
-				row = shortcut
-			else:
-				row = candidate
-		rows.append(row)
-	prompt.text = "\n".join(rows)
-	prompt.position.y = 7.
-	prompt.size.y = prompt.get_minimum_size().y
+	prompt.set_hint(action,text_width)
 	var bottom := prompt.get_rect().end.y
 	brief.visible = not status.is_empty()
-	brief.text = status
 	if brief.visible:
-		brief.size.x = text_width
 		brief.position.y = bottom + 4.
-		brief.size.y = brief.get_minimum_size().y
+		brief.set_hint(status,text_width)
 		bottom = brief.get_rect().end.y
 	work_bar.visible = progress >= 0.
 	if work_bar.visible:

@@ -24,6 +24,8 @@ const FIELD_TARGET_LIMITS: Array[Vector3i] = [
 const DASH_TIME := 0.134
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
+const CAMP_HEAL_RADIUS := 145.0
+const CAMP_HEAL_PER_SECOND := 3.0
 const VITALITY_HEAL_SECONDS := 4.0
 
 var combat: Node2D
@@ -93,10 +95,15 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 			battle.play_cue("charge_ready")
 	advance_dash(delta)
 	advance_strike(weighted, enemies)
-	if injury <= 0.0 and (not battle.night or (battle.player as Vector2).distance_squared_to(battle.fire_point) <= 42.0 ** 2):
-		player_hp = minf(player_hp_max, player_hp + delta * (11.0 if not battle.night else 4.0))
+	if is_healing_at_camp():
+		player_hp = minf(player_hp_max, player_hp + delta * CAMP_HEAL_PER_SECOND)
 
 	_tick_vitality(delta)
+
+
+func is_healing_at_camp() -> bool:
+	return (injury <= 0.0 and player_hp > 0.0 and player_hp < player_hp_max
+		and battle.fire_hp > 0.0 and (battle.player as Vector2).distance_squared_to(battle.fire_point) <= CAMP_HEAL_RADIUS ** 2)
 
 
 func set_vitality_rank(rank: int) -> void:
