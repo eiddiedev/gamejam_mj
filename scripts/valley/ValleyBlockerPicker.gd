@@ -201,11 +201,9 @@ func prepare(stage: Node3D, budget: BuildBudget = null) -> void:
 	for region in ["RiverAndCrossings", "ValleyLandmarks/RootKeep", "ValleyLandmarks/ValleyEcology", "ValleyLandmarks/GiantRelics", "ValleyLandmarks/CampHearths"]:
 		var root := stage.get_node_or_null(region)
 		if not root: continue
-		# Keep a run of MultiMesh buffer/mesh reads in one renderer sync.
-		var batch_count := 0
 		for geom: GeometryInstance3D in root.find_children("*","GeometryInstance3D",true,false):
-			if budget and batch_count % 64 == 0: await budget.checkpoint()
-			batch_count += 1
+			# Several large meshes can each exhaust the startup frame budget.
+			if budget: await budget.checkpoint()
 			if geom.has_meta("occlusion_opaque") or geom.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				continue
 			var mesh: Mesh

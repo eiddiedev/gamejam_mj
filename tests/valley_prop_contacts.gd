@@ -279,6 +279,9 @@ func verify_west_fence() -> void:
 	check(remaining > .25 and remaining < .75, "Dash missed the fence face (signed distance %.2f m)" % remaining)
 	stage.set_physics_process(false)
 	field.combat.clear_enemies()
+	# Isolate the watcher's lantern from the hearth on the inside of the fence.
+	var fire_hp: float = field.fire_hp
+	field.fire_hp = 0.0
 	for side: float in [-1.0, 1.0]:
 		for heavy: bool in [false, true]:
 			await swing_across_rail(field, center, normal * side, heavy, false)
@@ -296,6 +299,8 @@ func verify_west_fence() -> void:
 	for heavy: bool in [false, true]:
 		await swing_across_rail(field, center, normal, heavy, true)
 	wall.free()
+	field.fire_hp = fire_hp
+	field.refresh_lights()
 
 func swing_across_rail(field, center: Vector3, forward: Vector3, heavy: bool, solid_wall: bool) -> void:
 	await start_on_ground(center - forward * .80)
@@ -312,6 +317,9 @@ func swing_across_rail(field, center: Vector3, forward: Vector3, heavy: bool, so
 	behind.lit = false
 	near_foe.kind = combat.Enemy.SHADE
 	near_foe.lit = false
+	field.refresh_lights()
+	check(field.light_manager.is_position_lit(near_foe.position) == not solid_wall,
+		"The lantern should reveal the shade across the west fence until stone blocks the beam")
 	check(field.light_manager.light_blocked(origin,near_foe.position) == solid_wall,"Lantern crosses the fence but stops at solid stone")
 	near_foe.facing = -direction
 	check(not combat.enemy_sys.attack_reaches(near_foe, origin, 90.0), "A crawler could attack back through the rail")

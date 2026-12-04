@@ -71,6 +71,7 @@ func set_quality(saver: bool) -> void:
 
 
 func update_field(feet: Vector3, biome: int, night: float, mist: float, delta: float) -> void:
+	preload("res://scripts/valley/look/VigilMark.gd").set_field_lighting(feet, night, mist)
 	motes.global_position = feet + Vector3.UP * 1.9
 	var ground := preload("res://scripts/valley/ValleyRelief.gd").surface_weights_at(Vector2(feet.x, feet.z))
 	var terrain := Vector2(smoothstep(.08, .9, ground.r), smoothstep(.06, .93, ground.b))

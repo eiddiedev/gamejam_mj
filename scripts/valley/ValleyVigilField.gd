@@ -820,7 +820,7 @@ func refresh_lights() -> void:
 		sources.append({"position":fire_point,"radius":lerpf(62.,219.,fire_hp/100.)*radius_scale,"energy":1.33,"height":1.15})
 	if lantern_on and oil > 0.:
 		var rule: Dictionary = OathDatabase.lantern_modifiers(run.oaths,still)
-		var lamp := {"position":player,"radius":lamp_reach(rule.radius),"energy":.70,"height":1.15}
+		var lamp := {"position":player,"radius":lamp_reach(rule.radius),"energy":.70,"height":1.15,"through_rails":true}
 		if rule.radius < 2.:
 			for angle: float in lamp_fans():
 				var beam := lamp.duplicate()

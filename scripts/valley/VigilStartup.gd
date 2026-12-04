@@ -3,6 +3,30 @@ extends Node
 const Groundwork := preload("res://scenes/valley/ValleyGroundwork.tscn")
 const MAX_ART_REQUESTS := 4
 const VALLEY := "res://scenes/valley/ValleyVigil.tscn"
+# Resolve the largest branches before their parent scripts, one per frame.
+const SCRIPT_BRANCHES := [
+	"res://scripts/valley/watcher/WatcherPose.gd",
+	"res://scripts/valley/SurveyWatcher.gd",
+	"res://scripts/valley/ValleyClimbing.gd",
+	"res://scripts/valley/ValleyWalker.gd",
+	"res://scripts/valley/ValleyTrailGuide.gd",
+	"res://scripts/valley/ValleyCamps.gd",
+	"res://scripts/valley/ValleyOcclusion.gd",
+	"res://scripts/valley/look/GiantRelics.gd",
+	"res://scripts/valley/look/ValleyLivingWorld.gd",
+	"res://scripts/valley/ValleyWalk.gd",
+	"res://scripts/entities/Combat.gd",
+	"res://scripts/valley/ValleyVigilField.gd",
+	"res://scripts/valley/look/VigilWorks.gd",
+	"res://scripts/valley/ValleyVigilLook.gd",
+	"res://scripts/valley/VigilFieldGuide.gd",
+	"res://scripts/valley/ValleyVigilHUD.gd",
+	"res://scripts/valley/VigilTraining.gd",
+	"res://scripts/valley/ValleyDiscoveries.gd",
+	"res://scripts/valley/VigilCheckpoint.gd",
+	"res://scripts/valley/look/VigilGhostCompanion.gd",
+	"res://scripts/valley/ValleyVigil.gd",
+]
 
 @onready var staging: Node = $Staging
 @onready var loading: CanvasLayer = $Loading
@@ -26,34 +50,39 @@ func _ready() -> void:
 
 func _load_valley() -> void:
 	retry.hide()
-	# Workers handle native art only. Never request the campaign or its scripts on
-	# a worker: their nested GDScript preloads can deadlock across loader threads.
-	if not await _cache_art():
-		_load_failed()
-		return
-	if DisplayServer.get_name() != "headless":
+	var graphical := DisplayServer.get_name() != "headless"
+	if graphical:
+		# Enable Forward+ attachments before the art workers register world surfaces.
 		warmup = preload("res://scripts/valley/VigilPipelineWarmup.gd").new()
 		warmup.world_3d = World3D.new()
 		warmup.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		add_child(warmup)
 		await warmup.begin_renderer_setup()
-	var scripts_ready := true
-	for branch in ["res://scripts/valley/ValleyWalker.gd", "res://scripts/valley/ValleyWalk.gd",
-			"res://scripts/valley/ValleyVigilField.gd",
-			"res://scripts/valley/look/VigilWorks.gd", "res://scripts/valley/ValleyVigil.gd"]:
-		var script := ResourceLoader.load(branch) as Script
+	if not await _cache_art():
+		_load_failed()
+		return
+	# The campaign's nested preloads can wait on the main thread. Keep script
+	# loading here so startup and shutdown never have to join a waiting loader.
+	for path: String in SCRIPT_BRANCHES:
+		var script := ResourceLoader.load(path) as Script
 		if not script or not script.can_instantiate():
-			scripts_ready = false
-			break
+			_load_failed()
+			return
 		startup_resources.append(script)
 		await get_tree().process_frame
 	if warmup:
 		await warmup.finish_renderer_setup()
-	var scene := load(VALLEY) as PackedScene if scripts_ready else null
-	if scene == null:
+	var scene := ResourceLoader.load(VALLEY, "PackedScene") as PackedScene
+	if not scene or not scene.can_instantiate():
 		_load_failed()
 		return
-	world = scene.instantiate()
+	var valley := scene.instantiate()
+	if not valley or not valley.has_signal(&"startup_prepared"):
+		if valley:
+			valley.free()
+		_load_failed()
+		return
+	world = valley
 	world.startup_loading = true
 	world.startup_prepared.connect(_reveal_valley, CONNECT_ONE_SHOT)
 	staging.add_child(world)
@@ -70,9 +99,15 @@ func _cache_art() -> bool:
 		"res://scripts/valley/watcher/lantern_strides.res",
 		"res://scripts/valley/watcher/watcher_actions.tres",
 		"res://assets/maps/valley/RiverValleyField.tres",
+		"res://assets/maps/valley/valley_vigil_atlas.webp",
 		"res://assets/maps/valley/giants/RelicContacts.tres",
 		"res://scripts/valley/look/field/riverbank_surveys.glb",
 		"res://scripts/valley/ruins/vigil_effigy.glb",
+		"res://assets/ui/river_bestiary.webp",
+		"res://assets/ui/river_boss_bestiary.webp",
+		"res://assets/ui/river_relic_plates.webp",
+		"res://assets/ui/forge/floodgate_ironstone.webp",
+		"res://assets/cinematics/vigil_opening.ogv",
 	]
 	if ResourceLoader.exists("res://assets/props/watch_lantern.glb"):
 		paths.append("res://assets/props/watch_lantern.glb")
@@ -97,6 +132,10 @@ func _cache_art() -> bool:
 			startup_resources.append(asset)
 			await get_tree().process_frame
 		return true
+	var chronicle_dir := "res://assets/cinematics/chronicle"
+	for file in ResourceLoader.list_directory(chronicle_dir):
+		if file.get_extension() == "webp":
+			paths.append(chronicle_dir.path_join(file))
 	var active: Array[String] = []
 	var cursor := 0
 	var loaded := true
@@ -123,16 +162,20 @@ func _cache_art() -> bool:
 	return loaded
 
 func _reveal_valley() -> void:
-	startup_resources.clear()
 	if warmup:
 		await warmup.prepare(world)
 		warmup.queue_free()
 		warmup = null
+		# The atlas draws the entire valley. Let the smaller warmup draws
+		# prepare the renderer before submitting that first full-world view.
+		await world.capture_map()
 		if world.foreground:
 			get_viewport().disable_3d = false
 			await RenderingServer.frame_post_draw
+			await get_tree().process_frame
 	staging.process_mode = Node.PROCESS_MODE_INHERIT
 	world.begin_watch()
+	startup_resources.clear()
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 	loading.hide()

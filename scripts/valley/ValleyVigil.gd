@@ -124,7 +124,8 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		skiff.hide()
 	_repurpose_beacon()
 	await _install_land(budget)
-	select_site(0)
+	await select_site(0, false, budget)
+	if budget: await budget.checkpoint()
 	if not survey:
 		discoveries.setup(self)
 		_ensure_ghost_companion()
@@ -361,7 +362,8 @@ func _recognize_nearby_camp() -> void:
 			select_site(index)
 			return
 
-func select_site(index: int, march := false) -> void:
+# Must stay synchronous when budget is null; live callers do not await it.
+func select_site(index: int, march := false, budget: BuildBudget = null) -> void:
 	cancel_pointer_charge()
 	if build_mode: _set_build_mode(false, true)
 	if next_camp: escort.stop(world.walker)
@@ -377,7 +379,7 @@ func select_site(index: int, march := false) -> void:
 	night_number = 1
 	current.ended = false
 	current.player = current.field_point(world.walker.global_position)
-	lighting.bind(current)
+	await lighting.bind(current, budget)
 	world.trail_guide.set_destination(index)
 	next_hud_tick = 0.
 	_apply_camp_state(previous)

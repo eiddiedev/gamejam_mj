@@ -99,6 +99,7 @@ func _ready() -> void:
 	walker.water = Water.new()
 	add_child(walker.water)
 	walker.water.bind_to($RiverAndCrossings)
+	if budget: await budget.checkpoint()
 	add_child(walker)
 	camera.name = "FieldCamera"
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -139,8 +140,8 @@ func _ready() -> void:
 			help_left = 0.
 	if "--terrain-only" in OS.get_cmdline_user_args():
 		set_terrain_only(true)
-	if manages_frame_limit:
-		capture_map(environment)
+	if manages_frame_limit and not startup_loading:
+		capture_map()
 	startup_ready = true
 	startup_prepared.emit()
 
@@ -188,12 +189,13 @@ func set_foreground(active: bool) -> void:
 func apply_frame_limit() -> void:
 	if manages_frame_limit:
 		var limit := SAVER_FPS if power_saver or in_overview else FIELD_FPS
-		if not foreground:
+		# While staging, this limit also applies to the loading video.
+		if not foreground and not startup_loading:
 			limit = BACKGROUND_FPS
 		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
 	get_viewport().disable_3d = in_overview or not foreground or (prologue_open and not prologue_preview) or startup_loading
 
-func capture_map(daylight: Environment) -> void:
+func capture_map() -> void:
 	# The north-up capture and the route overlays use the same world extent.
 	var viewport := SubViewport.new()
 	viewport.name = "ValleyMapCapture"
@@ -206,7 +208,8 @@ func capture_map(daylight: Environment) -> void:
 	survey.projection = Camera3D.PROJECTION_ORTHOGONAL
 	survey.size = Layout.MAP_SIZE.y * Layout.METERS_PER_PIXEL
 	survey.far = 620.
-	survey.environment = daylight.duplicate()
+	# Duplicate the neutral pre-grade environment captured before field_look.setup().
+	survey.environment = atlas_environment.duplicate()
 	survey.environment.background_mode = Environment.BG_COLOR
 	survey.environment.background_color = Color("#456563")
 	survey.environment.fog_enabled = false

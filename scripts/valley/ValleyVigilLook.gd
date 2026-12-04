@@ -2,6 +2,7 @@ extends Node3D
 
 const Figures := preload("res://scripts/model/CombatPuppets.gd")
 const Look := preload("res://scripts/valley/ValleyLook.gd")
+const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 var valley: Node3D
 var field: Node2D
 const Impact := preload("res://scripts/model/BattleImpact.gd")
@@ -103,7 +104,8 @@ func setup(world: Node3D) -> void:
 	lantern_sparks.gravity = Vector3(.10,.12,0.)
 	add_child(lantern_sparks)
 
-func bind(attached: Node2D) -> void:
+# Must stay synchronous when budget is null; live site switches rely on it.
+func bind(attached: Node2D, budget: BuildBudget = null) -> void:
 	if figures:
 		figures.hide()
 		figures.queue_free()
@@ -127,6 +129,7 @@ func bind(attached: Node2D) -> void:
 	marks = Marks.new()
 	add_child(marks)
 	marks.setup(self,field)
+	if budget: await budget.checkpoint()
 	if field.manifest.has("echo_origin"):
 		var king := valley.find_child("TheBuriedKing",true,false)
 		for part_name in ["TripoCrownedCranium","TripoRibCageAndSpine","CervicalShoulderAndHipJoints","TripoForearms"]:
@@ -135,6 +138,7 @@ func bind(attached: Node2D) -> void:
 	add_child(figures)
 	figures.prepare_blocker_faces = valley.occlusion_view.picker.prepare_faces
 	figures.setup(self,field)
+	if budget: await budget.checkpoint()
 	impact = Impact.new()
 	add_child(impact)
 	impact.setup(self,field.combat,field.audio_sys)

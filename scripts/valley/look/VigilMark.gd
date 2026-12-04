@@ -5,6 +5,7 @@ extends RefCounted
 const LAYER := 1 << 11
 const Rim := preload("res://scripts/valley/look/vigil_interaction.gdshader")
 static var white_rim: ShaderMaterial
+static var _field_lighting := Vector4.ZERO
 var outline: ShaderMaterial
 static var cache_icon: Texture2D
 static var site_icon: Texture2D
@@ -41,6 +42,14 @@ static func _prepare_materials() -> void:
 		white_rim.set_shader_parameter("ink",Color.WHITE)
 		cache_icon = preload("res://scripts/valley/look/salvage_mark.svg")
 		site_icon = preload("res://scripts/valley/look/ruin_mark.svg")
+
+static func set_field_lighting(feet: Vector3, night: float, mist: float) -> void:
+	var lighting := Vector4(feet.x, feet.z, night, mist) if night > 0.0 else Vector4.ZERO
+	if lighting == _field_lighting:
+		return
+	_prepare_materials()
+	_field_lighting = lighting
+	white_rim.set_shader_parameter(&"field_lighting", lighting)
 
 func attach(root: Node3D, height: float, supply := false) -> void:
 	_prepare_materials()
