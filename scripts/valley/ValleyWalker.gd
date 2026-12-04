@@ -31,14 +31,31 @@ var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
 signal plunge_landed(world_pos: Vector3)
 
+const CLIMB_HOLD_SECONDS := 0.20
 var coyote_left := 0.0
 var jump_buffer := 0.0
 var climb_requested := false
+var vault_requested := false
+var space_holding := false
+var space_hold_time := 0.0
 var plunge_active := false
 
 func request_jump_or_climb() -> void:
-	# The physics tick consumes a successful grab before the buffered jump.
-	request_climb()
+	if reading_atlas:
+		return
+	if climbing.state == Climbing.State.WALL:
+		climb_requested = true
+		space_holding = false
+		space_hold_time = 0.0
+		return
+	if not input_enabled:
+		climb_requested = true
+		request_jump()
+		return
+	# Short tap: vault over fences/low ledges first, else jump; holding Space latches onto tall walls.
+	vault_requested = true
+	space_holding = true
+	space_hold_time = 0.0
 	request_jump()
 
 func request_jump() -> bool:
@@ -85,6 +102,9 @@ func place_at(pixel: Vector2) -> void:
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()
 	climb_requested = false
+	vault_requested = false
+	space_holding = false
+	space_hold_time = 0.0
 	plunge_active = false
 	coyote_left = 0.0
 	jump_buffer = 0.0
@@ -116,7 +136,17 @@ func _physics_process(delta: float) -> void:
 	visual_step_offset = move_toward(visual_step_offset, 0.0, delta * 3.1)
 	combat_motion = Vector3.ZERO
 	var climb_now := climb_requested and not reading_atlas
+	var vault_now := vault_requested and not reading_atlas
 	climb_requested = false
+	vault_requested = false
+	if space_holding:
+		if reading_atlas or not input_enabled or not Input.is_physical_key_pressed(KEY_SPACE):
+			space_holding = false
+			space_hold_time = 0.0
+		else:
+			space_hold_time += delta
+			if space_hold_time >= CLIMB_HOLD_SECONDS and climbing.state == Climbing.State.FREE:
+				climb_now = true
 	if climbing.state != Climbing.State.FREE:
 		taking_step = false
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
@@ -158,10 +188,20 @@ func _physics_process(delta: float) -> void:
 		coyote_left = 0.14
 	else:
 		coyote_left = maxf(0.0, coyote_left - delta)
+	if vault_now and climbing.try_vault(Vector3(sin(heading), 0, cos(heading))):
+		jump_buffer = 0.0
+		coyote_left = 0.0
+		taking_step = false
+		space_holding = false
+		space_hold_time = 0.0
+		heading = atan2(-climbing.normal.x, -climbing.normal.z)
+		return
 	if climb_now and climbing.try_grab(Vector3(sin(heading), 0, cos(heading))):
 		jump_buffer = 0.0
 		coyote_left = 0.0
 		taking_step = false
+		space_holding = false
+		space_hold_time = 0.0
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
 	if jump_buffer > 0.0:

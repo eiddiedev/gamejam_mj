@@ -66,8 +66,8 @@ const ACTION_SPECS := [
 	# 6 Breakable Obstacles (Daytime salvage)
 	{"id":"brk_frost_1","kind":"frost","title":"西坡寒晶簇","pixel":Vector2(342,308),"biome":1,"lore":"晶壁封着旧斥候留下的干燥火绒与兽骨。"},
 	{"id":"brk_frost_2","kind":"frost","title":"东坡寒晶簇","pixel":Vector2(779,298),"biome":2,"lore":"寒潮前锋凝成的冰簇，劈碎后露出守夜余烬。"},
-	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1036,130),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
-	{"id":"brk_frost_4","kind":"frost","title":"北坡寒晶簇","pixel":Vector2(1046,156),"biome":3,"lore":"碎裂的寒晶散发微弱冰气，留下一袋耐烧余烬。"},
+	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1044,143),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
+	{"id":"brk_frost_4","kind":"frost","title":"北坡寒晶簇","pixel":Vector2(1039,153),"biome":3,"lore":"碎裂的寒晶散发微弱冰气，留下一袋耐烧余烬。"},
 	{"id":"brk_crate_1","kind":"crate","title":"藤缠旧补给箱","pixel":Vector2(874,744),"biome":1,"lore":"当年运河商队弃置的橡木箱，劈开枯藤仍能取出军备。"},
 	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,173),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
 	# 4 Jump/Climb Reef & Ruin Platforms (Space/C jump to top -> claim chest!)
@@ -181,16 +181,17 @@ func _is_valid_spot(xz: Vector2, min_road: float, min_camp: float) -> bool:
 func _make_badge(text: String, col: Color, y_off: float) -> Label3D:
 	var lbl := Label3D.new()
 	lbl.font = LABEL_FONT
-	lbl.text = text
-	lbl.font_size = 32
-	lbl.pixel_size = 0.0082
+	lbl.text = text.split("\n")[0]
+	lbl.font_size = 24
+	lbl.pixel_size = 0.0075
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lbl.no_depth_test = true
-	lbl.visibility_range_end = 0.0
+	lbl.visibility_range_end = 9.0
+	lbl.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	lbl.modulate = col
 	lbl.outline_modulate = Color("#131c1a")
-	lbl.outline_size = 9
-	lbl.position.y = y_off
+	lbl.outline_size = 8
+	lbl.position.y = y_off + 0.35
 	return lbl
 
 func _make_ring(radius: float, mat: Material, y_off := 0.10) -> MeshInstance3D:
@@ -1189,27 +1190,41 @@ func restore_snapshot(data: Dictionary) -> void:
 			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true
 
-func sync_region_locks(trail) -> void:
-	if trail == null:
+var _focus_hidden := false
+
+func set_focus_hidden(hidden: bool, trail = null) -> void:
+	if _focus_hidden == hidden:
 		return
+	_focus_hidden = hidden
+	sync_region_locks(trail)
+
+func sync_region_locks(trail) -> void:
+	var allow := not _focus_hidden
 	for npc: Dictionary in npcs:
-		var ok: bool = trail.point_unlocked(npc.xz)
+		var ok: bool = allow and (true if trail == null else trail.point_unlocked(npc.xz))
 		if is_instance_valid(npc.badge):
 			npc.badge.visible = ok
 		if is_instance_valid(npc.ring):
 			npc.ring.visible = ok and npc.state != "done"
 		for sub: Dictionary in npc.subs:
-			sub.outline.visible = not sub.done and trail.point_unlocked(sub.xz)
+			var sub_ok: bool = allow and not sub.done and (true if trail == null else trail.point_unlocked(sub.xz))
+			sub.outline.visible = sub_ok
+			if sub.has("badge") and is_instance_valid(sub.badge):
+				sub.badge.visible = sub_ok
+			if sub.has("ring") and is_instance_valid(sub.ring):
+				sub.ring.visible = sub_ok
 	for animal: Dictionary in creatures:
-		var ok: bool = trail.point_unlocked(animal.xz)
+		var ok: bool = allow and (true if trail == null else trail.point_unlocked(animal.xz))
 		if is_instance_valid(animal.badge):
 			animal.badge.visible = ok and not animal.done
 		if is_instance_valid(animal.ring):
 			animal.ring.visible = ok and animal.state == "idle"
+		if animal.has("shrine_badge") and is_instance_valid(animal.shrine_badge):
+			animal.shrine_badge.visible = ok
 		if animal.has("extra_outline"):
-			animal.extra_outline.visible = not animal.done and trail.point_unlocked(animal.target_xz)
+			animal.extra_outline.visible = allow and not animal.done and (true if trail == null else trail.point_unlocked(animal.target_xz))
 	for act: Dictionary in actions:
-		var ok: bool = trail.point_unlocked(act.xz)
+		var ok: bool = allow and (true if trail == null else trail.point_unlocked(act.xz))
 		if is_instance_valid(act.badge):
 			act.badge.visible = ok and not act.done
 		act.outline.visible = ok and not act.done

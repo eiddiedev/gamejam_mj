@@ -2,6 +2,7 @@ extends RefCounted
 
 const Enemy := preload("res://scripts/entities/EnemyController.gd")
 const Prologue := preload("res://scripts/valley/VigilPrologue.gd")
+const MACHINE_CFG := "user://vigil_machine.cfg"
 enum RegionalPage { BROKEN_SWORD = 7, DUNE_BELL, DROWNED_TIDE }
 const REGIONAL_PAGES := {
 	RegionalPage.BROKEN_SWORD: {"site":"ossuary_hunt","kind":Enemy.COLOSSUS,"title":"断剑骸将",
@@ -33,10 +34,35 @@ var backlog: Array[int] = []
 
 func setup(c) -> void:
 	campaign = c
-	enabled = DisplayServer.get_name() != "headless" or "--test-guide" in OS.get_cmdline_user_args()
-	if enabled and not seen("oath"):
+	var args := OS.get_cmdline_user_args()
+	var is_gui := DisplayServer.get_name() != "headless"
+	enabled = (is_gui or "--test-guide" in args) and "--skip-opening" not in args
+	if enabled and (is_gui or not seen("oath")):
 		open_story(false)
 	update_route()
+
+func machine_prologue_seen() -> bool:
+	var args := OS.get_cmdline_user_args()
+	if "--test-prologue-first-run" in args:
+		return false
+	if "--test-prologue-second-run" in args:
+		return true
+	if DisplayServer.get_name() == "headless":
+		return true
+	var cfg := ConfigFile.new()
+	if cfg.load(MACHINE_CFG) == OK and bool(cfg.get_value("prologue", "seen_once", false)):
+		return true
+	return seen("oath")
+
+func mark_machine_prologue_seen() -> void:
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name() == "headless" or "--test-prologue-first-run" in args or "--test-prologue-second-run" in args:
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(MACHINE_CFG)
+	if not bool(cfg.get_value("prologue", "seen_once", false)):
+		cfg.set_value("prologue", "seen_once", true)
+		cfg.save(MACHINE_CFG)
 
 func open_story(from_manual: bool) -> void:
 	replay = from_manual
@@ -48,7 +74,7 @@ func open_story(from_manual: bool) -> void:
 	campaign.world.hud.hide()
 	campaign.world.set_prologue_open(true)
 	story.finished.connect(close_story)
-	story.open(campaign.current)
+	story.open(campaign.current, from_manual or machine_prologue_seen())
 
 func escape() -> void:
 	if not overlay is Prologue: close_entry()
@@ -98,6 +124,7 @@ func close_story() -> void:
 	overlay = null
 	campaign.world.hud.show()
 	story.release_view(not replay)
+	mark_machine_prologue_seen()
 	remember("oath")
 	campaign.world.set_prologue_open(false)
 	update_route()
@@ -107,7 +134,11 @@ func close_story() -> void:
 		campaign._returning_manual = true
 		campaign._open_journal()
 	elif not campaign.current.night and campaign.active == 0 and campaign.cleared_sites.is_empty():
-		campaign.notice("白昼整备", "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌", "", 3, "day_prep_tip")
+		if not seen("tip/day_prep"):
+			if not campaign.show_catalog_tip("day_prep"):
+				campaign.notice("白昼整备", "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌", "", 3, "day_prep_tip")
+			else:
+				campaign.notice_key = "day_prep_tip"
 
 func update_route() -> void:
 	if campaign == null: return
@@ -188,6 +219,7 @@ func night_started() -> void:
 		campaign.notice(title,instruction+"火灭即失守，撑到天亮就过关。","burn")
 	else:
 		campaign.announce("西路有动静 · 去断剑围栏迎敌" if west_road else "入夜 · 守住营火直到天亮")
+	campaign.show_catalog_tip("night_combat")
 
 func check_field() -> void:
 	if not enabled or campaign.modal_open() or campaign.world.in_overview: return

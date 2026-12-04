@@ -8,7 +8,7 @@ const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const PLACES := [
 	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可立下「孤身赴暗」，但血气会令下一夜来敌移速提高 15%。"],
 	["余烬营地", Vector2(461,910), "搁浅的河城补给驳船里封着防潮干柴与石匠图谱。取走干柴续火，或在船板上重绘一张城防工事蓝图。"],
-	["铸誓祭坛", Vector2(391,136), "旧石塔下的守夜铭碑仍有余温。用灯火改写 ASH，在祭坛前立下「余烬祈愿」。"],
+	["铸誓祭坛", Vector2(399,134), "旧石塔下的守夜铭碑仍有余温。用灯火改写 ASH，在祭坛前立下「余烬祈愿」。"],
 	["冻僵的逃兵", Vector2(909,229), "北墙粮车后蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；车里另留着一份干粮。"],
 	["断路铁匠铺", Vector2(420,445), "堡垒铁匠炉里留着当年锻造绊巨铁链的淬火骨钉。花 30 余烬重燃锻炉升级蓝图，或拆走炉架上的骨材。"],
 	["盲眼守灯人", Vector2(1184,617), "水门老守灯人世世代代替归岸驳船点灯，怀里护着守夜遗物与几件刻满代价的双刃古物。他想借一簇暖火，也愿与你共守片刻。"],
@@ -30,17 +30,17 @@ func setup(owner: Node3D) -> void:
 	for place: Array in PLACES:
 		var xz := Layout.pixels_to_world(place[1])
 		var sign := Label3D.new()
-		sign.text = "◇  " + str(place[0])
+		sign.text = "◇"
 		sign.font = Atlas.HEADER
 		sign.outline_modulate = Color("#33271c")
-		sign.outline_size = 7
+		sign.outline_size = 6
 		sign.layers = preload("res://scripts/valley/look/VigilMark.gd").LAYER
-		sign.position = Vector3(xz.x,Relief.height_at(xz)+1.8,xz.y)
+		sign.position = Vector3(xz.x,Relief.height_at(xz)+1.85,xz.y)
 		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.modulate = Atlas.GOLD
-		sign.font_size = 42
-		sign.pixel_size = .009
-		sign.visibility_range_end = 36
+		sign.font_size = 28
+		sign.pixel_size = .008
+		sign.visibility_range_end = 14
 		sign.hide()
 		campaign.add_child(sign)
 		signs.append(sign)
@@ -57,10 +57,13 @@ func nearest() -> int:
 	var here := Vector2(feet.x,feet.z)
 	var result := -1
 	var nearest_range := 3.1
+	var suppressed: bool = campaign.is_focus_mode()
 	for i in PLACES.size():
 		var distance := here.distance_to(Layout.pixels_to_world(PLACES[i][1]))
-		var visible_here: bool = campaign.Sites.index_of(HOME[i]) in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
+		var visible_here: bool = not suppressed and campaign.Sites.index_of(HOME[i]) in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
 		signs[i].visible = visible_here
+		if visible_here:
+			signs[i].text = ("◇  " + str(PLACES[i][0])) if distance < 4.5 else "◇"
 		if visible_here and distance < nearest_range:
 			nearest_range = distance
 			result = i

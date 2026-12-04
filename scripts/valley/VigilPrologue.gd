@@ -19,6 +19,8 @@ const HINT_FADE_IN := 0.22
 const HINT_FADE_OUT := 0.45
 
 var phase := Phase.OPENING
+var skippable := true
+var persistent_skip_hint := false
 var player := VideoStreamPlayer.new()
 var content := Control.new()
 var title_plate := Control.new()
@@ -31,6 +33,7 @@ var hint_time_left := 0.0
 var hint_visibility := 0.0
 var held_enter: Key = KEY_NONE
 var hold_time := 0.0
+var last_enter_tap_ms := -10000
 var world
 var wash := ColorRect.new()
 var warming := false
@@ -41,7 +44,9 @@ var cuts: Dictionary = EDIT.data.cuts
 var fps: float = EDIT.data.fps
 var prompt_frame: float = EDIT.data.prompt_frame
 
-func open(field) -> void:
+func open(field, allow_skip := true) -> void:
+	skippable = allow_skip
+	persistent_skip_hint = skippable and DisplayServer.get_name() != "headless"
 	world = field.stage
 	color = Color.BLACK
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -110,20 +115,25 @@ func _setup_skip_hint() -> void:
 	add_child(skip_hint)
 	skip_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	skip_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	skip_hint.offset_left = -110.
-	skip_hint.offset_right = 110.
-	skip_hint.offset_top = -33.
-	skip_hint.offset_bottom = -6.
+	skip_hint.offset_left = -210.
+	skip_hint.offset_right = 210.
+	skip_hint.offset_top = -38.
+	skip_hint.offset_bottom = -8.
 	skip_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	skip_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	skip_hint.text = "长按 Enter 跳过动画"
+	skip_hint.text = "长按 Enter 跳过" if skippable else "首次观看开场动画 · 下次启动可随时跳过"
 	skip_hint.add_theme_font_override("font", preload("res://heading.tres"))
 	skip_hint.add_theme_font_size_override("font_size", 17)
-	skip_hint.add_theme_color_override("font_color", Color("#aaaaaa"))
+	skip_hint.add_theme_color_override("font_color", Color("#e8cfa0"))
 	skip_hint.add_theme_color_override("font_outline_color", Color("#171310dd"))
 	skip_hint.add_theme_constant_override("outline_size", 3)
-	skip_hint.hide()
-	skip_hint.modulate.a = 0.0
+	if persistent_skip_hint:
+		skip_hint.show()
+		skip_hint.modulate.a = 0.82
+		hint_visibility = 0.82
+	else:
+		skip_hint.hide()
+		skip_hint.modulate.a = 0.0
 	skip_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	skip_progress.color = Color("#dcb575")
 	skip_hint.add_child(skip_progress)
@@ -149,7 +159,14 @@ func _process(delta: float) -> void:
 		skip_progress.offset_left = -half_width
 		skip_progress.offset_right = half_width
 		skip_progress.show()
-	if hint_time_left > 0.:
+	if persistent_skip_hint:
+		var target_alpha := 1.0 if held_enter != KEY_NONE or hint_time_left > 0.0 else 0.78
+		if held_enter == KEY_NONE and hint_time_left > 0.0:
+			hint_time_left = maxf(0.0, hint_time_left - delta)
+		hint_visibility = move_toward(hint_visibility, target_alpha, delta / HINT_FADE_IN)
+		skip_hint.modulate.a = hint_visibility
+		skip_hint.show()
+	elif hint_time_left > 0.:
 		if held_enter == KEY_NONE:
 			hint_time_left = maxf(0., hint_time_left - delta)
 		hint_visibility = minf(move_toward(hint_visibility, 1., delta / HINT_FADE_IN), hint_time_left / HINT_FADE_OUT)
@@ -206,6 +223,8 @@ func _draw_frame(at: float) -> void:
 			phase = Phase.TITLE
 			_cancel_hold()
 			skip_hint.hide()
+			if world and world.campaign and world.campaign.guide:
+				world.campaign.guide.mark_machine_prologue_seen()
 			prompt.create_tween().tween_property(prompt, "modulate:a", 1., 7./fps)
 			set_process(false)
 
@@ -226,6 +245,8 @@ func _prepare_live_view() -> void:
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 	has_live_frame = true
+	if phase == Phase.OPENING and master_frame >= cuts.title:
+		_draw_frame(master_frame)
 
 func release_view(blend: bool) -> void:
 	var canvas := get_parent() as CanvasLayer
@@ -252,15 +273,29 @@ func finish() -> void:
 	player.stop()
 	finished.emit()
 
+func _key_code(event: InputEventKey) -> Key:
+	return event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or phase == Phase.CLOSED:
 		return
+	var code := KEY_NONE
 	if event is InputEventKey:
+		code = _key_code(event)
 		if event.echo:
 			return
 		if not event.pressed:
-			if held_enter != KEY_NONE and event.keycode == held_enter:
+			if held_enter != KEY_NONE and code == held_enter:
+				var was_quick := hold_time < 0.35
 				_cancel_hold()
+				if was_quick and phase == Phase.OPENING:
+					var now := Time.get_ticks_msec()
+					if now - last_enter_tap_ms <= 1600:
+						last_enter_tap_ms = -10000
+						player.stop()
+						_picture_finished()
+					else:
+						last_enter_tap_ms = now
 			return
 	elif event is InputEventMouseButton:
 		if not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
@@ -271,16 +306,28 @@ func _input(event: InputEvent) -> void:
 	else:
 		return
 	get_viewport().set_input_as_handled()
-	if event is InputEventKey and event.keycode == KEY_ESCAPE and world.campaign.guide.replay:
-		finish()
-		return
 	if phase == Phase.TITLE:
-		if event is InputEventKey and event.keycode not in [KEY_ENTER, KEY_KP_ENTER]:
+		if event is InputEventKey and code == KEY_ESCAPE:
+			finish()
+			return
+		if event is InputEventKey and code not in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 			return
 		finish()
+		return
+	if not skippable:
+		hint_time_left = SKIP_HINT_SECONDS
+		skip_hint.show()
+		return
+	if event is InputEventKey and code == KEY_ESCAPE:
+		if world.campaign.guide.replay:
+			finish()
+		else:
+			_cancel_hold()
+			player.stop()
+			_picture_finished()
 		return
 	hint_time_left = SKIP_HINT_SECONDS
 	skip_hint.show()
 	world.campaign.current.play_cue("skip_hint")
-	if event is InputEventKey and event.keycode in [KEY_ENTER, KEY_KP_ENTER] and held_enter == KEY_NONE:
-		held_enter = event.keycode
+	if event is InputEventKey and code in [KEY_ENTER, KEY_KP_ENTER] and held_enter == KEY_NONE:
+		held_enter = code

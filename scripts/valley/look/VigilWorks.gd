@@ -141,6 +141,7 @@ func populate(budget: BuildBudget = null) -> void:
 		equipment.set_meta("occlusion_opaque",true)
 		station.add_child(equipment)
 		var ghost: MeshInstance3D = null
+		var ghost_tag: Label3D = null
 		if is_ring:
 			var gb := Brush.new()
 			_rail(gb, 1, rail_size.x, true)
@@ -149,6 +150,19 @@ func populate(budget: BuildBudget = null) -> void:
 			ghost.mesh = _solid_mesh(gb)
 			ghost.material_override = ghost_mat
 			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ghost_tag = Label3D.new()
+			ghost_tag.text = "左键 / Enter 摆放 · %d 骨材" % field.ring_segment_cost()
+			ghost_tag.font = LABEL_FONT
+			ghost_tag.font_size = 24
+			ghost_tag.pixel_size = 0.009
+			ghost_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			ghost_tag.no_depth_test = true
+			ghost_tag.modulate = Color("#fff3bd")
+			ghost_tag.outline_modulate = Color("#18120a")
+			ghost_tag.outline_size = 8
+			ghost_tag.position = Vector3(0.0, 1.92, 0.0)
+			ghost_tag.hide()
+			ghost.add_child(ghost_tag)
 			ghost.hide()
 			station.add_child(ghost)
 		var collider := _blocker(station,rail_size,Vector3.UP*.66) if rail_size.x > 0.0 else null
@@ -176,7 +190,7 @@ func populate(budget: BuildBudget = null) -> void:
 		flame.hide()
 		var mark := Mark.new()
 		mark.attach(station,maxf(.9, height + .74))
-		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ring":is_ring,"rail_span":rail_size.x if is_ring else 3.12})
+		sites.append({"mark":mark,"anchor":station,"equipment":equipment,"collider":collider,"lamp":light,"flame":flame,"model":0,"ghost":ghost,"ghost_tag":ghost_tag,"ring":is_ring,"rail_span":rail_size.x if is_ring else 3.12})
 	if budget: await budget.checkpoint()
 	for loot: Array in field.manifest.cache:
 		caches.append(make_pickup(loot))
@@ -498,7 +512,9 @@ func _plant_landmarks() -> void:
 func set_activity(is_open: bool,can_interact: bool) -> void:
 	opened = is_open
 	usable = can_interact
-	industry.show_sign(self,usable and not field.night)
+	var focus_active: bool = field.stage.campaign.is_focus_mode()
+	var active_work: int = field.stage.campaign.work_site
+	industry.show_sign(self,usable and not field.night and not focus_active)
 	if camp_flame:
 		var lit_now: bool = opened and field.fire_hp > 0.
 		camp_flame.visible = lit_now
@@ -510,7 +526,7 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 		pickup.node.visible = available
 		var distance: float = field.player.distance_squared_to(pickup.point)
 		var sign_near: bool = not pickup.loose or distance < (field.UNITS * 6.) ** 2
-		pickup.mark.show_at(available and distance < (field.UNITS * 18.) ** 2,distance < 86. ** 2,sign_near)
+		pickup.mark.show_at(not focus_active and available and distance < (field.UNITS * 18.) ** 2,distance < 86. ** 2,sign_near)
 	var teach_fence: bool = field.manifest.id == "fallen_king" and field.run.cycle == 1 and not field.night and field.combat.towers[0].level == 0
 	for i in sites.size():
 		var slot = field.combat.towers[i]
@@ -520,12 +536,13 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
 		if is_ring and slot.level == 0 and not build_mode:
 			serviceable = false
+		var focus_show_site: bool = (not focus_active) or (active_work == i)
 		var distance: float = field.player.distance_squared_to(slot.position)
-		sites[i].mark.show_at(usable and serviceable and distance < (field.UNITS * 13.) ** 2,
+		sites[i].mark.show_at(focus_show_site and usable and serviceable and distance < (field.UNITS * 13.) ** 2,
 			distance < 86. ** 2,distance < (field.UNITS * 7.) ** 2 and (not teach_fence or i == 0 or distance < 86. ** 2))
 	if winch_mark:
 		var distance: float = field.player.distance_squared_to(field.to_field(field.manifest.lever))
-		winch_mark.show_at(usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
+		winch_mark.show_at(not focus_active and usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
 
 func set_build_mode(enabled: bool) -> void:
 	build_mode = enabled
@@ -541,6 +558,7 @@ func set_build_hover(slot_index: int, affordable: bool) -> void:
 	_refresh_ring_ghosts()
 
 func _refresh_ring_ghosts() -> void:
+	var cost: int = field.ring_segment_cost()
 	for i in sites.size():
 		var ghost: MeshInstance3D = sites[i].get("ghost")
 		if not is_instance_valid(ghost):
@@ -549,10 +567,17 @@ func _refresh_ring_ghosts() -> void:
 		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
 		ghost.visible = build_mode and not field.night and not working
 		if ghost.visible:
+			var tag: Label3D = sites[i].get("ghost_tag")
 			if i == build_hover_index:
 				ghost.material_override = ghost_hover_ok if build_hover_affordable else ghost_hover_no
+				if is_instance_valid(tag):
+					tag.text = ("左键 / Enter · %d 骨材" % cost) if build_hover_affordable else ("骨材不足（需 %d）" % cost)
+					tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
+					tag.visible = true
 			else:
 				ghost.material_override = ghost_mat
+				if is_instance_valid(tag):
+					tag.visible = false
 
 func sync(shadowed_lamps := true) -> void:
 	industry.update(field)
@@ -786,21 +811,6 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 	glow.position.y = 1.65
 	parent.add_child(glow)
 	camp_lit_nodes.append(glow)
-
-	var tag := Label3D.new()
-	tag.font = LABEL_FONT
-	var tier_sub := "★ 境域主烽台" if is_boss else ("主线烽台" if not is_side else "父亲旧营 · 支线烽火")
-	tag.text = str(field.manifest.title) + "\n【" + tier_sub + "】"
-	tag.font_size = 42 if is_boss else 36
-	tag.pixel_size = 0.0095 if is_boss else 0.0085
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.no_depth_test = true
-	tag.modulate = rune_col
-	tag.outline_modulate = Color("#131c1a")
-	tag.outline_size = 11
-	tag.position.y = pillar_h + 1.15
-	parent.add_child(tag)
-	camp_lit_nodes.append(tag)
 
 func _round_tower(mesh: RefCounted,height: float,id: String) -> void:
 	var layers := ceili(height/.35)

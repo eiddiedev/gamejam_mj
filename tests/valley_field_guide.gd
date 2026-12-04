@@ -89,7 +89,8 @@ func check_map_input() -> void:
 	click(trail.camp_buttons[1])
 	check(world.in_overview and c.active==0,"Clicking a locked destination cannot travel")
 	click(trail.camp_buttons[0])
-	check(not world.in_overview and c.current.field_point(world.walker.global_position).length() < .1 and not c.current.night,"A real click on an unlocked node arrives at its fire in daylight")
+	var arrived_dist: float = c.current.field_point(world.walker.global_position).length()
+	check(not world.in_overview and arrived_dist >= c.FIRE_EXCLUDE_RADIUS_M * c.Field.UNITS and arrived_dist <= c.HEARTH_REACH and not c.current.night,"A real click on an unlocked node arrives beside its fire in daylight")
 
 func open_manual_tab(title: String) -> void:
 	for button: Button in c.settings.find_children("*","Button",true,false):

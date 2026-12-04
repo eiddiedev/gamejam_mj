@@ -2,6 +2,7 @@ extends Control
 
 signal zoom_changed
 signal atlas_requested
+signal help_requested
 
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const TrailGuide = preload("res://scripts/valley/ValleyTrailGuide.gd")
@@ -35,6 +36,7 @@ var illustration := ShaderMaterial.new()
 var font: Font
 var last_route_revision := -1
 var _filter_btn: Button
+var _help_btn: Button
 var _filter_popup: Panel
 var _filter_box: VBoxContainer
 var _filter_checks: Dictionary = {}
@@ -74,53 +76,115 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 		guide.filters_changed.connect(_on_filters_changed)
 
 func _build_minimap_controls() -> void:
-	# Compact quick-filter toggle button directly under the circular minimap
+	# Compact icon-only filter button directly under the circular minimap (hover reveals Chinese tooltip)
 	_filter_btn = Button.new()
-	_filter_btn.text = "图标筛选"
-	_filter_btn.position = Vector2(DIAMETER - 84.0, DIAMETER + 6.0)
-	_filter_btn.size = Vector2(84.0, 24.0)
+	_filter_btn.text = ""
+	_filter_btn.position = Vector2(DIAMETER - 30.0, DIAMETER + 6.0)
+	_filter_btn.size = Vector2(28.0, 28.0)
 	_filter_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	_filter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_filter_btn.add_theme_font_override("font", font)
-	_filter_btn.add_theme_font_size_override("font_size", 12)
-	_filter_btn.add_theme_color_override("font_color", PAPER)
 	var b_style := StyleBoxFlat.new()
 	b_style.bg_color = Color("#121e1ce6")
 	b_style.border_color = BRASS
 	b_style.set_border_width_all(1)
-	b_style.set_corner_radius_all(3)
+	b_style.set_corner_radius_all(5)
 	_filter_btn.add_theme_stylebox_override("normal", b_style)
 	var b_hov := b_style.duplicate() as StyleBoxFlat
 	b_hov.bg_color = Color("#203430f2")
 	b_hov.border_color = FIRE
 	_filter_btn.add_theme_stylebox_override("hover", b_hov)
 	_filter_btn.add_theme_stylebox_override("pressed", b_hov)
+	var f_icon := Control.new()
+	f_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	f_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	f_icon.draw.connect(func():
+		var col := FIRE if _filter_popup.visible else PAPER
+		var pts := PackedVector2Array([Vector2(6, 7), Vector2(22, 7), Vector2(16, 14), Vector2(16, 21), Vector2(12, 19), Vector2(12, 14)])
+		f_icon.draw_colored_polygon(pts, col)
+		f_icon.draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#121816"), 1.0, true))
+	_filter_btn.add_child(f_icon)
 	_filter_btn.pressed.connect(func():
 		_filter_popup.visible = not _filter_popup.visible
-		_filter_btn.text = "收起筛选" if _filter_popup.visible else "图标筛选")
+		f_icon.queue_redraw()
+		_show_mini_tip("收起图标筛选" if _filter_popup.visible else "图标筛选", _filter_btn))
+	_filter_btn.mouse_entered.connect(func():
+		_show_mini_tip("收起图标筛选" if _filter_popup.visible else "图标筛选", _filter_btn))
+	_filter_btn.mouse_exited.connect(_hide_mini_tip)
 	add_child(_filter_btn)
 
-	# Live tracking micro-legend pill on left side under minimap (only visible when tracking!)
+	# Compact icon-only anti-forget help button ('?') beside the filter icon
+	_help_btn = Button.new()
+	_help_btn.text = "?"
+	_help_btn.position = _filter_btn.position - Vector2(34.0, 0.0)
+	_help_btn.size = Vector2(28.0, 28.0)
+	_help_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	_help_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_help_btn.add_theme_font_override("font", font)
+	_help_btn.add_theme_font_size_override("font_size", 15)
+	_help_btn.add_theme_color_override("font_color", FIRE)
+	_help_btn.add_theme_stylebox_override("normal", b_style)
+	_help_btn.add_theme_stylebox_override("hover", b_hov)
+	_help_btn.add_theme_stylebox_override("pressed", b_hov)
+	_help_btn.pressed.connect(func():
+		_hide_mini_tip()
+		help_requested.emit())
+	_help_btn.mouse_entered.connect(func():
+		_show_mini_tip("按键与教学速查（Esc）", _help_btn))
+	_help_btn.mouse_exited.connect(_hide_mini_tip)
+	add_child(_help_btn)
+
+	# Compact icon-only live tracking beacon badge (hover reveals exact target label)
 	_track_badge = Panel.new()
-	_track_badge.size = Vector2(116.0, _filter_btn.size.y)
-	_track_badge.position = _filter_btn.position - Vector2(_track_badge.size.x + 6.0, 0.0)
-	_track_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_track_badge.size = Vector2(28.0, 28.0)
+	_track_badge.position = _help_btn.position - Vector2(34.0, 0.0)
+	_track_badge.mouse_filter = Control.MOUSE_FILTER_STOP
+	_track_badge.mouse_default_cursor_shape = Control.CURSOR_HELP
 	var t_style := StyleBoxFlat.new()
 	t_style.bg_color = Color("#1c1914ea")
-	t_style.border_color = Color("#ff9c54")
+	t_style.border_color = Color("#7bf2da")
 	t_style.set_border_width_all(1)
-	t_style.set_corner_radius_all(3)
+	t_style.set_corner_radius_all(5)
 	_track_badge.add_theme_stylebox_override("panel", t_style)
 	add_child(_track_badge)
+	var t_icon := Control.new()
+	t_icon.name = "TrackIcon"
+	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	t_icon.draw.connect(func():
+		var col: Color = _track_badge.get_meta("icon_color", Color("#7bf2da"))
+		var c := Vector2(14, 14)
+		t_icon.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -7), c + Vector2(6.5, 0), c + Vector2(0, 7), c + Vector2(-6.5, 0)]), col)
+		t_icon.draw_circle(c, 2.2, Color("#121816"), true, -1, true))
+	_track_badge.add_child(t_icon)
 	_track_badge_lbl = Label.new()
-	_track_badge_lbl.position = Vector2(4, 2)
-	_track_badge_lbl.size = _track_badge.size - Vector2(8.0, 4.0)
-	_track_badge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_track_badge_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_track_badge_lbl.add_theme_font_override("font", font)
-	_track_badge_lbl.add_theme_font_size_override("font_size", 11)
+	_track_badge_lbl.hide()
 	_track_badge.add_child(_track_badge_lbl)
+	_track_badge.mouse_entered.connect(func():
+		_show_mini_tip(_track_badge_lbl.text, _track_badge))
+	_track_badge.mouse_exited.connect(_hide_mini_tip)
 	_track_badge.hide()
+
+	# Hover tooltip plate for minimap icon buttons
+	var tip := Panel.new()
+	tip.name = "MiniTip"
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip.z_index = 12
+	var tip_style := StyleBoxFlat.new()
+	tip_style.bg_color = Color("#121816f0")
+	tip_style.border_color = BRASS
+	tip_style.set_border_width_all(1)
+	tip_style.set_corner_radius_all(4)
+	tip.add_theme_stylebox_override("panel", tip_style)
+	var tip_lbl := Label.new()
+	tip_lbl.name = "Label"
+	tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tip_lbl.add_theme_font_override("font", font)
+	tip_lbl.add_theme_font_size_override("font_size", 12)
+	tip_lbl.add_theme_color_override("font_color", PAPER)
+	tip.add_child(tip_lbl)
+	tip.hide()
+	add_child(tip)
 
 	# Collapsible dropdown panel with 6 layer toggles + 2 presets
 	_filter_popup = Panel.new()
@@ -221,6 +285,23 @@ func _on_filters_changed() -> void:
 	_update_track_badge()
 	queue_redraw()
 
+func _show_mini_tip(text: String, anchor: Control) -> void:
+	var tip := get_node_or_null("MiniTip") as Panel
+	if tip == null or text.is_empty():
+		return
+	var lbl := tip.get_node("Label") as Label
+	lbl.text = text
+	var w := clampf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0, 68.0, 170.0)
+	tip.size = Vector2(w, 24.0)
+	lbl.size = tip.size
+	tip.position = Vector2(anchor.position.x + anchor.size.x - w, anchor.position.y + anchor.size.y + 5.0)
+	tip.show()
+
+func _hide_mini_tip() -> void:
+	var tip := get_node_or_null("MiniTip") as Panel
+	if tip != null:
+		tip.hide()
+
 func _update_track_badge() -> void:
 	if not is_instance_valid(_track_badge):
 		return
@@ -233,25 +314,28 @@ func _update_track_badge() -> void:
 	if kinds.is_empty():
 		_track_badge.hide()
 		return
-	var text := "◆ 行动路线"
+	var text := "当前行动路线"
 	var col := Color("#7bf2da")
 	if kinds.has("embers") and kinds.has("bone"):
-		text = "◆ 缺料追踪"
+		text = "缺料追踪：余烬与骨材"
 		col = Color("#ff9c54")
 	elif kinds.has("embers"):
-		text = "◆ 追踪余烬"
+		text = "缺料追踪：余烬"
 		col = Color("#ff9c54")
 	elif kinds.has("bone"):
-		text = "◆ 追踪骨材"
+		text = "缺料追踪：骨材"
 		col = Color("#f7f4e9")
 	elif kinds.has("part"):
-		text = "◆ 追踪零件"
+		text = "目标追踪：工事零件"
 		col = Color("#ffe066")
 	_track_badge_lbl.text = text
-	_track_badge_lbl.add_theme_color_override("font_color", col)
+	_track_badge.set_meta("icon_color", col)
 	var st := _track_badge.get_theme_stylebox("panel") as StyleBoxFlat
 	if st != null:
 		st.border_color = col
+	var icon := _track_badge.get_node_or_null("TrackIcon") as Control
+	if icon != null:
+		icon.queue_redraw()
 	_track_badge.show()
 
 func set_map_texture(terrain: Texture2D) -> void:
@@ -260,6 +344,10 @@ func set_map_texture(terrain: Texture2D) -> void:
 
 func _has_point(at: Vector2) -> bool:
 	if at.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:
+		return true
+	if is_instance_valid(_track_badge) and _track_badge.visible and _track_badge.get_rect().has_point(at):
+		return true
+	if is_instance_valid(_help_btn) and _help_btn.get_rect().has_point(at):
 		return true
 	if is_instance_valid(_filter_btn) and _filter_btn.get_rect().has_point(at):
 		return true
@@ -311,7 +399,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.position.distance_squared_to(MID) <= (DIAMETER * .5) ** 2:
 			if is_instance_valid(_filter_popup):
 				_filter_popup.hide()
-				_filter_btn.text = "图标筛选"
+				_filter_btn.queue_redraw()
 			accept_event()
 			atlas_requested.emit()
 

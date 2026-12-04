@@ -105,7 +105,7 @@ const GIANT_POIS := [
 const CRACKED_JARS := [
 	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(398,835)},
 	{"id":"jar_ossuary","camp":"ossuary_hunt","pixel":Vector2(276,761)},
-	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(278,644)},
+	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(286,644)},
 	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(438,461)},
 	{"id":"jar_mill","camp":"watermill","pixel":Vector2(782,598)},
 	{"id":"jar_keep","camp":"root_keep","pixel":Vector2(1169,605)},
@@ -355,18 +355,19 @@ func _build_poi(spec: Dictionary) -> void:
 		verb_tag = "举灯，长按 E 或右键 生火"
 	var badge := Label3D.new()
 	badge.font = LABEL_FONT
-	badge.text = str(spec.title).split("·")[0] + "\n" + verb_tag
-	badge.font_size = 34
-	badge.pixel_size = 0.0085
+	badge.text = str(spec.title).split("·")[0]
+	badge.font_size = 24
+	badge.pixel_size = 0.0076
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	badge.no_depth_test = true
-	badge.visibility_range_end = 9.0 if spec.kind == "cauldron" else 21.0
+	badge.visibility_range_end = 7.5 if spec.kind == "cauldron" else 9.0
+	badge.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	badge.modulate = Color("#ffe5a6")
 	if spec.kind == "cauldron":
 		badge.modulate = Color("#e3d4ba")
 	badge.outline_modulate = Color("#131c1a")
-	badge.outline_size = 10
-	badge.position.y = 2.35
+	badge.outline_size = 8
+	badge.position.y = 2.65
 	marker.add_child(badge)
 
 	if spec.kind != "cauldron":
@@ -909,12 +910,22 @@ func poi_markers() -> Array[Dictionary]:
 		})
 	return out
 
-func sync_region_locks(trail) -> void:
-	if trail == null:
+var _focus_hide_all := false
+var _focus_keep_idx := -1
+
+func set_focus_filter(hide_all: bool, keep_idx := -1, trail = null) -> void:
+	if _focus_hide_all == hide_all and _focus_keep_idx == keep_idx:
 		return
-	for item: Dictionary in pois:
-		var ok: bool = trail.point_unlocked(item.world_xz)
+	_focus_hide_all = hide_all
+	_focus_keep_idx = keep_idx
+	sync_region_locks(trail)
+
+func sync_region_locks(trail) -> void:
+	for i in pois.size():
+		var item: Dictionary = pois[i]
+		var ok: bool = true if trail == null else trail.point_unlocked(item.world_xz)
+		var focused_out: bool = _focus_hide_all and i != _focus_keep_idx
 		if is_instance_valid(item.marker):
-			item.marker.visible = ok and (not item.collected or item.verb == "drum")
+			item.marker.visible = ok and (not item.collected or item.verb == "drum") and not focused_out
 		if is_instance_valid(item.get("badge")):
-			item.badge.visible = ok and not item.collected
+			item.badge.visible = ok and not item.collected and not focused_out

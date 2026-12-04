@@ -186,9 +186,18 @@ static func restore(c, rebuild := false) -> void:
 	if phase == "march" and active > 0 and active < c.Sites.MAIN_COUNT and active not in c.visited_camps:
 		c.chapter = mini(c.chapter,active - 1)
 	if s.phase == "finished":
-		c.world.walker.place_at_world(c.encounters[active].floor_at(Vector2.ZERO,.11))
+		c.world.walker.place_at_world(c.safe_camp_stand(c.encounters[active]))
 	else:
-		c.world.walker.place_at_world(s.feet)
+		var restore_pos: Vector3 = s.feet
+		var fire_center: Vector3 = c.encounters[active].floor_at(Vector2.ZERO, .11)
+		if Vector2(restore_pos.x, restore_pos.z).distance_to(Vector2(fire_center.x, fire_center.z)) < c.FIRE_EXCLUDE_RADIUS_M:
+			var initial_camp0: bool = active == 0 and phase == "day" and not rebuild and c.cleared_sites.is_empty() and not s.has("saved_at")
+			if initial_camp0:
+				c.place_at_campaign_spawn()
+			else:
+				c.world.walker.place_at_world(c.safe_camp_stand(c.encounters[active]))
+		else:
+			c.world.walker.place_at_world(restore_pos)
 	c.world.focus = c.world.walker.global_position
 	c.world.update_camera(1.)
 	c.legacy.finale_unlocked = c.chapter >= 4

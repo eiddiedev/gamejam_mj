@@ -388,8 +388,11 @@ func _play_map_zoom() -> void:
 		campaign.current.play_cue("map_zoom")
 
 func _input(event: InputEvent) -> void:
-	if in_overview and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
-		set_atlas_open(false)
+	if in_overview and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE):
+		if campaign and is_instance_valid(campaign.tip_overlay):
+			campaign.dismiss_tip_card()
+		else:
+			set_atlas_open(false)
 		get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -456,6 +459,8 @@ func set_atlas_open(open: bool, sound := true) -> void:
 	if open: trail_guide.close_button.grab_focus()
 	update_hints()
 	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
+	if open and campaign and not campaign.survey:
+		campaign._on_atlas_opened()
 
 func make_hud(fires: Node3D) -> void:
 	# macOS can deliver the activating click before the world resumes on focus_entered.
@@ -480,6 +485,9 @@ func make_hud(fires: Node3D) -> void:
 	trail_guide.close_requested.connect(set_atlas_open.bind(false))
 	trail_guide.zoom_changed.connect(_play_map_zoom)
 	minimap.zoom_changed.connect(_play_map_zoom)
+	minimap.help_requested.connect(func():
+		if campaign and not campaign.survey and not campaign.modal_open():
+			campaign._open_settings())
 	trail_guide.filters_changed.connect(func():
 		if campaign and not campaign.survey: campaign.current.play_cue("map_filter"))
 	trail_guide.travel_requested.connect(func(index: int, hard: bool):

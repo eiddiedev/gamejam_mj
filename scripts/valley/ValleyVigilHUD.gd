@@ -20,6 +20,23 @@ var healing: Label
 var oil: ProgressBar
 var hearth: ProgressBar
 var inventory: Label
+var ember_count_lbl: Label
+var bone_count_lbl: Label
+var hp_num_lbl: Label
+var oil_num_lbl: Label
+var clock_plate: Panel
+var hp_row: Control
+var oil_row: Control
+var ember_slot: Control
+var bone_slot: Control
+var hud_tooltip: Panel
+var hud_tooltip_label: Label
+var _hover_key := ""
+var _last_fire_tip := ""
+var _last_hp_tip := ""
+var _last_oil_tip := ""
+var _last_ember_tip := ""
+var _last_bone_tip := ""
 var rank: Label
 var note: Panel
 var bulletin: Panel
@@ -32,6 +49,7 @@ var boss_label: Label
 var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
+var world_chips: Dictionary = {}
 var epilogue_plate: Panel
 var epilogue_title: Label
 var epilogue_body: Label
@@ -109,24 +127,52 @@ func _ready() -> void:
 	add_child(danger_edges)
 	danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	danger_edges.hide()
-	var clock := plate(Control.PRESET_CENTER_TOP,Rect2(-146,12,292,80))
+	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,72))
+	clock_plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	clock_plate.mouse_default_cursor_shape = Control.CURSOR_HELP
+	clock_plate.mouse_entered.connect(_on_hud_hover.bind("fire", clock_plate, true))
+	clock_plate.mouse_exited.connect(_on_hud_unhover.bind("fire"))
 	emblem = Control.new()
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	emblem.position = Vector2(42,36)
-	clock.add_child(emblem)
+	emblem.position = Vector2(38,34)
+	clock_plate.add_child(emblem)
 	emblem.draw.connect(draw_emblem)
-	phase_text = Atlas.label(clock,"",Rect2(74,9,212,35),22,PAPER,true,true)
-	chapter = Atlas.label(clock,"",Rect2(79,44,205,24),14,Atlas.MUTED)
-	hearth = gauge(clock,"营火",Rect2(22,69,248,4),Color("#ffae51"))
+	phase_text = Atlas.label(clock_plate,"",Rect2(68,7,182,32),21,PAPER,true,true)
+	chapter = Atlas.label(clock_plate,"",Rect2(72,38,176,22),13,Atlas.MUTED)
+	hearth = gauge(clock_plate,"营火",Rect2(20,61,218,4),Color("#ffae51"))
 	var watcher := Control.new()
 	watcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(watcher)
 	watcher.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	watcher.offset_left = -220
-	watcher.offset_right = -28
-	watcher.offset_top = -106
-	watcher.offset_bottom = -26
-	health = gauge(watcher,"生命",Rect2(0,26,192,9),HEALTH_COLOR)
+	watcher.offset_left = -218
+	watcher.offset_right = -24
+	watcher.offset_top = -94
+	watcher.offset_bottom = -22
+
+	healing = Atlas.label(watcher,"护心坠回血",Rect2(104,-8,88,20),12,Color("#a9e7c6"))
+	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	outline(healing)
+	healing.hide()
+
+	hp_row = Control.new()
+	hp_row.position = Vector2(0, 14)
+	hp_row.size = Vector2(194, 24)
+	hp_row.mouse_filter = Control.MOUSE_FILTER_STOP
+	hp_row.mouse_default_cursor_shape = Control.CURSOR_HELP
+	hp_row.mouse_entered.connect(_on_hud_hover.bind("hp", hp_row, false))
+	hp_row.mouse_exited.connect(_on_hud_unhover.bind("hp"))
+	watcher.add_child(hp_row)
+	var hp_icon := Control.new()
+	hp_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_icon.position = Vector2(0, 2)
+	hp_icon.size = Vector2(20, 20)
+	hp_icon.draw.connect(func():
+		var c := Vector2(10, 10)
+		var pts := PackedVector2Array([c + Vector2(0, 7), c + Vector2(-7, -1), c + Vector2(-4, -6), c + Vector2(0, -2.5), c + Vector2(4, -6), c + Vector2(7, -1)])
+		hp_icon.draw_colored_polygon(pts, Color("#df5f56"))
+		hp_icon.draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#201210"), 1.2, true))
+	hp_row.add_child(hp_icon)
+	health = gauge(hp_row,"生命",Rect2(25,7,128,10),HEALTH_COLOR)
 	health.step = 0.
 	damage_band = ColorRect.new()
 	damage_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -135,49 +181,121 @@ func _ready() -> void:
 	health.move_child(damage_band,0)
 	damage_band.size.y = health.size.y
 	damage_band.hide()
-	healing = Atlas.label(watcher,"护心坠回血",Rect2(120,1,72,23),12,Color("#a9e7c6"))
-	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	outline(healing)
-	healing.hide()
-	oil = gauge(watcher,"灯油",Rect2(0,68,192,7),Color("#87b8c6"))
+	hp_num_lbl = Atlas.label(hp_row,"100",Rect2(158,2,36,20),14,PAPER,true)
+	outline(hp_num_lbl)
+
+	oil_row = Control.new()
+	oil_row.position = Vector2(0, 44)
+	oil_row.size = Vector2(194, 24)
+	oil_row.mouse_filter = Control.MOUSE_FILTER_STOP
+	oil_row.mouse_default_cursor_shape = Control.CURSOR_HELP
+	oil_row.mouse_entered.connect(_on_hud_hover.bind("oil", oil_row, false))
+	oil_row.mouse_exited.connect(_on_hud_unhover.bind("oil"))
+	watcher.add_child(oil_row)
+	var oil_icon := Control.new()
+	oil_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	oil_icon.position = Vector2(0, 2)
+	oil_icon.size = Vector2(20, 20)
+	oil_icon.draw.connect(func():
+		var c := Vector2(10, 10)
+		var drop := PackedVector2Array([c + Vector2(0, -7.5), c + Vector2(5.5, 1.5), c + Vector2(3.5, 6.5), c + Vector2(-3.5, 6.5), c + Vector2(-5.5, 1.5)])
+		oil_icon.draw_colored_polygon(drop, Color("#8fc5d4"))
+		oil_icon.draw_polyline(drop + PackedVector2Array([drop[0]]), Color("#121d20"), 1.2, true)
+		oil_icon.draw_circle(c + Vector2(0, 2.2), 2.1, Color("#e8f8ff"), true, -1, true))
+	oil_row.add_child(oil_icon)
+	oil = gauge(oil_row,"灯油",Rect2(25,8,128,8),Color("#87b8c6"))
+	oil_num_lbl = Atlas.label(oil_row,"100",Rect2(158,2,36,20),14,PAPER,true)
+	outline(oil_num_lbl)
+
 	loot_ring = Control.new()
 	loot_ring.name = "LootProgressRing"
 	loot_ring.mouse_filter = Control.MOUSE_FILTER_STOP
 	loot_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
 	add_child(loot_ring)
 	loot_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	loot_ring.offset_left = -276
-	loot_ring.offset_right = -238
-	loot_ring.offset_top = -68
-	loot_ring.offset_bottom = -30
+	loot_ring.offset_left = -268
+	loot_ring.offset_right = -230
+	loot_ring.offset_top = -72
+	loot_ring.offset_bottom = -34
 	loot_ring.draw.connect(_draw_loot_ring)
 	loot_ring.focus_mode = Control.FOCUS_ALL
 	loot_ring.focus_entered.connect(_on_loot_ring_hover.bind(true))
 	loot_ring.focus_exited.connect(_on_loot_ring_hover.bind(false))
 	loot_ring.mouse_entered.connect(_on_loot_ring_hover.bind(true))
 	loot_ring.mouse_exited.connect(_on_loot_ring_hover.bind(false))
-	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -146, 236, 34))
-	loot_tooltip.z_index = 10
+	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -124, 236, 34))
+	loot_tooltip.z_index = 12
 	loot_tooltip.hide()
 	loot_tooltip_label = Atlas.label(loot_tooltip, "", Rect2(10, 4, 216, 26), 14, PAPER, true)
 	loot_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-54,164,34))
-	inventory = Atlas.label(pack,"",Rect2(10,5,144,24),14,PAPER,true)
+
+	var pack := plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
+	inventory = Atlas.label(pack,"",Rect2(10,5,124,24),14,PAPER,true)
+	inventory.hide()
+	ember_slot = Control.new()
+	ember_slot.position = Vector2(8, 2)
+	ember_slot.size = Vector2(62, 32)
+	ember_slot.mouse_filter = Control.MOUSE_FILTER_STOP
+	ember_slot.mouse_default_cursor_shape = Control.CURSOR_HELP
+	ember_slot.mouse_entered.connect(_on_hud_hover.bind("ember", ember_slot, false))
+	ember_slot.mouse_exited.connect(_on_hud_unhover.bind("ember"))
+	pack.add_child(ember_slot)
+	var ember_icon := Control.new()
+	ember_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ember_icon.position = Vector2(4, 6)
+	ember_icon.size = Vector2(20, 20)
+	ember_icon.draw.connect(func():
+		var c := Vector2(10, 10)
+		var flame := PackedVector2Array([c + Vector2(0, -8), c + Vector2(6, 0), c + Vector2(3.5, 7), c + Vector2(-3.5, 7), c + Vector2(-6, 0)])
+		ember_icon.draw_colored_polygon(flame, Color("#f29d49"))
+		ember_icon.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -3.5), c + Vector2(2.8, 2.5), c + Vector2(0, 6), c + Vector2(-2.8, 2.5)]), Color("#ffe8a6")))
+	ember_slot.add_child(ember_icon)
+	ember_count_lbl = Atlas.label(ember_slot,"0",Rect2(26,5,34,22),15,PAPER,true)
+	outline(ember_count_lbl)
+
+	bone_slot = Control.new()
+	bone_slot.position = Vector2(74, 2)
+	bone_slot.size = Vector2(62, 32)
+	bone_slot.mouse_filter = Control.MOUSE_FILTER_STOP
+	bone_slot.mouse_default_cursor_shape = Control.CURSOR_HELP
+	bone_slot.mouse_entered.connect(_on_hud_hover.bind("bone", bone_slot, false))
+	bone_slot.mouse_exited.connect(_on_hud_unhover.bind("bone"))
+	pack.add_child(bone_slot)
+	var bone_icon := Control.new()
+	bone_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bone_icon.position = Vector2(4, 6)
+	bone_icon.size = Vector2(20, 20)
+	bone_icon.draw.connect(func():
+		var col := Color("#ebe2cc")
+		bone_icon.draw_line(Vector2(4, 15), Vector2(15, 5), col, 3.6, true)
+		for pt in [Vector2(3.5, 13.5), Vector2(6.0, 16.2), Vector2(13.5, 3.8), Vector2(16.2, 6.4)]:
+			bone_icon.draw_circle(pt, 2.3, col, true, -1, true))
+	bone_slot.add_child(bone_icon)
+	bone_count_lbl = Atlas.label(bone_slot,"0",Rect2(26,5,34,22),15,PAPER,true)
+	outline(bone_count_lbl)
+
 	gain_label = _receipt(pack,-55.,GOLD)
 	spend_label = _receipt(pack,-87.,Color("#ffa78e"))
 	RunState.materials_spent.connect(show_spend)
 	RunState.materials_gained.connect(show_gain)
-	inventory.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	inventory.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rank = Atlas.label(self,"",Rect2(),13,PAPER,true)
 	rank.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	rank.offset_left = 24
 	rank.offset_right = 186
-	rank.offset_top = -80
-	rank.offset_bottom = -58
+	rank.offset_top = -84
+	rank.offset_bottom = -62
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	outline(rank)
+
+	hud_tooltip = plate(Control.PRESET_TOP_LEFT, Rect2(0, 0, 200, 32))
+	hud_tooltip.z_index = 14
+	hud_tooltip.hide()
+	hud_tooltip_label = Atlas.label(hud_tooltip, "", Rect2(10, 4, 180, 24), 13, PAPER, true)
+	hud_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hud_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	for chip_id in ["object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
+		world_chips[chip_id] = _make_world_chip(chip_id)
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -277,9 +395,6 @@ func gauge(panel: Control,title: String,bounds: Rect2,color: Color) -> ProgressB
 		bar.add_theme_stylebox_override(style,paint)
 	bar.size = bounds.size
 	if title in ["生命","灯油"]:
-		var label := Atlas.label(bar,title,Rect2(0,-25,bounds.size.x,23),15,PAPER,true)
-		label.name = "Readout"
-		outline(label)
 		var frame := Panel.new()
 		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.add_child(frame)
@@ -407,10 +522,51 @@ func _refresh_health(field: Node2D) -> void:
 		heal_tween = create_tween()
 		heal_tween.tween_interval(.17)
 		heal_tween.tween_property(fill,"bg_color",HEALTH_COLOR,.30)
-	health.get_node("Readout").text = "生命     %d / %d" % [ceili(hp),ceili(maximum)]
+	hp_num_lbl.text = "%d" % ceili(hp)
+	_last_hp_tip = "生命值 %d / %d" % [ceili(hp), ceili(maximum)]
 	var actor = field.combat.player_sys
 	healing.text = "营火回血" if actor.is_healing_at_camp() else "护心坠回血"
 	healing.visible = actor.is_healing_at_camp() or (field.night and actor.is_vitality_healing())
+
+func _on_hud_hover(key: String, anchor: Control, below: bool) -> void:
+	_hover_key = key
+	_refresh_hud_tooltip(anchor, below)
+
+func _on_hud_unhover(key: String) -> void:
+	if _hover_key == key:
+		_hover_key = ""
+		if is_instance_valid(hud_tooltip):
+			hud_tooltip.hide()
+
+func _tip_text_for(key: String) -> String:
+	match key:
+		"fire": return _last_fire_tip
+		"hp": return _last_hp_tip
+		"oil": return _last_oil_tip
+		"ember": return _last_ember_tip
+		"bone": return _last_bone_tip
+	return ""
+
+func _refresh_hud_tooltip(anchor: Control, below: bool) -> void:
+	if not is_instance_valid(hud_tooltip) or not is_instance_valid(anchor):
+		return
+	var text := _tip_text_for(_hover_key)
+	if text.is_empty():
+		hud_tooltip.hide()
+		return
+	hud_tooltip_label.text = text
+	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0, 120.0, 320.0)
+	var h := 32.0
+	var rect := anchor.get_global_rect()
+	var vp := get_viewport_rect().size
+	var x := clampf(rect.position.x + (rect.size.x - w) * 0.5, 12.0, maxf(12.0, vp.x - w - 12.0))
+	var y := (rect.end.y + 8.0) if below else maxf(12.0, rect.position.y - h - 8.0)
+	hud_tooltip.offset_left = x
+	hud_tooltip.offset_top = y
+	hud_tooltip.offset_right = x + w
+	hud_tooltip.offset_bottom = y + h
+	hud_tooltip_label.size = Vector2(w - 20.0, 24.0)
+	hud_tooltip.show()
 
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	if moonlit != field.night:
@@ -418,9 +574,10 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		emblem.queue_redraw()
 	phase_text.text = mode
 	var day_label := ("第%d夜 · " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
-	chapter.text = "%s%s · 火势 %d" % [day_label, field.manifest.title, ceili(field.fire_hp)]
+	chapter.text = "%s%s" % [day_label, field.manifest.title]
 	if marching:
-		chapter.text = "返回营地" if opened else "前方营火未燃"
+		chapter.text = "返回营地" if opened else "前往下一营火"
+	_last_fire_tip = "%s · 营火火势 %d / 100（I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
 	hearth.visible = not marching
 	hearth.value = field.fire_hp
 	_refresh_health(field)
@@ -429,8 +586,16 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if danger_edges.visible:
 		danger_edges.modulate.a = 0.77 * clampf(1.0 - fraction / LOW_HEALTH_RATIO, 0.0, 1.0)
 	oil.value = field.oil
-	oil.get_node("Readout").text = "灯油     %d / 100" % ceili(oil.value)
-	inventory.text = "余烬  %d     骨材  %d" % [field.run.embers,field.run.bone]
+	oil_num_lbl.text = "%d" % ceili(oil.value)
+	_last_oil_tip = "提灯灯油 %d / 100（F 开关 · O 补油）" % ceili(oil.value)
+	ember_count_lbl.text = "%d" % field.run.embers
+	bone_count_lbl.text = "%d" % field.run.bone
+	inventory.text = "余烬 %d  骨材 %d" % [field.run.embers, field.run.bone]
+	_last_ember_tip = "余烬 %d · 用于添火补油与升级图纸" % field.run.embers
+	_last_bone_tip = "骨材 %d · 用于建造围栏与修复工事" % field.run.bone
+	if not _hover_key.is_empty():
+		var a: Control = clock_plate if _hover_key == "fire" else (hp_row if _hover_key == "hp" else (oil_row if _hover_key == "oil" else (ember_slot if _hover_key == "ember" else bone_slot)))
+		_refresh_hud_tooltip(a, _hover_key == "fire")
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
 	guide_label.text = guide_text
@@ -518,3 +683,132 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 		clampf(screen_pos.y - h - 8., 96.0, maxf(96.0, vp.y - 156.0)))
 	local_callout.position = clamped
 	local_callout.show()
+
+func _make_world_chip(chip_id: String) -> Dictionary:
+	var panel := Panel.new()
+	panel.name = "WorldChip_" + chip_id
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.z_index = 6
+	var style := Atlas.InkPlate.new()
+	style.fill = Color("#1b1510de")
+	style.accent = Color("#c8a86b") if chip_id != "hearth_night" else Color("#f5b96a")
+	style.chamfer = 6.0
+	panel.add_theme_stylebox_override("panel", style)
+	add_child(panel)
+	var hint := InputHints.new()
+	panel.add_child(hint)
+	hint.configure(15, GOLD if chip_id != "hearth_save" else PAPER)
+	hint.position = Vector2(10, 5)
+	var sub := Atlas.label(panel, "", Rect2(10, 31, 200, 18), 12, Color("#dfd1b4"))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub.language = "zh_CN"
+	sub.hide()
+	var bar := gauge(panel, "", Rect2(10, 34, 120, 3), GOLD)
+	bar.hide()
+	panel.hide()
+	return {
+		"panel": panel, "hint": hint, "sub": sub, "bar": bar,
+		"active": false, "world_pos": Vector3.ZERO, "offset": Vector2.ZERO, "size": Vector2(44, 34)
+	}
+
+func _measure_hint_width(words: String) -> float:
+	var font_h: Font = Atlas.HEADER
+	var w := 0.0
+	var offset := 0
+	if InputHints._pattern.get_pattern().is_empty():
+		var tmp := InputHints.new()
+		tmp.configure(15, GOLD)
+		tmp.free()
+	for token in InputHints._pattern.search_all(words):
+		var seg := words.substr(offset, token.get_start() - offset)
+		if not seg.is_empty():
+			w += font_h.get_string_size(seg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var key := token.get_string()
+		var tex := InputHints.cap_texture(key)
+		w += roundf(tex.region.size.x * 0.5) + 4.0
+		offset = token.get_end()
+	var tail := words.substr(offset)
+	if not tail.is_empty():
+		w += font_h.get_string_size(tail, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	return w
+
+func clear_world_chips() -> void:
+	for chip: Dictionary in world_chips.values():
+		chip.active = false
+		if is_instance_valid(chip.panel):
+			chip.panel.hide()
+
+func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text := "", progress := -1.0, screen_offset := Vector2(26, -20)) -> void:
+	if not world_chips.has(chip_id):
+		return
+	var chip: Dictionary = world_chips[chip_id]
+	if text.is_empty():
+		chip.active = false
+		chip.panel.hide()
+		return
+	var hint: InputHints = chip.hint
+	var sub: Label = chip.sub
+	var bar: ProgressBar = chip.bar
+	var text_w := clampf(_measure_hint_width(text) + 12.0, 26.0, 320.0)
+	var sub_w := 0.0
+	if not sub_text.is_empty():
+		sub_w = clampf(Atlas.BODY.get_string_size(sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 8.0, 60.0, 320.0)
+	var inner_w := maxf(text_w, sub_w)
+	if progress >= 0.0:
+		inner_w = maxf(inner_w, 132.0)
+	hint.set_hint(text, inner_w)
+	hint.position = Vector2(10.0, 5.0)
+	var bottom := 5.0 + maxf(25.0, hint.size.y)
+	sub.visible = not sub_text.is_empty()
+	if sub.visible:
+		sub.text = sub_text
+		sub.position = Vector2(10.0, bottom + 2.0)
+		sub.size = Vector2(inner_w, 0.0)
+		sub.size.y = maxf(16.0, sub.get_minimum_size().y)
+		bottom = sub.position.y + sub.size.y
+	bar.visible = progress >= 0.0
+	if bar.visible:
+		bar.value = clampf(progress, 0.0, 1.0) * 100.0
+		bar.position = Vector2(10.0, bottom + 4.0)
+		bar.size = Vector2(inner_w, 3.0)
+		bottom = bar.position.y + bar.size.y
+	var total := Vector2(inner_w + 20.0, bottom + 6.0)
+	chip.panel.size = total
+	chip.size = total
+	chip.world_pos = world_pos
+	chip.offset = screen_offset
+	chip.active = true
+
+func sync_world_chips(cam: Camera3D) -> void:
+	if not is_instance_valid(cam):
+		return
+	var vp := get_viewport_rect().size
+	var placed: Array[Rect2] = []
+	for chip_id in ["object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
+		var chip: Dictionary = world_chips[chip_id]
+		var panel: Panel = chip.panel
+		if not chip.active or not visible or cam.is_position_behind(chip.world_pos):
+			panel.hide()
+			continue
+		var sp := cam.unproject_position(chip.world_pos)
+		var sz: Vector2 = chip.size
+		var pos := Vector2(sp.x - sz.x * 0.5 + chip.offset.x, sp.y - sz.y * 0.5 + chip.offset.y)
+		pos.x = clampf(pos.x, 14.0, maxf(14.0, vp.x - sz.x - 14.0))
+		pos.y = clampf(pos.y, 90.0, maxf(90.0, vp.y - sz.y - 24.0))
+		# De-overlap against previously placed chips
+		for _iter in 3:
+			var rect := Rect2(pos, sz)
+			var shifted := false
+			for other in placed:
+				if rect.grow(6.0).intersects(other):
+					if pos.y + sz.y * 0.5 <= other.get_center().y:
+						pos.y = maxf(90.0, other.position.y - sz.y - 8.0)
+					else:
+						pos.y = minf(vp.y - sz.y - 24.0, other.end.y + 8.0)
+					shifted = true
+			if not shifted:
+				break
+		panel.position = pos
+		panel.show()
+		placed.append(Rect2(pos, sz))

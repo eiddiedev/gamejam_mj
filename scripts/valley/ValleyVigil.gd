@@ -15,7 +15,9 @@ const Audio := preload("res://scripts/valley/BattleAudio.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := PlayerCombat.CAMP_HEAL_RADIUS
 const HEARTH_HIT_PRIORITY := 5
-const CAMPAIGN_SPAWN_PX := Vector2(392, 818)
+const CAMPAIGN_SPAWN_PX := Vector2(381, 820)
+const FIRE_EXCLUDE_RADIUS_M := 1.05
+const CAMP_STAND_OFFSET_M := 1.28
 const BUILT_IN_HEARTHS := {"fallen_king":0,"sandstone":1,"root_keep":2,"obsidian_wall":3}
 const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
 const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
@@ -61,6 +63,9 @@ var gained_oath := ""
 var retreat_left := 0.0
 const RETREAT_SECONDS := 2.0
 var settings: Control
+var tip_overlay: Control
+var tip_overlay_id := ""
+var _confirm_origin := "saves"
 var failed := false
 var finished := false
 var held_attack := 0
@@ -114,7 +119,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		discoveries.setup(self)
 		restoring = false
 		if legacy.checkpoint.is_empty():
-			world.walker.place_at(CAMPAIGN_SPAWN_PX)
+			place_at_campaign_spawn()
 			world.focus = world.walker.position
 			world.update_camera(1.0)
 			Checkpoint.write(self,"day")
@@ -182,12 +187,31 @@ func _install_land(budget: BuildBudget = null) -> void:
 				store.node.hide()
 				scenery.caches.append(store)
 
+func is_focus_mode() -> bool:
+	return build_mode or work_site >= 0 or forge_poi >= 0 or pry_poi >= 0 or cooking_poi >= 0 or scan_poi >= 0
+
+func _active_relic_poi() -> int:
+	if forge_poi >= 0: return forge_poi
+	if pry_poi >= 0: return pry_poi
+	if cooking_poi >= 0: return cooking_poi
+	if scan_poi >= 0: return scan_poi
+	return -1
+
+func _sync_focus_markers() -> void:
+	var focused := is_focus_mode()
+	var trail = world.trail_guide if is_instance_valid(world) else null
+	if is_instance_valid(world) and world.giant_relics != null:
+		world.giant_relics.set_focus_filter(focused, _active_relic_poi(), trail)
+	if is_instance_valid(world) and world.living_world != null:
+		world.living_world.set_focus_hidden(focused, trail)
+
 func _apply_camp_state(index: int) -> void:
 	var opened := survey or index in visited_camps
 	var usable := opened and index == active and not next_camp and not survey and not failed and not finished and dawn_left == 0.
 	var field := encounters[index]
 	works[index].set_activity(opened,usable and not field.ended)
 	if index == active:
+		var focused := is_focus_mode()
 		for pickup in wild_supplies:
 			var p3: Vector3 = pickup.node.global_position if is_instance_valid(pickup.node) else Vector3.ZERO
 			var unlocked_here: bool = survey or world.trail_guide.point_unlocked(Vector2(p3.x, p3.z))
@@ -195,7 +219,8 @@ func _apply_camp_state(index: int) -> void:
 			var tracked_here := _is_pickup_tracked(pickup)
 			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and unlocked_here and (distance < 45. ** 2 or tracked_here)
 			pickup.node.visible = visible_here
-			pickup.mark.show_at(visible_here and (distance < 15. ** 2 or tracked_here),distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2 or tracked_here)
+			pickup.mark.show_at(not focused and visible_here and (distance < 15. ** 2 or tracked_here),distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2 or tracked_here)
+		_sync_focus_markers()
 	var hearth: int = BUILT_IN_HEARTHS.get(field.manifest.id,-1)
 	if hearth >= 0:
 		world.scenery.get_node("CampHearths").set_fuel(hearth,field.fire_hp / 100. if opened else 0.)
@@ -221,6 +246,7 @@ func unlock_side_clue(index: int) -> bool:
 	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
 		return false
 	side_spent.append(index)
+	mark_hint_used("side_clue")
 	_refresh_map_access()
 	Checkpoint.write(self, "day")
 	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
@@ -237,13 +263,38 @@ func _can_choose_camp() -> bool:
 			and not next_camp and not current.night and not current.ended \
 			and retreat_left <= 0. and dawn_left <= 0. and not modal_open()
 
+func safe_camp_stand(field: Field) -> Vector3:
+	var dir := Vector2(-0.74, 0.67).normalized()
+	return field.floor_at(dir * (CAMP_STAND_OFFSET_M * Field.UNITS), .11)
+
+func campaign_spawn_world() -> Vector3:
+	var xz := Layout.pixels_to_world(CAMPAIGN_SPAWN_PX)
+	return Vector3(xz.x, preload("res://scripts/valley/ValleyRelief.gd").height_at(xz) + .11, xz.y)
+
+func place_at_campaign_spawn() -> void:
+	world.walker.place_at(CAMPAIGN_SPAWN_PX)
+	if not encounters.is_empty() and is_instance_valid(encounters[0]):
+		world.walker.face_point(encounters[0].floor_at(Vector2.ZERO, .11))
+
+func hint_for(cat: String, full_text: String, short_text: String) -> String:
+	if guide.seen("used/" + cat):
+		return short_text
+	return full_text
+
+func mark_hint_used(cat: String) -> void:
+	if cat.is_empty() or guide.campaign == null:
+		return
+	if not guide.seen("used/" + cat):
+		guide.remember("used/" + cat)
+		next_hud_tick = 0.0
+
 func travel_to_site(index: int, hard := false) -> bool:
 	if not is_site_unlocked(index) or not _can_choose_camp():
 		return false
 	if hard and not hard_available(index):
 		return false
 	hard_mode = hard
-	world.walker.place_at_world(encounters[index].floor_at(Vector2.ZERO,.11))
+	world.walker.place_at_world(safe_camp_stand(encounters[index]))
 	world.focus = world.walker.position
 	world.update_camera(1.0)
 	select_site(index)
@@ -316,6 +367,7 @@ func _arrive() -> void:
 	if marched and not restoring:
 		current.play_cue("burn")
 		notice("营火已点亮", "抵达%s。可以在这里整备，准备好后在营火旁开始守夜。" % current.manifest.title, "", 3)
+		show_catalog_tip("atlas_travel")
 	elif not restoring and (active != 0 or not first_visit): announce("抵达" + str(current.manifest.title))
 	if not restoring and not survey: _offer_supply_run()
 
@@ -345,7 +397,7 @@ func step(delta: float) -> void:
 	if reading or failed or finished or current.ended or current.night or next_camp:
 		_end_cooking()
 		_end_relic_holds(false)
-		if build_mode:
+		if build_mode and not is_instance_valid(tip_overlay):
 			_set_build_mode(false, true)
 	world.walker.reading_atlas = reading or failed or finished or current.ended
 	if retreat_left > 0.:
@@ -391,7 +443,9 @@ func step(delta: float) -> void:
 			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
 			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
 				_locked_tip_cd = 4.5
-				notice("未解锁区域", "可自由游览河谷风光，但此地物资与互动需先守住当前营火后开放（按 B 快速归营）", "", 3, "locked_zone")
+				var first_locked: bool = not guide.seen("tip/locked_zone")
+				if first_locked and not show_catalog_tip("locked_zone"):
+					notice("未解锁区域", "可自由游览河谷风光，但此地物资与互动需先守住当前营火后开放（按 B 快速归营）", "", 3, "locked_zone")
 			_in_locked_zone = now_locked
 		else:
 			_in_locked_zone = false
@@ -435,8 +489,10 @@ func present(delta: float) -> void:
 				if hover_idx >= 0:
 					can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
 				works[active].set_build_hover(hover_idx, can_afford)
+		chronicle.sync_world_chips(world.guide_camera)
 		lighting.step(delta)
 	else:
+		chronicle.clear_world_chips()
 		world.walker.figure.present_pose(delta)
 
 func collect(index: int) -> bool:
@@ -471,6 +527,7 @@ func collect(index: int) -> bool:
 	if first_fence and run.bone >= fence_price and (pickup.loose or bone_before < fence_price):
 		receipt.append("按 T 进入建造，用方向键选择西侧围栏，Enter 放置")
 	guide.update_route()
+	mark_hint_used("pickup")
 	announce("拾取  " + "  ·  ".join(receipt))
 	callout_time = 0.0
 	callout_text = ""
@@ -522,15 +579,19 @@ func repair_installation(index: int) -> bool:
 		slot.install(spec[2],slot.level,slot.max_health)
 		current.play_cue("wall")
 		works[active].sync()
+		mark_hint_used("fixture_repair")
 		announce("%s重新立起" % spec[3])
 		return true
 	if slot.level > 0:
-		return _leaves_first_repair_material(index,_work_cost(index)) and current.combat.upgrade(index)
+		var up: bool = _leaves_first_repair_material(index,_work_cost(index)) and current.combat.upgrade(index)
+		if up: mark_hint_used("fixture_repair")
+		return up
 	if spec[6] != "" and not has_part(spec[6]):
 		announce("缺少 " + spec[6] + " · 在营地附近的废弃物资里找")
 		return false
 	var made: bool = current.combat.build(index,spec[2])
 	if made:
+		mark_hint_used("fixture_repair")
 		if pending_shield_rivet and spec[2] == "barricade":
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
@@ -565,15 +626,27 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 	build_mode = target
 	keyboard_build_slot = -1
 	if build_mode:
+		mark_hint_used("hearth_build")
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused: focused.release_focus()
 		_cycle_build_slot(1)
 		work_site = -1
 		_end_cooking()
+		_end_relic_holds(false)
 	for i in works.size():
 		works[i].set_build_mode(build_mode and i == active)
+	if active >= 0 and active < works.size():
+		_apply_camp_state(active)
+	else:
+		_sync_focus_markers()
 	if not silent and is_instance_valid(current):
 		current.play_cue("ui_confirm" if build_mode else "ui_back")
+		if build_mode:
+			var rp: Vector2i = current.ring_progress()
+			if rp.x >= rp.y:
+				announce("环营围栏已全部建齐（%d/%d），按 T 退出建造。" % [rp.x, rp.y])
+			else:
+				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n建好后按 T 退出，靠近围栏按 Space 翻越。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
 
 func _cycle_build_slot(direction: int) -> void:
@@ -702,7 +775,76 @@ func _near_side() -> int:
 	return -1
 
 func modal_open() -> bool:
-	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
+	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(tip_overlay) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
+
+const TIP_CATALOG := [
+	["day_prep", "白昼整备", "趁白天沿路搜集「骨材」与「余烬」，按 T 筑环营围栏、长按 E 或 右键 修复工事。\n准备妥当后，回到营火旁按 Enter 点火入夜。"],
+	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（1 骨材/段）。\n建好后按 T 退出，靠近围栏按 Space 翻越。"],
+	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。撑到天亮即过关！"],
+	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
+	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
+	["giant_relics", "巨裔遗物交互", "巨裔遗物各有特殊机关：锻锤、撬拆与生火需 长按 E 或 右键，巨靴需 长按 R 聚光探影。\n战鼓可在空中按 Space + 左键 下砸震退群怪，巨轮与高处可按 Space 贴壁攀爬。"],
+	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人按 E 接取委托。"],
+	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
+	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"]
+]
+
+func show_catalog_tip(id: String, body_override := "") -> bool:
+	for row: Array in TIP_CATALOG:
+		if str(row[0]) == id:
+			var body := body_override if not body_override.is_empty() else str(row[2])
+			return show_once_tip(id, str(row[1]), body)
+	return false
+
+func _on_atlas_opened() -> void:
+	if not survey and not failed and not finished:
+		show_catalog_tip("atlas_travel")
+
+func show_once_tip(id: String, title: String, body: String) -> bool:
+	if survey or id.is_empty() or guide.seen("tip/" + id) or modal_open():
+		return false
+	var args := OS.get_cmdline_user_args()
+	if (DisplayServer.get_name() == "headless" and "--test-tips" not in args) or "--no-tips" in args:
+		guide.remember("tip/" + id)
+		return false
+	cancel_pointer_charge()
+	var curtain := ColorRect.new()
+	curtain.color = Color("#0b0e0cb8")
+	curtain.mouse_filter = Control.MOUSE_FILTER_STOP
+	tip_overlay = curtain
+	tip_overlay_id = id
+	world.hud.add_child(curtain)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var extent := Vector2(564, 272)
+	var panel := Atlas.panel(curtain, Rect2(Vector2.ZERO, extent), Atlas.PANEL, Atlas.EDGE)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.label(panel, title, Rect2(30, 22, extent.x - 60, 38), 24, Atlas.GOLD, true, true)
+	var hint_body := chronicle.InputHints.new()
+	panel.add_child(hint_body)
+	hint_body.configure(16, Atlas.CREAM)
+	hint_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	hint_body.position = Vector2(30, 74)
+	hint_body.set_hint(body, extent.x - 60)
+	Atlas.label(panel, "忘键可随时点右上角「?」或按 Esc 查阅", Rect2(30, extent.y - 52, extent.x - 178, 28), 13, Atlas.MUTED)
+	var ok_btn := Atlas.button(panel, "OK", Rect2(extent.x - 134, extent.y - 60, 104, 38), dismiss_tip_card, true, 16)
+	ok_btn.grab_focus()
+	if is_instance_valid(current):
+		current.play_cue("page_turn")
+	return true
+
+func dismiss_tip_card() -> void:
+	if not is_instance_valid(tip_overlay):
+		return
+	var done_id := tip_overlay_id
+	tip_overlay_id = ""
+	tip_overlay.hide()
+	tip_overlay.queue_free()
+	tip_overlay = null
+	if not done_id.is_empty():
+		guide.remember("tip/" + done_id)
+	if is_instance_valid(current):
+		current.play_cue("ui_confirm")
+	next_hud_tick = 0.0
 
 func _manual_sheet(id: String, title: String) -> Panel:
 	cancel_pointer_charge()
@@ -722,14 +864,17 @@ func _manual_sheet(id: String, title: String) -> Panel:
 	Atlas.fill(sheet,Rect2(207,25,1,634),Atlas.EDGE.darkened(.35))
 	Atlas.label(sheet,"守夜手册",Rect2(32,29,160,44),25,Atlas.GOLD,true)
 	var sections := [
-		["preferences","设置",_open_settings], ["bag","随身行囊",_open_loadout],
-		["codex","图鉴",_open_codex], ["journal","巡夜记录",_open_journal],
-		["saves","营火存档",_open_saves]]
+		["preferences","设置",_open_settings], ["tips","教学回顾",_open_tips_archive],
+		["bag","随身行囊",_open_loadout], ["codex","图鉴",_open_codex],
+		["journal","巡夜记录",_open_journal], ["saves","营火存档",_open_saves]]
 	for index in sections.size():
 		var nav: Array = sections[index]
-		var chosen: bool = nav[0] == id or (id == "confirm" and nav[0] == "saves")
-		var button := Atlas.button(sheet,nav[1],Rect2(28,96+index*54,152,40),nav[2],chosen)
+		var chosen: bool = nav[0] == id or (id == "confirm" and _confirm_origin == "saves" and nav[0] == "saves")
+		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
+	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
+	Atlas.button(sheet,"退出本局（重开）",Rect2(28,484,152,40),_confirm_expedition.bind(false,"preferences"),id == "confirm" and _confirm_origin != "saves",14)
+	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(id if id not in ["confirm","confirm_quit"] else "preferences"),id == "confirm_quit",15)
 	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
@@ -747,6 +892,54 @@ var _returning_manual := false
 
 func _manual_button(panel: Panel, title: String, y: float, callback: Callable, primary := false) -> Button:
 	return Atlas.button(panel,title,Rect2(30,y,panel.size.x-60,42),callback,primary,17)
+
+func _open_tips_archive() -> void:
+	var panel := _manual_sheet("tips","教学回顾")
+	var list := _manual_list(panel, 76.)
+	var scroll := list.get_parent() as ScrollContainer
+	if scroll:
+		scroll.size.y = panel.size.y - 76.0 - 80.0
+	for row: Array in TIP_CATALOG:
+		var seen_flag := guide.seen("tip/" + str(row[0]))
+		var head := "%s　[%s]" % [str(row[1]), "已学" if seen_flag else "待触发"]
+		_book_line(list, head, true)
+		var hints := chronicle.InputHints.new()
+		hints.configure(15, Atlas.CREAM)
+		hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hints.custom_minimum_size.x = 780.0
+		hints.set_hint(str(row[2]), 780.0)
+		list.add_child(hints)
+	_book_line(list, "营火补给与手动存档", true)
+	var camp_hints := chronicle.InputHints.new()
+	camp_hints.configure(15, Atlas.CREAM)
+	camp_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	camp_hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	camp_hints.custom_minimum_size.x = 780.0
+	camp_hints.set_hint("回到营火旁可按 H 手动存档、按 I 添火、按 O 补灯油；悬停界面图标可随时查看数值与含义。", 780.0)
+	list.add_child(camp_hints)
+	_book_line(list, "交互极简提示规则", true)
+	var rule_hints := chronicle.InputHints.new()
+	rule_hints.configure(15, Atlas.CREAM)
+	rule_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	rule_hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rule_hints.custom_minimum_size.x = 780.0
+	rule_hints.set_hint("同类交互首次会在物品旁浮现完整说明，操作一次后仅保留单个键帽或鼠标图标，减少画面干扰。", 780.0)
+	list.add_child(rule_hints)
+	Atlas.fill(panel, Rect2(30, panel.size.y - 72, panel.size.x - 60, 1), Atlas.EDGE.darkened(.4))
+	var reset_btn := Atlas.button(panel, "重新显示完整交互与教学提示", Rect2(30, panel.size.y - 58, 300, 40), func():
+		var keys_to_clear: Array[String] = []
+		for k: String in legacy.journal.keys():
+			if k.begins_with("tip/") or k.begins_with("used/"):
+				keys_to_clear.append(k)
+		for k in keys_to_clear:
+			legacy.journal.erase(k)
+		tips_shown.clear()
+		legacy.save()
+		next_hud_tick = 0.0
+		announce("已恢复全部教学卡与完整交互提示")
+		_open_tips_archive(), false, 15)
+	reset_btn.tooltip_text = "下次遇到同类交互与教学节点时将再次显示完整提示"
 
 func _open_settings() -> void:
 	var panel := _manual_sheet("preferences","设置")
@@ -774,7 +967,7 @@ func _open_settings() -> void:
 	_manual_list(panel,191).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
-		[["W","A","S","D"],"移动与转向"], [["Space"],"跳跃或翻栏。贴壁攀爬，再按松手"],
+		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃或翻越围栏/低障；贴壁长按开始攀爬，登顶自动翻上"],
 		[["Shift"],"白天奔跑，夜间冲刺"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
 		[["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
@@ -838,17 +1031,38 @@ func _open_saves() -> void:
 	next.disabled = not cycle_complete()
 	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool) -> void:
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
-	Atlas.label(panel,"确认后将替换本趟远征及其营火存档。",Rect2(30,115,520,70),18)
-	_manual_button(panel,"确认开启",213,continue_cycle if next else restart_run)
-	_manual_button(panel,"取消",272,_open_saves).grab_focus()
+func _confirm_expedition(next: bool, origin := "saves") -> void:
+	_confirm_origin = origin
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "退出本局并重新开始？")
+	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
+	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
+	_manual_button(panel,"取消",272,_manual_back).grab_focus()
+
+func _confirm_quit_game(origin := "preferences") -> void:
+	_confirm_origin = origin
+	var panel := _manual_sheet("confirm_quit","退出游戏？")
+	var tip := "当前白昼进度会自动保存，下次打开游戏可继续行程。" if (not current.night and not failed and not legacy.fresh_start) else "当前正在守夜或试玩中，退出后下次会回到本夜点火前。"
+	Atlas.label(panel,tip,Rect2(30,115,720,70),18)
+	_manual_button(panel,"确认退出游戏",213,_quit_game,true)
+	_manual_button(panel,"取消",272,_manual_back).grab_focus()
+
+func _quit_game() -> void:
+	if is_instance_valid(current) and not current.night and not current.ended and not failed and not finished and not next_camp and not legacy.fresh_start:
+		Checkpoint.write(self,"day")
+	legacy.save()
+	get_tree().quit()
 
 func _manual_back() -> void:
 	if not is_instance_valid(settings): return
 	current.play_cue("ui_back")
 	_returning_manual = true
-	if manual_page == "confirm": _open_saves()
+	if manual_page in ["confirm","confirm_quit"]:
+		match _confirm_origin:
+			"saves": _open_saves()
+			"bag": _open_loadout()
+			"codex": _open_codex()
+			"journal": _open_journal()
+			_: _open_settings()
 	else: _close_settings(false)
 
 func _active_buff_lines() -> Array[String]:
@@ -1173,6 +1387,12 @@ func handle(event: InputEvent) -> bool:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 			_manual_back()
 		return true
+	if is_instance_valid(tip_overlay):
+		if event is InputEventKey and event.pressed and not event.echo:
+			var tcode: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+			if tcode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+				dismiss_tip_card()
+		return true
 	if modal_open():
 		if discoveries.overlay is ColorRect and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			discoveries.close()
@@ -1189,7 +1409,8 @@ func handle(event: InputEvent) -> bool:
 			return false
 	if interact_input:
 		if event.is_echo() or held_interact: return true
-		if interact_input == KEY_E and pick_up(): return true
+		if build_mode: return true
+		if interact_input == KEY_E and not is_focus_mode() and pick_up(): return true
 		if not build_mode and work_site < 0 and cooking_poi < 0 and forge_poi < 0 and pry_poi < 0:
 			held_interact = interact_input
 			interact()
@@ -1218,7 +1439,11 @@ func handle(event: InputEvent) -> bool:
 				_try_place_ring_slot(slot_idx)
 			else:
 				current.play_cue("refused")
-				announce("点金色虚影，或用左右键选择，按 Enter 建造围栏。")
+				var rp: Vector2i = current.ring_progress()
+				if rp.x >= rp.y:
+					announce("环营围栏已全部建齐（%d/%d），按 T 退出建造。" % [rp.x, rp.y])
+				else:
+					announce("点金色虚影，或用左右键选择，按 Enter 建造围栏。")
 			return true
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -1233,22 +1458,27 @@ func handle(event: InputEvent) -> bool:
 		return false
 	match event.physical_keycode:
 		KEY_G:
-			discoveries.open(discoveries.nearest())
+			if not is_focus_mode():
+				var disc := discoveries.nearest()
+				if disc >= 0:
+					mark_hint_used("discovery")
+					discoveries.open(disc)
 			return true
 		KEY_H:
-			save_at_campfire()
+			if work_site < 0 and _active_relic_poi() < 0:
+				save_at_campfire()
 			return true
 		KEY_ENTER:
 			if failed:
 				retry()
 			elif finished:
 				continue_cycle()
-			else:
+			elif work_site < 0 and _active_relic_poi() < 0:
 				begin_night()
 			return true
 		KEY_B:
 			if not current.night and not next_camp and not failed and not finished:
-				world.walker.place_at_world(current.floor_at(Vector2.ZERO,.11))
+				world.walker.place_at_world(safe_camp_stand(current))
 				current.player = current.field_point(world.walker.global_position)
 				world.focus = world.walker.position
 				world.update_camera(1.)
@@ -1261,7 +1491,8 @@ func handle(event: InputEvent) -> bool:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
 				if not current.night:
-					announce("提灯已点亮（可炙热战号/石灶、长按 R 聚光探影）" if current.lantern_on else "提灯已熄灭（慢步靠近可安抚白鹿）")
+					if not show_catalog_tip("lantern_living"):
+						announce("提灯已点亮" if current.lantern_on else "提灯已熄灭")
 			return true
 		KEY_R:
 			if not current.night and not next_camp and not failed and not finished and current.oil > 0.0:
@@ -1278,7 +1509,7 @@ func handle(event: InputEvent) -> bool:
 				announce("灯油已耗尽，无法举灯聚光探查。")
 				return true
 		KEY_I, KEY_O:
-			if not failed and current.player.length() < HEARTH_REACH:
+			if not failed and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 				_tend_fire(event.physical_keycode == KEY_O)
 			return true
 		KEY_SPACE:
@@ -1317,6 +1548,7 @@ func _tend_fire(oil_only: bool) -> void:
 		current.heal_fire(38. if use_wood else 28.)
 		if not use_wood: current.combat.ember_spent("fuel")
 	current.play_cue("fuel")
+	mark_hint_used("hearth_fuel")
 	notice("提灯已补油" if oil_only else "已添火", "灯油 %d/100" % ceili(current.oil) if oil_only else "火势 %d/100" % ceili(current.fire_hp), "", 0, "camp_fuel")
 	next_hud_tick = 0.
 
@@ -1348,6 +1580,7 @@ func pick_up() -> bool:
 	var supply := _near_supply()
 	if not current.night and supply >= 0 and collect(supply): return true
 	if world.living_world and world.living_world.try_interact_e(world.walker.global_position, self):
+		mark_hint_used("living")
 		return true
 	return _try_collect_giant_stash(true)
 
@@ -1476,6 +1709,7 @@ func begin_night(_from_trial := false) -> bool:
 	if current.player.length() > HEARTH_REACH or not first_night_ready():
 		return false
 	_set_build_mode(false, true)
+	mark_hint_used("hearth_night")
 	_clear_announcements()
 	gained_oath = ""
 	watch_serial = int(completed_watches.get(current.manifest.id, 0)) + 1
@@ -1587,7 +1821,7 @@ func _reward_night(field: Field) -> void:
 	field.combat.player_hp = field.combat.player_hp_max
 	field.lantern_on = true
 	if not march_on:
-		world.walker.place_at_world(field.floor_at(Vector2.ZERO,.11))
+		world.walker.place_at_world(safe_camp_stand(field))
 		field.player = field.field_point(world.walker.global_position)
 		world.focus = world.walker.position
 		world.update_camera(1.)
@@ -1692,6 +1926,7 @@ func continue_cycle() -> void:
 
 func _new_expedition(next_cycle: bool) -> void:
 	if is_instance_valid(settings): _close_settings()
+	if is_instance_valid(tip_overlay): dismiss_tip_card()
 	if is_instance_valid(training):
 		training.queue_free()
 		training = null
@@ -1710,6 +1945,9 @@ func _new_expedition(next_cycle: bool) -> void:
 func reset_land() -> void:
 	if next_camp: escort.stop(world.walker)
 	build_mode = false
+	_end_cooking()
+	_end_relic_holds(false)
+	_sync_focus_markers()
 	_clear_announcements()
 	retreat_left = 0.
 	dawn_left = 0.
@@ -1767,7 +2005,7 @@ func reset_land() -> void:
 	wood_carried = 0
 	gear.clear()
 	visited_camps.clear()
-	world.walker.place_at(CAMPAIGN_SPAWN_PX)
+	place_at_campaign_spawn()
 	world.focus = world.walker.position
 	world.update_camera(1.0)
 	_install_land()
@@ -1942,13 +2180,18 @@ func _refresh_map_access() -> void:
 
 func _refresh_hud() -> void:
 	chronicle.bulletin.visible = notice_left > 0.
+	chronicle.clear_world_chips()
 	var action := PackedStringArray()
 	var detail := ""
+	var canonical_prompt := ""
 	var day_no: int = active + 1 if active < Sites.MAIN_COUNT else clampi(chapter + 1, 1, Sites.MAIN_COUNT)
 	var phase := ("第 %d 天 · 白天" % day_no) if active < Sites.MAIN_COUNT else ("第 %d 天 · 支线" % day_no)
-	var side := _near_side()
 	var area_unlocked := _pos_unlocked(world.walker.global_position)
+	var side := _near_side() if area_unlocked else -1
 	var discovery := discoveries.nearest()
+	var near_giant_relic := false
+	var near_living_npc := false
+	var progress := _active_hud_progress()
 	if failed:
 		phase = "失守"
 		action.append("Enter  回到点火前重试")
@@ -1966,150 +2209,226 @@ func _refresh_hud() -> void:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
 			phase = "距天亮 %d:%02d" % [floori(left/60.),left%60]
-		var fixture := _near_fixture()
-		var supply := -1 if current.night else _near_supply()
+		var fixture := _near_fixture() if area_unlocked else -1
+		if fixture >= 0 and fixture < current.manifest.sites.size() and str(current.manifest.sites[fixture][4]) == "ring_gate":
+			if current.player.length() < 1.85 * Field.UNITS:
+				fixture = -1
+		var supply := -1 if (current.night or not area_unlocked) else _near_supply()
+		var has_world_target := false
 		if work_site >= 0:
-			action.append("修缮中 · "+str(current.support_name[work_site]))
-			detail = "松开即可取消"
-		elif side >= 0 and not build_mode:
-			action.append("E 或右键  调查"+str(Sites.SIDE_CLUES[side][2]))
+			has_world_target = true
+			var wpos: Vector3 = works[active].sites[work_site].anchor.global_position + Vector3.UP * 1.15
+			var txt := "修缮中 · " + str(current.support_name[work_site])
+			canonical_prompt = txt
+			chronicle.set_world_chip("object", wpos, txt, "松开取消", progress, Vector2(0, -34))
+		elif build_mode:
+			has_world_target = true
+			var rp: Vector2i = current.ring_progress()
+			if rp.x >= rp.y:
+				action.append("围栏已建齐")
+				action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
+			else:
+				action.append("← → 选位 · Enter 或左键放置（%d 骨材）" % current.ring_segment_cost())
+				action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
+		elif _active_relic_poi() >= 0 and world.giant_relics != null:
+			has_world_target = true
+			var active_poi := _active_relic_poi()
+			var gp: Dictionary = world.giant_relics.pois[active_poi]
+			var title_short := str(gp.title).split("·")[0]
+			var rpos: Vector3 = gp.position + Vector3.UP * 1.45
+			var txt := ""
+			if forge_poi == active_poi:
+				var sweet := forge_charge >= 0.60 and forge_charge <= 0.92
+				txt = "★ 金区！立刻松手 ★" if sweet else "蓄力锻锤（%d%%）" % roundi(forge_charge * 100.0)
+			elif pry_poi == active_poi:
+				txt = "撬拆矛箍（%d%%）" % roundi(pry_elapsed / PRY_SECONDS * 100.0)
+			elif cooking_poi == active_poi:
+				txt = "点燃野火（%d%%）" % mini(100, roundi(float(gp.heat) / 1.4 * 100.0)) if str(gp.get("verb", "")) == "hearth" else "引火中"
+			elif scan_poi == active_poi:
+				txt = "聚光探影（%d%%）" % mini(100, roundi(scan_elapsed / SCAN_SECONDS * 100.0))
+			canonical_prompt = txt
+			chronicle.set_world_chip("object", rpos, txt, "", progress, Vector2(0, -36))
+		elif side >= 0:
+			has_world_target = true
+			var full := "E 或右键  调查" + str(Sites.SIDE_CLUES[side][2])
+			canonical_prompt = full
+			chronicle.set_world_chip("object", side_clue_target(side) + Vector3.UP * 1.15, hint_for("side_clue", full, "E"), "", -1.0, Vector2(0, -32))
 		elif supply >= 0:
-			action.append("E  拾取 "+str(_supply_at(supply).name))
-			if active == 0 and supply == 1 and run.cycle == 1 and current.combat.towers[0].level == 0:
-				detail = "按 T 进入建造，← → 选西侧，Enter 放置。靠近围栏按空格翻越。"
-		elif fixture >= 0 and not build_mode:
+			has_world_target = true
+			var sup := _supply_at(supply)
+			var full := "E  拾取 " + str(sup.name)
+			canonical_prompt = full
+			var spos: Vector3 = sup.node.global_position + Vector3.UP * 0.85
+			chronicle.set_world_chip("object", spos, hint_for("pickup", full, "E"), "", -1.0, Vector2(22, -26))
+		elif fixture >= 0:
 			var row: Array = current.manifest.sites[fixture]
 			var slot = current.combat.towers[fixture]
+			var fpos: Vector3 = works[active].sites[fixture].anchor.global_position + Vector3.UP * 1.15
+			var f_full := ""
+			var f_short := ""
+			var f_sub := ""
+			var f_cat := "fixture_repair"
 			if current.night:
-				var hint: String = current.combat.slot_hint(fixture,true)
+				var hint_s: String = current.combat.slot_hint(fixture,true)
 				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
-					action.append("E  从柴仓取柴 · 还剩 %d 捆" % wood_left)
-				elif hint.begins_with("E"):
-					hint = "E 或右键" + hint.substr(1)
-					action.append(("长按 "+hint) if current.combat.tower_sys.service_action(fixture) == &"repair" else hint)
+					f_full = "E  取柴（剩 %d）" % wood_left
+					f_short = "E"
+					f_cat = "fixture_use"
+				elif hint_s.begins_with("E"):
+					var is_rep: bool = current.combat.tower_sys.service_action(fixture) == &"repair"
+					f_full = ("长按 E 或右键" if is_rep else "E 或右键") + hint_s.substr(1)
+					f_short = "长按 E" if is_rep else "E"
+					f_cat = "fixture_repair" if is_rep else "fixture_use"
 			elif slot.level < 3 or slot.health <= 0.:
 				var is_ring_unbuilt: bool = str(row[4]) == "ring_gate" and (slot.level == 0 or slot.health <= 0.0)
 				if is_ring_unbuilt:
-					if current.player.length() >= HEARTH_REACH:
-						action.append("T  进入围栏建造")
+					f_full = "T  建造围栏"
+					f_short = "T"
+					f_cat = "hearth_build"
 				else:
 					var verb := "加固" if slot.level > 0 and slot.health > 0. else "修复"
-					action.append("长按 E 或右键  " + verb + str(row[3]))
-				detail = current.combat.tower_sys.price_text(_work_cost(fixture))
-				detail = current.fixture_purpose(fixture) + "  ·  " + detail
-				if slot.level == 0 and row[6] != "" and not has_part(row[6]):
-					detail += "  ·  缺少"+str(row[6])
-		if fixture >= 0 and not build_mode and work_site < 0 and detail.is_empty() and supply < 0 and side < 0:
-			detail = current.fixture_purpose(fixture)
-		if work_site < 0:
-			if build_mode:
-				var rp: Vector2i = current.ring_progress()
-				if rp.x < rp.y: action.append("← → 选位 · Enter 或左键放置围栏")
-				action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
-			if current.player.length() < HEARTH_REACH:
-				if not current.night:
-					if first_night_ready(): action.append("Enter  开始困难守夜" if hard_mode else "Enter  开始守夜")
-					if not build_mode and not current.ring_slot_indices.is_empty():
-						var rp: Vector2i = current.ring_progress()
-						action.append("T  建造围栏（%d/%d）" % [rp.x, rp.y])
-					if not legacy.fresh_start:
-						action.append("H  存档")
-					if detail.is_empty():
-						if hard_mode:
-							var reward := Sites.oath_for(active,true)
-							detail = Sites.challenge_title(active) + ("　·　" + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
-						elif active == 0 and not cleared_sites.has(current.manifest.id):
-							detail = "初次守住西路烽火，可在旧碑上立下第一道誓言。"
-						else: detail = "在这里点火开始守夜，也可以保存当前进度。"
-				if ceili(current.fire_hp) < 100:
-					action.append("I  添火（%s）" % _fuel_price())
-				if ceili(current.oil) < 100:
-					action.append("O  补灯油（%s）" % _fuel_price())
-			if current.near_machine():
-				action.append(current.machine_hint())
-			if current.can_ring_jaw():
-				action.append("E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却  %d 秒" % ceili(current.echo_cooldown))
-			if not build_mode and current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:
-				action.append("E 或右键  吊桥绞盘")
-			if discovery >= 0:
-				action.append("G  调查" + str(discoveries.PLACES[discovery][0]))
-			if world.giant_relics != null and area_unlocked:
-				var poi_idx := _near_action_poi(fixture)
-				var nearby_drum: int = world.giant_relics.nearest_war_drum(world.walker.global_position)
-				if poi_idx >= 0 and build_mode and world.giant_relics.pois[poi_idx].verb != "climb":
-					poi_idx = -1
-				if poi_idx >= 0:
-					var gp: Dictionary = world.giant_relics.pois[poi_idx]
-					var verb := str(gp.get("verb", "search"))
-					var title_short := str(gp.title).split("·")[0]
-					if verb in ["salvage", "lantern", "forge", "pry", "hearth", "scan"] and current.night:
-						if detail.is_empty():
-							detail = "白天可以回来使用。"
-					elif verb == "forge":
-						if forge_poi == poi_idx:
-							var sweet := forge_charge >= 0.60 and forge_charge <= 0.92
-							action.append("★ 金色淬火区！立刻松手重锤 ★" if sweet else "蓄力锻锤中（%d%%）· 进金区松手出完美锻打" % roundi(forge_charge * 100.0))
-						else:
-							action.append("长按 E 或右键蓄力，松手重锤%s（%d/%d）" % [title_short, int(gp.hits), int(gp.hits_need)])
-							if detail.is_empty():
-								detail = "角色拔锤蓄力，在 60%–92% 金色淬火区松手可打出「完美锻锤」（进度 +2 并额外获余烬）。"
-					elif verb == "drum":
-						action.append(_drum_hint(poi_idx))
-					elif verb == "pry":
-						if pry_poi == poi_idx:
-							action.append("正在撬拆%s青铜矛箍（%d%%）· 继续按住" % [title_short, roundi(pry_elapsed / PRY_SECONDS * 100.0)])
-						else:
-							action.append("长按 E 或右键 1.6 秒 掏锤撬拆%s矛箍" % title_short)
-					elif verb == "hearth":
-						if cooking_poi == poi_idx:
-							action.append("正在举灯点燃%s野火（%d%%）· 继续按住" % [title_short, mini(100, roundi(float(gp.heat) / 1.4 * 100.0))])
-						else:
-							action.append("步入帐内 · 开提灯（F）长按 E 或右键 1.4 秒点燃常驻野火")
-							if detail.is_empty():
-								detail = "点燃后满血满油，之后每次经过巨帐都能免费回满灯油。"
-					elif verb == "scan":
-						if scan_poi == poi_idx:
-							action.append("高举提灯聚光探影中（%d%%）· 继续按住 R" % mini(100, roundi(scan_elapsed / SCAN_SECONDS * 100.0)))
-						else:
-							action.append("按住 R 举高提灯聚光探查%s（获「巨步疾行」+15%% 移速）" % title_short)
-					elif verb == "salvage" and int(gp.get("hits", 0)) > 0:
-						action.append("E 或右键  继续处理%s（%d/%d）" % [title_short, int(gp.hits), int(gp.hits_need)])
-					elif gp.kind == "cauldron":
-						action.append("正在引火，继续按住" if cooking_poi == poi_idx else "举灯，长按 E 或右键 生火")
-						detail = "热汤补满生命和灯油，下一夜每秒恢复 1.5 点生命。"
-					elif verb == "lantern" and not current.lantern_on:
-						action.append("按 F 开启提灯 · 贴近%s炙热 1.5 秒" % title_short)
-					else:
-						action.append(str(gp.action))
-
-				elif nearby_drum >= 0 and not build_mode:
-					action.append(_drum_hint(nearby_drum))
-				elif current.night:
-					var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
-					if jar_idx >= 0:
-						action.append("J 或左键 挥剑击破油罐（%d/4）" % int(world.giant_relics.cracked_jars[jar_idx].hits))
+					f_full = "长按 E 或右键  " + verb + str(row[3])
+					f_short = "长按 E"
+					var price_str := current.combat.tower_sys.price_text(_work_cost(fixture))
+					f_sub = price_str
+					if slot.level == 0 and row[6] != "" and not has_part(row[6]):
+						f_sub += " · 缺" + str(row[6])
+					elif not guide.seen("used/fixture_repair"):
+						f_sub = current.fixture_purpose(fixture) + " · " + price_str
+			if not f_full.is_empty():
+				has_world_target = true
+				canonical_prompt = f_full
+				chronicle.set_world_chip("object", fpos, hint_for(f_cat, f_full, f_short), f_sub, -1.0, Vector2(28, -28))
+		elif discovery >= 0:
+			has_world_target = true
+			var full := "G  调查" + str(discoveries.PLACES[discovery][0])
+			canonical_prompt = full
+			var dpos: Vector3 = discoveries.signs[discovery].global_position + Vector3.UP * 0.4
+			chronicle.set_world_chip("object", dpos, hint_for("discovery", full, "G"), "", -1.0, Vector2(0, -28))
+		elif area_unlocked and current.near_machine():
+			has_world_target = true
+			var full := str(current.machine_hint())
+			canonical_prompt = full
+			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(28, -24))
+		elif area_unlocked and current.can_ring_jaw():
+			has_world_target = true
+			var full := "E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却 %d 秒" % ceili(current.echo_cooldown)
+			canonical_prompt = full
+			var jpos: Vector3 = works[active].sites[0].anchor.global_position + Vector3.UP * 1.35
+			chronicle.set_world_chip("object", jpos, hint_for("fixture_use", full, "E") if current.echo_cooldown <= 0. else full, "", -1.0, Vector2(26, -26))
+		elif area_unlocked and current.manifest.has("lever") and has_part("吊桥铁链") and current.hazards.bridge_cooldown <= 0. and current.player.distance_to(current.to_field(current.manifest.lever)) < HEARTH_REACH:
+			has_world_target = true
+			var full := "E 或右键  吊桥绞盘"
+			canonical_prompt = full
+			var lpos: Vector3 = current.floor_at(current.to_field(current.manifest.lever), 1.2)
+			chronicle.set_world_chip("object", lpos, hint_for("fixture_use", full, "E"), "", -1.0, Vector2(26, -26))
+		elif world.giant_relics != null and area_unlocked:
+			var poi_idx := _near_action_poi(fixture)
+			var nearby_drum: int = world.giant_relics.nearest_war_drum(world.walker.global_position)
+			if poi_idx >= 0:
+				var gp: Dictionary = world.giant_relics.pois[poi_idx]
+				var verb := str(gp.get("verb", "search"))
+				var title_short := str(gp.title).split("·")[0]
+				var rpos: Vector3 = gp.position + Vector3.UP * 1.35
+				var g_full := ""
+				var g_short := "E"
+				var g_cat := "relic_" + verb
+				if verb in ["salvage", "lantern", "forge", "pry", "hearth", "scan"] and current.night:
+					pass
+				elif verb == "forge":
+					g_full = "长按 E 或右键  重锤%s（%d/%d）" % [title_short, int(gp.hits), int(gp.hits_need)]
+					g_short = "长按 E"
+				elif verb == "drum":
+					g_full = _drum_hint(poi_idx)
+					g_short = "左键"
+				elif verb == "pry":
+					g_full = "长按 E 或右键  撬拆%s" % title_short
+					g_short = "长按 E"
+				elif verb == "hearth":
+					g_full = "长按 E 或右键  点燃%s" % title_short
+					g_short = "长按 E"
+				elif verb == "scan":
+					g_full = "长按 R  探查%s" % title_short
+					g_short = "长按 R"
+				elif gp.kind == "cauldron":
+					g_full = "举灯长按 E 或右键  生火"
+					g_short = "长按 E"
+				elif verb == "lantern" and not current.lantern_on:
+					g_full = "F  开启提灯炙热"
+					g_short = "F"
 				else:
-					var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
-					if not climb_hint.is_empty():
-						if str(climb_hint.get("kind", "")) == "cart_wheel":
-							action.append("沿木板斜坡走上 / Space 跳上五米巨轮（登顶按 E 开启补给匣）")
-							if detail.is_empty():
-								detail = "顺着巨轮中央的厚木斜坡走上顶部平台，按 E 取回高空补给匣与干柴。"
-						else:
-							action.append("空格  攀爬巨盾和油罐（登顶按 E 拾取补给）")
-							if detail.is_empty():
-								detail = "爬到最高的油罐顶部，可拾取骨材和余烬。"
-			if world.living_world != null and area_unlocked:
-				var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
-				if not l_prompt.is_empty():
-					action.append(str(l_prompt.action))
-					if detail.is_empty():
-						detail = str(l_prompt.detail)
-	var progress := _active_hud_progress()
-	_check_first_tips(discovery)
+					g_full = str(gp.action)
+					g_short = "E"
+				if not g_full.is_empty():
+					has_world_target = true
+					near_giant_relic = true
+					canonical_prompt = g_full
+					chronicle.set_world_chip("object", rpos, hint_for(g_cat, g_full, g_short), "", -1.0, Vector2(0, -34))
+			elif nearby_drum >= 0:
+				has_world_target = true
+				near_giant_relic = true
+				var gp_d: Dictionary = world.giant_relics.pois[nearby_drum]
+				var full := _drum_hint(nearby_drum)
+				canonical_prompt = full
+				chronicle.set_world_chip("object", gp_d.position + Vector3.UP * 1.35, hint_for("relic_drum", full, "左键"), "", -1.0, Vector2(0, -34))
+			elif current.night:
+				var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
+				if jar_idx >= 0:
+					has_world_target = true
+					var jar: Dictionary = world.giant_relics.cracked_jars[jar_idx]
+					var full := "J 或左键  击破油罐（%d/4）" % int(jar.hits)
+					canonical_prompt = full
+					chronicle.set_world_chip("object", jar.position + Vector3.UP * 1.15, hint_for("relic_jar", full, "左键"), "", -1.0, Vector2(24, -24))
+			else:
+				var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
+				if not climb_hint.is_empty():
+					has_world_target = true
+					near_giant_relic = true
+					var is_wheel := str(climb_hint.get("kind", "")) == "cart_wheel"
+					var full := "空格  跳上巨轮（登顶 E 开匣）" if is_wheel else "空格  攀爬（登顶 E 拾取）"
+					canonical_prompt = full
+					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "Space"), "", -1.0, Vector2(28, -22))
+		if not has_world_target and world.living_world != null and area_unlocked:
+			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
+			if not l_prompt.is_empty():
+				has_world_target = true
+				near_living_npc = true
+				var full := str(l_prompt.action)
+				canonical_prompt = full
+				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for("living", full, "E"), "", -1.0, Vector2(28, -22))
+
+		# Campfire hearth actions ONLY appear when NOT focusing a fixture/pickup/object — AND each lives in its OWN spatial chip!
+		if area_unlocked and not has_world_target and not is_focus_mode() and current.player.length() < HEARTH_REACH:
+			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
+			if not current.night:
+				if first_night_ready():
+					var n_full := "Enter  开始困难守夜" if hard_mode else "Enter  开始守夜"
+					var n_sub := ""
+					if hard_mode:
+						var reward := Sites.oath_for(active, true)
+						n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
+					chronicle.set_world_chip("hearth_night", fire_world + Vector3(0.0, 2.35, 0.0), hint_for("hearth_night", n_full, "Enter"), n_sub, -1.0, Vector2(0, -14))
+				if not current.ring_slot_indices.is_empty():
+					var rp: Vector2i = current.ring_progress()
+					if rp.x < rp.y:
+						chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T"), "", -1.0, Vector2(-18, 0))
+				if not legacy.fresh_start:
+					chronicle.set_world_chip("hearth_save", fire_world + Vector3(1.85, 1.30, -0.45), hint_for("hearth_save", "H  存档", "H"), "", -1.0, Vector2(18, 0))
+			var fuel_parts := PackedStringArray()
+			if ceili(current.fire_hp) < 100:
+				fuel_parts.append(hint_for("hearth_fuel", "I  添火", "I"))
+			if ceili(current.oil) < 100:
+				fuel_parts.append(hint_for("hearth_fuel", "O  补油", "O"))
+			if not fuel_parts.is_empty():
+				var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
+				chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
+	_check_first_tips(discovery, near_giant_relic, near_living_npc)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,"",progress,_onboarding_step())
+	if action.is_empty() and not canonical_prompt.is_empty():
+		chronicle.prompt.source = canonical_prompt
+	chronicle.sync_world_chips(world.guide_camera)
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
@@ -2456,6 +2775,7 @@ func _resolve_giant_poi(idx: int) -> bool:
 		return false
 	var kind := str(gp.kind)
 	var title := str(gp.title)
+	mark_hint_used("relic_" + str(gp.get("verb", kind)))
 	legacy.journal["relic/"+str(gp.id)] = true
 	legacy.save()
 	match kind:
@@ -2712,6 +3032,7 @@ func save_at_campfire() -> bool:
 	if snap.is_empty():
 		return false
 	current.play_cue("fuel")
+	mark_hint_used("hearth_save")
 	announce("游戏已保存 · %s。可在 Esc 手册中读档。" % str(current.manifest.title))
 	return true
 
@@ -2877,28 +3198,29 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 func _onboarding_step() -> String:
 	if guide.campaign == null: return ""
 	if build_mode and is_instance_valid(current) and not current.night:
-		if needs_first_watch_lesson():
-			guide.update_route()
-			if guide.route_kind == "fence": return world.trail_guide.lesson_title
-			if guide.route_kind in ["part", "bow_bone", "bow"]:
-				return "按 T 退出建造 · " + world.trail_guide.lesson_title
 		var rp: Vector2i = current.ring_progress()
-		return "建造模式（T 退出）· 环营围栏 %d/%d（%d 骨材/段）· ← → 选位，Enter 或左键放置" % [rp.x, rp.y, current.ring_segment_cost()]
+		if rp.x >= rp.y:
+			return "围栏已建齐 %d/%d · 按 T 退出" % [rp.x, rp.y]
+		return "建造 %d/%d · 点虚影或 Enter · T 退出" % [rp.x, rp.y]
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
-		return "当前处于未解锁区域 · 物资与互动暂未开放（按 B 返回当前营火）"
+		return "未解锁区域 · 按 B 归营"
 	guide.update_route()
-	if not world.trail_guide.lesson_title.is_empty():
+	if not world.trail_guide.lesson_title.is_empty() and guide.route_kind in ["bone", "fence", "part", "bow_bone", "bow"]:
 		return world.trail_guide.lesson_title
-	if is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
-		return "先趁白天沿路搜集物资、按 T 筑环营围栏；备妥后回营火按 Enter 入夜"
 	return ""
 
-func _check_first_tips(discovery: int) -> void:
-	if survey or failed or finished:
+func _check_first_tips(discovery: int, near_giant := false, near_living := false) -> void:
+	if survey or failed or finished or modal_open():
 		return
 	if discovery >= 0 and _can_choose_camp() and not tips_shown.has("discovery"):
 		tips_shown["discovery"] = true
-		announce("发现可调查遗迹 · 按 G 调查，查看可选奖励")
+		show_catalog_tip("discovery")
+	elif near_giant and _can_choose_camp() and not tips_shown.has("giant_relics"):
+		tips_shown["giant_relics"] = true
+		show_catalog_tip("giant_relics")
+	elif near_living and _can_choose_camp() and not tips_shown.has("lantern_living"):
+		tips_shown["lantern_living"] = true
+		show_catalog_tip("lantern_living")
 	elif current.night and current.fire_hp < 40. and not tips_shown.has("low_fire"):
 		tips_shown["low_fire"] = true
-		announce("营火火势偏低 · 回到营火旁按 I 添火")
+		show_catalog_tip("low_fire")

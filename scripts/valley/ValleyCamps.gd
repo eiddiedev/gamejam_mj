@@ -210,20 +210,6 @@ func _ready() -> void:
 			post.add_child(cup)
 			lit_group.append(cup)
 
-		# Floating CJK Landmark Nameplate above the grand beacon
-		var tag := Label3D.new()
-		tag.font = LABEL_FONT
-		tag.text = str(spec.title) + "\n【" + str(spec.tier) + "】"
-		tag.font_size = 44 if is_boss else 38
-		tag.pixel_size = 0.0096 if is_boss else 0.0086
-		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.no_depth_test = true
-		tag.modulate = rune_col
-		tag.outline_modulate = Color("#131c1a")
-		tag.outline_size = 11
-		tag.position.y = pillar_h + 1.15
-		hearth.add_child(tag)
-		lit_group.append(tag)
 		shrine_lit_groups.append(lit_group)
 
 		var flame_card := QuadMesh.new()
