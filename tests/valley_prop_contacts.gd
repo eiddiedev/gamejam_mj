@@ -141,7 +141,8 @@ func verify_camp_fences() -> void:
 func verify_legacy_fences() -> void:
 	var campaign = stage.campaign
 	var clean: Dictionary = campaign.Checkpoint.build_snapshot(campaign, "day")
-	var historical_counts := [7,7,6,7,7,5,6,7,7,7,7]
+	# Numeric saves contain the original fixed facilities and rails, predating the hunt ballista.
+	var historical_counts := [10,10,8,14,9,13,12,15,11,11,11]
 	for named in [false, true]:
 		var old := clean.duplicate(true)
 		for k in campaign.encounters.size():
@@ -157,7 +158,7 @@ func verify_legacy_fences() -> void:
 				if named:
 					row.append(id)
 				rows.append(row)
-			check(rows.size() == f.base_site_count + historical_counts[k],
+			check(rows.size() == historical_counts[k],
 				"%s lost an old numerical save position" % f.manifest.id)
 			old.sites[f.manifest.id].towers = rows
 		campaign.legacy.checkpoint = old
