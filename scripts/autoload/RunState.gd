@@ -46,7 +46,7 @@ var current_node := -1
 var active_node := -1
 var victories := 0
 var battle_reserve: Dictionary = {}
-var master_volume := 1.0
+const MUSIC_MIX_DB := -4.5
 var ambience_volume := 1.0
 var sfx_volume := 1.0
 
@@ -58,20 +58,14 @@ func _init() -> void:
 func set_volume(channel: String, value: float) -> void:
 	var clamped := clampf(value, 0.0, 1.0)
 	match channel:
-		"master":
-			master_volume = clamped
-			apply_master_volume()
+		"music":
+			var bus := AudioServer.get_bus_index(&"Music")
+			AudioServer.set_bus_mute(bus, clamped == 0.)
+			AudioServer.set_bus_volume_db(bus, -80.0 if clamped == 0. else MUSIC_MIX_DB + linear_to_db(clamped))
 		"ambience":
 			ambience_volume = clamped
 		"sfx":
 			sfx_volume = clamped
-
-func apply_master_volume() -> void:
-	if AudioServer.get_bus_count() <= 0:
-		return
-	var muted := master_volume <= 0.001
-	AudioServer.set_bus_mute(0, muted)
-	AudioServer.set_bus_volume_db(0, -80.0 if muted else linear_to_db(master_volume))
 
 func ambience_gain_db() -> float:
 	return -80.0 if ambience_volume <= 0.001 else linear_to_db(ambience_volume)

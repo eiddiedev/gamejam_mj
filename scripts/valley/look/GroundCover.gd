@@ -65,9 +65,15 @@ static func populate(parent: Node3D, relief: Node3D) -> void:
 
 
 static func catalog() -> Dictionary:
-	var library := SURVEYS.instantiate()
-	var entries := Herbarium.catalog()
+	var entries := stone_catalog()
+	entries.merge(Herbarium.catalog())
 	entries.merge(Wayside.seedheads())
+	return entries
+
+
+static func stone_catalog() -> Dictionary:
+	var library := SURVEYS.instantiate()
+	var entries := {}
 	for species: String in SURFACE_MAPS:
 		var material := StandardMaterial3D.new()
 		material.albedo_texture = SURFACE_MAPS[species][0]

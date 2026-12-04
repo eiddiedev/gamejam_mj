@@ -235,12 +235,30 @@ func verify_late_packs(field, challenge: bool) -> void:
 	check(per_minute >= 40., "Later main watches sustain the density of the ossuary")
 	var budget := Vector2i.ZERO
 	var wings := 0
+	var hammers := 0
+	var bells := 0
+	var light_foot := 0
 	for row: Array in schedule:
-		if row[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M] and not row[3]:
+		var heavy: bool = row[1] in [field.CampWaves.G,field.CampWaves.B] and row.size() >= 5 and not row[3]
+		hammers += int(heavy and row[1] == field.CampWaves.G)
+		bells += int(heavy and row[1] == field.CampWaves.B)
+		light_foot += int(row[1] == field.CampWaves.C)
+		if heavy or row[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M] and not row[3]:
 			check(row.size() == 6, "Each later ordinary troop carries its assigned salvage share")
 			if row.size() == 6: budget += row[5]
 		if field.manifest.id == "watermill" and row[0] >= field.watch_length*.435 and row[0] < field.watch_length*.62:
 			wings += 1
+	if field.CampWaves.LATE_INFANTRY.has(field.manifest.id):
+		var previous_totals: Array = {"root_keep":[228,250], "high_bridge":[221,241], "obsidian_wall":[251,271]}[field.manifest.id]
+		var chiefs := int(field.manifest.id != "high_bridge")
+		var previous_troops := int(previous_totals[int(challenge)]) - chiefs
+		check(absf(float(schedule.size() - chiefs) / previous_troops - .70) < .015, "Late watches retain about seventy percent of their previous regular troops")
+		var slots := hammers + bells + light_foot
+		var expected_heavy: float = {"root_keep": 2./3., "high_bridge": 7./8., "obsidian_wall": 1.}[field.manifest.id]
+		check(absf(float(hammers + bells) / slots - expected_heavy) < .025 and hammers > bells and bells >= 12, "Heavy ranks and bell escorts fill the late camp's regular infantry slots")
+		if field.manifest.id == "obsidian_wall":
+			check(light_foot == 0, "All scheduled final-watch infantry are heavy")
+		print("%s hard=%s infantry: %d hammers, %d bells, %d crawlers; %d total" % [field.manifest.id,challenge,hammers,bells,light_foot,schedule.size()])
 	check(budget == LATE_PATROL_BUDGET[field.manifest.id][int(challenge)],field.manifest.id+" retains its ordinary watch salvage")
 	if field.manifest.id == "watermill":
 		check(wings >= 35, "Several flocks cross the waterwheel through the warned moth wave")

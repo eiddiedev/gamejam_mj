@@ -24,11 +24,18 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	_rng.seed = 4317021
 	add_child(Water.make_surface())
+	var body := StaticBody3D.new()
+	body.name = "BridgeAndFordCollision"
+	add_child(body)
 	_high_bridge()
+	_finish_floor(body, &"stone")
 	_military_bridge()
 	_lower_gallery()
+	_finish_floor(body, &"wood")
 	_ford()
+	_finish_floor(body, &"stone")
 	_ferry_landing()
+	_finish_floor(body, &"wood")
 	var stone_material := ShaderMaterial.new()
 	stone_material.shader = StoneShader
 	stone_material.set_shader_parameter(
@@ -49,18 +56,18 @@ func _ready() -> void:
 	_timber.emit(self, "TimberAndRope", timber_material)
 	_moored_boat.emit(self, "MooringRowboat", timber_material)
 	_iron.emit(self, "StrapsAndPins", _vertex_material(.66))
-	if not _walk_faces.is_empty():
-		var body := StaticBody3D.new()
-		body.name = "BridgeAndFordCollision"
-		var collider := CollisionShape3D.new()
-		var shape := ConcavePolygonShape3D.new()
-		shape.backface_collision = true
-		shape.set_faces(_walk_faces)
-		collider.shape = shape
-		body.add_child(collider)
-		add_child(body)
-	_walk_faces.clear()
 	_frames.clear()
+
+
+func _finish_floor(body: StaticBody3D, material: StringName) -> void:
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(_walk_faces)
+	_walk_faces.clear()
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.set_meta(&"footing", material)
+	body.add_child(collider)
 
 
 func _vertex_material(roughness: float) -> StandardMaterial3D:

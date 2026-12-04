@@ -83,6 +83,11 @@ var actions: Array[Dictionary] = []
 var _glb_cache: Dictionary = {}
 var _clock := 0.0
 var _markers_dirty := true
+var outpost_clue_available := false:
+	set(value):
+		if value != outpost_clue_available:
+			outpost_clue_available = value
+			_markers_dirty = true
 
 var _mat_gold: StandardMaterial3D
 var _mat_jade: StandardMaterial3D
@@ -944,9 +949,12 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 # E-key Fallback / Pickup (Ferryman Bell, Raven Landed Cache, Platform Top Chest)
 # ---------------------------------------------------------------------------
 func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
-	if not campaign.current.night and _try_daytime_salvage(player_pos, campaign):
-		return true
 	var p2 := Vector2(player_pos.x, player_pos.z)
+	if not campaign.current.night:
+		if campaign.ask_outpost_guide():
+			return true
+		if _try_daytime_salvage(player_pos, campaign):
+			return true
 	# 1) Ferryman sunken bell
 	for npc in npcs:
 		if npc.state == "active" and str(npc.quest) == "bell":
@@ -989,10 +997,19 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 # ---------------------------------------------------------------------------
 # Contextual HUD Prompt Helper
 # ---------------------------------------------------------------------------
+func near_outpost_guide(pos: Vector2) -> bool:
+	if outpost_clue_available:
+		for npc in npcs:
+			if npc.id == "npc_apprentice":
+				return pos.distance_to(npc.xz) <= 4.4
+	return false
+
 func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictionary:
 	if is_night:
 		return {}
 	var p2 := Vector2(player_pos.x, player_pos.z)
+	if near_outpost_guide(p2):
+		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
 		if npc.state == "done":
 			continue
@@ -1065,7 +1082,7 @@ func consume_dirty() -> bool:
 func map_markers() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for npc in npcs:
-		if npc.state == "done":
+		if npc.state == "done" and not (npc.id == "npc_apprentice" and outpost_clue_available):
 			continue
 		out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
 		if npc.state == "active":

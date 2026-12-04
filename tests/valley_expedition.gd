@@ -161,11 +161,63 @@ func run() -> void:
 	await verify_old_checkpoint()
 	await verify_exploration_slots()
 	await verify_sixth_clear_growth()
+	verify_duel_pacing("root_keep", {"spark":2,"ring":6,"blade":4,"bolt":3,"oil":1}, 0, 20., 48.)
+	verify_duel_pacing("obsidian_wall", {"spark":4,"ring":6,"blade":6,"bolt":6,"oil":6}, 2, 48., 85.)
 	print("Expedition checks finished with %d errors"%failures)
 	world.free()
 	DirAccess.remove_absolute(profile)
 	OS.unset_environment("NIGHTWATCH_PROFILE")
 	quit(1 if failures else 0)
+
+# Measure contact-to-kill with charged swings and the whole loadout ticking.
+# Pin both actors at melee range to make this independent of movement and towers.
+func verify_duel_pacing(site: String, loadout: Dictionary, stones: int, earliest: float, latest: float) -> void:
+	camp(site)
+	c.place_at_camp_spawn(c.active)
+	c.hard_mode = false
+	c.run.relics.clear()
+	c.run.oaths.assign(c.Sites.FIRST_OATHS.slice(0,c.active))
+	c.run.oaths.append("NEAR")
+	c.legacy.levels = loadout
+	var field = c.current
+	field.begin_guard(1)
+	field.millstone_stacks = stones
+	for tower in field.combat.towers:
+		tower.level = 0
+	var wave = field.spawner
+	wave.cursor = wave.schedule.find_custom(func(row): return row[3])
+	var entry: Array = wave.schedule[wave.cursor]
+	if not field.scheduled_spawn(entry[1], entry[2]):
+		check(false, site + " could not spawn its scheduled boss")
+		return
+	wave.cursor = wave.schedule.size()
+	field.night_age = entry[0]
+	field.aim = Vector2.RIGHT
+	var boss = field.active_boss()
+	var actor = field.combat.player_sys
+	actor.safety_grace = latest + 1.
+	var origin: Vector3 = world.walker.global_position
+	var attacks := 0
+	var casting := false
+	var ticks := 0
+	while not boss.removed and ticks < ceili(latest * 60.):
+		field.fire_hp = 100.
+		world.walker.global_position = origin
+		field.player = field.field_point(origin)
+		boss.position = field.player + Vector2.RIGHT * 32.
+		if actor.charge_started and actor.charge_seconds >= .43 and actor.slash_left <= 0.:
+			field.combat.release_attack()
+		else:
+			field.combat.start_charge()
+		field.step_guard(1./60.)
+		if boss.attack_pose > 0. and not casting:
+			attacks += 1
+		casting = boss.attack_pose > 0.
+		ticks += 1
+	var seconds := ticks / 60.
+	print(site, " sustained melee duel: ", seconds, " seconds, ", attacks, " completed strikes")
+	check(boss.removed and seconds >= earliest and seconds <= latest, site + " sustained melee duration")
+	check(attacks >= 1, site + " can finish an attack under sustained melee pressure")
 
 func verify_sixth_clear_growth() -> void:
 	camp("root_keep")
@@ -231,14 +283,54 @@ func verify_old_checkpoint() -> void:
 	c.legacy.save()
 	await reload_world()
 	check(c.cycle_complete() and c.walking_to_stele, "A completed old campaign receives the previously missing ending")
+	check(c.ending_score.player.playing and c.ending_score.player.stream.loop, "The restored walk carries the dawn music until arrival")
 	await reload_world()
 	check(c.walking_to_stele and not c.world.walker.input_enabled, "The journey resumes after a reload")
 	c._show_stele_ending()
 	await reload_world()
-	check(c.finished and c.chronicle.epilogue_plate.visible, "The unread ending remains at the monument after a reload")
-	c.close_stele_ending()
+	check(c.finished and is_instance_valid(c.ending) and c.ending.visible, "The unread ending remains at the monument after a reload")
+	var film = c.ending
+	check(not world.hud.visible and film.page == -1, "The stele light plays without any HUD before the first page")
+	film._process(2.8)
+	var score_player = c.ending_score.player
+	check(score_player.playing and score_player.stream == c.ending_score.FINALE, "The ensemble enters with the first printed page")
+	for page in 4:
+		film._process(.8)
+		check(score_player == c.ending_score.player, "Automatic page turns preserve the musical phrase")
+		check(film.page == page and film.voice.playing and film.voice.stream.get_length() > 3., "Each ending page has voiced narration")
+		check(film.lettering.texture != null and film.ink.get_shader_parameter("timing") != null, "Each page has its own printed ink")
+		film._process(12.)
+		check(film.page == page and not is_instance_valid(film.aftermath), "An active reading keeps its page on screen")
+		film.voice.stop()
+		film.voice.finished.emit()
+		film._process(film.READ_AFTER + .01)
+	check(c.ending_score.player == null, "The final cadence closes before choosing how to continue")
+	check(film.page == 3 and film.aftermath.visible and root.gui_get_focus_owner().text == "继续探索", "The four readings lead to the postgame choice with exploration focused")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	root.push_input(enter, true)
+	enter.pressed = false
+	root.push_input(enter, true)
+	check(c.ending == null and world.hud.visible and c.ending_seen, "Enter returns the watcher to daylight")
+	check(c._pos_unlocked(c._stele_stand()) and not c.is_site_unlocked(c.Sites.index_of("snow_stele")), "The ending opens the stele ground independently of its optional camp")
 	await reload_world()
-	check(c.ending_seen and not c.walking_to_stele and c.travel_to_site(0), "Dismissing the ending once returns to playable daylight")
+	check(c.ending_seen and c._pos_unlocked(c._stele_stand()) and not c.walking_to_stele and c.travel_to_site(0), "Completed saves keep the monument accessible in daylight")
+	c._open_journal()
+	var replay_button = c.settings.find_children("*", "Button", true, false).filter(func(btn): return btn.text == "重温巨人归乡").front()
+	var feet: Vector3 = world.walker.global_position
+	replay_button.pressed.emit()
+	check(c.ending.replay and c.ending.page == 0 and not c.finished, "Completed saves can replay the cards from the journal")
+	c.close_stele_ending()
+	check(world.hud.visible and c.manual_page == "journal" and feet == world.walker.global_position, "Replay returns to the same journal and location")
+	c._open_ending_cards(true)
+	var replay = c.ending
+	for page in 4:
+		replay._advance()
+	var saves_button = replay.aftermath.find_children("*", "Button", true, false).filter(func(btn): return btn.text == "前往营火存档").front()
+	saves_button.pressed.emit()
+	check(c.ending == null and c.manual_page == "saves" and c.cycle_complete(), "The ending links to saves without starting the next cycle")
+	c._close_settings(false)
 
 	half.phase = "day"
 	half.chapter = "sandstone"
@@ -456,10 +548,12 @@ func verify_boss() -> void:
 				field.combat.player_sys.advance_strike(1./60., field.combat.enemies)
 				field.primary.step_waves(1./60.)
 		check(boss.health > boss.max_health * .5 and boss.health < boss.max_health, "The final boss takes real damage and survives two sixth-rank charged cuts with its sword waves")
-		if slain: c.current.combat.damage_enemy(boss,10000.)
+		var first_clear: bool = not c.cleared_sites.has("obsidian_wall") and not c.hard_mode
+		if slain: c.current.combat.damage_enemy(boss, boss.max_health, true, true)
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
 		if c.forge: c._receive_oath(c.forced_oath())
+		check(is_instance_valid(c.ending_score.player) == first_clear, "Only a campaign-ending northern dawn starts the score")
 		c.step(c.DAWN_SECONDS)
 		await process_frame
 		check(("北墙誓物" in c.run.relics)==slain,"Herald trophy requires a kill before dawn")
@@ -530,6 +624,24 @@ func verify_bell() -> void:
 	bell.special=0.
 	f.combat.enemy_sys.toll(bell,1.36)
 	check(crawler.rallied>0.,"Completed toll rallies nearby crawlers")
+	var wave = f.spawner
+	wave.cursor = wave.schedule.find_custom(func(row): return row[3])
+	var entry: Array = wave.schedule[wave.cursor]
+	check(f.scheduled_spawn(entry[1], entry[2]), "The scheduled bell champion enters")
+	var boss = f.active_boss()
+	if boss == null: return
+	bell.position += Vector2.UP * 160.
+	boss.position = f.player + Vector2.RIGHT * 40.
+	boss.special = 0.
+	crawler.rallied = 0.
+	f.combat.enemy_sys.toll(boss, .65)
+	var actor = f.combat.player_sys
+	actor.strike_heavy = true
+	actor.strike_facing = Vector2.RIGHT
+	actor.resolve_cut(f.combat.enemies)
+	check(boss.health < boss.max_health and boss.charge >= .65 and boss.hit_hold == 0., "A heavy cut lands during the champion's toll without delaying it")
+	f.combat.enemy_sys.toll(boss, .71)
+	check(crawler.rallied > 0., "The struck bell champion finishes its rally")
 
 func verify_mastery() -> void:
 	var book=c.legacy

@@ -47,6 +47,7 @@ var explored: Array[int] = []
 var challenges: Array[int] = []
 var cleared: Array[int] = []
 var campaign_map := false
+var open_ground: Array[int] = []
 var region_samples := PackedVector2Array()
 var region_owners := PackedInt32Array()
 var region_grid := PackedByteArray()
@@ -285,8 +286,9 @@ func _refresh_sidebar_buttons() -> void:
 		_position_button(i)
 	update_camp_preview(preview_index)
 
-func set_camp_access(open: Array[int], history: Array[int], hard: Array[int]) -> void:
-	if campaign_map and open == unlocked and history == explored and hard == challenges: return
+func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], terrain: Array[int]) -> void:
+	if campaign_map and open == unlocked and history == explored and hard == challenges and open_ground == terrain: return
+	open_ground.assign(terrain)
 	campaign_map = true
 	unlocked.assign(open)
 	explored.assign(history)
@@ -334,7 +336,7 @@ func _update_access_mask() -> void:
 	if region_grid.is_empty(): _bake_regions()
 	var data := PackedByteArray()
 	data.resize(region_grid.size())
-	for i in region_grid.size(): data[i] = 255 if region_grid[i] in unlocked else 0
+	for i in region_grid.size(): data[i] = 255 if _region_open(region_grid[i]) else 0
 	var image := Image.create_from_data(REGION_GRID.x,REGION_GRID.y,false,Image.FORMAT_R8,data)
 	if access_mask == null: access_mask = ImageTexture.create_from_image(image)
 	else: access_mask.update(image)
@@ -342,8 +344,12 @@ func _update_access_mask() -> void:
 func region_at(at: Vector2) -> int:
 	return _owner_at_pixel(Layout.world_to_pixels(at))
 
+# Some main-story clears open the surrounding terrain before the optional camp is discovered.
+func _region_open(owner: int) -> bool:
+	return owner in open_ground or owner in unlocked
+
 func point_unlocked(at: Vector2) -> bool:
-	return not campaign_map or region_at(at) in unlocked
+	return not campaign_map or _region_open(region_at(at))
 
 func update_camp_preview(i: int) -> void:
 	if not campaign_map or i < 0 or i >= camp_pixels.size(): return

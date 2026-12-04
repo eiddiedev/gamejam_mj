@@ -126,13 +126,20 @@ func verify_counterplay(foe) -> void:
 	foe.position = arena + approach * 58.
 	foe.attack_pose = 0.
 	enemies.prepare_enemy_attack(foe, foe.TARGET_PLAYER, arena)
+	var boss_hp: float = foe.health
 	fight.start_charge()
 	for tick in 27: actor.tick(FRAME, fight.enemies)
 	check(fight.release_attack() and actor.strike_heavy, "A charged left-click releases a heavy cut")
 	for tick in 13:
 		actor.tick(FRAME, fight.enemies)
 		enemies.step_enemy(foe, FRAME)
-	check(foe.tell == 0. and foe.stagger > 0., "A heavy sword blow interrupts the raised shield")
+	check(foe.health < boss_hp and foe.tell > 0. and foe.attack_target == foe.TARGET_PLAYER, "The heavy cut hurts the champion without cancelling its slam")
+	check(foe.stagger == 0. and foe.hit_hold == 0. and foe.knock.is_zero_approx(), "Weapon impact leaves the champion free to act")
+	var figures = world.campaign.lighting.figures
+	figures.sync(0.)
+	check(not figures.actors[foe].has("echo_cooldown"), "The champion does not emit a colored wound mark")
+	var boss_paint: StandardMaterial3D = figures.actors[foe].material
+	check(is_equal_approx(boss_paint.emission_energy_multiplier, .22), "The struck champion keeps its resting emission")
 	foe.position = field.echo_center + Vector2.RIGHT * 60.
 	enemies.prepare_enemy_attack(foe, foe.TARGET_FIRE, field.fire_point)
 	field.combat.towers[0].install("barricade", 1, 160.)
@@ -145,6 +152,19 @@ func verify_counterplay(foe) -> void:
 	hud.bulletin.show()
 	hud.refresh(field, "", "", "", 1, false, true, "", 0.)
 	check(hud.boss_plate.visible and not hud.boss_plate.get_rect().intersects(hud.bulletin.get_rect()), "An arrival warning keeps the boss health bar visible and separate")
+	fight.clear_enemies()
+	var soldier = fight.spawn(fight.Enemy.COLOSSUS, 0)
+	soldier.position = arena + approach * 48.
+	position_player(arena)
+	enemies.prepare_enemy_attack(soldier, soldier.TARGET_PLAYER, arena)
+	actor.strike_facing = approach
+	actor.strike_heavy = true
+	actor.resolve_cut(fight.enemies)
+	figures.sync(0.)
+	check(figures.actors[soldier].has("echo_cooldown"), "The ordinary hammer soldier still emits its wound mark")
+	var soldier_paint: StandardMaterial3D = figures.actors[soldier].material
+	check(soldier.health < soldier.max_health and soldier.tell == 0. and soldier.stagger > 0., "An ordinary hammer soldier still flinches from the same heavy cut")
+	check(soldier_paint.emission_energy_multiplier > .11, "The ordinary hammer soldier still flashes on impact")
 	await process_frame
 
 func verify_early_loadout() -> void:

@@ -107,7 +107,7 @@ func run() -> void:
 	AudioServer.add_bus_effect(0,mix)
 	var effect_index := AudioServer.get_bus_effect_count(0)-1
 	campaign.audio.ambience.stream_paused = true
-	campaign.audio.drone.stream_paused = true
+	campaign.field_score.player.stream_paused = true
 	stand(field.manifest.cache[1][0])
 	await create_timer(.14).timeout
 	mix.clear_buffer()

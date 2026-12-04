@@ -62,7 +62,6 @@ func run() -> void:
 	system.update_enemy_attack(crawler, 1.0)
 	check(hit_count == 0 and field.fire_hp == 100.0, "An attack outside contact range must miss silently")
 	audio.ambience.stream_paused = true
-	audio.drone.stream_paused = true
 	for voice in audio.cue_pool: voice.stop()
 	var capture := AudioEffectCapture.new()
 	AudioServer.add_bus_effect(0, capture)

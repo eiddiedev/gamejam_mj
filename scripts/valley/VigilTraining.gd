@@ -160,7 +160,9 @@ func choose(id: String) -> void:
 	if not book.learn(id):
 		locked = false
 		return
-	if not campaign.current.night:
+	if campaign.current.night:
+		campaign.current.next_training_at = campaign.current.night_age + campaign.current.TRAINING_INTERVAL
+	else:
 		campaign.Checkpoint.write(campaign, "day")
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	campaign.current.play_cue("rite" if original else "skill_confirm")
@@ -190,7 +192,7 @@ func choose(id: String) -> void:
 func finish_choice() -> void:
 	if is_queued_for_deletion() or campaign.training != self:
 		return
-	if campaign.legacy.can_train():
+	if not campaign.current.night and campaign.legacy.can_train():
 		refresh()
 	else:
 		campaign.training = null

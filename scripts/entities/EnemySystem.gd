@@ -526,9 +526,12 @@ func toll(foe: Enemy,delta: float) -> bool:
 	foe.charge = 0.
 	battle.play_cue("rite")
 	for ally in enemies:
-		if not ally.removed and ally.kind==Enemy.CRAWLER and ally.position.distance_squared_to(foe.position)<240.**2:
+		var infantry := ally.kind == Enemy.CRAWLER or (
+			ally.kind == Enemy.COLOSSUS and ally.boss_title.is_empty() and foe.boss_title.is_empty())
+		if not ally.removed and infantry and ally.position.distance_squared_to(foe.position)<240.**2:
+			if ally.rallied <= 0.:
+				combat.add_shot(foe.position,ally.position,Color("#edbd78"),.35)
 			ally.rallied = 5.
-			combat.add_shot(foe.position,ally.position,Color("#edbd78"),.35)
 	return true
 
 func herald_cycle(foe: Enemy, delta: float) -> void:

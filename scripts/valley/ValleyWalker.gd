@@ -4,6 +4,7 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
 const Water = preload("res://scripts/valley/ValleyWater.gd")
 const Figure = preload("res://scripts/valley/SurveyWatcher.gd")
+const STRUCTURE_FLOOR_ANGLE := PI / 4.
 const MAX_STEP_HEIGHT := .38
 const STEP_CLEARANCE := .014
 const JUMP_VELOCITY := 5.2
@@ -12,6 +13,7 @@ const FALL_GRAVITY := 28.0
 const Climbing := preload("res://scripts/valley/ValleyClimbing.gd")
 var climbing := Climbing.new()
 var figure := Figure.new()
+var footsteps := preload("res://scripts/valley/ValleyFootsteps.gd").new()
 var camera_yaw := 0.0
 var travel := Vector2.ZERO
 var water: Water
@@ -79,7 +81,7 @@ func _ready() -> void:
 	name = "Watcher"
 	collision_mask |= Water.WADING_FLOOR_LAYER
 	floor_snap_length = .43
-	floor_max_angle = deg_to_rad(45)
+	floor_max_angle = STRUCTURE_FLOOR_ANGLE
 	floor_constant_speed = true
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = .29
@@ -91,9 +93,15 @@ func _ready() -> void:
 	figure.top_level = true
 	figure.name = "TravellingWatcher"
 	add_child(figure)
+	add_child(footsteps)
+	figure.boot_planted.connect(_on_boot_planted)
 	figure.rotation.y = PI
 	climbing.figure = figure
 	add_child(climbing)
+
+func _on_boot_planted(speed: float) -> void:
+	if is_on_floor() and taking_step and not reading_atlas and climbing.state == Climbing.State.FREE:
+		footsteps.play_contact(self, wading_depth, speed)
 
 func place_at(pixel: Vector2) -> void:
 	var at := Layout.pixels_to_world(pixel)
@@ -218,7 +226,11 @@ func _physics_process(delta: float) -> void:
 	var from := global_transform
 	var grounded := is_on_floor()
 	var horizontal := Vector3(velocity.x,0.0,velocity.z)*delta
+	# Only ground locomotion borrows the steeper limit. Vaults, ledges and
+	# stair probes still use the ordinary walkable tread angle.
+	floor_max_angle = _ground_motion_angle()
 	move_and_slide()
+	floor_max_angle = STRUCTURE_FLOOR_ANGLE
 	if grounded and is_on_wall() and horizontal.length_squared() > .000001:
 		var progress := (global_position-from.origin).dot(horizontal)
 		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
@@ -250,6 +262,20 @@ func _physics_process(delta: float) -> void:
 		figure.pose.probe_ground(self, _pelvis_yaw(heading))
 		if water:
 			water.update_contact(global_position, step, delta)
+
+func _ground_motion_angle() -> float:
+	var on_steep_terrain := false
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		for j in hit.get_collision_count():
+			var up := hit.get_normal(j).y
+			if up >= cos(STRUCTURE_FLOOR_ANGLE) or up < cos(Relief.WALK_ANGLE):
+				continue
+			var collider := hit.get_collider(j) as StaticBody3D
+			if not collider or collider.name != Relief.TERRAIN_BODY:
+				return STRUCTURE_FLOOR_ANGLE
+			on_steep_terrain = true
+	return Relief.WALK_ANGLE if on_steep_terrain else STRUCTURE_FLOOR_ANGLE
 
 func _begin_traversal() -> void:
 	jump_buffer = 0.0
@@ -357,7 +383,7 @@ func face_point(point: Vector3) -> void:
 func ground_combat_motion(motion: Vector3) -> Vector3:
 	if is_on_floor():
 		var up := get_floor_normal()
-		if up.y >= cos(floor_max_angle):
+		if up.y > 0.:
 			motion.y = -(up.x * motion.x + up.z * motion.z) / up.y
 	return motion
 

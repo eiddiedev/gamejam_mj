@@ -2,8 +2,6 @@ class_name BattleAudio
 extends Node
 
 const POOL_SIZE := 6
-const DRONE_RATE := 22050
-const DRONE_SECONDS := 8.0
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
 	"map_zoom": -17., "pickup": -12.,
@@ -53,9 +51,7 @@ const VOICE_PRIORITY := {
 }
 const CROWD_REPEAT_MS := {"ring_contact": 85, "kill": 85, "elite_kill": 100, "bowstring": 75, "moth": 75}
 
-static var vigil_drone: AudioStreamWAV
 var ambience: AudioStreamPlayer
-var drone: AudioStreamPlayer
 var cue: AudioStreamPlayer
 var cue_pool: Array[AudioStreamPlayer] = []
 var stream_cache: Dictionary[String, AudioStream] = {}
@@ -66,8 +62,6 @@ var pitch_cursor := 0
 var dash_sample_override := ""
 var target_wind_db := -24.0
 var target_wind_pitch := 0.98
-var target_drone_db := -34.0
-var target_drone_pitch := 1.0
 
 static func polished_feedback() -> bool:
 	return not bool(Engine.get_meta("vigil_original_feedback", false))
@@ -84,15 +78,6 @@ func setup() -> void:
 	ambience.pitch_scale = target_wind_pitch
 	add_child(ambience)
 	ambience.play()
-
-	drone = AudioStreamPlayer.new()
-	if not vigil_drone:
-		vigil_drone = build_vigil_drone()
-	drone.stream = vigil_drone
-	drone.volume_db = target_drone_db + RunState.ambience_gain_db()
-	drone.pitch_scale = target_drone_pitch
-	add_child(drone)
-	drone.play()
 
 	cue_pool.clear()
 	for index in range(POOL_SIZE):
@@ -144,24 +129,15 @@ func update_atmosphere(is_night: bool, harsh_weather: bool, is_boss: bool, fire_
 	if harsh_weather:
 		wind_db += 4.5
 		wind_pitch = 1.08
-	var drone_db := -23.0 if is_night else -34.0
-	var drone_pitch := 1.0
 	if is_night and (is_boss or fire_ratio < 0.30):
-		drone_db = -18.5
-		drone_pitch = 0.95
+		wind_db += 1.5
 	if ducked:
 		wind_db -= 8.0
-		drone_db -= 8.0
 	target_wind_db = wind_db + RunState.ambience_gain_db()
 	target_wind_pitch = wind_pitch
-	target_drone_db = drone_db + RunState.ambience_gain_db()
-	target_drone_pitch = drone_pitch
 	if is_instance_valid(ambience):
 		ambience.volume_db = lerpf(ambience.volume_db, target_wind_db, 0.14)
 		ambience.pitch_scale = lerpf(ambience.pitch_scale, target_wind_pitch, 0.14)
-	if is_instance_valid(drone):
-		drone.volume_db = lerpf(drone.volume_db, target_drone_db, 0.12)
-		drone.pitch_scale = lerpf(drone.pitch_scale, target_drone_pitch, 0.12)
 
 
 func stop_all() -> void:
@@ -169,10 +145,9 @@ func stop_all() -> void:
 		if is_instance_valid(voice):
 			voice.stop()
 			voice.stream = null
-	for bed in [ambience, drone]:
-		if is_instance_valid(bed):
-			bed.stop()
-			bed.stream = null
+	if is_instance_valid(ambience):
+		ambience.stop()
+		ambience.stream = null
 
 
 func _exit_tree() -> void:
@@ -207,27 +182,3 @@ func acquire_voice(priority: int = 1) -> AudioStreamPlayer:
 	var fallback := cue_pool[least]
 	pool_cursor = (least + 1) % cue_pool.size()
 	return fallback
-
-
-func build_vigil_drone() -> AudioStreamWAV:
-	var count := roundi(DRONE_RATE * DRONE_SECONDS)
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = DRONE_RATE
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = count
-	var bytes := PackedByteArray()
-	bytes.resize(count * 2)
-	for sample in range(count):
-		var t := float(sample) / float(DRONE_RATE)
-		var breath := 0.72 + 0.28 * sin(TAU * 0.125 * t)
-		var pulse := 0.85 + 0.15 * sin(TAU * 0.375 * t + 1.1)
-		var root := sin(TAU * 73.5 * t) * 0.42
-		var fifth := sin(TAU * 110.0 * t + 0.4) * 0.26
-		var octave := sin(TAU * 147.0 * t + 0.9) * 0.14 * pulse
-		var minor_third := sin(TAU * 174.5 * t + 1.7) * 0.08 * (0.5 + 0.5 * sin(TAU * 0.25 * t))
-		var value := (root + fifth + octave + minor_third) * breath * 0.48
-		bytes.encode_s16(sample * 2, roundi(clampf(value, -0.85, 0.85) * 32767.0))
-	stream.data = bytes
-	return stream

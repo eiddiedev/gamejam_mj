@@ -25,6 +25,7 @@ var special_materials := {}
 var active_skin := "default"
 var ghost_companion := false
 var auto_attack := false
+var music_volume := 1.0
 var checkpoint := {}
 var manual_save := {}
 var history: Array = []
@@ -47,6 +48,7 @@ func setup() -> void:
 			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4, 5]:
 				for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
 					set(key, data.get(key, get(key)))
+				music_volume = clampf(float(data.get("music_volume", 1.0 if data.get("music_enabled", true) else 0.0)), 0.0, 1.0)
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
 				if data.version < 3 and (not checkpoint.is_empty() or learned > 0):
@@ -78,7 +80,7 @@ func save() -> void:
 	if file_path.is_empty():
 		return
 	var data := {"version":5}
-	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
+	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack","music_volume"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:

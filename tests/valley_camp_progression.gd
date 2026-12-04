@@ -76,12 +76,7 @@ func run() -> void:
 			check(c.active == 1 and c.run.bone == 37 and c.legacy.xp == 11 and c.legacy.pending == 0 and c.current.combat.towers[0].health == 134., "Retry uses the current camp's pre-watch snapshot, including in a temporary editor session")
 			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
-		if index == 0:
-			check(c.current.watch_length == 75., "Seventy-five-second opening watch")
-		elif index == 1:
-			check(c.current.watch_length == 90., "Ninety-second ossuary watch")
-		else:
-			check(c.current.watch_length >= 120. and c.current.watch_length <= 180., "Two to three minute later watch")
+		check(c.current.watch_length == [90.,90.,120.,120.,120.,120.,150.,180.][index], "Main watch duration at camp %d" % (index+1))
 		var before := Vector2i(c.run.embers,c.run.bone)
 		var surviving_fire := ceili(c.current.fire_hp)
 		var key: String = c.night_key()
@@ -121,7 +116,7 @@ func run() -> void:
 				previous = world.walker.position
 				if c.finished: break
 				if tick % 20 == 0: await physics_frame
-			check(c.finished and previous.distance_to(c._stele_stand()) < .5 and c.chronicle.epilogue_plate.visible, "The walker reaches the stone and reads the ending")
+			check(c.finished and previous.distance_to(c._stele_stand()) < .5 and is_instance_valid(c.ending) and c.ending.visible, "The walker reaches the stone and reads the ending")
 			c.close_stele_ending()
 			check(world.walker.input_enabled and c.ending_seen, "Exploration resumes without starting a new cycle")
 		check(c.Sites.oath_for(index) in c.run.oaths and c.hard_available(index), "First clear grants its promised oath and challenge")
@@ -132,6 +127,18 @@ func run() -> void:
 				world.walker.place_at_world(c.side_clue_target(side))
 				check(c._near_side() == side, "The reef has an investigable wreck clue")
 				c.interact()
+			elif side == 9:
+				var living = world.living_world
+				for npc: Dictionary in living.npcs:
+					if npc.id != "npc_apprentice": continue
+					check(world.trail_guide.point_unlocked(npc.xz) and world.trail_guide.point_unlocked(c.Layout.pixels_to_world(c.Sites.CAMPS[side].fire)), "The fourth clear opens the northwest road before discovering the outpost")
+					world.walker.place_at_world(npc.model.global_position)
+					# A returning player may already have finished the unrelated crystal quest.
+					npc.state = "done"
+					check(living.get_prompt(world.walker.global_position, false, false).get("short") == "E  问路", "The apprentice offers directions after his quest")
+					check(c.pick_up() and c.is_site_unlocked(side) and is_instance_valid(c.tip_overlay), "Asking the apprentice reveals the camp in dialogue")
+					c.dismiss_tip_card()
+					check(not c.ask_outpost_guide() and npc.state == "done", "Directions are recorded once without restarting the quest")
 			else:
 				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
 			check(c.travel_to_site(side), "Discovered side camp can be visited")

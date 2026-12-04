@@ -18,10 +18,12 @@ const UNITS := 40.0
 const SWORD_STEP_LIMIT := 0.5 * UNITS
 const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
-const WATCH_LENGTH := {"fallen_king":75., "ossuary_hunt":90., "charcoal_kilns":135., "watermill":150., "sandstone":145., "root_keep":155.,
-	"high_bridge":165., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
+const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
+	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
-const LATE_HEALTH := {"sandstone":1.12, "watermill":1.20, "root_keep":1.32, "high_bridge":1.40, "obsidian_wall":1.48}
+const LATE_HEALTH := {"sandstone":1.12, "watermill":1.20, "root_keep":2.25, "high_bridge":2.55, "obsidian_wall":2.85}
+# These named bosses have their own base health before the normal biome and cycle scaling.
+const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "obsidian_wall":18000.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -62,6 +64,8 @@ var fire_hp := 100.0
 var oil := 100.0
 var lantern_on := true
 var night := false
+const TRAINING_INTERVAL := 22.0
+var next_training_at := 0.0
 var night_age := 0.0
 var clock := 0.0
 var ended := false
@@ -627,6 +631,7 @@ func begin_guard(number: int) -> void:
 	combat.set_vitality_rank(skill("vitality"))
 	combat.reset_night()
 	night_age = 0.
+	next_training_at = 0.
 	night = true
 	ended = false
 	watch_length = float(WATCH_LENGTH[manifest.id])
@@ -1007,12 +1012,12 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 		if spawner.cursor < watch_xp.size():
 			foe.set_meta("vigil_xp", watch_xp[spawner.cursor])
 	if biome > 0:
-		var tier_scale := (1.0 + float(biome) * 0.17) * float(LATE_HEALTH.get(manifest.id, 1.))
-		foe.max_health *= tier_scale
+		var health_scale := float(LATE_HEALTH.get(manifest.id, 1.))
+		if boss_entry and LATE_BOSS_BASE_HEALTH.has(manifest.id):
+			health_scale = float(LATE_BOSS_BASE_HEALTH[manifest.id]) / combat.enemy_sys.get_def(kind).base_health
+		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
 		foe.health = foe.max_health
 	if kind == combat.Enemy.HERALD:
-		foe.max_health *= 3.0
-		foe.health = foe.max_health
 		foe.boss_title = "终局首领 · 永夜先驱"
 		stage_boss_spawned = true
 		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
@@ -1030,12 +1035,10 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			foe.max_health *= 1.95
 			foe.health = foe.max_health
 			foe.elite = true
-			announce("第二境首领「鸣钟沙主」现身沙暴 · 切入近战打断钟声")
+			announce("第二境首领「鸣钟沙主」现身沙暴 · 留意钟声催动的兵群")
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
 			foe.boss_title = "第三境首领 · 渡潮影魁"
-			foe.max_health *= 8.5
-			foe.health = foe.max_health
 			foe.armor = 0.12
 			foe.elite = true
 			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")

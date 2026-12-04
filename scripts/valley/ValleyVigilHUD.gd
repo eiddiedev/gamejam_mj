@@ -63,11 +63,7 @@ const PROMPT_FADE_IN := 0.18
 const PROMPT_FADE_OUT := 0.24
 var fading_prompts: Dictionary[Control, bool] = {}
 var epilogue_plate: Panel
-var epilogue_title: Label
-var epilogue_body: Label
 var epilogue_meta: Label
-var epilogue_btn: Button
-var epilogue_mode := ""
 var work_bar: ProgressBar
 const InputHints := preload("res://scripts/ui/VigilInputHints.gd")
 var brief: InputHints
@@ -363,12 +359,12 @@ func _ready() -> void:
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
 	epilogue_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	epilogue_plate.hide()
-	epilogue_title = Atlas.label(epilogue_plate, "", Rect2(28, 18, 584, 40), 26, GOLD, true, true)
+	var epilogue_title := Atlas.label(epilogue_plate, "烽火暂熄 · 后继者接灯", Rect2(28, 18, 584, 40), 26, GOLD, true, true)
 	epilogue_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	epilogue_body = Atlas.label(epilogue_plate, "", Rect2(30, 66, 580, 118), 15, PAPER)
+	Atlas.label(epilogue_plate, "寒雾吞没了这座烽台最后的余温。\n回到本关点火前的营火，调整工事和补给，再试一次。", Rect2(30, 66, 580, 118), 15, PAPER)
 	epilogue_meta = Atlas.label(epilogue_plate, "", Rect2(30, 188, 580, 26), 13, Atlas.MUTED)
 	epilogue_meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	epilogue_btn = Atlas.button(epilogue_plate, "继续（Enter）", Rect2(140, 224, 360, 44), _on_epilogue_pressed, true, 16)
+	Atlas.button(epilogue_plate, "重试本关（Enter）", Rect2(140, 224, 360, 44), _on_epilogue_pressed, true, 16)
 	note = plate(Control.PRESET_CENTER_BOTTOM,Rect2(-310,-94,620,62))
 	note.hide()
 	prompt = InputHints.new()
@@ -515,9 +511,7 @@ func _on_epilogue_pressed() -> void:
 	var parent_hud := get_parent()
 	if parent_hud and parent_hud.get_parent() and parent_hud.get_parent().get("campaign") != null:
 		var camp = parent_hud.get_parent().campaign
-		if camp.finished:
-			camp.close_stele_ending()
-		elif camp.failed:
+		if camp.failed:
 			camp.retry()
 
 func _refresh_health(field: Node2D) -> void:
@@ -671,6 +665,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		_refresh_hud_tooltip(a, _hover_key == "fire")
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
+	if not rank.text.is_empty() and legacy.pending > 0:
+		rank.text += " · 待选 %d" % legacy.pending
 	refresh_skills(legacy.levels, field.night)
 	if is_instance_valid(auto_attack_btn):
 		auto_attack_btn.visible = field.night and not field.ended
@@ -696,29 +692,11 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	else:
 		boss_plate.hide()
 	bulletin.position.y = boss_plate.offset_bottom + 6. if boss_plate.visible else 103.
-	if camp.finished or camp.failed:
-		var target_mode: String = "victory" if camp.finished else "defeat"
-		if epilogue_mode != target_mode:
-			epilogue_mode = target_mode
-			epilogue_plate.anchor_top = 1. if camp.finished else .5
-			epilogue_plate.anchor_bottom = epilogue_plate.anchor_top
-			epilogue_plate.offset_top = -310. if camp.finished else -150.
-			epilogue_plate.offset_bottom = epilogue_plate.offset_top + 286.
-			if camp.finished:
-				epilogue_title.text = "主线通关 · 巨人归乡"
-				epilogue_body.text = "你把父亲的提灯放在碑脚。一线暖光沿着碑文向上游去。回望来路，八座营火还亮着。\n雪层深处传来一声心跳。巨人的魂终于回到了自己的骨血里。山脊微微起伏，像一个沉睡了三百年的人，翻过身，迎向晨光。\n你提起灯。来时得靠它照路，如今河谷已经亮了。"
-				epilogue_btn.text = "继续探索河谷（Enter）"
-				epilogue_plate.modulate.a = 0.
-				epilogue_plate.create_tween().tween_property(epilogue_plate, "modulate:a", 1., .85)
-			else:
-				epilogue_title.text = "烽火暂熄 · 后继者接灯"
-				epilogue_body.text = "寒雾吞没了这座烽台最后的余温。\n回到本关点火前的营火，调整工事和补给，再试一次。"
-				epilogue_btn.text = "重试本关（Enter）"
+	if camp.failed:
 		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本轮升级 %d 次" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
 		epilogue_plate.show()
 	else:
-		epilogue_mode = ""
 		epilogue_plate.hide()
 	var show_note: bool = not action.is_empty() and not camp.finished and not camp.failed
 	_set_prompt_visible(note, show_note, camp.finished or camp.failed or camp.retreat_left > 0. or camp.dawn_left > 0.)

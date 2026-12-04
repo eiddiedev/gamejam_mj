@@ -59,7 +59,8 @@ func step_waves(delta: float) -> void:
 			if not field.sword_reaches(wave.origin,foe.position): continue
 			wave.hit[foe] = true
 			foe.velocity_hit = dir
-			foe.knock += dir*(35. if wave.heavy else 16.)
+			if not foe.is_boss:
+				foe.knock += dir*(35. if wave.heavy else 16.)
 			field.damage_from_weapon(foe,wave.damage)
 			if wave.accent:
 				wave.accent = false

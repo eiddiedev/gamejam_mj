@@ -1,5 +1,7 @@
 extends Node3D
 
+signal boot_planted(speed: float)
+
 ## +Z faces the direction of travel. The origin is the ground under the boot soles.
 const Watcher := preload("res://scripts/valley/watcher/lantern_guard.glb")
 
@@ -311,10 +313,16 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 		_player.speed_scale = meters * _player.current_animation_length / (_cycle_distance * delta)
 	_presented_distance = distance
 	var motion_delta := 0.0 if paused_on_contact else delta
+	var phase_before := _player.current_animation_position / _player.current_animation_length if _cycle_distance > 0. else 0.
 	_player.advance(motion_delta)
 	pose.supports = 0
 	if _cycle_distance > 0.0:
 		var phase := _player.current_animation_position / _player.current_animation_length
+		# Each half cycle starts a new stance. Compare phases across this advance
+		# only, so a direction-change seek cannot produce a second heel strike.
+		var heel_phase := .25 - _support_fraction * .5
+		if fposmod(phase - heel_phase, .5) < fposmod(phase - phase_before, 1.) and not (in_combat and _fight and _fight.dash_travel > 0.):
+			boot_planted.emit(_speed)
 		for i in 2:
 			if absf(fposmod(phase + i * .5, 1.0) - .25) < _support_fraction * .5:
 				pose.supports |= 1 << i

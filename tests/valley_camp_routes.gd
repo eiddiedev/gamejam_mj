@@ -61,6 +61,8 @@ func check_march(field, lane: int, spacing: float) -> void:
 	var fight = field.combat
 	var schedule: Array = field.spawner.schedule
 	var kinds := [field.CampWaves.C, field.CampWaves.C, field.CampWaves.C]
+	if field.manifest.id in ["root_keep","high_bridge","obsidian_wall"]:
+		kinds.assign([field.CampWaves.G, field.CampWaves.B, field.CampWaves.G])
 	field.spawner.schedule = []
 	for i in kinds.size():
 		field.spawner.schedule.append(field.CampWaves.rank_member(0.,kinds,lane,i,spacing))

@@ -1,6 +1,7 @@
 extends SkeletonModifier3D
 ## Final presentation pass. Contact anchors and physics hits live in world
 ## space; reach, pose springs and the authored ankle clearance live on the rig.
+const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd")
 const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
 const Inertia := preload("res://scripts/valley/watcher/WatcherInertializer.gd")
@@ -86,7 +87,9 @@ func probe_ground(body: CharacterBody3D, yaw: float) -> void:
 		at.y = frame.origin.y
 		var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * .42, at - Vector3.UP * .48, body.collision_mask, [body.get_rid()])
 		var hit := body.get_world_3d().direct_space_state.intersect_ray(ray)
-		if not hit.is_empty() and hit.normal.y >= cos(body.floor_max_angle):
+		if hit.is_empty(): continue
+		var angle := Relief.WALK_ANGLE if hit.collider.name == Relief.TERRAIN_BODY else body.floor_max_angle
+		if hit.normal.y >= cos(angle):
 			boot.ground = hit
 
 
@@ -240,7 +243,7 @@ func _grounded_ankle(rig: Skeleton3D, boot: Boot, ankle: Transform3D, support: b
 		boot.height_bias *= 1.0 - follow
 		boot.floor_offset = height + boot.height_bias - rig.global_position.y
 		boot.plane = plane
-	boot.normal = boot.normal.slerp(up, follow).normalized()
+	boot.normal = boot.normal.lerp(up, follow).normalized()
 	# Retain the authored swing arc above the tread. A planted boot holds its
 	# contact height even while the pelvis catches up with a step.
 	at.y += boot.release.y + boot.floor_offset

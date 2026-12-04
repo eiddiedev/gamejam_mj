@@ -12,6 +12,8 @@ const HERALD_BODY_SCALE := 2.0
 const DAWN_BURN_SECONDS := 1.0
 var receipt := ""
 var boss_title := ""
+var is_boss: bool:
+	get: return not boss_title.is_empty()
 var summons := 0
 var rallied := 0.
 var ring_ready := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
@@ -88,7 +90,7 @@ var radius: float:
 		return 15.0 if kind == COLOSSUS else 10.0
 
 func ignite_at_dawn() -> void:
-	if removed or not boss_title.is_empty() or dawn_burn_left > 0.0:
+	if removed or is_boss or dawn_burn_left > 0.0:
 		return
 	dawn_burn_left = DAWN_BURN_SECONDS
 	burned = DAWN_BURN_SECONDS
@@ -101,7 +103,7 @@ func ignite_at_dawn() -> void:
 	frozen_left = 0.0
 
 func is_ossuary_champion() -> bool:
-	return kind == COLOSSUS and not boss_title.is_empty()
+	return kind == COLOSSUS and is_boss
 
 func provoke() -> void:
 	if aggro_player <= 0.0:

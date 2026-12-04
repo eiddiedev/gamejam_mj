@@ -7,6 +7,8 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const CELLS_PER_CHUNK := 64
 const TERRAIN_LODS := [Vector2(2,.045),Vector2(4,.14),Vector2(8,.42)]
 const MASK_CHANNELS := 6
+const TERRAIN_BODY := &"RiverValleyGround"
+const WALK_ANGLE := deg_to_rad(70.)
 static var _width: int
 static var _depth: int
 static var _spacing: float
@@ -252,7 +254,7 @@ func _create_collision() -> void:
 	var center := _origin + Vector2(_width - 1, _depth - 1) * _spacing * .5
 	collider.position = Vector3(center.x, 0, center.y)
 	var ground_body := StaticBody3D.new()
-	ground_body.name = "RiverValleyGround"
+	ground_body.name = TERRAIN_BODY
 	ground_body.collision_layer = 1
 	ground_body.collision_mask = 0
 	ground_body.add_child(collider)

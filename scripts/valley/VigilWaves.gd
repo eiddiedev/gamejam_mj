@@ -13,15 +13,21 @@ const SHADOW := [S,S,S,S,S,S]
 const AIR := [M,M,M,M,M,M]
 const COLUMN := [C,C,C,C,C,C,C,C]
 const ESCORT := [C,C,S,C,C,S]
-# Opening watch in seconds (75s): western road, bridge mouth, then a mixed assault.
-const FIRST_SHADE := 23.
-const FIRST_MOTHS := 48.
+# Successive infantry slots across the watch, including patrols and reinforcement ranks.
+const LATE_INFANTRY := {
+	"root_keep": [G,C,G,B,G,C],
+	"high_bridge": [G,G,B,G,C,G,B,G],
+	"obsidian_wall": [G,G,G,B,G,G,G,B],
+}
+# Opening watch in seconds (90s): western road, bridge mouth, then a mixed assault.
+const FIRST_SHADE := 28.
+const FIRST_MOTHS := 58.
 const FIRST_BEATS := [
-	[.2,0,[C,C,C]], [3.3,0,FOOT], [8.3,0,FOOT], [14.1,0,FOOT], [19.1,0,[C,C,C,C,C]],
-	[FIRST_SHADE,1,[S,S,S,S,S]], [29.1,1,[S,S,S,S,S]],
-	[35.8,1,[S,S,S,S,S]], [42.5,1,[S,S,S,S,S]],
-	[FIRST_MOTHS,2,[M,M,C,C]], [53.3,0,FOOT],
-	[58.3,1,[M,M,S,S,C]], [63.3,0,[C,C,C,C,C,C,C]]]
+	[.2,0,[C,C,C]], [4.,0,FOOT], [10.,0,FOOT], [17.,0,FOOT], [23.,0,[C,C,C,C,C]],
+	[FIRST_SHADE,1,[S,S,S,S,S]], [35.,1,[S,S,S,S,S]],
+	[43.,1,[S,S,S,S,S]], [51.,1,[S,S,S,S,S]],
+	[FIRST_MOTHS,2,[M,M,C,C]], [64.,0,FOOT],
+	[70.,1,[M,M,S,S,C]], [76.,0,[C,C,C,C,C,C,C]]]
 # Northern shadows own the warned section. The south and east columns regroup
 # before the champion, then return in two-sided sorties through dawn.
 const OSSUARY_BEATS := [
@@ -120,15 +126,15 @@ const WARNINGS := {
 	"charcoal_kilns":[.285,"尸群将沿西南、东北两条窑道进营。修好的风箱会轮流朝两路喷火。"],
 	"sandstone":[.285,"风沙里有步兵列队。先守住石阶，听见钟声再出击。"],
 	"watermill":[.435,"水面传来翅声。噬火蛾将飞越水轮，回到引航灯旁。"],
-	"root_keep":[.265,"西道先响，侧道随后。用吊桥改变来路，守住水门。"],
+	"root_keep":[.265,"西道的锤兵已列队，负钟者会催它们加速。开闸分兵，趁举钟时打断。"],
 	"high_bridge":[.345,"桥面上响起重靴声，暗影紧随其后。用链闸守住桥头。"],
-	"obsidian_wall":[.275,"咒术师正在逼近。守住墙垛风灯，趁先驱现身出击。"],
+	"obsidian_wall":[.275,"锤阵掩护咒术师逼近北墙。打断战钟，守住墙垛风灯。"],
 	"wreck":[.51,"船尾信火招来飞蛾。回码头护灯。"],
 	"wood_outpost":[.35,"林下有人吟咒。离开箭塔，打断灰烬咒术师。"],
 	"snow_stele":[.36,"碑后的雪地留下脚印。举灯扫过碑龛。"]
 }
-const WATCH_XP := {"fallen_king":160,"ossuary_hunt":256,"charcoal_kilns":366,"sandstone":598,
-	"watermill":640,"root_keep":640,"high_bridge":640,"obsidian_wall":640,
+const WATCH_XP := {"fallen_king":160,"ossuary_hunt":256,"charcoal_kilns":325,"sandstone":495,
+	"watermill":512,"root_keep":495,"high_bridge":582,"obsidian_wall":640,
 	"wreck":82,"wood_outpost":102,"snow_stele":122}
 # Ember and bone budgets for ordinary troops, on normal and hard watches.
 const PACK_SALVAGE := {
@@ -222,7 +228,14 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	if not opening:
 		for j in 5:
 			result.append([field.watch_length - approach_time - 8. + .44*j,C,final_lane,false])
+	var roster: Array = LATE_INFANTRY.get(camp, [])
+	var infantry_slot := 0
 	for row: Array in result:
+		if not roster.is_empty() and row[1] == C and not row[3]:
+			row[1] = roster[infantry_slot % roster.size()]
+			infantry_slot += 1
+			# Replacements carry the ordinary patrol's assigned salvage.
+			if row.size() < 5: row.append(0.)
 		if row[0] < field.watch_length * .70: continue
 		var speed: float = field.combat.enemy_sys.get_def(row[1]).base_speed
 		var travel := maxf(4., distances[row[2]] / speed + 5.)
@@ -267,6 +280,8 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 	var ratio: float = clampf(field.watch_length / float(LEGACY_WATCH_LENGTH.get(camp, field.watch_length)), 0.25, 1.0)
 	var stride := 2 if ratio < 0.65 else 1
 	var groups: Array = REINFORCEMENTS[camp]
+	var roster: Array = LATE_INFANTRY.get(camp, [])
+	var infantry_slot := 0
 	for gi in groups.size():
 		var group: Array = groups[gi]
 		var kinds: Array = group[2].duplicate()
@@ -280,16 +295,37 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 				kinds.append(M if kinds[0] == M else member)
 		var lane: int = group[1]
 		var speed: float = field.combat.enemy_sys.get_def(kinds[0]).base_speed
+		if not roster.is_empty():
+			for j in kinds.size():
+				if kinds[j] == C:
+					kinds[j] = roster[infantry_slot % roster.size()]
+					infantry_slot += 1
+				speed = minf(speed, field.combat.enemy_sys.get_def(kinds[j]).base_speed)
 		var latest: float = maxf(6.0, field.watch_length - distances[lane]/speed - 9.)
 		var at := minf(float(group[0]) * ratio, latest)
 		for j in kinds.size():
 			schedule.append(rank_member(at,kinds,lane,j,spacing))
 	schedule.sort_custom(func(a,b): return a[0] < b[0])
+	if not roster.is_empty():
+		# Thin each troop type across the whole watch so the heavy/light mix survives.
+		var counts: Dictionary[int, int] = {}
+		var retained := []
+		for row: Array in schedule:
+			if not row[3]:
+				var kind: int = row[1]
+				var seen: int = counts.get(kind, 0)
+				counts[kind] = seen + 1
+				if roundi((seen + 1) * 0.70) == roundi(seen * 0.70):
+					continue
+			retained.append(row)
+		schedule.assign(retained)
 	distribute_salvage(schedule,budget)
 
 # Share each watch's materials across the ordinary troops, excluding marked bosses.
 static func distribute_salvage(schedule: Array, budget: Vector2i) -> void:
-	var ordinary := schedule.filter(func(row): return row[1] in [C,S,M] and not row[3])
+	var ordinary := schedule.filter(func(row):
+		# Heavy infantry take the salvage share of the foot soldiers they replace.
+		return not row[3] and (row[1] in [C,S,M] or row[1] in [G,B] and row.size() == 5))
 	var previous := Vector2i.ZERO
 	for i in ordinary.size():
 		var row: Array = ordinary[i]

@@ -45,6 +45,8 @@ func obstacle(geometry: Shape3D, center: Vector3) -> StaticBody3D:
 	return solid
 
 func run() -> void:
+	# Fixed-FPS traversal runs faster than the audio mixer can drain boot sounds.
+	root.get_node("RunState").sfx_volume = 0.
 	root.add_child(fixtures)
 	fixtures.add_child(walker)
 	fixtures.add_child(camera)
@@ -485,6 +487,7 @@ func night_hit() -> void:
 		actor._physics_process(DT)
 	check(actor.global_position.y < at.y-.1, "Injured watcher falls under gravity")
 	await cross_keep_river(actor)
+	await walk_obsidian_bank(actor)
 	stage.free()
 
 func cross_keep_river(actor: Walker) -> void:
@@ -501,3 +504,33 @@ func cross_keep_river(actor: Walker) -> void:
 			crossed_channel = crossed_channel or (actor.is_on_floor() and actor.wading_depth > .25)
 	check(crossed_channel, "The player keeps their footing in the deep water at the keep")
 	check(Vector2(actor.position.x, actor.position.z).distance_to(destination) < .4 and actor.wading_depth < .03, "Holding movement crosses the river and reaches the opposite bank")
+
+func walk_obsidian_bank(actor: Walker) -> void:
+	# Three approaches from the shallows to the snow shelf east of the beacon.
+	for column: float in [1068., 1080., 1095.]:
+		actor.place_at(Vector2(column, 254))
+		var crest := Walker.Layout.pixels_to_world(Vector2(column, 198))
+		var pause_line := Walker.Layout.pixels_to_world(Vector2(column, 218)).y
+		var paused := false
+		var stayed_free := true
+		var steepest := 0.
+		for i in 650:
+			await physics_frame
+			if actor.position.z <= crest.y: break
+			actor.travel = Vector2.UP
+			actor._physics_process(DT)
+			stayed_free = stayed_free and actor.climbing.state == Climb.State.FREE
+			if actor.is_on_floor():
+				steepest = maxf(steepest, actor.get_floor_angle())
+			if not paused and actor.position.z <= pause_line:
+				paused = true
+				actor.travel = Vector2.ZERO
+				for j in 20:
+					await physics_frame
+					actor._physics_process(DT)
+				var resting := actor.position
+				for j in 30:
+					await physics_frame
+					actor._physics_process(DT)
+				check(actor.is_on_floor() and actor.position.distance_to(resting) < .04, "Releasing movement holds the watcher on the snow bank")
+		check(stayed_free and paused and actor.position.z <= crest.y and steepest > deg_to_rad(58.), "Walk from the water up the steep northern bank at atlas x=%d without jumping or grabbing" % int(column))

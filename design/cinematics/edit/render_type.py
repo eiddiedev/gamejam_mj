@@ -54,8 +54,10 @@ def fit_together(im,alpha):
     alpha.alpha_composite(crop,(x,y))
 
 def inks(key):
-    en,cn=rows[key]
     size={'c1':79,'c2':79,'c3':74,'c4':72,'tag':81}[key]
+    return ink_card(*rows[key], size)
+
+def ink_card(en, cn, size):
     step=round(size*1.12)
     slab=Image.new('RGBA',(2300,650))
     drop=words(en[0][0],180,'cap',.78,0)[0]
@@ -77,7 +79,6 @@ def inks(key):
         else:
             line=trial
     if line:lines.append(line)
-    print(key,lines,flush=True)
     for j,line in enumerate(lines):
         m=words(line,size,'body',.72,1.15)[0]
         y=10+j*step+round(size*.84)-m.height

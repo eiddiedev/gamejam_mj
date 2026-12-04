@@ -47,6 +47,7 @@ func choose_charm(rank: int) -> bool:
 	for seed_number in range(1, 128):
 		book.seed_value = seed_number
 		if "vitality" in book.lesson_offers(): break
+	campaign.current.night_age = maxf(campaign.current.night_age, campaign.current.next_training_at)
 	campaign.open_training()
 	var panel = campaign.training
 	if not check(is_instance_valid(panel) and panel.cards.has("vitality"), "rank %d can be selected in training" % rank):

@@ -104,7 +104,7 @@ func observe(foe: Enemy, rig: Dictionary) -> void:
 	var previous_health: float = rig.get("echo_hp",foe.max_health)
 	rig.echo_hp = foe.health
 	if not can_show(foe) or not rig.root.visible: return
-	if foe.health < previous_health-1. and foe.hit > 0. and clock >= float(rig.get("echo_cooldown",0.)):
+	if not foe.is_boss and foe.health < previous_health-1. and foe.hit > 0. and clock >= float(rig.get("echo_cooldown",0.)):
 		start_echo(foe,rig,HURT)
 		rig.echo_cooldown = clock + .18
 	if foe.is_ossuary_champion(): show_fault(foe)

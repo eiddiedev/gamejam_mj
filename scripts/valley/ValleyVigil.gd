@@ -5,6 +5,7 @@ signal forge_opened(panel: Control)
 const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const Epilogue := preload("res://scripts/valley/VigilEpilogue.gd")
 const Field := preload("res://scripts/valley/ValleyVigilField.gd")
 const Works := preload("res://scripts/valley/look/VigilWorks.gd")
 const Look := preload("res://scripts/valley/ValleyVigilLook.gd")
@@ -56,6 +57,7 @@ var current: Field
 var lighting := Look.new()
 var chronicle := Chronicle.new()
 var audio := Audio.new()
+var field_score := preload("res://scripts/valley/VigilFieldScore.gd").new()
 var forge: Control
 var chapter := 0
 var active := 0
@@ -77,8 +79,10 @@ var tip_overlay_id := ""
 var _confirm_origin := "saves"
 var failed := false
 var finished := false
+var ending_score := preload("res://scripts/valley/VigilEndingScore.gd").new()
 var walking_to_stele := false
 var ending_seen := false
+var ending: Epilogue
 var held_attack := 0
 var held_interact := 0
 var aim_locked: bool:
@@ -110,6 +114,9 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	if not survey:
 		legacy.setup()
 		run.start_valley_expedition(legacy.checkpoint.get("state",{}).get("cycle",1), legacy.blueprint_archive)
+	run.set_volume("music", legacy.music_volume)
+	add_child(ending_score)
+	add_child(field_score)
 	add_child(lighting)
 	add_child(audio)
 	if not survey and DisplayServer.get_name() != "headless":
@@ -288,12 +295,27 @@ func unlock_side_clue(index: int) -> bool:
 	var at_clue: bool = world.walker.global_position.distance_to(side_clue_target(index)) < 4.
 	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
 		return false
+	_record_side_clue(index)
+	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
+	return true
+
+func ask_outpost_guide() -> bool:
+	var index := Sites.index_of("wood_outpost")
+	if not can_discover_side(index) or current.night or current.ended or failed:
+		return false
+	var feet: Vector3 = world.walker.global_position
+	if not world.living_world.near_outpost_guide(Vector2(feet.x, feet.z)):
+		return false
+	if not show_npc_dialog("受困守夜学徒", "「顺着驿营北边的旧路走，看见林子里的圆塔了吗？我师父守的就是那座烽火台。」学徒在你的地图上标出了旧烽火台。"):
+		return false
+	_record_side_clue(index)
+	return true
+
+func _record_side_clue(index: int) -> void:
 	side_spent.append(index)
 	mark_hint_used("side_clue")
 	_refresh_map_access()
-	Checkpoint.write(self, "day")
-	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
-	return true
+	Checkpoint.write(self, "march" if next_camp else "day")
 
 func hard_available(index: int) -> bool:
 	return is_site_unlocked(index) and legacy.challenges.has(Sites.CAMPS[index].id)
@@ -456,7 +478,7 @@ func step(delta: float) -> void:
 				march_save_left = 4.
 				Checkpoint.write(self, "stele_walk")
 		return
-	if finished:
+	if finished or is_instance_valid(ending):
 		return
 	if survey:
 		return
@@ -564,6 +586,11 @@ func step(delta: float) -> void:
 		_refresh_hud()
 
 func present(delta: float) -> void:
+	if is_instance_valid(current) and is_instance_valid(audio.ambience):
+		var play_music: bool = not (world.startup_loading or world.prologue_open or failed or finished
+				or walking_to_stele or is_instance_valid(ending) or is_instance_valid(ending_score.player))
+		var night_music := current.night or retreat_left > 0. or is_instance_valid(forge)
+		field_score.mix_field(delta, night_music, play_music, world.in_overview or modal_open())
 	chronicle.visible = not survey and not world.in_overview and not modal_open()
 	if not world.in_overview:
 		if not modal_open() and not failed and not finished and not walking_to_stele:
@@ -1047,11 +1074,17 @@ func _open_tips_archive() -> void:
 
 func _open_settings() -> void:
 	var panel := _manual_sheet("preferences","设置")
-	var channels := [["总音量","master",run.master_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
+	var channels := [["背景音乐","music",legacy.music_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
 	for i in channels.size():
 		var channel: Array = channels[i]
 		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,70))
-		if channel[1] == "sfx":
+		if channel[1] == "music":
+			slider.name = "BackgroundMusic"
+			var initial := legacy.music_volume
+			slider.value_changed.connect(func(percent: float): legacy.music_volume = percent / 100.0)
+			slider.tree_exiting.connect(func():
+				if not is_equal_approx(initial, legacy.music_volume): legacy.save())
+		elif channel[1] == "sfx":
 			slider.drag_ended.connect(func(changed: bool):
 				if changed: current.play_cue("ui_confirm"))
 	var saver := CheckButton.new()
@@ -1470,6 +1503,8 @@ func _show_bestiary(panel: Panel) -> void:
 func _open_journal() -> void:
 	var panel := _manual_sheet("journal","巡夜记录")
 	Atlas.button(panel,"重温西路接火",Rect2(630,25,210,36),_replay_story)
+	if ending_seen:
+		Atlas.button(panel,"重温巨人归乡",Rect2(405,25,210,36),_open_ending_cards.bind(true))
 	var list := _manual_list(panel)
 	var unlocked_lores: Array[Dictionary] = []
 	for lore_id: String in Specials.LORES:
@@ -1562,12 +1597,11 @@ func _request_context_climb() -> void:
 	walker.request_jump_or_climb()
 
 func handle(event: InputEvent) -> bool:
+	if is_instance_valid(ending): return true
 	if walking_to_stele or finished:
 		if event is InputEventKey and event.pressed and not event.echo:
 			if walking_to_stele and event.physical_keycode == KEY_B:
 				_show_stele_ending()
-			elif finished and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
-				close_stele_ending()
 		return true
 	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
 		return world.walker.release_facility_climb()
@@ -1629,7 +1663,7 @@ func handle(event: InputEvent) -> bool:
 		if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_W,KEY_A,KEY_S,KEY_D] and not escort.path.is_empty():
 			escort.stop(world.walker)
 		if interact_input == KEY_E and not event.is_echo():
-			return collect(_near_supply())
+			return collect(_near_supply()) or ask_outpost_guide()
 		return false
 	if failed:
 		if not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
@@ -2059,6 +2093,8 @@ func _finish_retreat() -> void:
 		_begin_dawn()
 
 func _begin_dawn() -> void:
+	if current.manifest.id == "obsidian_wall" and not hard_mode and not cleared_sites.has("obsidian_wall"):
+		ending_score.start_journey()
 	dawn_left = DAWN_SECONDS
 	Checkpoint.write(self,"dawn")
 	current.play_cue("dawn")
@@ -2210,6 +2246,7 @@ func _stele_stand() -> Vector3:
 	return point
 
 func _begin_stele_walk() -> void:
+	ending_score.start_journey()
 	walking_to_stele = true
 	march_save_left = 4.
 	cancel_pointer_charge()
@@ -2220,8 +2257,10 @@ func _begin_stele_walk() -> void:
 	Checkpoint.write(self, "stele_walk")
 
 func _show_stele_ending() -> void:
+	if is_instance_valid(ending): return
 	if walking_to_stele: escort.stop(world.walker)
 	walking_to_stele = false
+	_in_locked_zone = false
 	finished = true
 	world.walker.place_at_world(_stele_stand())
 	world.walker.face_point(_stele_point())
@@ -2242,9 +2281,30 @@ func _show_stele_ending() -> void:
 	rise.tween_property(glow, "light_energy", 0., 1.4)
 	rise.tween_callback(glow.queue_free)
 	_refresh_hud()
+	_open_ending_cards(false)
 	Checkpoint.write(self, "stele_ending")
 
+func _open_ending_cards(replay: bool) -> void:
+	if is_instance_valid(ending): return
+	ending = Epilogue.new()
+	ending.layer = world.hud.layer + 1
+	world.add_child(ending)
+	world.hud.hide()
+	ending.dismissed.connect(close_stele_ending, CONNECT_ONE_SHOT)
+	ending.saves_requested.connect(func():
+		close_stele_ending()
+		_open_saves(), CONNECT_ONE_SHOT)
+	ending.page_started.connect(ending_score.score_page)
+	ending.readings_finished.connect(ending_score.finish)
+	ending.open(replay)
+
 func close_stele_ending() -> void:
+	ending_score.finish()
+	if is_instance_valid(ending):
+		ending.hide()
+		ending.queue_free()
+		ending = null
+		world.hud.show()
 	if not finished: return
 	finished = false
 	ending_seen = true
@@ -2299,6 +2359,7 @@ func forced_oath() -> String:
 	return Sites.oath_for(active, hard_mode)
 
 func open_training() -> void:
+	if current.night and current.night_age < current.next_training_at: return
 	if is_instance_valid(training) or current.ended or next_camp or not legacy.can_train(): return
 	cancel_pointer_charge()
 	training = preload("res://scripts/valley/VigilTraining.gd").new()
@@ -2334,6 +2395,7 @@ func _new_expedition(next_cycle: bool) -> void:
 	announce("新远征从锈剑营火出发。")
 
 func reset_land() -> void:
+	ending_score.finish()
 	if walking_to_stele: escort.stop(world.walker)
 	walking_to_stele = false
 	ending_seen = false
@@ -2563,11 +2625,15 @@ func _refresh_map_access() -> void:
 	var trail = world.trail_guide
 	trail.cleared = cleared
 	trail.travel_available = not next_camp and not current.night and not current.ended and not failed
-	trail.set_camp_access(open,history,hard)
+	var open_ground: Array[int] = []
+	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
+	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
+	trail.set_camp_access(open, history, hard, open_ground)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
 	world.minimap.set_open_camps(open)
 	if is_instance_valid(world.living_world):
+		world.living_world.outpost_clue_available = can_discover_side(Sites.index_of("wood_outpost"))
 		world.living_world.sync_region_locks(trail)
 	if is_instance_valid(world.giant_relics):
 		world.giant_relics.sync_region_locks(trail)
@@ -2640,6 +2706,9 @@ func _refresh_hud() -> void:
 			var pickup := _supply_at(nearby)
 			canonical_prompt = "E  拾取 " + str(pickup.name)
 			chronicle.set_world_chip("object", pickup.node.global_position + Vector3.UP * .85, canonical_prompt, "", -1., Vector2(22,-26))
+		elif world.living_world.near_outpost_guide(Vector2(world.walker.position.x, world.walker.position.z)):
+			canonical_prompt = "E  问路"
+			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, canonical_prompt)
 	else:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))

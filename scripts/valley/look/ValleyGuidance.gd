@@ -114,11 +114,12 @@ var lantern_count := 0
 var obstacle_count := 0
 var filler_count := 0
 var _mat_stone: StandardMaterial3D
-var _mat_roof: StandardMaterial3D
+var _mat_wall: StandardMaterial3D
 var _mat_glow: StandardMaterial3D
 var _mat_wood: StandardMaterial3D
 var _mat_iron: StandardMaterial3D
-var _mat_moss_rock: StandardMaterial3D
+var _mat_bark: ShaderMaterial
+var _stones: Dictionary
 var _lantern_scene: PackedScene
 var _filler_cache: Dictionary = {}
 
@@ -132,11 +133,20 @@ func _ready() -> void:
 	_place_narrative_biome_fillers()
 
 func _init_materials() -> void:
-	_mat_stone = _toon_mat(Color("#727870"), 0.04, 0.88)
-	_mat_roof = _toon_mat(Color("#323c3f"), 0.45, 0.62)
-	_mat_wood = _toon_mat(Color("#5d4532"), 0.04, 0.88)
-	_mat_iron = _toon_mat(Color("#2d3133"), 0.56, 0.54)
-	_mat_moss_rock = _toon_mat(Color("#5a6757"), 0.03, 0.90)
+	_stones = preload("res://scripts/valley/look/GroundCover.gd").stone_catalog()
+	_mat_stone = _weathered_surface(preload("res://scripts/valley/crossings/rock_face_03_diff.jpg"),
+		preload("res://scripts/valley/crossings/rock_face_03_nor_gl.jpg"), Color("#b7c3bb"), .7)
+	_mat_wall = _weathered_surface(preload("res://scripts/valley/look/keep/mossy_stone_wall_color.jpg"),
+		preload("res://scripts/valley/look/keep/mossy_stone_wall_normal.jpg"), Color("#d1c9b7"), .32)
+	_mat_wood = _weathered_surface(preload("res://scripts/valley/crossings/weathered_planks_diff.jpg"),
+		preload("res://scripts/valley/crossings/weathered_planks_nor_gl.jpg"), Color("#e0c6a0"), .52)
+	_mat_bark = ShaderMaterial.new()
+	_mat_bark.shader = preload("res://scripts/valley/look/fallen_bark.gdshader")
+	_mat_bark.set_shader_parameter("bark", preload("res://scripts/valley/look/keep/jolcham_oak_bark_01_color.jpg"))
+	_mat_iron = StandardMaterial3D.new()
+	_mat_iron.albedo_color = Color("#43403a")
+	_mat_iron.metallic = .58
+	_mat_iron.roughness = .76
 
 	_mat_glow = StandardMaterial3D.new()
 	_mat_glow.albedo_color = Color("#ffe09d")
@@ -144,13 +154,19 @@ func _init_materials() -> void:
 	_mat_glow.emission = Color("#ffb954")
 	_mat_glow.emission_energy_multiplier = 2.4
 
-func _toon_mat(col: Color, metal: float, rough: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.metallic = metal
-	m.roughness = rough
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	return m
+func _weathered_surface(color_map: Texture2D, relief_map: Texture2D, tint: Color, scale_uv: float) -> StandardMaterial3D:
+	var surface := StandardMaterial3D.new()
+	surface.albedo_color = tint
+	surface.albedo_texture = color_map
+	surface.normal_enabled = true
+	surface.normal_texture = relief_map
+	surface.normal_scale = .58
+	surface.roughness = .91
+	surface.metallic_specular = .22
+	surface.uv1_triplanar = true
+	surface.uv1_scale = Vector3.ONE * scale_uv
+	surface.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return surface
 
 func _place_roadside_lanterns() -> void:
 	var placed: Array[Vector2] = []
@@ -292,9 +308,9 @@ func _spawn_ruin_wall(xz: Vector2, yaw: float) -> void:
 	body.rotation.y = yaw
 	add_child(body)
 	_add_box_col(body, Vector3(3.1, 1.25, 0.68), Vector3(0.0, 0.62, 0.0))
-	_add_box(body, Vector3(3.1, 0.92, 0.65), Vector3(0.0, 0.46, 0.0), Vector3.ZERO, _mat_stone)
+	_add_box(body, Vector3(3.1, 0.92, 0.65), Vector3(0.0, 0.46, 0.0), Vector3.ZERO, _mat_wall)
 	_add_box(body, Vector3(1.15, 0.55, 0.62), Vector3(-0.85, 1.12, 0.0), Vector3(0.0, 0.0, 0.06), _mat_stone)
-	_add_box(body, Vector3(0.92, 0.38, 0.60), Vector3(0.95, 1.04, 0.0), Vector3(0.0, 0.0, -0.05), _mat_moss_rock)
+	_add_box(body, Vector3(0.92, 0.38, 0.60), Vector3(0.95, 1.04, 0.0), Vector3(0.0, 0.0, -0.05), _mat_stone)
 
 func _spawn_broken_pillar(xz: Vector2, yaw: float) -> void:
 	var y := Relief.height_at(xz)
@@ -364,15 +380,13 @@ func _spawn_boulder(xz: Vector2, yaw: float, scale_r: float) -> void:
 	col.position.y = scale_r * 0.42
 	body.add_child(col)
 	var rock := MeshInstance3D.new()
-	var m := SphereMesh.new()
-	m.radius = scale_r
-	m.height = scale_r * 1.45
-	m.radial_segments = 8
-	m.rings = 5
-	rock.mesh = m
-	rock.material_override = _mat_moss_rock
-	rock.position.y = scale_r * 0.42
-	rock.scale = Vector3(1.15, 0.82, 0.94)
+	var variant := posmod(roundi(xz.x * 7. + xz.y * 13.), 3)
+	var sample: Dictionary = _stones[variant]
+	rock.mesh = sample.mesh
+	rock.material_override = sample.material
+	var bounds := rock.mesh.get_aabb()
+	rock.scale = Vector3(2.30, 1.19, 1.88) * scale_r / bounds.size
+	rock.position = Vector3.UP * scale_r * .42 - bounds.get_center() * rock.scale
 	body.add_child(rock)
 
 func _spawn_fallen_log(xz: Vector2, yaw: float) -> void:
@@ -382,7 +396,7 @@ func _spawn_fallen_log(xz: Vector2, yaw: float) -> void:
 	body.rotation = Vector3(0.0, yaw, 0.0)
 	add_child(body)
 	_add_box_col(body, Vector3(0.68, 0.56, 3.6), Vector3.ZERO)
-	var log := _add_cyl(body, 0.26, 0.34, 3.6, 8, Vector3.ZERO, _mat_wood)
+	var log := _add_cyl(body, 0.26, 0.34, 3.6, 8, Vector3.ZERO, _mat_bark)
 	log.rotation.x = PI * 0.5
 
 func _add_box_col(body: StaticBody3D, sz: Vector3, pos: Vector3) -> void:

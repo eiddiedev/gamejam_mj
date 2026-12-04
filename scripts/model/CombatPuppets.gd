@@ -121,7 +121,7 @@ func sync(delta: float) -> void:
 		if enemy.removed:
 			continue
 		var rig := use_actor(enemy, enemy.kind)
-		if not enemy.boss_title.is_empty() and not rig.has("boss_crowned"):
+		if enemy.is_boss and not rig.has("boss_crowned"):
 			_crown_boss_rig(enemy, rig)
 		pose_enemy(enemy, rig, delta)
 		if show_echoes: echoes.observe(enemy,rig)
@@ -839,7 +839,7 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 		pose_moth(enemy, rig, delta)
 		return
 	var speed := place(rig,enemy.position,enemy.facing,0.014,delta)
-	var recoil := maxf(enemy.stagger/0.29,enemy.hit/0.13)
+	var recoil := maxf(enemy.stagger/0.29, 0.0 if enemy.is_boss else enemy.hit/0.13)
 	if enemy.kind == Enemy.CRAWLER:
 		if enemy.tell > 0.0 or enemy.attack_pose > 0.0:
 			pose_crawler_attack(enemy, rig, recoil)
@@ -1167,6 +1167,8 @@ func paint_status(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 		rig.scorch = scorch
 
 func flash(rig: Dictionary, fraction: float) -> void:
+	if rig.has("boss_crowned"):
+		fraction = 0.0
 	var paint: StandardMaterial3D = rig.material
 	var base_em := Color("#4f231b") if rig.has("boss_crowned") else Color("#273643")
 	var base_e := 0.22 if rig.has("boss_crowned") else 0.11

@@ -335,7 +335,6 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 		var armored := foe.kind in [Enemy.COLOSSUS, Enemy.HERALD] or foe.armor > 0.18
 		var flank: bool = foe.kind == Enemy.COLOSSUS and foe.facing.dot(foe.position.direction_to(origin)) < -0.25
 		var broken_shield := foe.is_ossuary_champion() and foe.sundered > 0.
-		var shielded := foe.is_ossuary_champion() and not flank and not broken_shield
 		foe.velocity_hit = push
 		var glancing := campaign and rank < 2 and hits > 0
 		var follow_through := 1.0
@@ -349,25 +348,10 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 			foe.burned = maxf(foe.burned, 3.0)
 		var pause := 0.067 if strike_heavy else 0.050 if armored or combo == 3 else 0.038
 		hit_pause = maxf(hit_pause, pause)
-		if not glancing: foe.hit_hold = maxf(foe.hit_hold, pause)
-		if not glancing and (not shielded or strike_heavy):
-			foe.knock += push * (34.0 if strike_heavy else 14.0) * (0.38 if armored else 1.0)
-			if strike_heavy or combo == 3:
-				foe.stagger = maxf(foe.stagger, 0.29 if strike_heavy else 0.15)
-				foe.tell = 0.0
-				foe.attack_pose = 0.0
-				foe.attack_target = Enemy.TARGET_NONE
-		elif glancing and foe.kind == Enemy.CRAWLER and foe.tell <= 0.:
-			# Loose ranks give ground. Elite infantry resist the shove, and an
-			# enemy already swinging always completes its attack.
-			var brace := .34 if foe.elite else 1.
-			foe.knock += push * (36. if strike_heavy else 12.) * brace
-			foe.stagger = maxf(foe.stagger,(.18 if strike_heavy else .055)*brace)
+		if not foe.is_boss:
+			apply_sword_reaction(foe, push, pause, glancing, armored)
 		var contact_depth := foe.radius if foe.kind == Enemy.HERALD else 8.0
 		combat.melee_contact.emit(foe.position - push * contact_depth, push, 1.0 if armored else 0.67, armored, strike_heavy)
-		if not glancing and foe.kind in [Enemy.HEXER,Enemy.BELL]:
-			foe.charge = 0.0
-			foe.special = 2.4
 		connected = true
 	cut_resolved.emit()
 	if battle.has_method("release_blade_wave"):
@@ -382,6 +366,26 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 			combat.add_ring(origin, moment.radius, FIELD_GOLD, 0.43)
 	if strike_heavy:
 		combat.charged_cut.emit(origin, aim)
+
+
+func apply_sword_reaction(foe: Enemy, push: Vector2, pause: float, glancing: bool, armored: bool) -> void:
+	if not glancing:
+		foe.hit_hold = maxf(foe.hit_hold, pause)
+		foe.knock += push * (34.0 if strike_heavy else 14.0) * (0.38 if armored else 1.0)
+		if strike_heavy or combo == 3:
+			foe.stagger = maxf(foe.stagger, 0.29 if strike_heavy else 0.15)
+			foe.tell = 0.0
+			foe.attack_pose = 0.0
+			foe.attack_target = Enemy.TARGET_NONE
+		if foe.kind in [Enemy.HEXER,Enemy.BELL]:
+			foe.charge = 0.0
+			foe.special = 2.4
+	elif foe.kind == Enemy.CRAWLER and foe.tell <= 0.:
+		# Loose ranks give ground. Elite infantry resist the shove, and an
+		# enemy already swinging always completes its attack.
+		var brace := .34 if foe.elite else 1.
+		foe.knock += push * (36. if strike_heavy else 12.) * brace
+		foe.stagger = maxf(foe.stagger,(.18 if strike_heavy else .055)*brace)
 
 
 func dash(enemies: Array[Enemy]) -> bool:

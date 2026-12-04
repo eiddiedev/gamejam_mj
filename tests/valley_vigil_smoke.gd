@@ -230,7 +230,7 @@ func verify_journey() -> void:
 	check(nights == 8 and campaign.cycle_complete() and campaign.walking_to_stele and "SWORE" in campaign.run.oaths,
 		"Eight main nights start the finale with all three optional watches untouched")
 	campaign._show_stele_ending()
-	check(campaign.finished and campaign.chronicle.epilogue_plate.visible, "The main victory shows its ending")
+	check(campaign.finished and is_instance_valid(campaign.ending) and campaign.ending.visible, "The main victory shows its ending")
 	campaign.close_stele_ending()
 	check(campaign.travel_to_site(7), "After the finale the atlas can take the player back to the north wall")
 	for id in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):

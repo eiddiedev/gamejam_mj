@@ -100,6 +100,13 @@ func play_reward_case(trial) -> void:
 		key.pressed = false
 		root.push_input(key, true)
 		await create_timer(.30).timeout
+		if pick == 0:
+			check(c.training == null and c.legacy.pending == 1, "Bank the next choice and return control to combat")
+			c.current.night_age = c.current.next_training_at - .1
+			c.step(1./60.)
+			check(c.training == null, "A banked draft waits for active combat time")
+			c.current.night_age = c.current.next_training_at
+			c.step(1./60.)
 	check(c.training == null and c.legacy.learned == 2, "Both selections finish and give back control")
 	c._refresh_hud()
 	var skill := c.chronicle.skills.get_node_or_null("bolt") as Panel
