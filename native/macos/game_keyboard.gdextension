@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "vigil_keyboard_init"
+compatibility_minimum = "4.7"
+include_tags = PackedStringArray("macos")
+
+[libraries]
+macos = "res://native/macos/libvigil_keyboard.dylib"
