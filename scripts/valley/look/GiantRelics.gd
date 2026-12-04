@@ -66,7 +66,38 @@ const GIANT_POIS := [
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},
 	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
 	 "action":"右键搜寻斥候留下的笔记",
-	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"}
+	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"},
+	# --- EXPANSION: 6 NEW TITAN-SCALE GIANT-CLAN ARCHETYPES (10 POIs across all 4 Biomes, bringing Giant POIs >52%) ---
+	{"id":"south_spear","kind":"broken_spear","cat":"war","title":"巨裔断矛桩","pixel":Vector2(372,800),"yaw":0.42,"embers":4,"bone":6,
+	 "action":"右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
+	 "lore":"七米高的十五米巨裔重矛斜插南谷，青铜矛箍仍带护军铭纹，撬下厚重铆钉可加固围栏。"},
+	{"id":"ossuary_drum","kind":"war_drum","cat":"war","title":"巨族攻城战鼓","pixel":Vector2(307,773),"yaw":-0.36,"embers":4,"bone":6,
+	 "action":"右键擂响巨鼓震出补给（入夜挥剑可反复震退群怪）",
+	 "lore":"巨裔攻城部族的五米铜箍大鼓，白天擂响震声传谷，入夜挥剑敲击还能掀起金色冲击波击退暗影敌群。"},
+	{"id":"kiln_wheel","kind":"cart_wheel","cat":"life","title":"巨裔迁徙巨轮","pixel":Vector2(316,538),"yaw":0.58,"embers":8,"bone":6,
+	 "action":"攀爬登上巨轮顶端，按 E 开启高空补给匣",
+	 "lore":"十五米巨裔南迁巨车的五米铁箍巨轮，斜倾的宽阔橡木辐条宛如阶梯，攀上轮顶可纵览河谷并取回高处遗匣。"},
+	{"id":"sand_boot","kind":"stone_boot","cat":"life","title":"巨裔行军铁靴","pixel":Vector2(419,535),"yaw":-0.44,"embers":6,"bone":6,
+	 "action":"开启提灯（F）照亮巨靴暗影，获「巨步疾行」移速加成",
+	 "lore":"四米多高的包铁厚皮巨靴，鞋扣比凡人还高；举灯照亮靴筒阴影可取回旧日遗物并承袭巨裔疾行步法。"},
+	{"id":"sand_tent","kind":"tent_frame","cat":"life","title":"巨族迁徙巨帐","pixel":Vector2(400,414),"yaw":0.28,"embers":8,"bone":4,
+	 "action":"步入巨帐，开提灯（F）点燃常驻野外营火庇护所",
+	 "lore":"五米多高的巨族牛皮迁徙大帐，凡人可直接步入帐下避风；点亮中央火塘即可化作可随时补油的野外暖棚。"},
+	{"id":"mill_wheel","kind":"cart_wheel","cat":"life","title":"运河巨车轮","pixel":Vector2(809,566),"yaw":-0.62,"embers":8,"bone":8,
+	 "action":"攀爬登上巨轮顶端，按 E 开启高空补给匣",
+	 "lore":"运河工匠曾借这面五米巨轮测量闸口水深，顺着厚实辐条攀上轮缘，可取下悬在轮顶的防潮补给匣。"},
+	{"id":"keep_anvil","kind":"anvil","cat":"war","title":"巨族残铸铁砧","pixel":Vector2(1106,594),"yaw":0.35,"embers":6,"bone":8,
+	 "action":"右键三锤锻刃淬火，永久增伤并赋予下夜烈焰灼烧",
+	 "lore":"三米多高的黑铁巨砧，单是橡木砧墩就齐人胸口；借巨砧连锻三锤，火星四溅间可将守夜长剑淬出炽炎。"},
+	{"id":"bridge_spear","kind":"broken_spear","cat":"war","title":"桥头断矛桩","pixel":Vector2(1144,462),"yaw":-0.50,"embers":4,"bone":8,
+	 "action":"右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
+	 "lore":"双像高桥激战时钉入河岸的七米巨裔重矛，宽阔矛翼曾挡下整排弩矢，青铜箍片结实异常。"},
+	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","pixel":Vector2(895,308),"yaw":0.40,"embers":8,"bone":6,
+	 "action":"右键擂响巨鼓震出补给（入夜挥剑可反复震退群怪）",
+	 "lore":"半埋北境的五米号令巨鼓，白昼敲击可探明周遭补给，入夜挥剑擂鼓更能震飞逼近的暗影浪潮。"},
+	{"id":"north_tent","kind":"tent_frame","cat":"life","title":"极北巨族巨帐","pixel":Vector2(873,201),"yaw":-0.32,"embers":10,"bone":6,
+	 "action":"步入巨帐，开提灯（F）点燃常驻野外营火庇护所",
+	 "lore":"长墙脚下最后的五米巨族避风大帐，点燃帐心火塘后可化作极北长夜里温暖的野外补油据点。"}
 ]
 
 # Tactical cracked oil jars on open ground near each main camp.
@@ -116,7 +147,7 @@ func _init_materials() -> void:
 
 	_mat_oil_glow = _emit_mat(Color("#f09438"), Color("#ff8a24"), 2.1)
 	_mat_war_glow = _emit_mat(Color("#e8c374"), Color("#f3b856"), 1.45)
-	_mat_life_glow = _emit_mat(Color("#7fd6be"), Color("#62d4b8"), 1.40)
+	_mat_life_glow = _emit_mat(Color("#e8c374"), Color("#f3b856"), 1.45)
 
 	_mat_outline = StandardMaterial3D.new()
 	_mat_outline.albedo_color = Color("#181d1d")
@@ -267,6 +298,33 @@ func _build_poi(spec: Dictionary) -> void:
 			reach = 4.8
 			verb = "salvage"
 			hits_need = 3
+		"war_drum":
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_war_drum.glb", 0.10, 4.10)
+			reach = 6.4
+			verb = "drum"
+			hits_need = 2
+		"broken_spear":
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_broken_spear.glb", 0.14, 4.65)
+			reach = 5.8
+			verb = "pry"
+			hits_need = 1
+		"stone_boot":
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_stone_boot.glb", 0.08, 4.30)
+			reach = 5.8
+			verb = "scan"
+		"tent_frame":
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_tent_frame.glb", 0.08, 2.25)
+			reach = 5.6
+			verb = "hearth"
+		"anvil":
+			interact_pos = _spawn_giant_glb_relic(group, center, yaw, "giant_anvil.glb", 0.08, 3.65)
+			reach = 5.6
+			verb = "forge"
+			hits_need = 3
+		"cart_wheel":
+			interact_pos = _spawn_giant_wheel_climb(group, center, yaw)
+			reach = 3.35
+			verb = "climb"
 
 	# Glowing interactive shrine/marker crystal + ground beacon ring + floating nameplate
 	var marker := Node3D.new()
@@ -275,39 +333,41 @@ func _build_poi(spec: Dictionary) -> void:
 	group.add_child(marker)
 
 	var is_war: bool = spec.cat == "war"
+	var is_climb: bool = spec.kind in ["oil_jar", "cart_wheel"]
+	var is_titan: bool = spec.kind in ["war_drum", "broken_spear", "stone_boot", "tent_frame", "anvil"]
 	if spec.kind != "cauldron":
 		var gem := MeshInstance3D.new()
 		var g_mesh := BoxMesh.new()
-		g_mesh.size = Vector3(0.54, 0.36, 0.42) if spec.kind == "oil_jar" else Vector3(0.34, 0.54, 0.34)
+		g_mesh.size = Vector3(0.58, 0.38, 0.44) if is_climb else Vector3(0.38, 0.58, 0.38)
 		gem.mesh = g_mesh
-		gem.material_override = _mat_war_glow if is_war else _mat_life_glow
+		gem.material_override = _mat_war_glow
 		gem.position.y = 0.34
-		if spec.kind != "oil_jar":
+		if not is_climb:
 			gem.rotation = Vector3(0.35, yaw, 0.35)
 		marker.add_child(gem)
 
 		var ring := MeshInstance3D.new()
 		var t_mesh := TorusMesh.new()
-		t_mesh.inner_radius = 2.00 if spec.kind != "oil_jar" else 0.72
-		t_mesh.outer_radius = 2.22 if spec.kind != "oil_jar" else 0.86
-		t_mesh.rings = 24
+		t_mesh.inner_radius = 0.74 if is_climb else (2.75 if is_titan else 2.00)
+		t_mesh.outer_radius = 0.90 if is_climb else (3.00 if is_titan else 2.22)
+		t_mesh.rings = 28
 		t_mesh.ring_segments = 8
 		ring.mesh = t_mesh
-		ring.material_override = _mat_war_glow if is_war else _mat_life_glow
+		ring.material_override = _mat_war_glow
 		var ground_y := Relief.height_at(Vector2(interact_pos.x, interact_pos.z))
-		ring.position.y = (0.04 if spec.kind == "oil_jar" else (ground_y + 0.14 - interact_pos.y))
+		ring.position.y = (0.06 if is_climb else (ground_y + 0.14 - interact_pos.y))
 		marker.add_child(ring)
 
 		# Tier-B Giant Relic secondary outer aura ring + subtle skyward shimmer pillar
-		if spec.kind != "oil_jar":
+		if not is_climb:
 			var outer_r := MeshInstance3D.new()
 			var tm2 := TorusMesh.new()
-			tm2.inner_radius = 2.52
-			tm2.outer_radius = 2.62
-			tm2.rings = 28
+			tm2.inner_radius = 3.35 if is_titan else 2.52
+			tm2.outer_radius = 3.48 if is_titan else 2.62
+			tm2.rings = 32
 			tm2.ring_segments = 8
 			outer_r.mesh = tm2
-			outer_r.material_override = _mat_war_glow if is_war else _mat_life_glow
+			outer_r.material_override = _mat_war_glow
 			outer_r.position.y = ground_y + 0.09 - interact_pos.y
 			marker.add_child(outer_r)
 		var beam := MeshInstance3D.new()
@@ -318,9 +378,9 @@ func _build_poi(spec: Dictionary) -> void:
 		b_cyl.radial_segments = 10
 		beam.mesh = b_cyl
 		var beam_mat := StandardMaterial3D.new()
-		beam_mat.albedo_color = Color("#ffca7424") if is_war else Color("#80e6cf22")
+		beam_mat.albedo_color = Color("#ffca7424")
 		beam_mat.emission_enabled = true
-		beam_mat.emission = Color("#ffca74") if is_war else Color("#80e6cf")
+		beam_mat.emission = Color("#ffca74")
 		beam_mat.emission_energy_multiplier = 1.15
 		beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -330,7 +390,16 @@ func _build_poi(spec: Dictionary) -> void:
 		beam.position.y = 2.85
 		marker.add_child(beam)
 
-	var verb_tag := "【右键  采集】" if verb == "salvage" else ("【开灯靠近】" if verb == "lantern" else ("【跳爬登顶】" if verb == "climb" else "【右键探查】"))
+	var verb_tag := "【右键探查】"
+	match verb:
+		"salvage": verb_tag = "【右键  采集】"
+		"lantern": verb_tag = "【开灯靠近】"
+		"climb": verb_tag = "【攀爬登顶 · 按 E 开匣】"
+		"forge": verb_tag = "【长按右键蓄力 · 松手锻锤】"
+		"drum": verb_tag = "【Space+左键 腾空重擂】"
+		"pry": verb_tag = "【长按右键 撬拆矛箍】"
+		"hearth": verb_tag = "【步入帐内 · 开灯长按右键生火】"
+		"scan": verb_tag = "【按住 R 举灯聚光探影】"
 	if spec.kind == "cauldron":
 		verb_tag = "举灯，长按右键 生火"
 	var badge := Label3D.new()
@@ -341,7 +410,7 @@ func _build_poi(spec: Dictionary) -> void:
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	badge.no_depth_test = true
 	badge.visibility_range_end = 9.0 if spec.kind == "cauldron" else 21.0
-	badge.modulate = Color("#ffe5a6") if is_war else Color("#aaf2df")
+	badge.modulate = Color("#ffe5a6")
 	if spec.kind == "cauldron":
 		badge.modulate = Color("#e3d4ba")
 	badge.outline_modulate = Color("#131c1a")
@@ -351,7 +420,7 @@ func _build_poi(spec: Dictionary) -> void:
 
 	if spec.kind != "cauldron":
 		var light := OmniLight3D.new()
-		light.light_color = Color("#ffca74") if is_war else Color("#80e6cf")
+		light.light_color = Color("#ffca74")
 		light.light_energy = 1.65
 		light.omni_range = 6.8
 		light.position.y = 1.15
@@ -518,6 +587,44 @@ func _spawn_giant_war_horn(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 		var mouth := _add_cyl(body, 1.04, 0.96, 0.20, Vector3(0.0, 1.38, 1.56), _mat_bronze_dark)
 		mouth.rotation.x = 0.85
 	return Vector3(xz.x, ground_y + 1.65, xz.y)
+
+func _spawn_giant_glb_relic(parent: Node3D, xz: Vector2, yaw: float, glb_name: String, sink: float, badge_lift: float) -> Vector3:
+	var ground_y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, ground_y - sink, xz.y)
+	body.rotation.y = yaw
+	parent.add_child(body)
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 2.2
+	cyl.height = 3.2
+	col.shape = cyl
+	col.position.y = 1.6
+	body.add_child(col)
+	var model := _instantiate_tripo_or_null(glb_name, 3.6)
+	if model != null:
+		_mount_relic(body, col, model)
+	return Vector3(xz.x, ground_y + badge_lift, xz.y)
+
+func _spawn_giant_wheel_climb(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
+	var ground_y := Relief.height_at(xz)
+	var body := StaticBody3D.new()
+	body.position = Vector3(xz.x, ground_y - 0.12, xz.y)
+	body.rotation.y = yaw
+	parent.add_child(body)
+	var col := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 2.4
+	cyl.height = 2.8
+	col.shape = cyl
+	col.position.y = 1.4
+	body.add_child(col)
+	var model := _instantiate_tripo_or_null("giant_cart_wheel.glb", 3.0)
+	if model != null:
+		_mount_relic(body, col, model)
+	# Flat timber lookout landing perched at upper rim of the 32-deg tilted 5m wheel
+	var rim_local := Vector3(0.0, 2.76, -1.84).rotated(Vector3.UP, yaw)
+	return Vector3(xz.x + rim_local.x, ground_y - 0.12 + rim_local.y, xz.y + rim_local.z)
 
 func _spawn_giant_helm(parent: Node3D, xz: Vector2, yaw: float) -> Vector3:
 	var ground_y := Relief.height_at(xz)
@@ -698,21 +805,41 @@ func nearest_poi(world_pos: Vector3) -> int:
 			continue
 		var d: float = world_pos.distance_to(item.position)
 		var horiz := Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz)
-		# Oil jar high stashes require climbing onto the top deck (true 3D distance check!)
-		var dist := d if item.kind == "oil_jar" else minf(d, horiz)
+		# High climb stashes (oil jars + giant cart wheels) require climbing onto the top deck/rim!
+		var dist := d if item.verb == "climb" else minf(d, horiz)
 		if dist < float(item.reach) and dist < best_d:
 			best_d = dist
 			best = i
 	return best
 
-func near_climb_hint(world_pos: Vector3, max_dist := 6.8) -> Dictionary:
+func near_climb_hint(world_pos: Vector3, max_dist := 7.2) -> Dictionary:
 	for item in pois:
-		if item.collected or item.kind != "oil_jar":
+		if item.collected or item.verb != "climb":
 			continue
 		var horiz := Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz)
 		if horiz <= max_dist and world_pos.y < float(item.position.y) - 0.55:
 			return item
 	return {}
+
+func nearest_war_drum(world_pos: Vector3, max_dist := 6.4) -> int:
+	var best := -1
+	var best_d := max_dist
+	for i in pois.size():
+		var item: Dictionary = pois[i]
+		if item.kind != "war_drum":
+			continue
+		var d := Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func in_lit_tent(world_pos: Vector3) -> bool:
+	for item in pois:
+		if item.kind == "tent_frame" and item.collected:
+			if Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz) <= 4.6:
+				return true
+	return false
 
 func consume_poi(index: int, _animate := true) -> Dictionary:
 	if index < 0 or index >= pois.size() or pois[index].collected:
@@ -724,6 +851,9 @@ func consume_poi(index: int, _animate := true) -> Dictionary:
 	if pois[index].kind == "cauldron":
 		var ground: Vector2 = pois[index].world_xz
 		pois[index]["stove"] = Fire.soup(self,Vector3(ground.x,Relief.height_at(ground),ground.y))
+	elif pois[index].kind == "tent_frame":
+		var ground: Vector2 = pois[index].world_xz
+		pois[index]["stove"] = Fire.tent_hearth(self,Vector3(ground.x,Relief.height_at(ground),ground.y))
 	return pois[index]
 
 func nearest_stash(world_pos: Vector3, max_dist := 2.65) -> int:

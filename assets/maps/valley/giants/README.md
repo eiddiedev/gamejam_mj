@@ -13,6 +13,12 @@
 | `giant_wine_jar.glb` | 生活 2 | 巨型蜡封橡木酒桶（启封淬火 / 刻铭 HOME） | 高 2.5 m |
 | `giant_oar.glb` | 生活 3 | 长船巨型断桨（泥滩捷径 / 劈橡木得干柴） | 长 5.2 m |
 | `giant_millstone.glb` | 生活 4 | 巨人花岗岩磨盘（磨刃永增剑伤） | 直径 3.2 m |
+| `giant_war_drum.glb` | 战争 5 | 巨族铜箍战鼓（擂鼓震慑敌速 / 取材） | 3.2 × 3.2 × 2.0 m |
+| `giant_broken_spear.glb` | 战争 6 | 巨裔断矛桩（斜插岩盘 / 撬取青铜矛箍） | 2.5 × 3.6 × 3.4 m |
+| `giant_anvil.glb` | 战争 7 | 巨族残铸铁砧（锤锻砺刃 / 补骨材余烬） | 2.6 × 1.8 × 2.0 m |
+| `giant_stone_boot.glb` | 生活 5 | 巨裔行军铁靴（探查靴筒补给 / 靴钉骨材） | 2.2 × 3.5 × 2.3 m |
+| `giant_tent_frame.glb` | 生活 6 | 巨族残骨营帐架（搜检火塘 / 回血补油） | 4.4 × 3.8 × 2.8 m |
+| `giant_cart_wheel.glb` | 生活 7 | 巨裔迁徙巨车轮（拆取铁箍橡木 / 补骨材干柴） | 3.4 × 2.2 × 2.6 m |
 | `watertown_lantern.glb` | 空间引导 | 西方铸铁河岸灯柱（一级主路串珠照明） | 高 2.2 m |
 
-九款遗物模型和断链锚桩共用静态碰撞库 `RelicContacts.tres`。更改几何后，可用 Blender 运行 [碰撞烘焙脚本](../../../../tools/valley/bake_relic_collision.py) 更新接触面。
+十五款巨裔模型和断链锚桩共用静态碰撞库 `RelicContacts.tres`。更改几何后，可用 Blender 运行 [碰撞烘焙脚本](../../../../tools/valley/bake_relic_collision.py) 更新接触面；新增六款巨裔大件由 [巨裔扩充雕刻脚本](../../../../tools/valley/sculpt_giant_expansion.py) 复用同套材质与法线贴图库生成。

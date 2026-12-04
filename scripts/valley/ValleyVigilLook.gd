@@ -242,7 +242,7 @@ func step(delta: float) -> void:
 			light.look_at(feet+Vector3(direction.x*3.8,.2,direction.y*3.8),Vector3.UP)
 	figures.visible = is_night
 	valley.walker.figure.global_position = feet
-	valley.walker.figure.work_time = valley.campaign.work_elapsed if valley.campaign.work_site >= 0 else -1.0
+	valley.walker.figure.work_time = valley.campaign.active_hammer_time()
 	valley.walker.figure.set_battle_pose(is_night,field.combat)
 	valley.walker.present_facing()
 	valley.walker.figure.present_pose(delta)

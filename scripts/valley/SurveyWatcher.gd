@@ -29,6 +29,11 @@ var reading_map := false
 var pickup_left := 0.0
 var look_direction := Vector2.ZERO
 var work_time := -1.0
+var relic_charge := -1.0
+var relic_swing_left := 0.0
+var relic_swing_duration := 0.52
+var relic_swing_tool: StringName = &"hammer"
+var lantern_focus := false
 var _fight: PlayerCombat
 var _map_age := 0.0
 var _fall_age := 0.0
@@ -181,6 +186,9 @@ func reset_motion() -> void:
 	pose.reset()
 	_stride_changed = false
 	_traversal_clip = null
+	relic_charge = -1.0
+	relic_swing_left = 0.0
+	lantern_focus = false
 	_speed = 0.0
 	if layer is GuardPose:
 		(layer as GuardPose).travel_speed = 0.0
@@ -197,12 +205,19 @@ func reset_motion() -> void:
 	_player.seek(0.0, true)
 
 
+func trigger_relic_swing(tool_kind: StringName = &"hammer", duration := 0.52) -> void:
+	relic_swing_tool = tool_kind
+	relic_swing_duration = maxf(0.25, duration)
+	relic_swing_left = relic_swing_duration
+	relic_charge = -1.0
+	pickup_left = 0.0
+
 func set_battle_pose(night: bool, fight: Node2D) -> void:
 	if in_combat != night:
 		pickup_left = 0.0
 	in_combat = night
 	_fight = fight.player_sys
-	wick.visible = fight.battle.lantern_on
+	wick.visible = fight.battle.lantern_on or lantern_focus
 	look_direction = fight.battle.aim
 
 func using_sword_hand() -> bool:
@@ -260,10 +275,17 @@ func present_pose(delta: float) -> void:
 	skeleton.advance(0.0 if paused_on_contact else delta)
 	# Resolve the hand socket before this frame's blade trail samples it.
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
-	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"]
+	var hammer_swing := relic_swing_left > 0.0 and relic_swing_tool == &"hammer"
+	var sword_swing := relic_swing_left > 0.0 and relic_swing_tool == &"sword"
+	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] or relic_charge >= 0.0 or hammer_swing
 	if sword:
-		sword.visible = in_combat and layer.action != &"ReadAtlas" and not _hammer.visible
+		sword.visible = (in_combat or sword_swing) and layer.action != &"ReadAtlas" and not _hammer.visible
 	_chart.visible = layer.action == &"ReadAtlas" and layer.sample_time > .12
+	if wick:
+		var target_e := 3.1 if lantern_focus else .49
+		var target_r := 8.8 if lantern_focus else 2.15
+		wick.light_energy = lerpf(wick.light_energy, target_e, 1.0 - exp(-10.0 * delta))
+		wick.omni_range = lerpf(wick.omni_range, target_r, 1.0 - exp(-10.0 * delta))
 
 
 func _select_action(delta: float) -> void:
@@ -288,6 +310,11 @@ func _select_action(delta: float) -> void:
 		layer.sample(&"Charge", _fight.charge_seconds)
 	elif _traversal_clip:
 		layer.sample_clip(_traversal_clip.resource_name, _traversal_clip, _traversal_time)
+	elif relic_swing_left > 0.0:
+		var phase := clampf(1.0 - relic_swing_left / maxf(0.1, relic_swing_duration), 0.0, 1.0)
+		layer.sample(&"HeavyAttack", phase)
+	elif relic_charge >= 0.0:
+		layer.sample(&"Charge", minf(0.95, relic_charge))
 	elif work_time >= 0.0:
 		pickup_left = 0.0
 		_stow_age = 0.0
@@ -295,6 +322,8 @@ func _select_action(delta: float) -> void:
 			layer.sample(&"RepairStart", work_time)
 		else:
 			layer.sample(&"Repair", fmod(work_time, .54))
+	elif lantern_focus:
+		layer.sample(&"GuardLit", 0.0)
 	elif pickup_left > 0.0:
 		layer.sample(&"Pickup", .44 - pickup_left)
 	elif layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] and _stow_age < .18:
@@ -307,6 +336,7 @@ func _select_action(delta: float) -> void:
 	else:
 		layer.sample(&"", 0.0)
 	pickup_left = maxf(0.0, pickup_left - delta)
+	relic_swing_left = maxf(0.0, relic_swing_left - delta)
 
 
 # The four authored intervals meet at wind-up, contact, follow-through

@@ -29,14 +29,25 @@ var taking_step := false
 var visual_step_offset := 0.0
 var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
+signal plunge_landed(world_pos: Vector3)
+
 var coyote_left := 0.0
 var jump_buffer := 0.0
 var climb_requested := false
+var plunge_active := false
 
 func request_jump() -> bool:
 	if reading_atlas or climbing.state != Climbing.State.FREE:
 		return false
 	jump_buffer = 0.16
+	return true
+
+func request_plunge() -> bool:
+	if reading_atlas or climbing.state != Climbing.State.FREE or is_on_floor() or not climbing.jump_in_flight or plunge_active:
+		return false
+	plunge_active = true
+	velocity.y = minf(velocity.y, -15.5)
+	figure.trigger_relic_swing(&"sword", 0.50)
 	return true
 
 func request_climb() -> void:
@@ -69,6 +80,7 @@ func place_at(pixel: Vector2) -> void:
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()
 	climb_requested = false
+	plunge_active = false
 	coyote_left = 0.0
 	jump_buffer = 0.0
 	combat_motion = Vector3.ZERO
@@ -189,6 +201,9 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 	elif is_on_floor():
 		safe_position = position
+	if plunge_active and is_on_floor():
+		plunge_active = false
+		plunge_landed.emit(global_position)
 	climbing.free_tick(delta, is_on_floor())
 	var step := Vector2(position.x-before.x,position.z-before.z)
 	if step.length() < 1.0:

@@ -95,6 +95,8 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	lighting.setup(world)
 	world.hud.add_child(chronicle)
 	chronicle.gain_sound_requested.connect(audio.play_cue.bind("pickup"))
+	if not world.walker.plunge_landed.is_connected(_on_plunge_landed):
+		world.walker.plunge_landed.connect(_on_plunge_landed)
 	var skiff := world.get_node_or_null("RiverAndCrossings/MooringRowboat") as Node3D
 	if skiff:
 		skiff.hide()
@@ -314,6 +316,7 @@ func _on_watcher_injured(field: Field) -> void:
 
 func cancel_pointer_charge() -> void:
 	_end_cooking()
+	_end_relic_holds(false)
 	work_site = -1
 	aim_locked = false
 	if is_instance_valid(current):
@@ -329,6 +332,7 @@ func step(delta: float) -> void:
 	var reading: bool = world.in_overview or modal_open()
 	if reading or failed or finished or current.ended or current.night or next_camp:
 		_end_cooking()
+		_end_relic_holds(false)
 		if build_mode:
 			_set_build_mode(false, true)
 	world.walker.reading_atlas = reading or failed or finished or current.ended
@@ -729,13 +733,13 @@ func _open_controls() -> void:
 	var panel := _manual_sheet("controls","操作")
 	var rows := [
 		"WASD　移动与转向　　Space　昼夜通用跳跃　　C　攀爬 / 松手",
-		"Shift　白天奔跑 / 夜间闪避冲刺　　鼠标左键 / J　夜间自动瞄准挥剑（长按左键蓄力）",
+		"Space + 左键　空中下砸重擂（昼夜通用 · 巨鼓触发 14 米冲击波）",
+		"Shift　白天奔跑 / 夜间闪避冲刺　　鼠标左键 / J　夜间挥剑（长按蓄力）",
 		"T　进入或退出建造，左键点击金色轮廓放置围栏",
-		"E　拾取或交谈　　G　调查遗迹　　右键　操作机关（按住修缮）",
-		"F　开关提灯（三阶 Shift + F 切换四照）；Q　营火添火 / Shift+Q 补油",
-		"Enter　营火开始守夜　　B　白天快速归营　　H　营火存档",
-		"M　打开总图（滚轮缩放，拖动平移，点击营火前往）",
-		"小地图上滚轮调整查看范围；场景中滚轮调整镜头"
+		"E　拾取 / 登顶开匣　　G　调查遗迹　　右键　操作机关（铁砧长按蓄力松手 / 断矛长按撬拆）",
+		"F　开关提灯　　R（长按）　举高提灯聚光探影（巨靴加速 / 照亮暗影）",
+		"Q　营火添火 / Shift+Q 补油　　Enter　营火守夜　　B　归营　　H　存档",
+		"M　总图（滚轮缩放，拖动平移，点击营火前往）；场景滚轮调镜头"
 	]
 	for i in rows.size(): Atlas.label(panel,rows[i],Rect2(30,80+i*40,520,38),15)
 	_manual_footer(panel)
@@ -1016,8 +1020,15 @@ func handle(event: InputEvent) -> bool:
 	var mouse_interact: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT
 	if mouse_interact and not event.pressed:
 		_end_cooking()
+		_end_relic_holds(true)
 		work_site = -1
 		next_hud_tick = 0.
+		return false
+	if event is InputEventKey and event.physical_keycode == KEY_R and not event.pressed:
+		lantern_scan_active = false
+		scan_poi = -1
+		scan_elapsed = 0.0
+		world.walker.figure.lantern_focus = (cooking_poi >= 0)
 		return false
 	if is_instance_valid(guide.overlay):
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
@@ -1042,7 +1053,7 @@ func handle(event: InputEvent) -> bool:
 		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
 			return false
 	if mouse_interact and event.pressed:
-		if not build_mode and work_site < 0 and cooking_poi < 0:
+		if not build_mode and work_site < 0 and cooking_poi < 0 and forge_poi < 0 and pry_poi < 0:
 			interact()
 		return true
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -1055,7 +1066,13 @@ func handle(event: InputEvent) -> bool:
 					current.play_cue("refused")
 					announce("点击金色围栏轮廓即可建造，请给营地入口留出通道。")
 				return true
+			if event.pressed and not build_mode and world.walker.request_plunge():
+				current.play_cue("wave")
+				return true
 			return false
+		if event.pressed and not world.walker.is_on_floor() and world.walker.request_plunge():
+			current.play_cue("wave")
+			return true
 		sync_aim_to_facing(true)
 		if event.pressed:
 			aim_locked = true
@@ -1102,8 +1119,22 @@ func handle(event: InputEvent) -> bool:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
 				if not current.night:
-					announce("提灯已点亮（可炙热战号/石灶、吸引灯蛾）" if current.lantern_on else "提灯已熄灭（慢步靠近可安抚白鹿）")
+					announce("提灯已点亮（可炙热战号/石灶、长按 R 聚光探影）" if current.lantern_on else "提灯已熄灭（慢步靠近可安抚白鹿）")
 			return true
+		KEY_R:
+			if not current.night and not next_camp and not failed and not finished and current.oil > 0.0:
+				if not current.lantern_on:
+					current.lantern_on = true
+					current.play_cue("burn")
+				lantern_scan_active = true
+				world.walker.figure.relic_swing_left = 0.0
+				world.walker.figure.lantern_focus = true
+				next_hud_tick = 0.0
+				return true
+			elif current.oil <= 0.0:
+				current.play_cue("refused")
+				announce("灯油已耗尽，无法举灯聚光探查。")
+				return true
 		KEY_Q:
 			if not failed and current.player.length() < HEARTH_REACH:
 				_tend_fire(event.shift_pressed)
@@ -1862,16 +1893,47 @@ func _refresh_hud() -> void:
 				if poi_idx >= 0:
 					var gp: Dictionary = world.giant_relics.pois[poi_idx]
 					var verb := str(gp.get("verb", "search"))
-					if verb in ["salvage", "lantern"] and current.night:
+					var title_short := str(gp.title).split("·")[0]
+					if verb in ["salvage", "lantern", "forge", "pry", "hearth", "scan"] and current.night:
 						if detail.is_empty():
 							detail = "白天可以回来使用。"
+					elif verb == "forge":
+						if forge_poi == poi_idx:
+							var sweet := forge_charge >= 0.60 and forge_charge <= 0.92
+							action.append("★ 金色淬火区！立刻松开右键重锤 ★" if sweet else "蓄力锻锤中（%d%%）· 进金区松手出完美锻打" % roundi(forge_charge * 100.0))
+						else:
+							action.append("长按右键蓄力 → 松手重锤%s（%d/%d）" % [title_short, int(gp.hits), int(gp.hits_need)])
+							if detail.is_empty():
+								detail = "角色拔锤蓄力，在 60%–92% 金色淬火区松手可打出「完美锻锤」（进度 +2 并额外获余烬）。"
+					elif verb == "drum":
+						if current.night:
+							action.append("Space + 左键 空中下砸重擂（14 米冲击波） / 左键击鼓")
+						else:
+							action.append("Space + 左键 腾空重擂%s（一次震出全部补给 + 额外余烬） / 右键擂鼓" % title_short)
+					elif verb == "pry":
+						if pry_poi == poi_idx:
+							action.append("正在撬拆%s青铜矛箍（%d%%）· 继续按住右键" % [title_short, roundi(pry_elapsed / PRY_SECONDS * 100.0)])
+						else:
+							action.append("长按右键 1.6 秒 掏锤撬拆%s矛箍" % title_short)
+					elif verb == "hearth":
+						if cooking_poi == poi_idx:
+							action.append("正在举灯点燃%s野火（%d%%）· 继续按住右键" % [title_short, mini(100, roundi(float(gp.heat) / 1.4 * 100.0))])
+						else:
+							action.append("步入帐内 · 开提灯（F）长按右键 1.4 秒点燃常驻野火")
+							if detail.is_empty():
+								detail = "点燃后满血满油，之后每次经过巨帐都能免费回满灯油。"
+					elif verb == "scan":
+						if scan_poi == poi_idx:
+							action.append("高举提灯聚光探影中（%d%%）· 继续按住 R" % mini(100, roundi(scan_elapsed / SCAN_SECONDS * 100.0)))
+						else:
+							action.append("按住 R 举高提灯聚光探查%s（获「巨步疾行」+15%% 移速）" % title_short)
 					elif verb == "salvage" and int(gp.get("hits", 0)) > 0:
-						action.append("右键  继续处理%s（%d/%d）" % [str(gp.title).split("·")[0], int(gp.hits), int(gp.hits_need)])
+						action.append("右键  继续处理%s（%d/%d）" % [title_short, int(gp.hits), int(gp.hits_need)])
 					elif gp.kind == "cauldron":
 						action.append("正在引火，继续按住右键" if cooking_poi == poi_idx else "举灯，长按右键 生火")
 						detail = "热汤补满生命和灯油，下一夜每秒恢复 1.5 点生命。"
 					elif verb == "lantern" and not current.lantern_on:
-						action.append("按 F 开启提灯 · 贴近%s炙热 1.5 秒" % str(gp.title).split("·")[0])
+						action.append("按 F 开启提灯 · 贴近%s炙热 1.5 秒" % title_short)
 					else:
 						action.append(str(gp.action))
 
@@ -1879,19 +1941,28 @@ func _refresh_hud() -> void:
 					var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
 					if jar_idx >= 0:
 						action.append("左键挥剑击破油罐（%d/4）" % int(world.giant_relics.cracked_jars[jar_idx].hits))
+					else:
+						var drum_idx: int = world.giant_relics.nearest_war_drum(world.walker.global_position)
+						if drum_idx >= 0:
+							action.append("Space + 左键 腾空重擂巨鼓（14 米冲击波） / 左键敲击")
 				else:
 					var climb_hint: Dictionary = world.giant_relics.near_climb_hint(world.walker.global_position)
 					if not climb_hint.is_empty():
-						action.append("C  攀爬巨盾和油罐（登顶按 E 拾取补给）")
-						if detail.is_empty():
-							detail = "爬到最高的油罐顶部，可拾取骨材和余烬。"
+						if str(climb_hint.get("kind", "")) == "cart_wheel":
+							action.append("沿木板斜坡走上 / Space 跳上五米巨轮（登顶按 E 开启补给匣）")
+							if detail.is_empty():
+								detail = "顺着巨轮中央的厚木斜坡走上顶部平台，按 E 取回高空补给匣与干柴。"
+						else:
+							action.append("C  攀爬巨盾和油罐（登顶按 E 拾取补给）")
+							if detail.is_empty():
+								detail = "爬到最高的油罐顶部，可拾取骨材和余烬。"
 			if world.living_world != null and area_unlocked:
 				var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
 				if not l_prompt.is_empty():
 					action.append(str(l_prompt.action))
 					if detail.is_empty():
 						detail = str(l_prompt.detail)
-	var progress := work_elapsed / WORK_SECONDS if work_site >= 0 else -1.
+	var progress := _active_hud_progress()
 	_check_first_tips(discovery)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
@@ -1937,31 +2008,216 @@ var pending_wine_flame := false
 var pending_cauldron_regen := false
 var run_millstone_stacks := 0
 var cooking_poi := -1
+var _drum_wave_cooldown := 0.0
+var forge_poi := -1
+var forge_charge := 0.0
+var pry_poi := -1
+var pry_elapsed := 0.0
+var lantern_scan_active := false
+var scan_poi := -1
+var scan_elapsed := 0.0
+const PRY_SECONDS := 1.6
+const SCAN_SECONDS := 1.2
+const FORGE_CHARGE_SECONDS := 1.15
+
+func active_hammer_time() -> float:
+	if work_site >= 0:
+		return work_elapsed
+	if pry_poi >= 0:
+		return pry_elapsed
+	return -1.0
+
+func _active_hud_progress() -> float:
+	if work_site >= 0:
+		return work_elapsed / WORK_SECONDS
+	if pry_poi >= 0:
+		return clampf(pry_elapsed / PRY_SECONDS, 0.0, 1.0)
+	if forge_poi >= 0:
+		return clampf(forge_charge, 0.0, 1.0)
+	if scan_poi >= 0:
+		return clampf(scan_elapsed / SCAN_SECONDS, 0.0, 1.0)
+	if cooking_poi >= 0 and is_instance_valid(world.giant_relics):
+		var gp: Dictionary = world.giant_relics.pois[cooking_poi]
+		var need: float = 1.4 if gp.kind == "tent_frame" else maxf(0.5, float(gp.get("heat_need", 1.5)))
+		return clampf(float(gp.get("heat", 0.0)) / need, 0.0, 1.0)
+	return -1.0
 
 func _end_cooking() -> void:
 	if cooking_poi >= 0 and is_instance_valid(world.giant_relics):
 		world.giant_relics.pois[cooking_poi].heat = 0.
 	cooking_poi = -1
+	if is_instance_valid(world) and is_instance_valid(world.walker):
+		world.walker.figure.lantern_focus = lantern_scan_active
+
+func _end_relic_holds(release_forge := false) -> void:
+	if forge_poi >= 0:
+		var f_idx := forge_poi
+		var f_chg := forge_charge
+		forge_poi = -1
+		forge_charge = 0.0
+		if is_instance_valid(world) and is_instance_valid(world.walker):
+			world.walker.figure.relic_charge = -1.0
+		if release_forge and f_chg >= 0.16 and is_instance_valid(world.giant_relics):
+			_release_anvil_forge(f_idx, f_chg)
+	pry_poi = -1
+	pry_elapsed = 0.0
+	if not release_forge:
+		lantern_scan_active = false
+		scan_poi = -1
+		scan_elapsed = 0.0
+		if is_instance_valid(world) and is_instance_valid(world.walker):
+			world.walker.figure.lantern_focus = false
+
+func _release_anvil_forge(idx: int, charge_ratio: float) -> void:
+	if idx < 0 or idx >= world.giant_relics.pois.size():
+		return
+	var gp: Dictionary = world.giant_relics.pois[idx]
+	if gp.collected or gp.verb != "forge":
+		return
+	var target_pt := Vector3(gp.world_xz.x, world.walker.global_position.y, gp.world_xz.y)
+	world.walker.face_point(target_pt)
+	world.walker.figure.trigger_relic_swing(&"hammer", 0.54)
+	var sweet := charge_ratio >= 0.60 and charge_ratio <= 0.92
+	var step_hits := 2 if sweet else 1
+	gp.hits = int(gp.get("hits", 0)) + step_hits
+	world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.65, gp.world_xz.y))
+	if sweet:
+		world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.95, gp.world_xz.y))
+		run.gain_materials(3, 0)
+	if is_instance_valid(lighting.impact):
+		lighting.impact.kick_on_kill(Vector2(sin(world.walker.heading), cos(world.walker.heading)), 3.2 if sweet else 1.8)
+	var remaining := int(gp.hits_need) - int(gp.hits)
+	if remaining <= 0:
+		_resolve_giant_poi(idx)
+		return
+	current.play_cue("hammer")
+	var title := str(gp.title).split("·")[0]
+	if is_instance_valid(gp.get("badge")):
+		(gp.badge as Label3D).text = "%s\n【长按蓄力松手 · 还差 %d 锤】" % [title, remaining]
+	announce(("★ 完美锻锤！火花迸射（余烬 +3）· 还差 %d 锤" % remaining) if sweet else ("%s重锤锻打 · 还差 %d 锤（60%%–92%% 松手出完美锻锤）" % [title, remaining]))
+
+func _on_plunge_landed(world_pos: Vector3) -> void:
+	if survey or not is_instance_valid(world) or not is_instance_valid(current):
+		return
+	if world.giant_relics != null:
+		world.giant_relics.Fire.bone_dust(world.giant_relics, world_pos)
+	if is_instance_valid(lighting.impact):
+		lighting.impact.kick_on_kill(Vector2(sin(world.walker.heading), cos(world.walker.heading)), 2.8)
+	if world.giant_relics != null and _pos_unlocked(world_pos):
+		var drum_idx: int = world.giant_relics.nearest_war_drum(world_pos, 6.8)
+		if drum_idx >= 0:
+			var drum: Dictionary = world.giant_relics.pois[drum_idx]
+			if current.night:
+				if _drum_wave_cooldown <= 0.0:
+					_trigger_night_drum_shockwave(drum_idx, 14.0, 28.0)
+				return
+			elif not drum.collected:
+				run.gain_materials(4, 0)
+				_resolve_giant_poi(drum_idx)
+				announce("★ 腾空重擂%s！震出周边补给并额外获 4 余烬（入夜可反复重擂震退群怪）" % str(drum.title))
+				return
+			else:
+				world.giant_relics.Fire.drum_wave(world.giant_relics, Vector3(drum.world_xz.x, world_pos.y, drum.world_xz.y))
+				current.play_cue("wave")
+				announce("腾空重擂%s！鼓声震彻河谷" % str(drum.title))
+				return
+	if current.night:
+		var center_2d: Vector2 = current.field_point(world_pos)
+		var r_u: float = 3.6 * current.UNITS
+		current.combat.add_ring(center_2d, r_u, Color("#ffe09c"), 0.32)
+		for foe in current.combat.enemies:
+			if foe.removed:
+				continue
+			if foe.position.distance_to(center_2d) <= r_u + foe.radius:
+				foe.slowed = maxf(foe.slowed, 1.2)
+				current.combat.damage_enemy(foe, 14.0, false)
+	current.play_cue("hammer")
 
 func _step_giant_lantern_pois(delta: float) -> void:
-	if world.giant_relics == null or not current.lantern_on or current.oil <= 0.0 or not _pos_unlocked(world.walker.global_position):
+	if _drum_wave_cooldown > 0.0:
+		_drum_wave_cooldown = maxf(0.0, _drum_wave_cooldown - delta)
+	# Lit Giant Nomad Tents act as warm wilderness sanctuaries that refill lantern oil on approach
+	if world.giant_relics != null and world.giant_relics.in_lit_tent(world.walker.global_position):
+		current.oil = minf(100.0, current.oil + 20.0 * delta)
+	if world.giant_relics == null or not _pos_unlocked(world.walker.global_position):
 		_end_cooking()
+		_end_relic_holds(false)
 		return
 	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	# 1. Step Anvil hold-to-charge hammer forging
+	if forge_poi >= 0:
+		if idx != forge_poi or current.night:
+			_end_relic_holds(false)
+		else:
+			forge_charge = minf(1.0, forge_charge + delta / FORGE_CHARGE_SECONDS)
+			world.walker.figure.relic_charge = forge_charge
+			next_hud_tick = minf(next_hud_tick, 0.04)
+	# 2. Step Broken Spear hold-to-pry hammer loop
+	if pry_poi >= 0:
+		if idx != pry_poi or current.night:
+			pry_poi = -1
+			pry_elapsed = 0.0
+		else:
+			var prev_beat := floori(pry_elapsed / 0.45)
+			pry_elapsed += delta
+			next_hud_tick = minf(next_hud_tick, 0.05)
+			var gp_p: Dictionary = world.giant_relics.pois[pry_poi]
+			if floori(pry_elapsed / 0.45) > prev_beat:
+				current.play_cue("hammer")
+				world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp_p.world_xz.x, world.walker.global_position.y + 1.45, gp_p.world_xz.y))
+			if pry_elapsed >= PRY_SECONDS:
+				var done_idx := pry_poi
+				pry_poi = -1
+				pry_elapsed = 0.0
+				_resolve_giant_poi(done_idx)
+				return
+	# 3. Step High-Raise Lantern Focus Scan (Hold R) for Giant Iron Boot / shadow exploration
+	if lantern_scan_active:
+		if current.oil <= 0.0 or current.night:
+			lantern_scan_active = false
+			scan_poi = -1
+			scan_elapsed = 0.0
+			world.walker.figure.lantern_focus = false
+		else:
+			world.walker.figure.lantern_focus = true
+			if idx >= 0 and str(world.giant_relics.pois[idx].get("verb", "")) == "scan":
+				var gp_s: Dictionary = world.giant_relics.pois[idx]
+				world.walker.face_point(Vector3(gp_s.world_xz.x, world.walker.global_position.y, gp_s.world_xz.y))
+				scan_poi = idx
+				scan_elapsed += delta
+				next_hud_tick = minf(next_hud_tick, 0.05)
+				if scan_elapsed >= SCAN_SECONDS:
+					var s_done := scan_poi
+					scan_poi = -1
+					scan_elapsed = 0.0
+					lantern_scan_active = false
+					world.walker.figure.lantern_focus = false
+					world.walker.figure.pickup_left = 0.44
+					_resolve_giant_poi(s_done)
+					return
+			else:
+				scan_poi = -1
+				scan_elapsed = 0.0
+	if not current.lantern_on or current.oil <= 0.0:
+		_end_cooking()
+		return
 	if idx != cooking_poi:
 		_end_cooking()
 	if idx < 0:
 		return
 	var gp: Dictionary = world.giant_relics.pois[idx]
-	if gp.kind == "cauldron" and cooking_poi != idx:
+	if gp.kind in ["cauldron", "tent_frame"] and cooking_poi != idx:
 		return
-	if str(gp.get("verb", "")) != "lantern":
+	if str(gp.get("verb", "")) not in ["lantern", "hearth"]:
 		return
+	if gp.kind == "tent_frame":
+		world.walker.figure.lantern_focus = true
 	gp.heat = float(gp.get("heat", 0.0)) + delta
-	var need: float = maxf(0.5, float(gp.get("heat_need", 1.5)))
+	var need: float = 1.4 if gp.kind == "tent_frame" else maxf(0.5, float(gp.get("heat_need", 1.5)))
 	var pct := mini(100, roundi(float(gp.heat) / need * 100.0))
+	next_hud_tick = minf(next_hud_tick, 0.05)
 	if gp.kind != "cauldron" and gp.has("badge") and is_instance_valid(gp.badge):
-		(gp.badge as Label3D).text = "%s\n【提灯炙热 %d%%】" % [str(gp.title).split("·")[0], pct]
+		(gp.badge as Label3D).text = "%s\n【提灯引燃 %d%%】" % [str(gp.title).split("·")[0], pct]
 	if float(gp.heat) >= need:
 		_end_cooking()
 		_resolve_giant_poi(idx)
@@ -1975,9 +2231,71 @@ func _try_collect_giant_stash(pickup := false) -> bool:
 	var gp: Dictionary = world.giant_relics.pois[idx]
 	var verb := str(gp.get("verb", "search"))
 	if pickup != (verb == "climb"): return false
+	var target_pt := Vector3(gp.world_xz.x, world.walker.global_position.y, gp.world_xz.y)
+	if verb == "climb":
+		world.walker.face_point(target_pt)
+		world.walker.figure.pickup_left = 0.44
+		return _resolve_giant_poi(idx)
+	if verb == "forge":
+		if current.night:
+			return false
+		world.walker.face_point(target_pt)
+		forge_poi = idx
+		forge_charge = 0.0
+		world.walker.figure.relic_charge = 0.0
+		current.play_cue("pickup")
+		return true
+	if verb == "pry":
+		if current.night:
+			return false
+		world.walker.face_point(target_pt)
+		pry_poi = idx
+		pry_elapsed = 0.0
+		current.play_cue("hammer")
+		world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.45, gp.world_xz.y))
+		return true
+	if verb == "drum":
+		if current.night:
+			return false
+		world.walker.face_point(target_pt)
+		world.walker.figure.trigger_relic_swing(&"hammer", 0.48)
+		gp.hits = int(gp.get("hits", 0)) + 1
+		world.giant_relics.Fire.drum_wave(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y, gp.world_xz.y))
+		var rem_d := int(gp.hits_need) - int(gp.hits)
+		if rem_d <= 0:
+			return _resolve_giant_poi(idx)
+		current.play_cue("wave")
+		announce("%s轰鸣回荡 · 跳起按左键「腾空重擂」可一次震出额外余烬，或再敲 %d 下" % [str(gp.title), rem_d])
+		return true
+	if verb == "scan":
+		if current.night:
+			return false
+		if current.oil <= 0.0:
+			current.play_cue("refused")
+			announce("灯油已耗尽，请先回营补油。")
+			return true
+		if not current.lantern_on:
+			current.lantern_on = true
+			current.play_cue("burn")
+		lantern_scan_active = true
+		scan_poi = idx
+		scan_elapsed = 0.0
+		world.walker.face_point(target_pt)
+		world.walker.figure.lantern_focus = true
+		return true
+	if verb == "hearth":
+		if current.night or not current.lantern_on or current.oil <= 0.0:
+			announce("步入巨帐中央，按 F 开提灯后长按右键 1.4 秒点燃常驻野火。")
+		else:
+			world.walker.face_point(target_pt)
+			cooking_poi = idx
+			world.walker.figure.lantern_focus = true
+		return true
 	if verb == "salvage":
 		if current.night:
 			return false
+		world.walker.face_point(target_pt)
+		world.walker.figure.trigger_relic_swing(&"hammer", 0.46)
 		gp.hits = int(gp.get("hits", 0)) + 1
 		var remaining := int(gp.hits_need) - int(gp.hits)
 		if remaining <= 0:
@@ -1992,12 +2310,15 @@ func _try_collect_giant_stash(pickup := false) -> bool:
 		if current.night or not current.lantern_on or current.oil <= 0.0:
 			announce("白天举起提灯，再长按右键 生火。")
 		else:
+			world.walker.face_point(target_pt)
 			cooking_poi = idx
 		return true
 	if verb == "lantern":
 		current.play_cue("refused")
 		announce("%s需按 F 开启提灯并贴近 1.5 秒炙热！" % str(gp.title).split("·")[0])
 		return true
+	world.walker.face_point(target_pt)
+	world.walker.figure.pickup_left = 0.44
 	return _resolve_giant_poi(idx)
 
 func _resolve_giant_poi(idx: int) -> bool:
@@ -2050,6 +2371,46 @@ func _resolve_giant_poi(idx: int) -> bool:
 			current.oil = 100.0
 			current.play_cue("hammer")
 			announce("借%s砺剑生花 · 本轮剑伤 +%d%%，灯油回满" % [title, run_millstone_stacks * 12])
+		"broken_spear":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			pending_shield_rivet = true
+			_reveal_nearby_supplies_from_horn(gp.world_xz)
+			world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.5, gp.world_xz.y))
+			current.play_cue("hammer")
+			announce("撬下%s青铜矛箍 · 余烬 +%d、骨材 +%d，下座围栏耐久 +25%% 并标出周边补给" % [title, int(gp.embers), int(gp.bone)])
+		"war_drum":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			pending_horn_dread = true
+			_reveal_nearby_supplies_from_horn(gp.world_xz)
+			world.giant_relics.Fire.drum_wave(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y, gp.world_xz.y))
+			current.play_cue("wave")
+			announce("擂响%s · 震出周边补给，下夜初段敌速 -25%%（入夜挥剑可反复震退群怪）" % title)
+		"cart_wheel":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			wood_carried += 1
+			current.oil = 100.0
+			current.play_cue("fuel")
+			announce("登上%s顶端 · 余烬 +%d、骨材 +%d、干柴 +1，灯油回满" % [title, int(gp.embers), int(gp.bone)])
+		"stone_boot":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			current.oil = minf(100.0, current.oil + 40.0)
+			run.speed_bonus = maxf(run.speed_bonus, 0.15)
+			current.play_cue("fuel")
+			announce("提灯探明%s · 余烬 +%d、骨材 +%d，获「巨步疾行」（本轮移速 +15%%）" % [title, int(gp.embers), int(gp.bone)])
+		"tent_frame":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			current.combat.player_hp = current.combat.player_hp_max
+			current.oil = 100.0
+			current.play_cue("simmer")
+			announce("点燃%s常驻野火 · 满血满油，日后步入帐下皆可免费补充灯油" % title)
+		"anvil":
+			run.gain_materials(int(gp.embers), int(gp.bone))
+			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
+			current.millstone_stacks = run_millstone_stacks
+			pending_wine_flame = true
+			world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.65, gp.world_xz.y))
+			current.play_cue("hammer")
+			announce("三锤淬刃完成 · 本轮剑伤 +%d%%，下夜前 35 秒长剑附带烈焰灼烧" % (run_millstone_stacks * 12))
 	var markers: Array[Dictionary] = world.giant_relics.poi_markers()
 	world.minimap.set_giant_pois(markers)
 	world.trail_guide.set_giant_pois(markers)
@@ -2110,6 +2471,11 @@ func _on_relic_cut(field: Node2D) -> void:
 	var cone: float = sword.sword_cone(sword.strike_heavy,sword.combo)
 	var idx: int = world.giant_relics.nearest_cracked_jar(current.floor_at(current.player), reach / current.UNITS + 1.24)
 	if idx < 0:
+		# Nighttime reusable Giant War Drum acoustic shockwave (6s cooldown)!
+		if _drum_wave_cooldown <= 0.0:
+			var d_idx: int = world.giant_relics.nearest_war_drum(current.floor_at(current.player), reach / current.UNITS + 2.4)
+			if d_idx >= 0:
+				_trigger_night_drum_shockwave(d_idx)
 		return
 	var center: Vector2 = current.field_point(world.giant_relics.cracked_jars[idx].position)
 	var offset: Vector2 = center - current.player
@@ -2146,6 +2512,32 @@ func _detonate_jar_index(idx: int) -> void:
 	if is_instance_valid(lighting.impact):
 		lighting.impact.kick_on_kill(blast_2d.direction_to(current.player),4.5)
 	announce("裂纹油罐炸开，%d 名敌人着火。灯油 +14" % hits if hits > 0 else "裂纹油罐炸开。灯油 +14")
+
+func _trigger_night_drum_shockwave(drum_idx: int, radius_m := 10.0, dmg := 20.0) -> void:
+	_drum_wave_cooldown = 6.0
+	var drum: Dictionary = world.giant_relics.pois[drum_idx]
+	var ground := Vector3(drum.world_xz.x, world.walker.global_position.y, drum.world_xz.y)
+	world.giant_relics.Fire.drum_wave(world.giant_relics, ground)
+	var center_2d: Vector2 = current.field_point(ground)
+	var radius_units: float = radius_m * current.UNITS
+	current.combat.add_ring(center_2d, radius_units, Color("#ffd470"), 0.55)
+	current.combat.add_ring(center_2d, radius_units * 0.52, Color("#fff0b5"), 0.32)
+	var stunned := 0
+	for foe in current.combat.enemies:
+		if foe.removed:
+			continue
+		var dist: float = foe.position.distance_to(center_2d)
+		if dist <= radius_units + foe.radius:
+			var push_dir: Vector2 = center_2d.direction_to(foe.position) if dist > 1.0 else Vector2.RIGHT
+			foe.position += push_dir * (3.6 * current.UNITS)
+			foe.slowed = maxf(foe.slowed, 2.8)
+			foe.provoke()
+			current.combat.damage_enemy(foe, dmg, false)
+			stunned += 1
+	current.play_cue("wave")
+	if is_instance_valid(lighting.impact):
+		lighting.impact.kick_on_kill(center_2d.direction_to(current.player), 4.4 if radius_m > 11.0 else 3.4)
+	announce("擂响%s！%d 米金色声波震退 %d 名夜魇" % [str(drum.title), roundi(radius_m), stunned] if stunned > 0 else "擂响%s！金色声波回荡河谷" % str(drum.title))
 
 func can_manual_save() -> bool:
 	return not legacy.fresh_start and not survey and not failed and not finished and not next_camp and current != null and not current.night and not current.ended and current.field_point(world.walker.global_position).length() <= HEARTH_REACH
