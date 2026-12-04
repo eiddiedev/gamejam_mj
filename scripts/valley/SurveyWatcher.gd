@@ -1,22 +1,24 @@
 extends Node3D
 
 ## +Z faces the direction of travel. The origin is the ground under the boot soles.
-const Watcher := preload("res://scripts/valley/watcher/field_watcher.glb")
+const Watcher := preload("res://scripts/valley/watcher/lantern_guard.glb")
 
 const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
+const GuardPose := preload("res://scripts/valley/watcher/LanternGuardPose.gd")
+const GUARD_STRIDES := preload("res://scripts/valley/watcher/lantern_strides.res")
 const STRIDES := preload("res://scripts/valley/watcher/directional_strides.res")
 # In this rig +X is the left hand and +Z is forward.
 const STRIDE_SUFFIX := ["Forward", "ForwardLeft", "Left", "BackLeft", "Back", "BackRight", "Right", "ForwardRight"]
 const CUTS := [&"LightAttack1", &"LightAttack2", &"LightAttack3"]
 const MAX_TORSO_YAW := deg_to_rad(72.0)
 
-var _model: Node3D
+var model_scene: PackedScene = Watcher
 var _player: AnimationPlayer
 var skeleton: Skeleton3D
-var sword: Node3D
+var sword: MeshInstance3D
 var wick: OmniLight3D
 var in_combat := false
-var layer := Layer.new()
+var layer: Layer
 var footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd").new()
 var pose := preload("res://scripts/valley/watcher/WatcherPose.gd").new()
 var _traversal_clip: Animation
@@ -45,17 +47,17 @@ var _cycle_distance := 0.0
 
 
 func _ready() -> void:
-	var model := Watcher.instantiate() as Node3D
+	var model := model_scene.instantiate() as Node3D
 	model.name = "FieldWatcher"
-	_model = model
 	add_child(model)
 	_player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if not _player:
 		push_error("The field watcher requires its imported walk cycles.")
 		return
 	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	layer = GuardPose.new() if model_scene == Watcher else Layer.new()
 	_player.add_animation_library(&"Actions", Layer.Clips)
-	_player.add_animation_library(&"Strides", STRIDES)
+	_player.add_animation_library(&"Strides", GUARD_STRIDES if model_scene == Watcher else STRIDES)
 	for clip in [&"Idle", &"Walk", &"Run"]:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	_player.play(_clip)
@@ -66,9 +68,17 @@ func _ready() -> void:
 	pose.layer = layer
 	pose.footwork = footwork
 	skeleton.add_child(pose)
-	_grip = BoneAttachment3D.new()
-	skeleton.add_child(_grip)
-	_grip.bone_name = "Hand.R"
+	if model_scene == Watcher:
+		skeleton.add_child(preload("res://scripts/valley/watcher/TripoMotion.gd").new())
+	_grip = skeleton.get_node_or_null("Hand_R") as BoneAttachment3D
+	if _grip:
+		sword = _grip.get_node("KnightSword") as MeshInstance3D
+		sword.hide()
+	else:
+		# The deserter uses the original rig, which has no weapon socket.
+		_grip = BoneAttachment3D.new()
+		_grip.bone_name = "Hand.R"
+		skeleton.add_child(_grip)
 	var tools := preload("res://scenes/entities/WatcherHandTools.tscn").instantiate()
 	_grip.add_child(tools)
 	_chart = tools.get_node("Atlas")
@@ -83,7 +93,7 @@ func _ready() -> void:
 		wick.light_color = Color("#ffb46a")
 		wick.light_energy = .49
 		wick.omni_range = 2.15
-		wick.position.y = .124
+		wick.position.y = .255 if model_scene == Watcher else .124
 		socket.add_child(wick)
 
 
@@ -96,6 +106,8 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 	_previous_distance = _distance
 	_distance += absf(distance_m)
 	_speed = lerpf(_speed, absf(distance_m) / delta, 1.0 - exp(-13.0 * delta))
+	if layer is GuardPose:
+		(layer as GuardPose).travel_speed = _speed
 	var previous_sector := _sector
 	var was_idle := _gait == &"Idle"
 	if _speed < .10 or (stopping and distance_m < .0001):
@@ -106,6 +118,8 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 	# releasing sprint returns to the walking cycle while still moving.
 	elif _speed > 4.65 or (_gait == &"Run" and _speed >= 4.4):
 		_gait = &"Run"
+	elif model_scene == Watcher and _speed < (1.9 if _gait == &"Step" else 1.55):
+		_gait = &"Step"
 	else:
 		_gait = &"Walk"
 
@@ -123,7 +137,9 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 		elif next != &"Idle":
 			footwork.resume_travel()
 		var reversed := _cycle_distance > 0.0 and next != &"Idle" and absi(previous_sector - _sector) == 4
-		var stride_phase := 0.0
+		# Leave idle with the supporting boot under the hip, midway through
+		# stance. The first world anchor then matches the foot that is on the ground.
+		var stride_phase := .25 if was_idle and model_scene == Watcher else 0.0
 		if _clip != &"Idle" and next != &"Idle":
 			stride_phase = _player.current_animation_position / _player.current_animation_length
 		if reversed:
@@ -166,6 +182,8 @@ func reset_motion() -> void:
 	_stride_changed = false
 	_traversal_clip = null
 	_speed = 0.0
+	if layer is GuardPose:
+		(layer as GuardPose).travel_speed = 0.0
 	_gait = &"Idle"
 	_clip = &"Idle"
 	_cycle_distance = 0.0
@@ -177,18 +195,6 @@ func reset_motion() -> void:
 	_player.speed_scale = 1.0
 	skeleton.reset_bone_poses()
 	_player.seek(0.0, true)
-
-
-func equip_sword(puppets: Node3D) -> void:
-	if sword:
-		return
-	var paint := StandardMaterial3D.new()
-	paint.vertex_color_use_as_albedo = true
-	paint.roughness = .74
-	sword = puppets.add_weapon(_grip, paint, "sword")
-	sword.position = Vector3(0, .045, 0)
-	sword.rotation.x = -PI / 2.0
-	sword.hide()
 
 
 func set_battle_pose(night: bool, fight: Node2D) -> void:

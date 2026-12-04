@@ -111,7 +111,36 @@ func check_sword_lock(field) -> void:
 	world.walker.travel = original_travel
 
 
+func check_starting_stride() -> void:
+	var guard := preload("res://scripts/valley/SurveyWatcher.gd").new()
+	root.add_child(guard)
+	var hips := BoneAttachment3D.new()
+	guard.skeleton.add_child(hips)
+	hips.bone_name = &"Hips"
+	var ankle := BoneAttachment3D.new()
+	guard.skeleton.add_child(ankle)
+	ankle.bone_name = &"Foot.L"
+	var minimum_hip := INF
+	var minimum_sole := INF
+	for frame in 150:
+		var speed := clampf((frame - 12) * DT * 23.0, 0.0, 4.25)
+		if frame > 65:
+			speed = minf(6.7, speed + (frame - 65) * DT * 23.0)
+		guard.position.z += speed * DT
+		for boot in guard.pose._boots:
+			boot.ground = {"normal": Vector3.UP, "position": Vector3.ZERO}
+		guard.animate_walk(speed * DT, DT)
+		guard.present_pose(DT)
+		minimum_hip = minf(minimum_hip, hips.position.y)
+		for point in guard.pose._boots[0].sole:
+			minimum_sole = minf(minimum_sole, (ankle.transform * point).y)
+	check(minimum_hip > .68, "The planted boot releases before it pulls the pelvis to the ground")
+	check(minimum_sole > -.018, "The tilted boot keeps its heel and toe above the floor throughout the stride")
+	guard.free()
+
+
 func run() -> void:
+	check_starting_stride()
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
 	world.set_process(false)
@@ -121,6 +150,15 @@ func run() -> void:
 	world.set_foreground(true)
 	campaign = world.campaign
 	figure = world.walker.figure
+	var skin_hand := BoneAttachment3D.new()
+	figure.skeleton.add_child(skin_hand)
+	skin_hand.bone_name = &"R_Hand"
+	check(skin_hand.bone_idx >= 0, "The playable model uses the original Tripo hand joint")
+	var blade := figure.sword as MeshInstance3D
+	check(blade != null and blade.skin == null and blade.get_parent() == figure._grip
+			and figure._grip.bone_name == &"Hand.R", "The knight carries a rigid sword on the right-hand tool socket")
+	if blade:
+		check(absf(blade.get_aabb().end.y - .741) < .01, "The authored sword tip matches the combat trail axis and length")
 	var field = campaign.current
 	var fight = field.combat
 	var actor: PlayerCombat = fight.player_sys
@@ -193,13 +231,15 @@ func run() -> void:
 	for i in 30: world.walker.animate(Vector2.DOWN * 2.0 * DT, DT)
 	present()
 	check(figure.layer.action == &"LightAttack1" and figure._clip == &"Strides/WalkRight", "Side steps continue under the locked attack pose")
+	check(skin_hand.global_position.distance_to(figure._grip.global_position) < .002,
+			"The visible Tripo wrist reaches the weapon socket in the moving attack pose")
 	var held_tip := Vector3.ZERO
 	var measured_pause := false
 	var hp: float = foe.health
 	for i in 15:
 		tick()
 		if actor.hit_pause > 0.0:
-			var tip: Vector3 = figure.sword.to_global(Vector3.UP * .71)
+			var tip: Vector3 = blade.to_global(Vector3.UP * blade.get_aabb().end.y)
 			check(figure.layer.action == &"LightAttack1" and is_equal_approx(figure.layer.sample_time, .50), "Contact holds the authored crossing pose")
 			if measured_pause:
 				check(tip.distance_to(held_tip) < .002, "Blade tip stays still throughout the hit pause")

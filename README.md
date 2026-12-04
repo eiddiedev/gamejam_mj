@@ -288,20 +288,12 @@ godot --path .
 
 [本轮 26 项改动与实测结果](design/河谷单关与战斗打磨计划.md) 记录了新档、旧档、重守以及同机 30／60 帧的表现。协作约定见 [AGENTS.md](AGENTS.md)。修改脚本或场景后，先检查资源引用，再用 Godot 运行相关回归。
 
-入口和关卡回归覆盖正式启动、营地切换、围栏、敌潮寻路与守夜结算。
+核心关卡回归覆盖营地切换、围栏、敌潮寻路、战斗技能、攀爬与守夜结算。
 
 ```sh
 python3 .agents/skills/godot-nodes-scenes/scripts/check_godot_project.py .
-godot --headless --path . --script res://tests/valley_startup.gd -- --test-guide
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_vigil_smoke.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_progression.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_camp_routes.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_enemy_assault.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_ossuary_champion.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_expedition.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_lesson_cards.gd
-godot --headless --fixed-fps 60 --path . --script res://tests/valley_relic_feedback.gd -- --fresh-start
-godot --headless --path . --script res://tests/valley_field_guide.gd -- --test-guide
+./tools/run_tests.sh --fast   # 日常核心快检（3 个，约 18s）
+./tools/run_tests.sh --all    # 合并前全量核心回归（12 个）
 ```
 
 如需采集 30／60 帧耗时与混音，在图形窗口运行 `godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects`。

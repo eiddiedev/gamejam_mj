@@ -8,7 +8,10 @@ const Dynamics := preload("res://scripts/valley/watcher/WatcherBodyDynamics.gd")
 
 class Boot:
 	var bone: int
+	var hip: int
+	var reach: float
 	var rest_height: float
+	var sole := PackedVector3Array()
 	var local_ankle: Vector3
 	var contact := false
 	var anchor: Vector3
@@ -38,8 +41,16 @@ func _ready() -> void:
 	for side: String in Footwork.SIDES:
 		var boot := Boot.new()
 		boot.bone = rig.find_bone("Foot." + side)
+		boot.hip = rig.find_bone("Thigh." + side)
+		boot.reach = rig.get_bone_rest(rig.find_bone("Calf." + side)).origin.length() + rig.get_bone_rest(boot.bone).origin.length() - .012
 		boot.local_ankle = rig.get_bone_global_rest(boot.bone).origin
 		boot.rest_height = boot.local_ankle.y
+		if rig.find_bone("L_ToeBase") >= 0:
+			# Heel, ball and upturned toe measured on the Tripo boots, in bind space.
+			var inverse := rig.get_bone_global_rest(boot.bone).affine_inverse()
+			for yz in [Vector2(.012, -.103), Vector2(.004, -.079), Vector2(0, .112), Vector2(.012, .177)]:
+				for width: float in [-.042, .042]:
+					boot.sole.append(inverse * Vector3(boot.local_ankle.x + width, yz.x, yz.y))
 		_boots.append(boot)
 
 
@@ -134,10 +145,24 @@ func _process_modification_with_delta(delta: float) -> void:
 			var fore := rig.get_bone_parent(hand)
 			var target := _target_pose(rig, tip, rig.get_bone_global_pose(hand))
 			var arm := rig.get_bone_parent(fore)
+			_make_room_for_elbow(rig, arm, fore, hand, target.origin)
 			var pole := Vector3(1.0 if tip == &"Hand.L" else -1.0, -.65, -.45)
 			var bend := Footwork.bend_direction(rig, arm, fore, hand)
 			pole = bend.lerp(pole, _weights[tip])
 			Footwork.solve_chain(rig, arm, fore, hand, target.origin, pole, target.basis.orthonormalized())
+
+
+# Retract the shoulder girdle if a close wall hold falls inside the folded
+# arm's minimum reach. The upper arm and forearm retain their measured lengths.
+func _make_room_for_elbow(rig: Skeleton3D, arm: int, fore: int, hand: int, contact: Vector3) -> void:
+	var minimum := absf(rig.get_bone_rest(fore).origin.length() - rig.get_bone_rest(hand).origin.length()) + .002
+	var away := rig.get_bone_global_pose(arm).origin - contact
+	if away.length() >= minimum:
+		return
+	var shoulder := rig.get_bone_global_pose(rig.get_bone_parent(arm))
+	var direction := away.normalized() if not away.is_zero_approx() else Vector3.BACK
+	var shift := shoulder.basis.inverse() * (direction * (minimum - away.length()))
+	rig.set_bone_pose_position(arm, rig.get_bone_pose_position(arm) + shift)
 
 
 ## Lower and hinge the pelvis during the planted-hand window of a low vault.
@@ -163,18 +188,37 @@ func _target_pose(rig: Skeleton3D, tip: StringName, current: Transform3D) -> Tra
 
 func _grounded_ankle(rig: Skeleton3D, boot: Boot, ankle: Transform3D, support: bool, delta: float) -> Transform3D:
 	var at := rig.to_global(ankle.origin)
+	var clearance := boot.rest_height
+	if not boot.sole.is_empty():
+		clearance = 0.0
+		for point in boot.sole:
+			clearance = maxf(clearance, -(ankle.basis * point).y)
 	if support:
 		if not boot.contact:
 			boot.anchor = at + boot.release
 			boot.clearance = ankle.origin.y + boot.release.y
 		boot.release = boot.anchor - at
-		boot.clearance = lerpf(boot.clearance, boot.rest_height, 1.0 - exp(-32.0 * delta))
+		boot.clearance = lerpf(boot.clearance, clearance, 1.0 - exp(-32.0 * delta))
 		boot.release.y = boot.clearance - ankle.origin.y
 	else:
 		boot.release *= exp(-24.0 * delta)
 	boot.contact = support
-	at.x += boot.release.x
-	at.z += boot.release.z
+	var correction := Vector2(boot.release.x, boot.release.z)
+	if not correction.is_zero_approx():
+		# On abrupt starts and turns the capsule can outrun a planted boot.
+		# Let the heel release before an unreachable anchor folds the whole pelvis.
+		var hip := rig.to_global(rig.get_bone_global_pose(boot.hip).origin)
+		var separation := Vector2(at.x - hip.x, at.z - hip.z)
+		var height := maxf(0.0, hip.y - at.y - boot.release.y - .06)
+		var reach_xz := sqrt(maxf(0.0, boot.reach * boot.reach - height * height))
+		correction = (separation + correction).limit_length(maxf(reach_xz, separation.length())) - separation
+		boot.release.x = correction.x
+		boot.release.z = correction.y
+		at.x += correction.x
+		at.z += correction.y
+		if support:
+			boot.anchor.x = at.x
+			boot.anchor.z = at.z
 	var up := Vector3.UP
 	var follow := 1.0 - exp(-32.0 * delta)
 	if boot.ground.is_empty():
@@ -200,6 +244,8 @@ func _grounded_ankle(rig: Skeleton3D, boot: Boot, ankle: Transform3D, support: b
 	# Retain the authored swing arc above the tread. A planted boot holds its
 	# contact height even while the pelvis catches up with a step.
 	at.y += boot.release.y + boot.floor_offset
+	if not boot.sole.is_empty() and not boot.ground.is_empty():
+		at.y = maxf(at.y, rig.global_position.y + boot.floor_offset + clearance / maxf(.01, boot.normal.y))
 	ankle.origin = rig.to_local(at)
 	var local_up := (rig.global_basis.inverse() * boot.normal).normalized()
 	ankle.basis = Basis(Quaternion(Vector3.UP, local_up)) * ankle.basis
