@@ -73,7 +73,7 @@ const GIANT_POIS := [
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"七米高的十五米巨裔重矛斜插南谷，青铜矛箍仍带护军铭纹，撬下厚重铆钉可加固围栏。"},
 	{"id":"ossuary_drum","kind":"war_drum","cat":"war","title":"巨族攻城战鼓","pixel":Vector2(307,773),"yaw":-0.36,"embers":4,"bone":6,
-	 "action":"长按 Space 登上鼓面，挥剑击鼓",
+	 "action":"白天登上鼓面敲两下，夜里可在鼓旁挥剑击鼓",
 	 "lore":"巨裔攻城部族的五米铜箍大鼓，白天擂响震声传谷，入夜挥剑敲击还能掀起金色冲击波击退暗影敌群。"},
 	{"id":"kiln_wheel","kind":"cart_wheel","cat":"life","title":"巨裔迁徙巨轮","pixel":Vector2(316,538),"yaw":0.58,"embers":8,"bone":6,
 	 "action":"长按 Space 攀爬巨轮顶端，按 E 开启高空补给匣",
@@ -94,7 +94,7 @@ const GIANT_POIS := [
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"双像高桥激战时钉入河岸的七米巨裔重矛，宽阔矛翼曾挡下整排弩矢，青铜箍片结实异常。"},
 	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","pixel":Vector2(895,308),"yaw":0.40,"embers":8,"bone":6,
-	 "action":"长按 Space 登上鼓面，挥剑击鼓",
+	 "action":"白天登上鼓面敲两下，夜里可在鼓旁挥剑击鼓",
 	 "lore":"半埋北境的五米号令巨鼓，白昼敲击可探明周遭补给，入夜挥剑擂鼓更能震飞逼近的暗影浪潮。"},
 	{"id":"north_tent","kind":"tent_frame","cat":"life","title":"极北巨族巨帐","pixel":Vector2(873,201),"yaw":-0.32,"embers":10,"bone":6,
 	 "action":"步入巨帐，开提灯（F）点燃常驻野外营火庇护所",
@@ -115,6 +115,7 @@ const CRACKED_JARS := [
 
 var pois: Array[Dictionary] = []
 var stashes: Array[Dictionary] = [] # Alias for backward compatibility
+var drum_indices: Array[int] = []
 var cracked_jars: Array[Dictionary] = []
 var _tripo_cache := {}
 var _mat_bronze: StandardMaterial3D
@@ -339,7 +340,7 @@ func _build_poi(spec: Dictionary) -> void:
 		cache.material_override = _mat_war_glow
 		cache.position.y = 0.34
 		marker.add_child(cache)
-	Mark.mark_prop(group,marker)
+	var outline := Mark.mark_prop(group,marker)
 
 	var verb_tag := "【E 或右键探查】"
 	match verb:
@@ -347,7 +348,7 @@ func _build_poi(spec: Dictionary) -> void:
 		"lantern": verb_tag = "【开灯靠近】"
 		"climb": verb_tag = "【攀爬登顶 · 按 E 开匣】"
 		"forge": verb_tag = "【长按 E 或右键蓄力 · 松手锻锤】"
-		"drum": verb_tag = "【登上鼓面后挥剑】"
+		"drum": verb_tag = "【白天登鼓 · 夜间可在鼓旁挥剑】"
 		"pry": verb_tag = "【长按 E 或右键 撬拆矛箍】"
 		"hearth": verb_tag = "【步入帐内 · 开灯长按 E 或右键生火】"
 		"scan": verb_tag = "【按住 R 举灯聚光探影】"
@@ -401,6 +402,10 @@ func _build_poi(spec: Dictionary) -> void:
 		"node": marker,
 		"collected": false
 	}
+	if verb == "drum":
+		record.cooldown = 0.0
+		record.outline = outline
+		drum_indices.append(pois.size())
 	pois.append(record)
 	if spec.kind == "oil_jar":
 		stashes.append(record)
@@ -779,15 +784,35 @@ func near_climb_hint(world_pos: Vector3, max_dist := 7.2) -> Dictionary:
 func nearest_war_drum(world_pos: Vector3, max_dist := 6.4) -> int:
 	var best := -1
 	var best_d := max_dist
-	for i in pois.size():
+	for i in drum_indices:
 		var item: Dictionary = pois[i]
-		if item.kind != "war_drum":
-			continue
 		var d := Vector2(world_pos.x, world_pos.z).distance_to(item.world_xz)
 		if d < best_d:
 			best_d = d
 			best = i
 	return best
+
+func step_drums(night: bool, delta := 0.0) -> void:
+	for i in drum_indices:
+		var drum := pois[i]
+		drum.cooldown = maxf(0.0, float(drum.cooldown) - delta)
+		drum.outline.visible = drum_ready(drum, night)
+
+func drum_ready(drum: Dictionary, night: bool) -> bool:
+	return drum.cooldown <= 0.0 and (night or not drum.collected)
+
+func drum_in_swing(feet: Vector3, facing: Vector2, reach: float, cone: float, walker: CollisionObject3D) -> int:
+	var index := nearest_war_drum(feet, reach + 3.5)
+	if index < 0: return -1
+	var inward := Vector2(feet.x, feet.z).direction_to(pois[index].world_xz)
+	if facing.dot(inward) < cone: return -1
+	var start := feet + Vector3.UP
+	var end := start + Vector3(inward.x, 0.0, inward.y) * reach
+	var ray := PhysicsRayQueryParameters3D.create(start, end, 1, [walker.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty() and hit.collider.is_in_group(&"war_drum_surface"):
+		return index
+	return -1
 
 func on_drum_head(index: int, feet: Vector3, walker: CollisionObject3D) -> bool:
 	var center: Vector2 = pois[index].world_xz
@@ -886,6 +911,8 @@ func reset_cracked_jars() -> void:
 				(body as CollisionShape3D).set_deferred("disabled", false)
 
 func reset_all_pois() -> void:
+	for i in drum_indices:
+		pois[i].cooldown = 0.0
 	for item in pois:
 		if is_instance_valid(item.get("stove")):
 			item.stove.hide()
@@ -897,6 +924,7 @@ func reset_all_pois() -> void:
 		var marker: Node3D = item.marker
 		if is_instance_valid(marker):
 			marker.show()
+	step_drums(false)
 	reset_cracked_jars()
 
 func poi_markers() -> Array[Dictionary]:

@@ -535,7 +535,15 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 	for i in sites.size():
 		var slot = field.combat.towers[i]
 		var is_ring: bool = bool(sites[i].get("ring", false))
-		var serviceable: bool = (field.night and i == 0 and (jaw_line != null or field.manifest.has("industry")) and slot.level > 0 or not field.night and (slot.level < 3 or slot.health <= 0.)
+		var machine_ready := false
+		if field.night and i == 0 and slot.level > 0 and slot.health > 0.:
+			if jaw_line != null:
+				machine_ready = field.echo_cooldown <= 0.
+			elif field.manifest.get("industry", "") == "bellows":
+				machine_ready = field.machine_active <= 0. and field.run.embers >= 3
+			elif field.manifest.has("industry") or field.manifest.id == "high_bridge":
+				machine_ready = field.machine_wait <= 0.
+		var serviceable: bool = (machine_ready or not field.night and (slot.level < 3 or slot.health <= 0.)
 			or field.night and (field.combat.slot_hint(i,true).begins_with("E") or
 			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
 		if is_ring and slot.level == 0 and not build_mode:
@@ -546,7 +554,7 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 			distance < 86. ** 2,distance < (field.UNITS * 7.) ** 2 and (not teach_fence or i == 0 or distance < 86. ** 2))
 	if winch_mark:
 		var distance: float = field.player.distance_squared_to(field.to_field(field.manifest.lever))
-		winch_mark.show_at(not focus_active and usable and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
+		winch_mark.show_at(not focus_active and usable and field.hazards.bridge_cooldown <= 0. and field.stage.campaign.has_part("吊桥铁链") and distance < (field.UNITS * 13.) ** 2,distance < 145. ** 2)
 
 func set_build_mode(enabled: bool) -> void:
 	build_mode = enabled

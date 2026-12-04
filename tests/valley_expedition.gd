@@ -363,6 +363,17 @@ func verify_machines() -> void:
 				f.work_pulse=0.
 				f._step_machine(.02)
 				check(mob.position==f.paths[lane][0],"The wheel does not pull monsters on the distant riverbank")
+		# At full health and max rank the machine is the only remaining interaction.
+		var slot = f.combat.towers[0]
+		slot.level = 3
+		slot.health = slot.max_health
+		var works = c.works[c.active]
+		works.set_activity(true, true)
+		check(not works.sites[0].mark.highlighted, "An active bellows or cooling mill drops its interaction outline")
+		f.machine_wait = 0.
+		f.machine_active = 0.
+		works.set_activity(true, true)
+		check(works.sites[0].mark.highlighted, "The machine outline returns when it can be operated again")
 		if id == "charcoal_kilns":
 			stand(f.manifest.fire)
 			var fuel: int = c.run.embers

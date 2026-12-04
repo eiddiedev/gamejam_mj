@@ -475,7 +475,7 @@ func step(delta: float) -> void:
 		world.walker.speed_multiplier = (float(modifiers.move) * (1.0 + legacy.stat_bonus_move_speed()) * current.pace_factor(current.player)
 			* current.combat.player_move_factor())
 		world.walker.allow_sprint = not current.night
-		_drum_wave_cooldown = maxf(0.,_drum_wave_cooldown-delta)
+		world.giant_relics.step_drums(current.night, delta)
 		current.step_guard(delta)
 		if current.night and not current.ended:
 			_step_auto_attack(delta)
@@ -841,7 +841,7 @@ const TIP_CATALOG := [
 	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
-	["giant_relics", "巨裔遗物交互", "巨裔遗物各有特殊机关：锻锤、撬拆与生火需 长按 E 或 右键，巨靴需 长按 R 聚光探影。\n战鼓可在空中按 Space + 左键 下砸震退群怪，巨轮与高处可按 Space 贴壁攀爬。"],
+	["giant_relics", "巨裔遗物交互", "巨裔遗物各有特殊机关：锻锤、撬拆与生火需 长按 E 或 右键，巨靴需 长按 R 聚光探影。\n白天长按 Space 登上鼓面，挥剑敲两下。夜里在鼓旁按 J 或左键击鼓，可震退群怪。白边亮起可再敲。巨轮与高处可按 Space 贴壁攀爬。"],
 	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人按 E 接取委托。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"]
@@ -2398,6 +2398,7 @@ func _refresh_map_access() -> void:
 		world.living_world.sync_region_locks(trail)
 	if is_instance_valid(world.giant_relics):
 		world.giant_relics.sync_region_locks(trail)
+		world.giant_relics.step_drums(current.night)
 	var marks: Array[Dictionary] = []
 	for i in open:
 		for fixture: Dictionary in works[i].sites:
@@ -2667,6 +2668,8 @@ func _refresh_hud() -> void:
 		elif world.giant_relics != null and area_unlocked:
 			var poi_idx := _near_action_poi(fixture)
 			var nearby_drum: int = world.giant_relics.nearest_war_drum(world.walker.global_position)
+			if poi_idx < 0 and nearby_drum >= 0 and (current.night or not world.giant_relics.pois[nearby_drum].collected):
+				poi_idx = nearby_drum
 			if poi_idx >= 0:
 				var gp: Dictionary = world.giant_relics.pois[poi_idx]
 				var verb := str(gp.get("verb", "search"))
@@ -2684,9 +2687,16 @@ func _refresh_hud() -> void:
 					var on_drum := _standing_drum(world.walker.global_position) == poi_idx
 					if on_drum:
 						mark_hint_used("relic_drum_climb")
-					g_full = _drum_hint(poi_idx)
-					g_cat = "relic_drum" if on_drum else "relic_drum_climb"
-					g_short = _short_drum_hint(on_drum, g_full)
+					if gp.cooldown > 0.0:
+						g_full = "战鼓冷却　%d 秒" % ceili(gp.cooldown)
+						g_short = g_full
+					elif current.night or on_drum:
+						g_full = "J 或左键  在鼓旁挥剑，震退敌人" if current.night else "J 或左键  挥剑击鼓（%d/%d）" % [int(gp.hits), int(gp.hits_need)]
+						g_short = "J 或左键  击鼓"
+					else:
+						g_cat = "relic_drum_climb"
+						g_full = "长按 Space  登上鼓面"
+						g_short = "长按 Space  攀爬"
 				elif verb == "pry":
 					g_full = "长按 E 或右键  撬拆%s" % title_short
 					g_short = "长按 E  撬拆"
@@ -2713,18 +2723,6 @@ func _refresh_hud() -> void:
 					near_giant_relic = true
 					canonical_prompt = g_full
 					chronicle.set_world_chip("object", rpos, hint_for(g_cat, g_full, g_short), "", -1.0, Vector2(0, -34))
-			elif nearby_drum >= 0:
-				has_world_target = true
-				near_giant_relic = true
-				var gp_d: Dictionary = world.giant_relics.pois[nearby_drum]
-				var on_d := _standing_drum(world.walker.global_position) == nearby_drum
-				if on_d:
-					mark_hint_used("relic_drum_climb")
-				var full := _drum_hint(nearby_drum)
-				var d_cat := "relic_drum" if on_d else "relic_drum_climb"
-				var d_short := _short_drum_hint(on_d, full)
-				canonical_prompt = full
-				chronicle.set_world_chip("object", gp_d.position + Vector3.UP * 1.35, hint_for(d_cat, full, d_short), "", -1.0, Vector2(0, -34))
 			elif current.night:
 				var jar_idx: int = world.giant_relics.nearest_cracked_jar(world.walker.global_position)
 				if jar_idx >= 0:
@@ -2837,7 +2835,6 @@ var pending_wine_flame := false
 var pending_cauldron_regen := false
 var run_millstone_stacks := 0
 var cooking_poi := -1
-var _drum_wave_cooldown := 0.0
 var forge_poi := -1
 var forge_charge := 0.0
 var pry_poi := -1
@@ -3291,6 +3288,11 @@ func _on_relic_cut(field: Node2D) -> void:
 	var sword = current.combat.player_sys
 	var reach: float = sword.sword_reach(sword.strike_heavy,sword.combo)
 	var cone: float = sword.sword_cone(sword.strike_heavy,sword.combo)
+	var feet: Vector3 = world.walker.global_position
+	drum_idx = world.giant_relics.drum_in_swing(feet, current.combat.strike_facing, reach / current.UNITS, cone, world.walker)
+	if drum_idx >= 0 and _pos_unlocked(feet) and _pos_unlocked(world.giant_relics.pois[drum_idx].position):
+		_strike_drum(drum_idx, false)
+		return
 	var idx: int = world.giant_relics.nearest_cracked_jar(current.floor_at(current.player), reach / current.UNITS + 1.24)
 	if idx < 0:
 		return
@@ -3337,33 +3339,22 @@ func _standing_drum(feet: Vector3) -> int:
 		return idx
 	return -1
 
-func _short_drum_hint(on_drum: bool, full: String) -> String:
-	if not on_drum: return "长按 Space  攀爬"
-	return full if _drum_wave_cooldown > 0. else "J 或左键  击鼓"
-
-func _drum_hint(index: int) -> String:
-	if _standing_drum(world.walker.global_position) != index:
-		return "长按 Space  登上鼓面"
-	if _drum_wave_cooldown > 0.: return "战鼓冷却　%d 秒后可再敲" % ceili(_drum_wave_cooldown)
-	if current.night: return "J 或左键  挥剑击鼓　·　跳起下砸范围更大"
-	return "J 或左键  挥剑击鼓"
-
 func _strike_drum(index: int, plunge: bool) -> void:
-	if _drum_wave_cooldown > 0.: return
-	_drum_wave_cooldown = 6.
+	var drum: Dictionary = world.giant_relics.pois[index]
+	if not world.giant_relics.drum_ready(drum, current.night): return
+	drum.cooldown = 6.0
+	drum.outline.hide()
 	next_hud_tick = 0.
 	mark_hint_used("relic_drum")
 	if current.night:
 		_trigger_night_drum_shockwave(index,14. if plunge else 10.,28. if plunge else 20.)
 		return
-	var drum: Dictionary = world.giant_relics.pois[index]
-	if not drum.collected:
-		drum.hits += 1
-		if plunge or drum.hits >= drum.hits_need:
-			if plunge: run.gain_materials(4,0)
-			_resolve_giant_poi(index)
-			return
-		announce("鼓声渐歇，鼓腹里还有东西在轻轻碰响。")
+	drum.hits += 1
+	if drum.hits >= drum.hits_need:
+		if plunge: run.gain_materials(4,0)
+		_resolve_giant_poi(index)
+		return
+	announce("鼓声渐歇，鼓腹里还有东西在轻轻碰响。")
 	world.giant_relics.Fire.drum_wave(world.giant_relics,world.walker.global_position)
 	current.play_cue("wave")
 

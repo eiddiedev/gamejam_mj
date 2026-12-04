@@ -99,7 +99,7 @@ func check_night_plunge() -> void:
 		var hit: Dictionary = world.walker.get_world_3d().direct_space_state.intersect_ray(ray)
 		if hit.is_empty():
 			continue
-		campaign._drum_wave_cooldown = 0.0
+		drum.cooldown = 0.0
 		world.walker.place_at_world(hit.position)
 		landing = world.walker.global_position
 		center = field.field_point(landing)
@@ -323,34 +323,54 @@ func check_drums() -> void:
 		if hit.is_empty():
 			check(false,"No climbable drum surface at "+str(drum.id))
 			continue
-		c._drum_wave_cooldown = 0.
-		move_to(hit.position+Vector3.RIGHT*3.)
-		drum_cut(false)
-		check(c._drum_wave_cooldown == 0.,"Sword beside the drum cannot trigger it")
-		world.walker.place_at_world(hit.position)
+		drum.cooldown = 0.0
 		var f = c.current
+		f.combat.clear_enemies()
+		var side: Vector3 = hit.position + Vector3.RIGHT * 3.5
+		move_to(side)
+		f.night = false
+		world.walker.travel = Vector2.LEFT
+		drum_cut(false)
+		check(drum.hits == 0 and drum.cooldown == 0., "Striking from the ground in daylight leaves the cache untouched")
+		world.walker.place_at_world(hit.position)
 		f.player = f.field_point(hit.position)
+		check(c._standing_drum(hit.position) == idx, "Feet on the drum head enable daytime strikes")
+		world.walker.plunge_landed.emit(hit.position)
+		check(drum.hits == 1 and not drum.collected and not drum.outline.visible, "A daytime plunge counts once and extinguishes the rim")
+		relics.step_drums(false, 6.)
+		check(drum.outline.is_visible_in_tree(), "The unlooted drum regains its outline when ready")
+		drum_cut(false)
+		check(drum.collected, "The second daytime hit awards the supplies")
+		var bone: int = c.run.bone
+		relics.step_drums(false, 6.)
+		drum_cut(false)
+		check(not drum.outline.visible and drum.cooldown == 0. and c.run.bone == bone, "An emptied drum stays dark through the day")
+
+		f.night = true
+		relics.step_drums(true)
+		check(drum.outline.is_visible_in_tree(), "At night even a looted drum is outlined again")
+		move_to(side + Vector3.RIGHT * 6.)
+		world.walker.travel = Vector2.LEFT
+		drum_cut(false)
+		check(drum.cooldown == 0., "A distant swing misses the drum")
+		move_to(side)
+		world.walker.travel = Vector2.RIGHT
+		drum_cut(false)
+		check(drum.cooldown == 0., "Facing away from the drum does not ring it")
 		var victim = f.combat.spawn(0,0)
 		victim.health = 200.
-		victim.position = f.player + Vector2.RIGHT*7.*f.UNITS
-		check(c._standing_drum(hit.position)==idx,"Feet on the actual drum collider enable strikes at "+str(drum.id))
+		victim.position = f.field_point(hit.position) + Vector2.DOWN * 7. * f.UNITS
+		world.walker.travel = Vector2.LEFT
 		drum_cut(false)
-		check(c._drum_wave_cooldown == 6. and victim.health < 200. and victim.knock.length() > 0.,"J rings the drum, damaging and repelling a foe beyond sword range")
+		check(drum.cooldown == 6. and victim.health < 200. and victim.knock.length() > 0., "A ground-level J strike rings the drum and repels foes")
+		check(not drum.outline.is_visible_in_tree(), "The cooling drum loses its outline immediately")
 		c.step(.5)
-		var left: float = c._drum_wave_cooldown
+		var left: float = drum.cooldown
 		drum_cut(true)
-		check(left < 6. and c._drum_wave_cooldown == left,"Nighttime cooldown advances and blocks a second hit")
+		check(left > 0. and left < 6. and drum.cooldown == left, "Cooldown blocks another hit")
 		for tick in 60: c.step(.1)
+		check(drum.outline.is_visible_in_tree(), "The rim returns when the drum is ready to strike")
+		move_to(side)
+		world.walker.travel = Vector2.LEFT
 		drum_cut(true)
-		check(c._drum_wave_cooldown == 6.,"Mouse rings the same drum after cooldown")
-		c.current.night = false
-		c._drum_wave_cooldown = 0.
-		drum_cut(true)
-		check(drum.hits == 1 and not drum.collected,"Daytime sword strikes count toward the drum cache")
-		c._drum_wave_cooldown = 0.
-		drum_cut(false)
-		check(drum.collected,"The second daytime hit awards the supplies")
-		var bone: int = c.run.bone
-		c._drum_wave_cooldown = 0.
-		drum_cut(false)
-		check(c._drum_wave_cooldown == 6. and c.run.bone == bone,"A looted drum still rings without duplicating supplies")
+		check(drum.cooldown == 6. and c.run.bone == bone, "A ground-level mouse strike rings the drum again without duplicating supplies")
