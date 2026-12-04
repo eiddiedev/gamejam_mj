@@ -32,12 +32,14 @@ var prior_health := 0.
 var night_seen := {}
 var backlog: Array[int] = []
 
-func setup(c) -> void:
-	campaign = c
+func _init(owner_campaign: Node3D) -> void:
+	campaign = owner_campaign
+
+func setup() -> void:
 	var args := OS.get_cmdline_user_args()
 	var is_gui := DisplayServer.get_name() != "headless"
 	enabled = (is_gui or "--test-guide" in args) and "--skip-opening" not in args
-	if enabled and not c.walking_to_stele and not c.finished and (is_gui or not seen("oath")):
+	if enabled and not campaign.walking_to_stele and not campaign.finished and (is_gui or not seen("oath")):
 		open_story(false)
 	update_route()
 

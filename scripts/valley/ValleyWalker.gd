@@ -137,6 +137,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(facility_approach.facility):
 		if reading_atlas or not input_enabled:
 			facility_approach.clear()
+		elif not facility_approach.route.is_empty() and not travel.is_zero_approx():
+			# Manual WASD steering immediately takes back control from assisted approach.
+			facility_approach.clear()
 		else:
 			var was_pending := facility_approach.held < facility_approach.HOLD
 			facility_approach.held += delta
@@ -159,9 +162,10 @@ func _physics_process(delta: float) -> void:
 		taking_step = false
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
 		if climb_now and climbing.state == Climbing.State.WALL:
+			facility_approach.clear()
 			climbing.release(not axes.is_zero_approx())
 		else:
-			climbing.advance(Vector2.UP if not facility_approach.route.is_empty() else axes, delta)
+			climbing.advance(Vector2.UP if (not facility_approach.route.is_empty() and axes.is_zero_approx()) else axes, delta)
 		jump_buffer = 0.0
 		air_grab_buffer = 0.0
 		coyote_left = 0.0

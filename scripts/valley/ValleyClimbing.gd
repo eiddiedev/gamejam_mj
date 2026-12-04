@@ -140,7 +140,7 @@ func free_tick(delta: float, landed: bool) -> void:
 		_weight_contact(tip, 0.0, delta)
 
 func _is_traversable_body(collider: Object) -> bool:
-	return collider is StaticBody3D and collider.name != &"RiverValleyGround"
+	return (collider is StaticBody3D or collider is AnimatableBody3D) and collider.name != &"RiverValleyGround"
 
 func _ray(a: Vector3, b: Vector3) -> Dictionary:
 	return body.get_world_3d().direct_space_state.intersect_ray(
@@ -296,18 +296,21 @@ func try_facility_step(facility: Node3D, target: Vector3, dir: Vector3) -> bool:
 			if face.collider != facility and not facility.is_ancestor_of(face.collider): continue
 			var plan := _plan_obstacle(face, MAX_LEDGE, true, false, false)
 			if not plan.is_empty(): return _commit_plan(plan)
-	# Tall/overhanging facility step (e.g. tilted giant cart wheel rim 1.8m-3.0m high):
-	# try gripping a wall face slightly higher up, or mantle directly onto the verified tread.
-	if rise > MAX_LEDGE and rise <= 3.10 and horiz_dist <= 1.45:
-		for h: float in [1.35, 1.75, 0.95]:
-			var hit := _face(body.global_position + Vector3.UP * h - flat * .12, flat, probe_reach + .18)
-			if not hit.is_empty() and (hit.collider == facility or facility.is_ancestor_of(hit.collider)):
-				var wp := _wall_plan(hit, true)
-				if not wp.is_empty(): return _commit_plan(wp)
-		var tread := _ray(target + Vector3.UP * .32, target - Vector3.UP * .32)
-		if not tread.is_empty() and (tread.collider == facility or facility.is_ancestor_of(tread.collider)) and tread.normal.y >= cos(body.floor_max_angle):
-			var transfer := _plan_transfer({"normal": -flat}, tread.position, tread.position, flat, rise, false)
-			if not transfer.is_empty(): return _commit_plan(transfer)
+	# Tall/overhanging facility step (e.g. tilted giant cart wheel rim > 1.8m high):
+	# prefer gripping a climbable wall face so the character climbs up instead of levitating.
+	if rise > MAX_LEDGE and rise <= 3.10 and horiz_dist <= 1.55:
+		for ang_deg: float in [0.0, 22.0, -22.0]:
+			var d := flat.rotated(Vector3.UP, deg_to_rad(ang_deg))
+			for h: float in [1.35, 1.75, .95, 2.05]:
+				var hit := _face(body.global_position + Vector3.UP * h - d * .12, d, probe_reach + .22)
+				if not hit.is_empty() and (hit.collider == facility or facility.is_ancestor_of(hit.collider)):
+					var wp := _wall_plan(hit, true)
+					if not wp.is_empty(): return _commit_plan(wp)
+		if rise <= MAX_LEDGE + .25:
+			var tread := _ray(target + Vector3.UP * .32, target - Vector3.UP * .32)
+			if not tread.is_empty() and (tread.collider == facility or facility.is_ancestor_of(tread.collider)) and tread.normal.y >= cos(body.floor_max_angle):
+				var transfer := _plan_transfer({"normal": -flat}, tread.position, tread.position, flat, rise, false)
+				if not transfer.is_empty(): return _commit_plan(transfer)
 	return false
 
 ## Proactive ledge catch before a wall contact supplies an inward direction.
@@ -570,8 +573,9 @@ func advance(axes: Vector2, delta: float) -> void:
 			var turn := signf(lateral) * deg_to_rad(36.0)
 			var wrap_in := inward.rotated(Vector3.UP, turn)
 			var wrapped := _face(next + Vector3.UP * .85 - wrap_in * .18, wrap_in, 1.05)
-			if not wrapped.is_empty() and wrapped.normal.dot(normal) > .55:
+			if not wrapped.is_empty() and wrapped.normal.dot(normal) > .55 and wrapped.normal.dot(normal) < .985:
 				face = wrapped
+	var stopped_at_edge := false
 	if face.is_empty():
 		# An input crossing a sharp flat side edge stops there. A vanished support drops us.
 		face = _sample_wall(old, inward, right)
@@ -585,6 +589,7 @@ func advance(axes: Vector2, delta: float) -> void:
 			if _try_shoulder_mantle(old, next, inward):
 				return
 		motion = Vector3.ZERO
+		stopped_at_edge = true
 	normal = face.normal
 	var surface_distance: float = (old + motion + Vector3.UP * .85 - face.position).dot(normal)
 	if axes.y < -.05:
@@ -610,16 +615,20 @@ func advance(axes: Vector2, delta: float) -> void:
 	wall_pitch = lerpf(wall_pitch, asin(clampf(normal.y, -1.0, 1.0)), 1.0 - exp(-20.0 * delta))
 
 	var moved := minf(motion.length(), (body.global_position - old).slide(normal).length())
-	if axes.length() > .25 and moved < maxf(.002, motion.length() * .15):
+	var blocked := not stopped_at_edge and motion.length() > .001 and axes.length() > .25 and moved < motion.length() * .15
+	if blocked:
 		_stuck_time += delta
-		_wall_stall_total += delta
+		if axes.y < -.15:
+			_wall_stall_total += delta
+		else:
+			_wall_stall_total = 0.0
 		if _stuck_time >= .12 and axes.y < -.15:
 			if _plan_mantle_from_wall(face, 2.05) or _try_shoulder_mantle(old, next, inward):
 				_stuck_time = 0.0
 				_wall_stall_total = 0.0
 				return
-		if _wall_stall_total >= .55:
-			if axes.y < -.15 and _try_shoulder_mantle(old, next, inward):
+		if _wall_stall_total >= .65:
+			if _try_shoulder_mantle(old, next, inward):
 				_stuck_time = 0.0
 				_wall_stall_total = 0.0
 				return
@@ -634,7 +643,7 @@ func advance(axes: Vector2, delta: float) -> void:
 			_stuck_time = 0.0
 	else:
 		_stuck_time = 0.0
-		if moved >= .008:
+		if stopped_at_edge or motion.length() <= .001 or moved >= motion.length() * .25:
 			_wall_stall_total = 0.0
 
 	if not _spend_travel(moved):

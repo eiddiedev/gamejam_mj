@@ -25,7 +25,7 @@ const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
-var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
+var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
 var notice_key := ""
@@ -143,7 +143,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		sync_ghost_companion(true)
 		apply_active_skin()
 		if not budget:
-			guide.setup(self)
+			guide.setup()
 	if survey:
 		world.update_hints()
 
@@ -1738,21 +1738,30 @@ func _request_context_climb() -> void:
 	var walker = world.walker
 	var feet: Vector3 = walker.global_position
 	if walker.is_on_floor() and walker.climbing.state == walker.Climbing.State.FREE and not walker.reading_atlas and _pos_unlocked(feet):
+		var intent := Vector3(walker.travel.x, 0.0, walker.travel.y).normalized() if walker.travel.length_squared() > .01 else Vector3(sin(walker.heading), 0.0, cos(walker.heading))
+		# If an obstacle (fence, ledge, or wall) is already within reach, act immediately with zero hold delay.
+		if walker.climbing.try_traverse(intent):
+			walker._begin_traversal()
+			return
 		var relics = world.giant_relics
 		var drum: int = relics.nearest_war_drum(feet)
 		var prop: Dictionary = relics.near_climb_hint(feet)
 		if drum >= 0 and _standing_drum(feet) < 0:
 			prop = relics.pois[drum]
 		if not prop.is_empty() and _pos_unlocked(prop.position):
-			walker.facility_approach.begin(prop.marker.get_parent(), prop.position)
-			return
+			var to_prop := Vector2(prop.position.x - feet.x, prop.position.z - feet.z)
+			if walker.travel.length_squared() <= .04 or to_prop.length_squared() <= .01 or walker.travel.normalized().dot(to_prop.normalized()) >= -.35:
+				walker.facility_approach.begin(prop.marker.get_parent(), prop.position)
+				return
 		for platform: Dictionary in world.living_world.actions:
 			if str(platform.get("kind", "")) != "platform":
 				continue
 			var top: Vector3 = platform.top_pos
 			if Vector2(feet.x, feet.z).distance_to(platform.xz) <= 5.4 and feet.y < top.y - .3 and _pos_unlocked(top):
-				walker.facility_approach.begin(platform.node, top)
-				return
+				var to_plat := Vector2(top.x - feet.x, top.z - feet.z)
+				if walker.travel.length_squared() <= .04 or to_plat.length_squared() <= .01 or walker.travel.normalized().dot(to_plat.normalized()) >= -.35:
+					walker.facility_approach.begin(platform.node, top)
+					return
 	walker.request_jump_or_climb()
 
 func handle(event: InputEvent) -> bool:

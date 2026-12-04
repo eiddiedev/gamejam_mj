@@ -141,14 +141,16 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 		for id in ["ring", "spark", "lamp", "blade"]:
 			levels[id] = 6
 		world.campaign.current.lantern_on = true
-	# Timed renders must use the in-game frame limit even when a terminal takes focus.
-	# Normal campaign windows still freeze the world when they lose focus.
+	# Keep the timed pass active if the terminal takes focus, and pin the
+	# requested rate even on high-refresh displays.
 	var background: Callable = world.set_foreground.bind(false)
 	if root.focus_exited.is_connected(background):
 		root.focus_exited.disconnect(background)
+		root.focus_entered.disconnect(world.set_foreground.bind(true))
 	world.set_foreground(true)
 	world.power_saver = fps == 30
 	world.apply_frame_limit()
+	Engine.max_fps = fps
 	world.adjust_display()
 	world.set_physics_process(false)
 	world.walker.set_physics_process(false)

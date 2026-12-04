@@ -3,7 +3,7 @@ extends RefCounted
 ## cost more than walking around, while low steps can connect separate platforms.
 const CELL := .55
 const HALF_GRID := 15
-const HOLD := .18
+const HOLD := .16
 class ApproachGraph extends AStar3D:
 	func _compute_cost(from_id: int, to_id: int) -> float:
 		var a := get_point_position(from_id)
@@ -53,6 +53,8 @@ func plan(walker: CharacterBody3D) -> bool:
 	var ray := PhysicsRayQueryParameters3D.create(Vector3.ZERO, Vector3.ZERO, 1, [walker.get_rid()])
 	for z in range(-HALF_GRID, HALF_GRID + 1):
 		for x in range(-HALF_GRID, HALF_GRID + 1):
+			if x * x + z * z > HALF_GRID * HALF_GRID:
+				continue
 			var at := goal + Vector3(x * CELL, 0., z * CELL)
 			ray.from = at + Vector3.UP * 3.
 			ray.to = at - Vector3.UP * 9.

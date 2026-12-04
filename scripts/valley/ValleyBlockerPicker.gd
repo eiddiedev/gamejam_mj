@@ -92,12 +92,22 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 			var target := fixture + right*offset
 			ends.append(target)
 			starts.append(target + eye*((camera_center-target).dot(eye)-camera.near))
-	var bounds := AABB(ends[0],Vector3.ZERO)
-	for i in ends.size():
-		bounds = bounds.expand(ends[i]).expand(starts[i])
+	# All sightlines are parallel and start on the near plane. Cull the narrow
+	# bundle in camera space before inspecting individual surfaces and batches.
+	var camera_to_world := camera.global_transform
+	var world_to_camera := camera_to_world.affine_inverse()
+	var bundle := AABB(world_to_camera * starts[0], Vector3.ZERO)
+	for target in ends:
+		bundle = bundle.expand(world_to_camera * target)
+	bundle = bundle.grow(.025)
+	var planes: Array[Plane] = []
+	for axis: Vector3 in [Vector3.RIGHT, Vector3.UP, Vector3.BACK]:
+		planes.append(camera_to_world * Plane(axis, axis.dot(bundle.end)))
+		planes.append(camera_to_world * Plane(-axis, -axis.dot(bundle.position)))
+	var bounds := camera_to_world * bundle
 	var center_ray_start := (starts[0]+starts[body_count-1])*.5
 	var center_ray_end := (ends[0]+ends[body_count-1])*.5
-	for id in RenderingServer.instances_cull_aabb(bounds.grow(.025),stage.get_world_3d().scenario):
+	for id in RenderingServer.instances_cull_convex(planes, stage.get_world_3d().scenario):
 		var geom := instance_from_id(id) as GeometryInstance3D
 		if not geom or not (geom is MeshInstance3D or geom is MultiMeshInstance3D):
 			continue

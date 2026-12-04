@@ -281,7 +281,7 @@ godot --path .
 | M | 打开或收起地图，Esc 也可返回游戏。WASD 平移，+ / − 缩放，Tab 选择已解锁的营火或地图选项，Enter 确认。也可用鼠标拖动、滚轮和点击。 |
 | 1、2、3 | 在三选一界面选择对应的本领。 |
 | Esc | 打开手册，或返回上一级菜单。 |
-| F10 | 切换 60 帧和 30 帧模式。 |
+| F10 | 切换常规画质和 30 帧省电模式。常规游玩支持高刷新率屏幕。 |
 
 ## 协作入口
 
@@ -307,7 +307,7 @@ python3 .agents/skills/godot-nodes-scenes/scripts/check_godot_project.py .
 ./tools/run_tests.sh --all    # 合并前全量核心回归（12 个）
 ```
 
-如需采集 30／60 帧耗时与混音，在图形窗口运行 `godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects`。
+如需采集 30／60 帧耗时与混音，在图形窗口运行 `godot --resolution 1280x800 --disable-vsync --path . --script res://tools/valley/profile_feedback.gd -- --mixed-effects --skip-opening --no-tips`。
 
 ## AI 使用与素材声明（2026 开源游戏开发大赛合规说明）
 
