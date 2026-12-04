@@ -163,7 +163,8 @@ func run() -> void:
 	check(is_instance_valid(campaign.settings),"Esc did not open the volume settings")
 	if is_instance_valid(campaign.settings):
 		check(campaign.manual_page == "preferences","Esc opens settings directly")
-		check(campaign.settings.find_children("*","CheckButton",true,false).size() == 1,"Display preference shares the audio and controls page")
+		var preferences: Array[Node] = campaign.settings.find_children("*", "CheckButton", true, false)
+		check(preferences.any(func(button): return button.text.begins_with("省电模式")), "Display preference shares the audio and controls page")
 		var sliders = campaign.settings.find_children("*","HSlider",true,false)
 		check(sliders.size() == 3,"Three working audio channels required")
 		sliders[2].value = 0
