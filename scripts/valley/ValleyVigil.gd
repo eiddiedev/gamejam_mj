@@ -503,7 +503,20 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 	if march:
 		world.walker.reading_atlas = false
 		world.walker.velocity = Vector3.ZERO
-		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active)
+		var prev_center := Vector2.INF
+		var prev_ring_radius := 0.0
+		if previous >= 0 and previous < encounters.size():
+			var prev_field: Field = encounters[previous]
+			var has_ring := false
+			var max_r := 0.0
+			for ri in prev_field.ring_slot_indices:
+				if prev_field.combat.towers[ri].level > 0 and prev_field.combat.towers[ri].health > 0.0:
+					has_ring = true
+					max_r = maxf(max_r, prev_field.slot_points[ri].length() / Field.UNITS)
+			if has_ring:
+				prev_center = prev_field.xz_origin
+				prev_ring_radius = maxf(2.4, max_r + 0.35)
+		escort.start(world.walker,world.trail_guide,current.floor_at(Vector2.ZERO),active,prev_center,prev_ring_radius)
 		march_save_left = 4.
 		_apply_camp_state(active)
 		_refresh_map_access()
@@ -1907,9 +1920,10 @@ func handle(event: InputEvent) -> bool:
 			if current.oil>0.:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
-				if not current.night:
-					if not show_catalog_tip("lantern_living"):
-						announce("提灯已点亮" if current.lantern_on else "提灯已熄灭")
+				_sync_lantern_immediately()
+				if not current.night and show_catalog_tip("lantern_living"):
+					return true
+				interaction_feedback("提灯已点亮" if current.lantern_on else "提灯已熄灭")
 			return true
 		KEY_R:
 			if not current.night and not next_camp and not failed and not finished and current.oil > 0.0:
@@ -1946,6 +1960,15 @@ func handle(event: InputEvent) -> bool:
 				toggle_auto_attack()
 			return true
 	return false
+
+func _sync_lantern_immediately() -> void:
+	if not is_instance_valid(world) or not is_instance_valid(current):
+		return
+	var lit: bool = (current.lantern_on or world.walker.figure.lantern_focus) and current.oil > 0.0
+	world.walker.figure.set_lantern_lit(lit)
+	lighting._update_lantern(world.walker.figure.wick, world.walker.figure.lantern_focus)
+	next_hud_tick = 0.0
+	_refresh_hud()
 
 func toggle_auto_attack() -> void:
 	legacy.auto_attack = not legacy.auto_attack

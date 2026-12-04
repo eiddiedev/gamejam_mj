@@ -278,7 +278,18 @@ func set_battle_pose(night: bool, fight: Node2D) -> void:
 	in_combat = night
 	_fight = fight.player_sys
 	wick.visible = (fight.battle.lantern_on or lantern_focus) and fight.battle.oil > 0.
+	if _lantern_glass:
+		_lantern_glass.emission = wick.light_color if wick.visible else Color.BLACK
 	look_direction = fight.battle.aim
+
+func set_lantern_lit(lit: bool) -> void:
+	if not wick:
+		return
+	wick.visible = lit
+	wick.light_energy = 1.5 if lantern_focus else .62
+	wick.omni_range = 3.4 if lantern_focus else 1.65
+	if _lantern_glass:
+		_lantern_glass.emission = wick.light_color if lit else Color.BLACK
 
 func using_sword_hand() -> bool:
 	return in_combat and _fight != null and (_fight.strike_clock >= 0.0 or _fight.charge_started)

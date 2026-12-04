@@ -13,8 +13,12 @@ var path := PackedVector3Array()
 var cursor := 0
 var destination := Vector3.ZERO
 var previous_input := true
+var ring_center := Vector2.ZERO
+var ring_radius := 0.0
+var ring_exit_dir := Vector2.ZERO
+var ring_escape_time := 0.0
 
-func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int) -> void:
+func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int, origin_center := Vector2.INF, origin_ring_radius := 0.0) -> void:
 	previous_input = walker.input_enabled
 	walker.input_enabled = false
 	walker.travel = Vector2.ZERO
@@ -23,6 +27,10 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int)
 	destination = hearth
 	stall_anchor = walker.global_position
 	stalled_for = 0.
+	ring_center = Vector2.ZERO
+	ring_radius = 0.0
+	ring_exit_dir = Vector2.ZERO
+	ring_escape_time = 0.0
 	var graph: AStar3D = guide.network
 	var entry := graph.get_closest_point(walker.global_position)
 	if guide.crosses_deep_water(walker.global_position,graph.get_point_position(entry)):
@@ -36,6 +44,42 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int)
 	path = graph.get_point_path(entry,guide.camp_ids[index])
 	path.append(hearth)
 	cursor = 0
+	# If the watcher finished the night inside a fenced campfire ring, guide them cleanly
+	# around the hearth to a fence face so they vault out smoothly before marching along the road.
+	if origin_center.is_finite() and origin_ring_radius > 0.5:
+		var feet := Vector2(walker.global_position.x, walker.global_position.z)
+		if feet.distance_to(origin_center) < origin_ring_radius:
+			ring_center = origin_center
+			ring_radius = origin_ring_radius
+			var road_target := Vector2(hearth.x, hearth.z)
+			for pt: Vector3 in path:
+				var p2 := Vector2(pt.x, pt.z)
+				if p2.distance_to(origin_center) > origin_ring_radius + 1.8:
+					road_target = p2
+					break
+			ring_exit_dir = (road_target - origin_center).normalized()
+			if ring_exit_dir.is_zero_approx():
+				ring_exit_dir = Vector2.RIGHT
+			var outside_xz := origin_center + ring_exit_dir * (origin_ring_radius + 1.15)
+			var prepend := PackedVector3Array()
+			# If the central hearth lies directly between the watcher and the exit fence,
+			# step tangentially around the hearth first so the vault faces straight outward.
+			var from_center := feet - origin_center
+			if from_center.length() > 0.25 and from_center.normalized().dot(ring_exit_dir) < 0.15:
+				var perp := Vector2(-ring_exit_dir.y, ring_exit_dir.x)
+				if perp.dot(from_center) < 0.0:
+					perp = -perp
+				var side_xz := origin_center + perp * maxf(1.35, minf(origin_ring_radius - 0.85, 1.75))
+				prepend.append(Vector3(side_xz.x, Relief.height_at(side_xz), side_xz.y))
+			prepend.append(Vector3(outside_xz.x, Relief.height_at(outside_xz), outside_xz.y))
+			var trimmed := PackedVector3Array()
+			for pt: Vector3 in path:
+				if Vector2(pt.x, pt.z).distance_to(origin_center) > origin_ring_radius + 1.2:
+					trimmed.append(pt)
+			if trimmed.is_empty():
+				trimmed.append(hearth)
+			prepend.append_array(trimmed)
+			path = prepend
 	last_progress = Vector2(walker.position.x,walker.position.z)
 	progress_time = 0.
 
@@ -67,6 +111,35 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 		cursor += 1
 	var target := path[cursor]
 	walker.travel = feet.direction_to(Vector2(target.x,target.z))
+	if ring_radius > 0.5:
+		if feet.distance_to(ring_center) >= ring_radius + 0.35:
+			ring_radius = 0.0
+			ring_escape_time = 0.0
+		else:
+			ring_escape_time += delta
+			var outward := (feet - ring_center).normalized()
+			if outward.is_zero_approx():
+				outward = ring_exit_dir
+			# Proactively vault outward over the ring fence as soon as we reach the perimeter.
+			if walker.is_on_floor() and feet.distance_to(ring_center) >= maxf(1.05, ring_radius - 1.35):
+				for ang_deg: float in [0.0, 22.0, -22.0, 45.0, -45.0]:
+					var vdir := outward.rotated(deg_to_rad(ang_deg))
+					if walker.climbing.try_grab(Vector3(vdir.x, 0.0, vdir.y), true):
+						while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(ring_center) < ring_radius + 0.4:
+							cursor += 1
+						progress_time = 0.0
+						return false
+			# Safety net: if squeezed inside a tight corner and unable to vault after 2.2s,
+			# step cleanly outside the fence and continue the walking march to the next campfire.
+			if ring_escape_time >= 2.2:
+				var out_xz := ring_center + ring_exit_dir * (ring_radius + 1.15)
+				walker.place_at_world(Vector3(out_xz.x, Relief.height_at(out_xz) + 0.11, out_xz.y))
+				while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(ring_center) < ring_radius + 0.4:
+					cursor += 1
+				ring_radius = 0.0
+				ring_escape_time = 0.0
+				progress_time = 0.0
+				return false
 	if walker.is_on_floor() and walker.is_on_wall():
 		for index in walker.get_slide_collision_count():
 			var hit := walker.get_slide_collision(index)
@@ -84,9 +157,22 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 	progress_time += delta
 	if progress_time >= .65:
 		if feet.distance_squared_to(last_progress) < .28 ** 2:
-			_detour(walker,feet)
+			if not _try_vault_any_rail(walker, feet):
+				_detour(walker,feet)
 		progress_time = 0.
 		last_progress = feet
+	return false
+
+func _try_vault_any_rail(walker: CharacterBody3D, feet: Vector2) -> bool:
+	if not walker.is_on_floor() or path.is_empty():
+		return false
+	var base_dir: Vector2 = walker.travel if walker.travel.length_squared() > 0.01 else Vector2.RIGHT
+	for deg: float in [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0, 180.0]:
+		var d: Vector2 = base_dir.rotated(deg_to_rad(deg))
+		if walker.climbing.try_grab(Vector3(d.x, 0.0, d.y), true):
+			while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(feet) < 1.35:
+				cursor += 1
+			return true
 	return false
 
 # A repaired barricade or a player finishing behind a ruin can block the
