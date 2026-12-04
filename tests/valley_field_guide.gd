@@ -347,6 +347,19 @@ func test() -> void:
 		check(c.notice_queue.all(func(item): return item.key != "ring_build" and not item.title.contains("围栏已修复")), "No superseded building message waits in the queue")
 	var span_count: int = c.Sites.flag_posts(f.manifest).size()
 	check(placed == span_count and f.ring_progress() == Vector2i(span_count,span_count), "Every first-camp flag span was placed through the camera")
+	var selected: int = f.ring_slot_indices[0]
+	var next_segment: int = f.ring_slot_indices[1]
+	var level_two_cost: Vector2i = f.combat.tower_sys.cost("barricade", 2, selected)
+	c.run.bone = 100
+	click_ring(selected)
+	check(f.combat.towers[selected].level == 2 and c.run.bone == 100 - level_two_cost.y,
+		"Clicking a built segment buys only its next rank")
+	check(f.combat.towers[next_segment].level == 1, "Reinforcing a segment leaves its neighbour at level one")
+	press(KEY_RIGHT)
+	check(c.keyboard_build_slot == selected, "Built segments remain selectable by keyboard")
+	press(KEY_ENTER)
+	check(f.combat.towers[selected].level == 3 and f.combat.towers[next_segment].level == 1,
+		"A separate keyboard confirmation buys the third rank for that segment")
 	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
 	check(c.notice_queue.is_empty() and c.notice_key != "ring_build", "Starting the watch immediately discards all queued preparation messages")
 	c._refresh_hud()

@@ -156,7 +156,6 @@ func populate(budget: BuildBudget = null) -> void:
 			ghost.material_override = ghost_mat
 			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ghost_tag = Label3D.new()
-			ghost_tag.text = "左键 / Enter 摆放 · %d 骨材" % field.ring_segment_cost()
 			ghost_tag.font = LABEL_FONT
 			ghost_tag.font_size = 24
 			ghost_tag.pixel_size = 0.009
@@ -167,7 +166,7 @@ func populate(budget: BuildBudget = null) -> void:
 			ghost_tag.outline_size = 8
 			ghost_tag.position = Vector3(0.0, 1.92, 0.0)
 			ghost_tag.hide()
-			ghost.add_child(ghost_tag)
+			station.add_child(ghost_tag)
 			ghost.hide()
 			station.add_child(ghost)
 		var collider := _blocker(station,rail_size,Vector3.UP*.66) if rail_size.x > 0.0 else null
@@ -563,26 +562,25 @@ func set_build_hover(slot_index: int, affordable: bool) -> void:
 	_refresh_ring_ghosts()
 
 func _refresh_ring_ghosts() -> void:
-	var cost: int = field.ring_segment_cost()
-	for i in sites.size():
-		var ghost: MeshInstance3D = sites[i].get("ghost")
-		if not is_instance_valid(ghost):
-			continue
+	for i in field.ring_slot_indices:
+		var site: Dictionary = sites[i]
 		var slot = field.combat.towers[i]
 		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
+		var selected: bool = build_mode and not field.night and i == build_hover_index and (not working or slot.level < TowerSystem.MAX_LEVEL)
+		var ghost: MeshInstance3D = site.ghost
 		ghost.visible = build_mode and not field.night and not working
 		if ghost.visible:
-			var tag: Label3D = sites[i].get("ghost_tag")
-			if i == build_hover_index:
+			ghost.material_override = ghost_mat
+			if selected:
 				ghost.material_override = ghost_hover_ok if build_hover_affordable else ghost_hover_no
-				if is_instance_valid(tag):
-					tag.text = ("左键 / Enter · %d 骨材" % cost) if build_hover_affordable else ("骨材不足（需 %d）" % cost)
-					tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
-					tag.visible = true
-			else:
-				ghost.material_override = ghost_mat
-				if is_instance_valid(tag):
-					tag.visible = false
+		var tag: Label3D = site.ghost_tag
+		tag.visible = selected
+		if selected:
+			var level: int = slot.level + 1 if working else 1
+			var action := "升至 Lv.%d" % level if working else ("重建" if slot.level > 0 else "建造")
+			var price: Vector2i = field.combat.tower_sys.cost("barricade", level, i)
+			tag.text = "%s · %s" % [action, field.combat.tower_sys.price_text(price)]
+			tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
 
 func sync(shadowed_lamps := true) -> void:
 	industry.update(field)

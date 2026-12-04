@@ -197,53 +197,6 @@ func ring_progress() -> Vector2i:
 			built += 1
 	return Vector2i(built, ring_slot_indices.size())
 
-func ring_level() -> int:
-	if ring_slot_indices.is_empty() or combat == null:
-		return 0
-	var min_built := 999
-	var built_any := false
-	for idx: int in ring_slot_indices:
-		if idx < combat.towers.size():
-			var slot = combat.towers[idx]
-			if slot.level > 0 and slot.health > 0.0:
-				built_any = true
-				min_built = mini(min_built, int(slot.level))
-	return min_built if built_any else 0
-
-func ring_upgrade_plan(reserve_bone := 0) -> Dictionary:
-	var max_lv := 3
-	var cur := ring_level()
-	if cur <= 0 or ring_slot_indices.is_empty() or combat == null:
-		return {"from_level": 0, "target_level": 0, "levels_gained": 0, "total_cost": Vector2i.ZERO, "next_level": 1, "shortage": Vector2i.ZERO, "maxed": false}
-	var rem_embers := int(run.embers)
-	var rem_bone := int(run.bone)
-	var target := cur
-	var total_cost := Vector2i.ZERO
-	var next_lv := cur + 1
-	var shortage := Vector2i.ZERO
-	var ref_idx: int = ring_slot_indices[0]
-	for lv in range(cur + 1, max_lv + 1):
-		var step: Vector2i = combat.tower_sys.cost("barricade", lv, ref_idx)
-		if rem_embers >= step.x and rem_bone - step.y >= reserve_bone:
-			rem_embers -= step.x
-			rem_bone -= step.y
-			total_cost += step
-			target = lv
-			next_lv = lv + 1
-		else:
-			next_lv = lv
-			shortage = Vector2i(maxi(0, step.x - rem_embers), maxi(0, step.y - maxi(0, rem_bone - reserve_bone)))
-			break
-	return {
-		"from_level": cur,
-		"target_level": target,
-		"levels_gained": target - cur,
-		"total_cost": total_cost,
-		"next_level": next_lv,
-		"shortage": shortage,
-		"maxed": target >= max_lv,
-	}
-
 func barricade_hp_scale() -> float:
 	var s := 1.30 if run.relics.has("重铸铁砧") else 1.0
 	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_barricade_scale"):

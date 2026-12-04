@@ -635,7 +635,7 @@ func repair_installation(index: int) -> bool:
 		announce("%s已重新立起" % spec[3])
 		return true
 	if slot.level > 0:
-		return _upgrade_fixture_bulk(index)
+		return _upgrade_fixture(index)
 	if spec[6] != "" and not has_part(spec[6]):
 		announce("缺少 " + spec[6] + " · 在营地附近的废弃物资里找")
 		return false
@@ -694,9 +694,9 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		if build_mode:
 			var rp: Vector2i = current.ring_progress()
 			if rp.x >= rp.y:
-				announce("环营围栏已全部建齐（%d/%d），按 T 退出建造。" % [rp.x, rp.y])
+				announce("围栏已建齐（%d/%d）· 可选未满级的一段升级，按 T 退出。" % [rp.x, rp.y])
 			else:
-				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n建好后按 T 退出，靠近围栏按 Space 翻越。" % current.ring_segment_cost())
+				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
 
 func _cycle_build_slot(direction: int) -> void:
@@ -707,7 +707,7 @@ func _cycle_build_slot(direction: int) -> void:
 	for step in range(1, slots.size() + 1):
 		var index: int = slots[posmod(start + step * direction, slots.size())]
 		var slot = current.combat.towers[index]
-		if slot.level == 0 or (slot.health <= 0.0 and slot.will_time <= 0.0):
+		if slot.level < TowerSystem.MAX_LEVEL or (slot.health <= 0.0 and slot.will_time <= 0.0):
 			keyboard_build_slot = index
 			break
 
@@ -722,7 +722,7 @@ func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
 	var best_sq := 1.05 ** 2
 	for idx: int in current.ring_slot_indices:
 		var slot = current.combat.towers[idx]
-		if slot.level > 0 and (slot.health > 0.0 or slot.will_time > 0.0):
+		if slot.level >= TowerSystem.MAX_LEVEL and (slot.health > 0.0 or slot.will_time > 0.0):
 			continue
 		var site: Dictionary = works[active].sites[idx]
 		var pose: Transform3D = site.anchor.global_transform
@@ -743,7 +743,7 @@ func _try_place_ring_slot(index: int) -> bool:
 		announce("请靠近营火附近再摆放环营围栏")
 		return false
 	var slot = current.combat.towers[index]
-	if slot.level > 0 and slot.health > 0.0:
+	if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
 		return false
 	var price := _work_cost(index)
 	if not current.combat.tower_sys.affordable(price):
@@ -755,9 +755,11 @@ func _try_place_ring_slot(index: int) -> bool:
 		else:
 			_show_missing_callout(index, "缺 骨材 ×%d · 本区骨材不足，可重打前序营火或支线收集" % lack)
 		return false
+	world.walker.face_point(works[active].sites[index].anchor.global_position)
+	if slot.level > 0 and slot.health > 0.0:
+		return _upgrade_fixture(index)
 	if not _leaves_first_repair_material(index, price):
 		return false
-	world.walker.face_point(works[active].sites[index].anchor.global_position)
 	var built := false
 	if slot.level > 0 and slot.health <= 0.0:
 		if current.combat.tower_sys.spend(price):
@@ -829,7 +831,7 @@ func modal_open() -> bool:
 
 const TIP_CATALOG := [
 	["day_prep", "白昼整备", "趁白天沿路搜集「骨材」与「余烬」，按 T 筑环营围栏、长按 E 或 右键 修复工事。\n准备妥当后，回到营火旁按 Enter 点火入夜。"],
-	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（1 骨材/段）。\n建好后按 T 退出，靠近围栏按 Space 翻越。"],
+	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（1 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。"],
 	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。撑到天亮即过关！"],
 	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
@@ -1550,9 +1552,9 @@ func handle(event: InputEvent) -> bool:
 				current.play_cue("refused")
 				var rp: Vector2i = current.ring_progress()
 				if rp.x >= rp.y:
-					announce("环营围栏已全部建齐（%d/%d），按 T 退出建造。" % [rp.x, rp.y])
+					announce("围栏已建齐（%d/%d）· 可选未满级的一段升级，按 T 退出。" % [rp.x, rp.y])
 				else:
-					announce("点金色虚影，或用左右键选择，按 Enter 建造围栏。")
+					announce("点击要建造或升级的围栏，也可用 ← → 选段、Enter 确认。")
 			return true
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -1778,33 +1780,14 @@ func _first_watch_bone_reserve(index: int) -> int:
 		if ground >= required: return 0
 	return maxi(0, required - ground)
 
-func _upgrade_fixture_bulk(index: int) -> bool:
-	var reserve := _first_watch_bone_reserve(index)
-	var plan: Dictionary = current.combat.upgrade_plan(index, reserve)
-	if int(plan.get("levels_gained", 0)) <= 0:
-		if reserve > 0 and int(current.combat.upgrade_plan(index, 0).get("levels_gained", 0)) > 0:
-			_leaves_first_repair_material(index, _work_cost(index))
-		return false
-	var res: Dictionary = current.combat.upgrade_bulk(index, reserve)
-	if not bool(res.get("ok", false)):
+func _upgrade_fixture(index: int) -> bool:
+	if not _leaves_first_repair_material(index, _work_cost(index)) or not current.combat.upgrade(index):
 		return false
 	works[active].sync()
 	mark_hint_used("fixture_repair")
-	if not bool(res.get("maxed", false)):
-		var short: Vector2i = res.get("shortage", Vector2i.ZERO)
-		if short.y > 0 or short.x > 0:
-			var next_lv := int(res.get("next_level", 2))
-			var kind_str: String = current.support_kind[index]
-			var next_price: Vector2i = current.combat.tower_sys.cost(kind_str, next_lv, index)
-			var kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
-			_track_missing_material(kind, "", next_price)
-	else:
-		_prune_tracked_materials()
+	_prune_tracked_materials()
 	next_hud_tick = 0.0
 	return true
-
-func _upgrade_campfire_ring(index: int) -> bool:
-	return _upgrade_fixture_bulk(index)
 
 func _leaves_first_repair_material(index: int, price: Vector2i) -> bool:
 	if current.night or price.y == 0 or not needs_first_watch_lesson():
@@ -1895,7 +1878,7 @@ func _step_work(delta: float,reading: bool) -> void:
 		work_site = -1
 		match night_work_action:
 			"repair": current.combat.tower_sys.repair(index)
-			"upgrade": _upgrade_fixture_bulk(index)
+			"upgrade": _upgrade_fixture(index)
 			_: repair_installation(index)
 	elif floori(work_elapsed/.54) > last_beat:
 		current.play_cue("hammer")
@@ -2452,26 +2435,14 @@ func _refresh_hud() -> void:
 			var upgrading: bool = night_work_action == &"upgrade" or (not current.night and working.level > 0 and working.health > 0.0)
 			var task: String = tower.upgrade_label(work_site) if upgrading else "修缮中"
 			var title_str := str(current.support_name[work_site])
-			if upgrading:
-				var plan: Dictionary = tower.upgrade_plan(work_site, _first_watch_bone_reserve(work_site))
-				var t_lv := int(plan.get("target_level", mini(3, working.level + 1)))
-				if work_site in current.ring_slot_indices:
-					title_str = "营火环营"
-					task = "整体连升至 Lv.%d" % t_lv if int(plan.get("levels_gained", 0)) >= 2 else "整体升至 Lv.%d" % t_lv
-				else:
-					task = "连升至 Lv.%d" % t_lv if int(plan.get("levels_gained", 0)) >= 2 else "升级至 Lv.%d" % t_lv
 			var txt := "%s · %s" % [title_str, task]
 			canonical_prompt = txt
 			chronicle.set_world_chip("object", wpos, txt, "松开取消", progress, Vector2(0, -34))
 		elif build_mode:
 			has_world_target = true
 			var rp: Vector2i = current.ring_progress()
-			if rp.x >= rp.y:
-				action.append("围栏已建齐")
-				action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
-			else:
-				action.append("← → 选位 · Enter 或左键放置（%d 骨材）" % current.ring_segment_cost())
-				action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
+			action.append("← → 选段 · Enter 或左键建造或升一级")
+			action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
 		elif _active_relic_poi() >= 0 and world.giant_relics != null:
 			has_world_target = true
 			var active_poi := _active_relic_poi()
@@ -2519,20 +2490,14 @@ func _refresh_hud() -> void:
 					night_parts.append("E  取柴（剩 %d）" % wood_left)
 				if work != &"":
 					if work == &"upgrade":
-						var n_plan: Dictionary = tower.upgrade_plan(fixture, 0)
-						var n_gained := int(n_plan.get("levels_gained", 0))
-						var n_next := int(n_plan.get("next_level", mini(3, slot.level + 1)))
-						if n_gained > 0:
-							var n_target := int(n_plan.get("target_level", slot.level + 1))
-							var n_total: Vector2i = n_plan.get("total_cost", _work_cost(fixture))
-							var n_label := "连升至 Lv.%d" % n_target if n_gained >= 2 else "升级至 Lv.%d" % n_target
-							var n_name := "营火环营整体" if str(row[4]) == "ring_gate" else str(row[3])
-							f_full = "长按 E 或右键  %s%s" % [n_name, n_label]
-							f_sub_full = tower.price_text(n_total) + " · " + tower.upgrade_effect(fixture)
+						var n_price := _work_cost(fixture)
+						var n_next: int = slot.level + 1
+						if tower.affordable(n_price):
+							f_full = "长按 E 或右键  %s%s" % [row[3], tower.upgrade_label(fixture)]
+							f_sub_full = tower.price_text(n_price) + " · " + tower.upgrade_effect(fixture)
 							night_parts.append(f_full)
 						else:
-							var n_price: Vector2i = tower.cost(current.support_kind[fixture], n_next, fixture)
-							var n_short: Vector2i = n_plan.get("shortage", Vector2i(maxi(0, n_price.x - run.embers), maxi(0, n_price.y - run.bone)))
+							var n_short := (n_price - Vector2i(run.embers, run.bone)).max(Vector2i.ZERO)
 							var n_miss := PackedStringArray()
 							if n_short.x > 0: n_miss.append("余烬 ×%d" % n_short.x)
 							if n_short.y > 0: n_miss.append("骨材 ×%d" % n_short.y)
@@ -2575,24 +2540,18 @@ func _refresh_hud() -> void:
 					f_short = "T"
 					f_cat = "hearth_build"
 				elif slot.level > 0 and slot.health > 0.0:
-					var plan: Dictionary = tower.upgrade_plan(fixture, _first_watch_bone_reserve(fixture))
-					var gained := int(plan.get("levels_gained", 0))
-					var next_lv := int(plan.get("next_level", mini(3, slot.level + 1)))
-					if gained > 0:
-						var target_lv := int(plan.get("target_level", slot.level + 1))
-						var total_cost: Vector2i = plan.get("total_cost", _work_cost(fixture))
-						var price_str := tower.price_text(total_cost)
-						var title_name := "营火环营整体" if is_ring else str(row[3])
-						var text := "%s连升 Lv.%d → Lv.%d" % [title_name, int(plan.from_level), target_lv] if gained >= 2 else "%s升级至 Lv.%d" % [title_name, target_lv]
-						f_full = "长按 E 或右键  " + text
+					var next_lv: int = slot.level + 1
+					var d_price := _work_cost(fixture)
+					var available := Vector2i(run.embers, maxi(0, run.bone - _first_watch_bone_reserve(fixture)))
+					var short := (d_price - available).max(Vector2i.ZERO)
+					if short == Vector2i.ZERO:
+						f_full = "长按 E 或右键  %s%s" % [row[3], tower.upgrade_label(fixture)]
 						f_short = "E"
-						f_sub_full = (price_str + " · 全部围栏同步升级") if is_ring else (tower.upgrade_effect(fixture) + " · " + price_str)
+						f_sub_full = tower.upgrade_effect(fixture) + " · " + tower.price_text(d_price)
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
 					else:
 						f_missing = true
-						var d_price: Vector2i = tower.cost(current.support_kind[fixture], next_lv, fixture)
-						var short: Vector2i = plan.get("shortage", Vector2i(maxi(0, d_price.x - run.embers), maxi(0, d_price.y - run.bone)))
 						var d_miss := PackedStringArray()
 						if short.x > 0: d_miss.append("余烬 ×%d" % short.x)
 						if short.y > 0: d_miss.append("骨材 ×%d" % short.y)
@@ -3585,7 +3544,7 @@ func _onboarding_step() -> String:
 	if build_mode and is_instance_valid(current) and not current.night:
 		var rp: Vector2i = current.ring_progress()
 		if rp.x >= rp.y:
-			return "围栏已建齐 %d/%d · 按 T 退出" % [rp.x, rp.y]
+			return "围栏已建齐 %d/%d · 可选段升级 · T 退出" % [rp.x, rp.y]
 		return "建造 %d/%d · 点虚影或 Enter · T 退出" % [rp.x, rp.y]
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
 		return "未解锁区域 · 按 B 归营"
