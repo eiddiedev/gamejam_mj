@@ -9,6 +9,7 @@ const HEXER := 4
 const HERALD := 5
 const BELL := 6
 const HERALD_BODY_SCALE := 2.0
+const DAWN_BURN_SECONDS := 1.0
 var receipt := ""
 var boss_title := ""
 var summons := 0
@@ -41,6 +42,7 @@ var special := 0.0
 var rooted := 0.0
 var wrapped := 0.0
 var marked := 0.0
+var dawn_burn_left := 0.0
 var burned := 0.0
 var chill_left := 0.0
 var chill_fraction := 0.0
@@ -84,6 +86,19 @@ var radius: float:
 		if kind == HERALD:
 			return 15.0 * HERALD_BODY_SCALE
 		return 15.0 if kind == COLOSSUS else 10.0
+
+func ignite_at_dawn() -> void:
+	if removed or not boss_title.is_empty() or dawn_burn_left > 0.0:
+		return
+	dawn_burn_left = DAWN_BURN_SECONDS
+	burned = DAWN_BURN_SECONDS
+	lit = true
+	acting = false
+	tell = 0.0
+	charge = 0.0
+	attack_pose = 0.0
+	attack_target = TARGET_NONE
+	frozen_left = 0.0
 
 func is_ossuary_champion() -> bool:
 	return kind == COLOSSUS and not boss_title.is_empty()

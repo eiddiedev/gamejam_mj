@@ -180,6 +180,7 @@ func set_vitality_rank(rank: int) -> void:
 
 
 func reset_night() -> void:
+	enemy_sys.dawn_light = false
 	player_sys.clear_vitality_recovery()
 	tower_sys.reset_night()
 

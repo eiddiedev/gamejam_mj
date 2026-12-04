@@ -626,9 +626,16 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
+	var active_boss = field.active_boss() if field.night else null
 	phase_text.text = mode
 	var day_label := ("第%d夜 · " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
 	chapter.text = "%s%s" % [day_label, field.manifest.title]
+	if field.night and field.combat.enemy_sys.dawn_light:
+		if active_boss != null or field.spawner.remaining() > 0:
+			phase_text.text = "长夜未尽"
+			chapter.text = "击败首领方可破晓"
+		else:
+			phase_text.text = "晨光焚敌"
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
 	_last_fire_tip = "%s · 营火火势 %d / 100（I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
@@ -668,12 +675,6 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		guide_plate.offset_top = 102.
 		guide_plate.offset_bottom = 140.
 		guide_label.size = Vector2(span-32.,28.)
-	var active_boss = null
-	if field.night and field.combat != null:
-		for foe in field.combat.enemies:
-			if not foe.removed and not foe.boss_title.is_empty():
-				active_boss = foe
-				break
 	if active_boss != null:
 		boss_plate.show()
 		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]

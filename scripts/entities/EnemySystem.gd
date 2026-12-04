@@ -15,6 +15,7 @@ var oath_book: Node
 var tower_sys: Towers
 var enemy_defs: Array[EnemyDef] = []
 var enemies: Array[Enemy] = []
+var dawn_light := false
 var kills := 0
 var xp := 0
 var first_seen: Dictionary[int, bool] = {}
@@ -123,7 +124,7 @@ func space_ground_enemies(delta: float) -> void:
 		return
 	var ground: Array[Enemy] = []
 	for foe in enemies:
-		if not foe.removed and foe.kind != Enemy.MOTH:
+		if not foe.removed and foe.dawn_burn_left <= 0.0 and foe.kind != Enemy.MOTH:
 			ground.append(foe)
 	var correction_limit := minf(6.0, 128.0 * delta)
 	for index in range(ground.size()):
@@ -179,6 +180,12 @@ func footing(foe: Enemy) -> float:
 
 
 func step_enemy(foe: Enemy, delta: float) -> void:
+	if foe.dawn_burn_left > 0.0:
+		var remaining := maxf(0.0, foe.dawn_burn_left - delta)
+		foe.health *= remaining / foe.dawn_burn_left
+		foe.dawn_burn_left = remaining
+		foe.removed = remaining <= 0.0
+		return
 	var motion_delta := maxf(0.0, delta - maxf(foe.hit_hold,foe.frozen_left))
 	foe.lamp_frost_left = maxf(0.,foe.lamp_frost_left-delta)
 	foe.thaw_left = maxf(0.,foe.thaw_left-delta)
@@ -531,16 +538,17 @@ func herald_cycle(foe: Enemy, delta: float) -> void:
 	foe.special = HERALD_INTERVAL
 	var affected: PackedVector2Array = tower_sys.extinguish_near(foe.position, 225.0)
 	combat.add_ring(foe.position, 225.0, Color("#ab6197"), 0.92)
-	foe.summons += 1
-	for i in range(2):
-		var minion := spawn(Enemy.CRAWLER, foe.lane)
-		if minion != null:
-			minion.receipt = "%s/s%d/%d"%[foe.receipt,foe.summons,i]
+	if not dawn_light:
+		foe.summons += 1
+		for i in range(2):
+			var minion := spawn(Enemy.CRAWLER, foe.lane)
+			if minion != null:
+				minion.receipt = "%s/s%d/%d"%[foe.receipt,foe.summons,i]
 	combat.herald_cast.emit(foe.position, affected)
 
 
 func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := false, from_melee := false) -> void:
-	if foe == null or foe.removed or amount <= 0.0:
+	if foe == null or foe.removed or foe.dawn_burn_left > 0.0 or amount <= 0.0:
 		return
 	var armor := foe.armor if not flame and not ignores_armor else 0.0
 	if not flame and not ignores_armor and battle.hazards.crystal_buff_at(foe.position):

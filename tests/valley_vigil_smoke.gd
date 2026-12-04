@@ -206,17 +206,8 @@ func verify_journey() -> void:
 			check(campaign.begin_night(),"Could not start %s watch %d" % [field.manifest.id,watch+1])
 			check(field.spawner.remaining() > 0,"The night has no scheduled enemies")
 			nights += 1
-			# Consume the wave cursor after the live melee and path checks. This
-			# isolates all inter-night and post-victory transitions from AI timing.
-			field.combat.clear_enemies()
-			field.spawner.cursor = field.spawner.schedule.size()
-			field.step_guard(1./60.)
-			check(field.night,"Clearing every enemy early cannot skip the watch")
-			field.combat.spawn(0,0)
+			verify_watch_deadline(field)
 			var bone_before: int = campaign.run.bone
-			field.night_age = field.watch_length-.005
-			field.step_guard(.02)
-			check(not field.night and field.combat.count_enemies()==0,"Surviving enemies leave when the night ends")
 			if watch == field.manifest.nights-1:
 				campaign.step(campaign.RETREAT_SECONDS)
 				check(is_instance_valid(campaign.forge) and campaign.dawn_left == 0., "The chapter forge opens before daylight")
@@ -254,6 +245,60 @@ func verify_journey() -> void:
 	await physics_frame
 	check(campaign.chapter == 0 and campaign.run.cycle == 2 and campaign.run.oaths.is_empty() and campaign.legacy.oath_archive.has("SWORE"),
 		"Next expedition retains its archive and earns combat effects anew")
+
+
+func verify_watch_deadline(field) -> void:
+	field.combat.clear_enemies()
+	var schedule: Array = field.spawner.schedule
+	var boss_index := schedule.find_custom(func(row): return row[3])
+	var expects_boss: bool = field.manifest.id in ["ossuary_hunt", "sandstone", "root_keep", "obsidian_wall"]
+	check((boss_index >= 0) == expects_boss, "%s boss schedule" % field.manifest.id)
+	field.spawner.cursor = schedule.size()
+	field.step_guard(1./60.)
+	check(field.night, "Clearing every enemy early cannot skip the watch")
+	if expects_boss:
+		field.spawner.cursor = boss_index
+		if field.manifest.id == "ossuary_hunt":
+			check(absf(schedule[boss_index][0] - 61.2) < .01, "The ossuary champion arrives around the first minute")
+		else:
+			check(field.scheduled_spawn(schedule[boss_index][1], schedule[boss_index][2]), "Spawn the authored boss before dawn")
+			field.spawner.cursor += 1
+	var foe = field.combat.spawn(field.combat.Enemy.MOTH, 0)
+	foe.position = field.fire_point
+	var shade = field.combat.spawn(field.combat.Enemy.SHADE, 0)
+	shade.position = field.player + Vector2.LEFT * 10.
+	field.combat.enemy_sys.prepare_enemy_attack(shade, shade.TARGET_PLAYER, field.player)
+	shade.tell = .001
+	var hp_before: float = field.combat.player_hp
+	var fire_before: float = field.fire_hp
+	var kills_before: int = field.combat.enemy_sys.kills
+	field.night_age = field.watch_length - .005
+	field.step_guard(.02)
+	check(field.night and foe.dawn_burn_left > 0. and foe.burned > 0. and foe.lit, "A surviving moth visibly ignites before it can hit the hearth")
+	field.step_guard(.25)
+	campaign.present(.25)
+	check(shade.tell == 0. and shade.lit and field.combat.player_hp == hp_before, "Dawn reveals a shade and cancels its imminent hit")
+	check(campaign.lighting.marks.elements.flames.visible_instance_count >= 2, "The renderer places flames on the surviving enemies")
+	check(not foe.removed and foe.health < foe.max_health and field.fire_hp == fire_before, "Sunlight drains the harmless enemy over time")
+	for tick in 55:
+		field.step_guard(1./60.)
+	check(foe.removed and field.combat.enemy_sys.kills == kills_before, "Sunlight consumes the enemy without a combat kill")
+	if expects_boss:
+		var boss = field.active_boss()
+		check(field.night and boss != null and field.combat.count_enemies() == 1, "Only the named boss survives dawn in %s" % field.manifest.id)
+		if boss != null:
+			campaign._refresh_hud()
+			check(boss.dawn_burn_left == 0. and boss.age > 0. and campaign.chronicle.phase_text.text == "长夜未尽"
+				and "击败首领" in campaign.chronicle.chapter.text and campaign.chronicle.boss_plate.visible, "Boss combat and its persistent objective continue after timeout")
+			if field.manifest.id == "ossuary_hunt":
+				boss.position = field.fire_point + Vector2.RIGHT * 8.
+				field.combat.enemy_sys.prepare_enemy_attack(boss, boss.TARGET_FIRE, field.fire_point)
+				boss.tell = .001
+				field.step_guard(.02)
+				check(field.fire_hp < fire_before, "The surviving champion can still strike the hearth")
+			field.combat.damage_enemy(boss, boss.max_health * 10., true, true)
+			field.step_guard(.02)
+	check(not field.night and field.combat.count_enemies() == 0, "The cleared watch opens the dawn transition")
 
 
 func verify_exploration_and_gifts() -> void:

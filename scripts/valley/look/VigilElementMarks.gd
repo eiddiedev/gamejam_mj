@@ -119,6 +119,8 @@ func draw_actor(look, foe, rig: Dictionary) -> void:
 		var trail := -Vector2(velocity.x,velocity.z).limit_length(3.)/3.
 		# A frozen victim holds its fire low enough that the ice stays visible.
 		var height := size*(.66 if foe.frozen_left>0. else .98)
+		if foe.dawn_burn_left > 0.:
+			height *= lerpf(1., 1.8, 1. - foe.dawn_burn_left / foe.DAWN_BURN_SECONDS)
 		flame(chest-basis.y*.18*size,.66*size,height,phase,heat*reveal,trail)
 		if rig.has("arms"):
 			var arm: Node3D = rig.arms[0]

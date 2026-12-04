@@ -113,9 +113,12 @@ func play_reward_case(trial) -> void:
 	swing.pressed = false
 	c.handle(swing)
 	check(c.current.combat.player_sys.strike_clock >= 0., "First combat input after the second stamp starts a swing")
-	for frame in 570:
+	var watch_frames := ceili((c.current.watch_length + c.current.combat.Enemy.DAWN_BURN_SECONDS) * 60.0) + 2
+	for frame in watch_frames:
+		if c.retreat_left > 0.0:
+			break
 		c.step(1./60.)
-	c.step(c.DAWN_SECONDS)
+	c.step(c.RETREAT_SECONDS)
 	await process_frame
 	if c.forge == null:
 		check(false, "The short playable night reaches the forge")

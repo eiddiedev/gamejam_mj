@@ -19,7 +19,7 @@ const ENTRIES := [
 	["它飞过围栏，直扑附近的光。撞上提灯损失 20 灯油，撞上营火损失 15 火势。","举灯把蛾引向侧翼，在它扑到火源前挥剑。熄灭的灯盆可以重新点亮。"],
 	["厚甲护住正面。它走得慢，一记重击就能让路障损失大量耐久。","等它抬臂时冲向侧后方，从背后出剑。巨骨猎场的颌骨鸣索可以让它失衡。"],
 	["它会停在阵线外施咒，暂时封住附近的弩床。","观察停步举杖的身影，冲出去打断施法，再回到火盆的亮区迎敌。"],
-	["它能熄灭周围的火盆，并召来两只爬尸。黑下来的阵地会失去弩床掩护。","留住提灯，先清随从。熬到天亮即可过关；若在黎明前斩杀先驱，还能得到北墙誓物。"],
+	["它能熄灭周围的火盆，并召来两只爬尸。黑下来的阵地会失去弩床掩护。","留住提灯，先清随从。晨光能烧尽随从。斩杀先驱，才能迎来黎明并取得北墙誓物。"],
 	["举钟约一秒半后，它会让附近的爬尸加速，持续五秒。","看见举钟就切入挥剑。钟声响起前打断它，围栏前的敌群便得不到加速。"]
 ]
 var campaign
@@ -216,7 +216,7 @@ func night_started() -> void:
 			title = "西路来敌"
 			var fence = campaign.current.combat.towers[0]
 			instruction = "守在骨围栏旁，等爬尸被拦住再挥剑。" if fence.level > 0 and fence.health > 0. else "西侧围栏尚未建好，去西路用剑迎敌。"
-		campaign.notice(title,instruction+"火灭即失守，撑到天亮就过关。","burn")
+		campaign.notice(title,instruction+("火灭即失守，击败首领才能破晓。" if campaign.current.boss_still_expected() else "火灭即失守，撑到天亮就过关。"),"burn")
 	else:
 		campaign.announce("西路有动静 · 去断剑围栏迎敌" if west_road else "入夜 · 守住营火直到天亮")
 	campaign.show_catalog_tip("night_combat")

@@ -78,6 +78,8 @@ func run() -> void:
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
 		if index == 0:
 			check(c.current.watch_length == 75., "Seventy-five-second opening watch")
+		elif index == 1:
+			check(c.current.watch_length == 90., "Ninety-second ossuary watch")
 		else:
 			check(c.current.watch_length >= 120. and c.current.watch_length <= 180., "Two to three minute later watch")
 		var before := Vector2i(c.run.embers,c.run.bone)

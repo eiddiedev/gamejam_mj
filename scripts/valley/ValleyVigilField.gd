@@ -17,7 +17,7 @@ const UNITS := 40.0
 const SWORD_STEP_LIMIT := 0.5 * UNITS
 const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
-const WATCH_LENGTH := {"fallen_king":75., "ossuary_hunt":120., "charcoal_kilns":135., "watermill":150., "sandstone":145., "root_keep":155.,
+const WATCH_LENGTH := {"fallen_king":75., "ossuary_hunt":90., "charcoal_kilns":135., "watermill":150., "sandstone":145., "root_keep":155.,
 	"high_bridge":165., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
@@ -590,6 +590,36 @@ func mist_strength() -> float:
 func light_radius_scale() -> float:
 	return 1.-.30*mist_strength()
 
+func active_boss():
+	for foe in combat.enemies:
+		if not foe.removed and not foe.boss_title.is_empty():
+			return foe
+	return null
+
+func boss_still_expected() -> bool:
+	if active_boss() != null:
+		return true
+	for i in range(spawner.cursor, spawner.schedule.size()):
+		if spawner.schedule[i][3]:
+			return true
+	return false
+
+func _release_remaining_bosses() -> void:
+	while spawner.remaining() > 0:
+		var row: Array = spawner.schedule[spawner.cursor]
+		if row[3]:
+			if night_age < spawn_retry_at:
+				return
+			var arrived := false
+			for offset in paths.size():
+				if scheduled_spawn(row[1], (int(row[2]) + offset) % paths.size()):
+					arrived = true
+					break
+			if not arrived:
+				spawn_retry_at = night_age + 1.0
+				return
+		spawner.cursor += 1
+
 func step_guard(delta: float) -> void:
 	if ended:
 		return
@@ -601,20 +631,25 @@ func step_guard(delta: float) -> void:
 	previous_player = player
 	if night:
 		var prior_age := night_age
-		delta = minf(delta,maxf(0.,watch_length-night_age))
-		night_age = minf(watch_length,night_age+delta)
+		if night_age < watch_length:
+			delta = minf(delta, watch_length - night_age)
+		night_age += delta
 		hazards.tick(delta)
 		if night_age >= watch_length:
-			finish_guard(true)
-			return
-		var warning: Array = CampWaves.WARNINGS[manifest.id]
-		if not wave_warned and night_age >= float(warning[0]) * watch_length:
-			wave_warned = true
-			stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
-		if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
-			refresh_lights()
-			if not spawner.release(night_age, scheduled_spawn):
-				spawn_retry_at = night_age + 1.0
+			if not combat.enemy_sys.dawn_light:
+				combat.enemy_sys.dawn_light = true
+				for foe in combat.enemies:
+					foe.ignite_at_dawn()
+			_release_remaining_bosses()
+		else:
+			var warning: Array = CampWaves.WARNINGS[manifest.id]
+			if not wave_warned and night_age >= float(warning[0]) * watch_length:
+				wave_warned = true
+				stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
+			if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
+				refresh_lights()
+				if not spawner.release(night_age, scheduled_spawn):
+					spawn_retry_at = night_age + 1.0
 		step_bone_drops(delta)
 		if horn_dread_left > 0.0:
 			horn_dread_left = maxf(0.0, horn_dread_left - delta)
@@ -628,7 +663,7 @@ func step_guard(delta: float) -> void:
 		var dawn_mark := watch_length - 15.0
 		if not dawn_warned and dawn_mark > 10.0 and prior_age < dawn_mark and night_age >= dawn_mark:
 			dawn_warned = true
-			announce("东方河谷泛起微白 · 再守十五秒即是破晓！")
+			announce("东方泛白 · 晨光将焚尽群敌，首领仍须击败。" if boss_still_expected() else "东方河谷泛起微白 · 再守十五秒即是破晓！")
 		_advance_skills(delta)
 		arsenal.advance(delta)
 		_step_machine(delta)
@@ -645,6 +680,9 @@ func step_guard(delta: float) -> void:
 			lantern_on = oil > 0.
 	refresh_lights()
 	combat.tick(delta)
+	if night and combat.enemy_sys.dawn_light and spawner.remaining() == 0 and combat.count_enemies() == 0:
+		finish_guard(true)
+		return
 	if player.distance_squared_to(field_point(stage.walker.global_position)) > 12. ** 2:
 		var point := floor_at(player)
 		stage.walker.place_at(Layout.world_to_pixels(Vector2(point.x,point.z)))

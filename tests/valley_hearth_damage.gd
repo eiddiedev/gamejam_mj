@@ -125,6 +125,9 @@ func run() -> void:
 	audio.stop_all()
 	stream = null
 	world.free()
-	await create_timer(0.35).timeout
+	# The audio mixer releases stopped voices in wall time, even in a fixed-FPS run.
+	var settle_until := Time.get_ticks_msec() + 350
+	while Time.get_ticks_msec() < settle_until:
+		await process_frame
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if failures else 0)
