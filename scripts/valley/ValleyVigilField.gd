@@ -79,6 +79,8 @@ var chase_next := 0.
 const Arsenal := preload("res://scripts/valley/VigilArsenal.gd")
 var arsenal := Arsenal.new(self)
 var dash_hits := {}
+const BELLOWS_INTERVAL := 11.0
+var next_bellows_lane := 0
 var machine_phase := 0.
 var machine_wait := 0.
 var machine_active := 0.
@@ -157,7 +159,8 @@ func _append_ring_barricade_slots() -> void:
 	legacy_rail_destinations.clear()
 	for i in base_site_count:
 		var id: String = raw_sites[i][0]
-		legacy_tower_ids.append(id)
+		if id != "hunt_bow": # Added after saves began recording tower IDs.
+			legacy_tower_ids.append(id)
 		if old_rails.has(id):
 			replacement_slots[old_rails[id]] = i
 	var posts := preload("res://scripts/valley/ValleyVigilSites.gd").flag_posts(manifest)
@@ -552,7 +555,8 @@ func begin_guard(number: int) -> void:
 	chase_target = null
 	dash_hits.clear()
 	arsenal = Arsenal.new(self)
-	machine_wait = 0.
+	next_bellows_lane = 0
+	machine_wait = BELLOWS_INTERVAL if manifest.get("industry", "") == "bellows" else 0.
 	machine_active = 0.
 	bridge_alert_lane = -1
 	bridge_alert_at = -20.
@@ -1203,12 +1207,22 @@ func sound_bridge_alarm(lane: int) -> void:
 	stage.campaign.notice("桥头警钟",["西北桥头出现敌影","东北桥头出现敌影","西南桥脚出现敌影"][lane],"bridge_bell",2,"bridge_bell")
 
 func machine_hint() -> String:
+	if manifest.get("industry", "") == "bellows":
+		return "风箱鼓风中" if machine_active > 0. else "E 或右键  鼓风 · 3 余烬（%d 秒后自动鼓风）" % ceili(machine_wait)
 	if machine_wait>0.: return "%d 秒后可再次启动"%ceili(machine_wait)
 	if manifest.id == "high_bridge": return "E 或右键  落下西北桥头链闸"
-	return "E 或右键  向%s窑道鼓风 · 3 余烬"%["西南" if machine_lane()==0 else "东北"] if manifest.industry=="bellows" else "E 或右键  启动水轮，向后拖拽敌人"
+	return "E 或右键  启动水轮，向后拖拽敌人"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false
+	if manifest.get("industry", "") == "bellows":
+		if machine_active > 0.: return true
+		if run.spend_embers(3):
+			_blow_bellows(machine_lane())
+			announce("风箱已喷火，灼烧窑道上的敌人")
+		else:
+			announce("手动鼓风需要 3 余烬")
+		return true
 	if machine_wait>0.: return true
 	if manifest.id == "high_bridge":
 		machine_active = 6.
@@ -1216,20 +1230,32 @@ func operate_industry() -> bool:
 		work_pulse = 0.
 		stage.campaign.notice("西北链闸落下","链闸拦住地面来敌六秒，可转守另一端。","wall",2,"machine")
 		return true
-	var hot: bool = manifest.industry=="bellows"
-	if hot and not run.spend_embers(3):
-		announce("窑口缺燃料 · 需要 3 余烬")
-		return true
 	machine_active = 2.8
 	machine_wait = 11.
 	channel = machine_lane()
 	work_pulse = 0.
-	play_cue("burn" if hot else "wall")
-	announce("风箱已喷火，灼烧窑道上的敌人" if hot else "水轮已启动，向后拖拽栈道上的敌人")
+	play_cue("wall")
+	announce("水轮已启动，向后拖拽栈道上的敌人")
 	return true
+
+func _blow_bellows(lane: int) -> void:
+	channel = lane
+	next_bellows_lane = 1 - lane
+	machine_active = 2.8
+	machine_wait = BELLOWS_INTERVAL
+	work_pulse = 0.
+	play_cue("burn")
 
 func _step_machine(delta: float) -> void:
 	machine_wait = maxf(0.,machine_wait-delta)
+	if manifest.get("industry", "") == "bellows":
+		var bellows = combat.towers[0]
+		if bellows.level == 0 or bellows.health <= 0.:
+			machine_wait = BELLOWS_INTERVAL
+			machine_active = 0.
+			return
+		if machine_wait <= 0.:
+			_blow_bellows(next_bellows_lane)
 	if machine_active<=0.: return
 	machine_active -= delta
 	work_pulse -= delta

@@ -345,6 +345,7 @@ func verify_machines() -> void:
 		var channels := 2 if id=="charcoal_kilns" else 1
 		for lane in channels:
 			f.aim=f.player.direction_to(f.paths[lane][0])
+			f.machine_active=0.
 			f.machine_wait=0.
 			check(f.operate_industry() and f.channel==lane,"Aiming operates the correct physical lane")
 			var mob=f.combat.spawn(0,lane)
@@ -362,6 +363,13 @@ func verify_machines() -> void:
 				f.work_pulse=0.
 				f._step_machine(.02)
 				check(mob.position==f.paths[lane][0],"The wheel does not pull monsters on the distant riverbank")
+		if id == "charcoal_kilns":
+			stand(f.manifest.fire)
+			var fuel: int = c.run.embers
+			for lane in 2:
+				f.machine_wait = .01
+				f._step_machine(.02)
+				check(f.channel == lane and f.machine_active > 0. and c.run.embers == fuel, "Repaired bellows alternate lanes automatically without spending carried embers")
 func verify_boss() -> void:
 	for slain in [false,true]:
 		camp("obsidian_wall")
