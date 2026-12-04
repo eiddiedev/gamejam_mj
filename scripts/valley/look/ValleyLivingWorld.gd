@@ -1099,30 +1099,17 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 		return campaign.show_npc_dialog(str(npc.title), str(npc.done_text))
 	return false
 
-func get_npc_prompt(player_pos: Vector3, is_night: bool) -> Dictionary:
-	if is_night:
-		return {}
-	var p2 := Vector2(player_pos.x, player_pos.z)
-	for npc in npcs:
-		if p2.distance_to(npc.xz as Vector2) <= 4.6:
-			return {
-				"action": "E  与%s交谈" % str(npc.title),
-				"detail": str(npc.hint) if npc.state == "active" else str(npc.title),
-				"cat": "living_npc",
-				"short": "E  交谈"
-			}
-	return {}
-
 # ---------------------------------------------------------------------------
 # E-key Fallback / Pickup (Ferryman Bell, Raven Landed Cache, Platform Top Chest)
 # ---------------------------------------------------------------------------
-func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
+func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) -> bool:
+	if campaign.ask_outpost_guide():
+		return true
+	if not area_unlocked:
+		return try_talk_npc(player_pos, campaign)
+	if not campaign.current.night and _try_daytime_salvage(player_pos, campaign):
+		return true
 	var p2 := Vector2(player_pos.x, player_pos.z)
-	if not campaign.current.night:
-		if campaign.ask_outpost_guide():
-			return true
-		if _try_daytime_salvage(player_pos, campaign):
-			return true
 	# 1) Ferryman sunken bell
 	for npc in npcs:
 		if npc.state == "active" and str(npc.quest) == "bell":
@@ -1170,14 +1157,14 @@ func near_outpost_guide(pos: Vector2) -> bool:
 				return pos.distance_to(npc.xz) <= 4.4
 	return false
 
-func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictionary:
+func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlocked := true) -> Dictionary:
 	if is_night:
 		return {}
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	if near_outpost_guide(p2):
 		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
-		if npc.state == "active":
+		if area_unlocked and npc.state == "active":
 			var qkind := str(npc.quest)
 			for sub: Dictionary in npc.subs:
 				if sub.done:
@@ -1198,6 +1185,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 		if p2.distance_to(npc.xz as Vector2) <= 4.6:
 			return {"action": "E  与%s交谈" % str(npc.title), "detail": str(npc.hint) if npc.state == "active" else str(npc.title), "cat": "living_npc", "short": "E  交谈"}
 
+	if not area_unlocked:
+		return {}
 	for cr in creatures:
 		if cr.done:
 			continue

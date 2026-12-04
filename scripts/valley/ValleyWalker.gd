@@ -152,8 +152,11 @@ func _physics_process(delta: float) -> void:
 				if not facility_approach.plan(self):
 					facility_approach.clear()
 					request_jump_or_climb()
-			if not facility_approach.route.is_empty() and climbing.state == Climbing.State.FREE:
-				travel = facility_approach.steer(self, delta)
+			if not facility_approach.route.is_empty():
+				if not travel.is_zero_approx():
+					facility_approach.clear()
+				elif climbing.state == Climbing.State.FREE:
+					travel = facility_approach.steer(self, delta)
 	previous_feet = global_position - combat_motion
 	previous_heading = heading
 	previous_step_offset = visual_step_offset
@@ -167,6 +170,7 @@ func _physics_process(delta: float) -> void:
 		taking_step = false
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
 		if climb_now and climbing.state == Climbing.State.WALL:
+			facility_approach.clear()
 			climbing.release(not axes.is_zero_approx())
 		else:
 			climbing.advance(Vector2.UP if not facility_approach.route.is_empty() else axes, delta)

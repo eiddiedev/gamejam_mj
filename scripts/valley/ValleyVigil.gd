@@ -338,8 +338,10 @@ func _talk_perched_ghost() -> bool:
 	if is_site_unlocked(9):
 		return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂围着你的提灯转了个圈，似乎认出了父亲的灯火！\n\n在旁边的「旧烽火台」营火按 Enter 守过一夜，它就会永远随你同行，夜晚自动发射追踪灵火助战。")
 	if can_discover_side(9):
-		_commit_side_unlock(9)
-		return show_npc_dialog("烛影小灵", "小鬼魂欢快地晃着头顶火苗，替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜，它就会永远浮在你肩旁同行助战。")
+		if not show_npc_dialog("烛影小灵", "小鬼魂欢快地晃着头顶火苗，替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜，它就会永远浮在你肩旁同行助战。"):
+			return false
+		_record_side_clue(9)
+		return true
 	return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂好奇地凑近你的提灯，歪头打量着你。\n\n旧烽火台还沉睡在寒雾里——先守过第 1 站「锈剑营火」（按 B 可快速归营），再回到这里点亮营火守成一夜，就能带它结伴同行！")
 
 func sync_ghost_companion(snap := false) -> void:
@@ -2107,14 +2109,9 @@ func _operate_machine() -> bool:
 
 func pick_up() -> bool:
 	if failed or finished: return false
-	if not current.night and _talk_perched_ghost():
-		return true
-	if not _pos_unlocked(world.walker.global_position):
-		if world.living_world and world.living_world.try_talk_npc(world.walker.global_position, self):
-			mark_hint_used("living")
-			return true
-		return false
-	var installation := _near_fixture()
+	var feet: Vector3 = world.walker.global_position
+	var area_unlocked := _pos_unlocked(feet)
+	var installation := _near_fixture() if area_unlocked else -1
 	if current.night and installation >= 0 and current.manifest.sites[installation][0] == "snow_kiln" and current.combat.towers[installation].level > 0 and wood_left > 0:
 		wood_left -= 1
 		wood_carried += 1
@@ -2122,12 +2119,12 @@ func pick_up() -> bool:
 		current.play_cue("wood")
 		announce("已取出一捆干柴 · 回营火按 I 添柴")
 		return true
-	var supply := _near_supply()
-	if not current.night and supply >= 0 and collect(supply): return true
-	if world.living_world and world.living_world.try_interact_e(world.walker.global_position, self):
+	if area_unlocked and not current.night and collect(_near_supply()): return true
+	if installation < 0 and _talk_perched_ghost(): return true
+	if world.living_world and world.living_world.try_interact_e(feet, self, area_unlocked):
 		mark_hint_used("living")
 		return true
-	return _try_collect_giant_stash(true)
+	return area_unlocked and _try_collect_giant_stash(true)
 
 func interact() -> void:
 	if failed or finished: return
@@ -3277,7 +3274,7 @@ func _refresh_hud() -> void:
 			canonical_prompt = full
 			chronicle.set_world_chip("object", _ghost_perch_pos() + Vector3.UP * 0.85, hint_for("ghost_perch", full, "E  交谈"), "", -1.0, Vector2(0, -28))
 		if not has_world_target and world.living_world != null:
-			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night) if area_unlocked else world.living_world.get_npc_prompt(world.walker.global_position, current.night)
+			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night, area_unlocked)
 			if not l_prompt.is_empty():
 				has_world_target = true
 				near_living_npc = true

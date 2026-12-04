@@ -131,17 +131,19 @@ func run() -> void:
 				var living = world.living_world
 				for npc: Dictionary in living.npcs:
 					if npc.id != "npc_apprentice": continue
-					check(world.trail_guide.point_unlocked(npc.xz) and world.trail_guide.point_unlocked(c.Layout.pixels_to_world(c.Sites.CAMPS[side].fire)), "The fourth clear opens the northwest road before discovering the outpost")
+					check(not world.trail_guide.point_unlocked(npc.xz), "After the first clear the apprentice can give directions from locked terrain")
 					world.walker.place_at_world(npc.model.global_position)
 					# A returning player may already have finished the unrelated crystal quest.
 					npc.state = "done"
-					check(living.get_prompt(world.walker.global_position, false, false).get("short") == "E  问路", "The apprentice offers directions after his quest")
-					check(c.pick_up() and c.is_site_unlocked(side) and is_instance_valid(c.tip_overlay), "Asking the apprentice reveals the camp in dialogue")
+					check(living.get_prompt(world.walker.global_position, false, false, false).get("short") == "E  问路", "The apprentice offers directions after his quest")
+					press_camp_key(KEY_E)
+					check(c.is_site_unlocked(side) and is_instance_valid(c.tip_overlay), "Asking the apprentice reveals the camp in dialogue")
 					c.dismiss_tip_card()
 					check(not c.ask_outpost_guide() and npc.state == "done", "Directions are recorded once without restarting the quest")
 			else:
 				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
 			check(c.travel_to_site(side), "Discovered side camp can be visited")
+			if side == 9: verify_outpost_fixtures()
 			check(c.begin_night() and await clear_watch(), "Side watch grants its own first-clear reward")
 			var side_receipt: Dictionary = c.rewarded[c.night_key()]
 			if side == 8: check("二阶围栏图纸" in side_receipt.summary, "Wreck receipt names the newly acquired blueprint")
@@ -242,12 +244,29 @@ func verify_vitality_saves() -> void:
 		check(c.current.combat.player_hp == 103. and c.current.combat.player_hp_max == 160. and c.encounters[0].combat.player_hp == 110., "Reloading a manual save preserves each camp's wounded health and relic-adjusted cap")
 
 func press_camp_key(key: Key) -> void:
-	for down in [true, false]:
-		var event := InputEventKey.new()
-		event.keycode = key
-		event.physical_keycode = key
-		event.pressed = down
-		root.push_input(event, true)
+	set_camp_key(key, true)
+	set_camp_key(key, false)
+
+func set_camp_key(key: Key, down: bool) -> void:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = down
+	root.push_input(event, true)
+
+func verify_outpost_fixtures() -> void:
+	var start: Vector3 = world.walker.global_position
+	for i in c.current.manifest.sites.size():
+		var id: String = c.current.manifest.sites[i][0]
+		if id not in ["round_lamp", "ditch_oil"]: continue
+		world.walker.place_at_world(c.current.floor_at(c.current.slot_points[i]))
+		c.current.player = c.current.field_point(world.walker.position)
+		check(c._near_perched_ghost(), "%s lies within talking distance of the ghost" % id)
+		set_camp_key(KEY_E, true)
+		check(c.work_site == i and not is_instance_valid(c.tip_overlay), "Holding E starts work on %s" % id)
+		set_camp_key(KEY_E, false)
+	world.walker.place_at_world(start)
+	c.current.player = c.current.field_point(start)
 
 func verify_walk_back_to_camp() -> void:
 	var hunt = c.encounters[1]

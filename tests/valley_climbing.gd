@@ -71,6 +71,7 @@ func run() -> void:
 	await jump_and_release()
 	await rail_vault()
 	await contextual_traversal()
+	await steer_out_of_approach()
 	await curved_wall()
 	await oil_jar_contact_mesh()
 	await inside_corner()
@@ -162,6 +163,28 @@ func contextual_traversal() -> void:
 	check(caught and walker.is_on_floor() and absf(walker.position.y - GROUND - 1.96) < .012,
 		"Jump automatically mantles onto the ledge without another press")
 	ledge.queue_free()
+
+func steer_out_of_approach() -> void:
+	await spawn(-20, 4.)
+	walker.input_enabled = true
+	var goal := walker.global_position + Vector3.FORWARD * 3.
+	walker.facility_approach.begin(fixtures, goal)
+	walker.facility_approach.held = walker.facility_approach.HOLD
+	walker.facility_approach.route = PackedVector3Array([goal])
+	await tick()
+	check(walker.travel.is_equal_approx(Vector2.UP), "With no steering input the walker follows the approach")
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_S
+	key.pressed = true
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	await tick()
+	check(walker.facility_approach.facility == null and walker.travel.is_equal_approx(Vector2.DOWN),
+		"Pressing S cancels the approach and steers backward in the same tick")
+	key.pressed = false
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+	walker.input_enabled = false
 
 func curved_wall() -> void:
 	var center := Vector3(25, GROUND, 2)

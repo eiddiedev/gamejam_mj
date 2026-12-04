@@ -234,7 +234,14 @@ func verify_journey() -> void:
 	campaign.close_stele_ending()
 	check(campaign.travel_to_site(7), "After the finale the atlas can take the player back to the north wall")
 	for id in range(campaign.Sites.MAIN_COUNT,campaign.encounters.size()):
-		check(campaign.unlock_side_clue(id) and campaign.travel_to_site(id),"Patrol notes locate optional camp")
+		if id == campaign.Sites.index_of("wood_outpost"):
+			world.walker.place_at_world(campaign._ghost_perch_pos() - Vector3.UP * 1.35)
+			campaign.current.player = campaign.current.field_point(world.walker.position)
+			check(campaign.pick_up() and is_instance_valid(campaign.tip_overlay) and campaign.is_site_unlocked(id), "Talking to the waiting ghost marks the outpost on the map")
+			campaign.dismiss_tip_card()
+		else:
+			check(campaign.unlock_side_clue(id), "Patrol notes locate optional camp")
+		check(campaign.travel_to_site(id), "The discovered camp is available for travel")
 		var side = campaign.current
 		check(campaign.begin_night(),"The optional encounter starts at the fire")
 		side.spawner.cursor = side.spawner.schedule.size()
