@@ -18,33 +18,38 @@ const LIVING_DIR := "res://assets/maps/valley/living/"
 const NPC_SPECS := [
 	{"id":"npc_ferryman","title":"老渡船匠","pixel":Vector2(554,810),"biome":0,"quest":"bell",
 	 "cloak":Color("#4b7385"),"target_off":Vector2(18.0, 6.0),
-	 "intro":"老渡船匠朝你挥手：「帮我把前面礁石上的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！」",
+	 "intro":"老渡船匠朝你挥手：「帮我把前面礁石上的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！对了，西北角旧烽火台还飘着一团认得你父亲提灯的小鬼魂，打完第一夜就能去找它。」",
 	 "hint":"去前方金色菱形标记的河岸礁石捞取沉水铜钟（靠近按 E）",
-	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。」（+10 骨材 / +6 余烬）",
+	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。西北角旧烽火台那只小灯灵还等着你呢。」（+10 骨材 / +6 余烬）",
+	 "locked_line":"老渡船匠朝西边扬了扬下巴：「河面风浪还没稳，等你守住前面的营火再来帮我捞钟吧。对了，守完第 1 站就能去西北角旧烽火台找那团小鬼魂『烛影小灵』！」",
 	 "bone":10,"embers":6,"xp":8},
 	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(759,818),"biome":1,"quest":"hearth",
 	 "cloak":Color("#8b5446"),"target_off":Vector2(3.0, -1.5),
 	 "intro":"熬汤妇人护着冷灶叹息：「炭潮了点不着……守夜人，请你开着提灯（F）靠在石灶边替我引燃炭火吧。」",
 	 "hint":"保持提灯开启（F），站在妇人旁的冷石灶边 2 秒引燃炉火",
 	 "done_text":"滚烫麦汤盛入陶碗，你瞬间恢复满血满油！「三百年前寒冬全靠那口巨裔铁釜活命。这捆柏木柴你带上！」（满血满油 / +8 余烬 / +1 捆干柴）",
+	 "locked_line":"熬汤妇人缩了缩袖子：「这片荒台还没通烽火，我先守着冷灶等你。守住前面的主营火再过来替我引火吧（按 B 可快速归营）。」",
 	 "bone":4,"embers":8,"xp":8},
 	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(438,298),"biome":1,"quest":"crystals",
 	 "cloak":Color("#536f57"),"target_off":Vector2(4.6, 2.0),
-	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快帮我敲碎挡住棚口的两簇寒晶！」",
+	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快帮我敲碎挡住棚口的两簇寒晶！顺路再往西北走就是旧烽火台，那只小鬼魂『烛影小灵』一直在塔边飘着呢。」",
 	 "hint":"按 E 敲碎挡在学徒身旁的 2 簇发光寒晶",
-	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。」（+18 传承经验 / +10 骨材）",
+	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。西北角旧烽火台的小鬼魂若肯随行，夜里能替你挡不少怪。」（+18 传承经验 / +10 骨材）",
+	 "locked_line":"受困学徒隔着寒晶喊道：「前辈！再往左上角走就是旧烽火台，父亲留下的小鬼魂『烛影小灵』就在营火旁飘着！先守过第 1 站锈剑营火就能点亮旧烽火台带走它；这边等前面营火打通了再来帮我破冰！」",
 	 "bone":10,"embers":4,"xp":18},
 	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(630,316),"biome":2,"quest":"pilings",
 	 "cloak":Color("#786b52"),"target_off":Vector2(6.5, -2.5),
 	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
 	 "hint":"靠近后按 E 敲紧老石匠附近的 3 根松动石桩",
 	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / +12 骨材 / +8 余烬）",
+	 "locked_line":"老石匠敲了敲石锤：「桥东这片还没点起烽火，先回当前营火守夜推进路线（按 B 归营），打通这里再来帮我砸桥桩！」",
 	 "bone":12,"embers":8,"xp":12},
 	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(898,680),"biome":2,"quest":"mud_tags",
 	 "cloak":Color("#675574"),"target_off":Vector2(7.0, 4.0),
 	 "intro":"独臂老兵指着昏暗河滩：「西路老兄弟的守夜铜牌埋在泥滩里，开提灯（F）走过三处微光泥点帮我寻出来吧。」",
 	 "hint":"开启提灯（F）依次走过河岸 3 处泛光泥点寻回守夜铜牌",
 	 "done_text":"老兵摩挲着三枚铜牌低声道：「你父亲把西路老兄弟的牌子都托付在这儿。带着他们的灯油往北去吧。」（+14 余烬 / +10 骨材 / +15 经验）",
+	 "locked_line":"独臂老兵朝河雾望了一眼：「东岸这边夜里还没压住阵脚，等你沿着西路点亮前面的营火再来帮我寻铜牌吧（按 B 可快速归营）。」",
 	 "bone":10,"embers":14,"xp":15}
 ]
 
@@ -290,7 +295,7 @@ func _build_npc(spec: Dictionary) -> void:
 	body.add_child(collision)
 	root.add_child(body)
 
-	var badge := _make_badge("★ " + str(spec.title) + "\n【靠近交谈接委托】", Color("#ffc8df"), 2.95)
+	var badge := _make_badge("★ " + str(spec.title) + "\n【E 交谈接委托】", Color("#ffc8df"), 2.95)
 	root.add_child(badge)
 
 	# Build spatial quest sub-nodes
@@ -407,6 +412,7 @@ func _build_npc(spec: Dictionary) -> void:
 		"intro": spec.intro,
 		"hint": spec.hint,
 		"done_text": spec.done_text,
+		"locked_line": spec.get("locked_line", spec.intro),
 		"bone": spec.bone,
 		"embers": spec.embers,
 		"xp": spec.xp,
@@ -760,20 +766,24 @@ func _rescue_stag_if_needed(cr: Dictionary, trail) -> void:
 	(cr.model as Node3D).position.y = 0.0
 	_markers_dirty = true
 
-func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, is_night: bool, campaign: Node) -> void:
+func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, is_night: bool, campaign: Node, raw_player_pos := Vector3.INF) -> void:
 	_clock += delta
 	var p2 := Vector2(player_pos.x, player_pos.z)
+	var real_p2 := p2 if raw_player_pos == Vector3.INF else Vector2(raw_player_pos.x, raw_player_pos.z)
 	var trail = campaign.world.trail_guide if (campaign != null and is_instance_valid(campaign.world)) else null
 
 	# 1) Animate & advance NPC quests
 	for npc in npcs:
 		var m: Node3D = npc.model
 		if is_instance_valid(m):
-			var to_p := p2 - (npc.xz as Vector2)
+			var to_p := real_p2 - (npc.xz as Vector2)
 			if to_p.length_squared() < 16.0 * 16.0 and to_p.length_squared() > 0.01:
 				var desired_yaw := atan2(to_p.x, to_p.y)
 				m.rotation.y = lerp_angle(m.rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
 		if is_night or npc.state == "done":
+			continue
+		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
+		if not npc_open:
 			continue
 		var d_npc := p2.distance_to(npc.xz as Vector2)
 		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
@@ -1063,6 +1073,46 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 			return true
 	return false
 
+func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
+	if campaign.current.night:
+		return false
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	var trail = campaign.world.trail_guide if is_instance_valid(campaign.world) else null
+	for npc in npcs:
+		if p2.distance_to(npc.xz as Vector2) > 4.6:
+			continue
+		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
+		if not npc_open:
+			return campaign.show_npc_dialog(str(npc.title), str(npc.get("locked_line", npc.intro)))
+		if npc.state == "idle":
+			if campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
+				npc.state = "active"
+				(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
+				for sub: Dictionary in npc.subs:
+					(sub.node as Node3D).show()
+				campaign.current.play_cue("fuel")
+				_markers_dirty = true
+				return true
+			return false
+		if npc.state == "active":
+			return campaign.show_npc_dialog(str(npc.title), str(npc.hint))
+		return campaign.show_npc_dialog(str(npc.title), str(npc.done_text))
+	return false
+
+func get_npc_prompt(player_pos: Vector3, is_night: bool) -> Dictionary:
+	if is_night:
+		return {}
+	var p2 := Vector2(player_pos.x, player_pos.z)
+	for npc in npcs:
+		if p2.distance_to(npc.xz as Vector2) <= 4.6:
+			return {
+				"action": "E  与%s交谈" % str(npc.title),
+				"detail": str(npc.hint) if npc.state == "active" else str(npc.title),
+				"cat": "living_npc",
+				"short": "E  交谈"
+			}
+	return {}
+
 # ---------------------------------------------------------------------------
 # E-key Fallback / Pickup (Ferryman Bell, Raven Landed Cache, Platform Top Chest)
 # ---------------------------------------------------------------------------
@@ -1082,10 +1132,8 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 				(sub.node as Node3D).hide()
 				_complete_npc_quest(npc, campaign)
 				return true
-	if not campaign.current.night:
-		for npc in npcs:
-			if npc.state == "active" and p2.distance_to(npc.xz as Vector2) <= 4.4:
-				return campaign.show_npc_dialog(str(npc.title), str(npc.hint))
+	if try_talk_npc(player_pos, campaign):
+		return true
 	# 2) Landed Raven hidden cache
 	for cr in creatures:
 		if not cr.done and str(cr.kind) == "raven" and cr.state == "landed":
@@ -1129,8 +1177,6 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 	if near_outpost_guide(p2):
 		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
-		if npc.state == "done":
-			continue
 		if npc.state == "active":
 			var qkind := str(npc.quest)
 			for sub: Dictionary in npc.subs:
@@ -1149,8 +1195,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 					elif qkind == "mud_tags":
 						var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
 						return {"action": m_act, "detail": str(npc.hint), "cat": "living_mud_tags", "short": m_act}
-		if npc.state == "active" and p2.distance_to(npc.xz as Vector2) <= 4.4:
-			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint), "cat": "living_npc", "short": "E  交谈"}
+		if p2.distance_to(npc.xz as Vector2) <= 4.6:
+			return {"action": "E  与%s交谈" % str(npc.title), "detail": str(npc.hint) if npc.state == "active" else str(npc.title), "cat": "living_npc", "short": "E  交谈"}
 
 	for cr in creatures:
 		if cr.done:
@@ -1356,9 +1402,11 @@ func sync_region_locks(trail) -> void:
 	for npc: Dictionary in npcs:
 		var ok: bool = allow and (true if trail == null else trail.point_unlocked(npc.xz))
 		if is_instance_valid(npc.badge):
-			npc.badge.visible = ok
+			npc.badge.visible = allow
+			if npc.state == "idle":
+				(npc.badge as Label3D).text = "★ " + str(npc.title) + ("\n【E 交谈接委托】" if ok else "\n【E 交谈】")
 		if is_instance_valid(npc.ring):
-			npc.ring.visible = ok and npc.state != "done"
+			npc.ring.visible = allow and npc.state != "done"
 		for sub: Dictionary in npc.subs:
 			var sub_ok: bool = allow and not sub.done and (true if trail == null else trail.point_unlocked(sub.xz))
 			sub.outline.visible = sub_ok

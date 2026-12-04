@@ -1,6 +1,7 @@
 extends Node3D
 
 const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
+const LABEL_FONT: Font = preload("res://heading.tres")
 
 const FOLLOW_HEIGHT := 1.42
 const ATTACK_RANGE_M := 15.5
@@ -18,6 +19,7 @@ var body_mat := StandardMaterial3D.new()
 var flame_mat := StandardMaterial3D.new()
 var cheek_mat := StandardMaterial3D.new()
 var glow_light := OmniLight3D.new()
+var badge: Label3D
 
 var active_skin_id := "default"
 var phase := 0.0
@@ -32,6 +34,18 @@ var bolt_root: Node3D
 func _ready() -> void:
 	name = "VigilGhostCompanion"
 	_build_visual()
+	badge = Label3D.new()
+	badge.font = LABEL_FONT
+	badge.font_size = 24
+	badge.pixel_size = 0.0075
+	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	badge.no_depth_test = true
+	badge.modulate = Color("#ffe7a8")
+	badge.outline_modulate = Color("#131c1a")
+	badge.outline_size = 8
+	badge.position = Vector3(0.0, 1.08, 0.0)
+	badge.visible = false
+	add_child(badge)
 	bolt_root = Node3D.new()
 	bolt_root.name = "GhostBolts"
 	bolt_root.top_level = true
@@ -236,6 +250,52 @@ func clear_bolts() -> void:
 		if is_instance_valid(b.get("mesh")):
 			b.mesh.queue_free()
 	bolts.clear()
+
+func set_perch_badge(text: String) -> void:
+	if not is_instance_valid(badge):
+		return
+	badge.text = text
+	badge.visible = not text.is_empty()
+
+func snap_to_perch(perch_pos: Vector3) -> void:
+	global_position = perch_pos
+	velocity = Vector3.ZERO
+
+func step_perch(delta: float, perch_pos: Vector3, walker: Node3D) -> void:
+	if not visible:
+		return
+	phase += delta
+	var bob := Vector3(sin(phase * 1.35) * 0.28, sin(phase * 3.0) * 0.16, cos(phase * 1.15) * 0.28)
+	global_position = perch_pos + bob
+	velocity = Vector3.ZERO
+	var face_dir := Vector3.BACK
+	if is_instance_valid(walker):
+		var to_w := walker.global_position - global_position
+		to_w.y = 0.0
+		if to_w.length_squared() > 0.04 and to_w.length_squared() < 22.0 * 22.0:
+			face_dir = to_w.normalized()
+	twirl_cooldown -= delta
+	if twirl_cooldown <= 0.0:
+		twirl_left = 0.55
+		twirl_cooldown = 6.5 + fmod(phase * 1.3, 4.0)
+	var desired_yaw := atan2(face_dir.x, face_dir.z)
+	if twirl_left > 0.0:
+		twirl_left = maxf(0.0, twirl_left - delta)
+		rig.rotation.y += delta * (TAU / 0.55)
+	else:
+		rig.rotation.y = lerp_angle(rig.rotation.y, desired_yaw, clampf(delta * 6.5, 0.0, 1.0))
+	rig.rotation.x = 0.0
+	rig.position = Vector3.ZERO
+	for i in scallops.size():
+		scallops[i].position.y = -0.21 + sin(phase * 5.6 + float(i) * 1.1) * 0.028
+	var arm_wave := sin(phase * 4.4) * 0.26
+	left_hand.rotation.z = 0.55 + arm_wave
+	right_hand.rotation.z = -0.55 - arm_wave
+	var flame_pulse := 1.0 + sin(phase * 9.0) * 0.12
+	head_flame.scale = Vector3(1.0 / sqrt(flame_pulse), flame_pulse, 1.0 / sqrt(flame_pulse))
+	flame_tip.position.y = 0.65 + sin(phase * 7.2) * 0.045
+	flame_tip.position.x = sin(phase * 5.1) * 0.024
+	glow_light.light_energy = 1.85 + sin(phase * 5.0) * 0.25
 
 func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> void:
 	if not visible or not is_instance_valid(walker):

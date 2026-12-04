@@ -321,16 +321,45 @@ func _ensure_ghost_companion() -> void:
 	ghost_companion.visible = false
 	world.add_child(ghost_companion)
 
+func _ghost_perch_pos() -> Vector3:
+	if encounters.size() > 9 and is_instance_valid(encounters[9]):
+		return encounters[9].floor_at(Vector2(2.2 * Field.UNITS, 1.4 * Field.UNITS), 1.35)
+	return Vector3.ZERO
+
+func _near_perched_ghost() -> bool:
+	if survey or legacy.ghost_companion or current.night or not is_instance_valid(ghost_companion) or not is_instance_valid(world) or not is_instance_valid(world.walker):
+		return false
+	var p := _ghost_perch_pos()
+	return p != Vector3.ZERO and world.walker.global_position.distance_to(p) <= 4.6
+
+func _talk_perched_ghost() -> bool:
+	if not _near_perched_ghost():
+		return false
+	if is_site_unlocked(9):
+		return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂围着你的提灯转了个圈，似乎认出了父亲的灯火！\n\n在旁边的「旧烽火台」营火按 Enter 守过一夜，它就会永远随你同行，夜晚自动发射追踪灵火助战。")
+	if can_discover_side(9):
+		_commit_side_unlock(9)
+		return show_npc_dialog("烛影小灵", "小鬼魂欢快地晃着头顶火苗，替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜，它就会永远浮在你肩旁同行助战。")
+	return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂好奇地凑近你的提灯，歪头打量着你。\n\n旧烽火台还沉睡在寒雾里——先守过第 1 站「锈剑营火」（按 B 可快速归营），再回到这里点亮营火守成一夜，就能带它结伴同行！")
+
 func sync_ghost_companion(snap := false) -> void:
 	_ensure_ghost_companion()
 	if not is_instance_valid(ghost_companion):
 		return
 	var unlocked: bool = legacy.ghost_companion
 	var was_visible: bool = ghost_companion.visible
-	ghost_companion.visible = unlocked and not survey
+	ghost_companion.visible = not survey
 	ghost_companion.apply_skin(legacy.active_skin)
-	if ghost_companion.visible and (snap or not was_visible) and is_instance_valid(world) and is_instance_valid(world.walker):
-		ghost_companion.snap_to_walker(world.walker)
+	if unlocked:
+		ghost_companion.set_perch_badge("")
+		if (snap or not was_visible) and is_instance_valid(world) and is_instance_valid(world.walker):
+			ghost_companion.snap_to_walker(world.walker)
+	else:
+		var badge_txt := "★ 烛影小灵\n【E 交谈 · 守成此营即可结伴】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 烛影小灵\n【E 交谈 · 守过第1站可结伴】"
+		ghost_companion.set_perch_badge(badge_txt)
+		var perch := _ghost_perch_pos()
+		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
+			ghost_companion.snap_to_perch(perch)
 
 func apply_active_skin() -> void:
 	var skin_id: String = legacy.active_skin
@@ -655,11 +684,14 @@ func step(delta: float) -> void:
 		if is_instance_valid(ghost_companion):
 			sync_ghost_companion(false)
 			if ghost_companion.visible:
-				ghost_companion.step(delta, world.walker, current, legacy.stat_bonus_ghost_damage())
+				if legacy.ghost_companion:
+					ghost_companion.step(delta, world.walker, current, legacy.stat_bonus_ghost_damage())
+				else:
+					ghost_companion.step_perch(delta, _ghost_perch_pos(), world.walker)
 	if not reading and not failed and not finished and not current.ended and not next_camp:
 		if world.living_world != null:
 			var lw_pos: Vector3 = world.walker.global_position if _pos_unlocked(world.walker.global_position) else Vector3(99999.0, 0.0, 99999.0)
-			world.living_world.step(delta, lw_pos, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self)
+			world.living_world.step(delta, lw_pos, current.lantern_on, Input.is_key_pressed(KEY_SHIFT), current.night, self, world.walker.global_position)
 			if world.living_world.consume_dirty():
 				var lm: Array[Dictionary] = world.living_world.map_markers()
 				world.minimap.set_living_pois(lm)
@@ -1532,7 +1564,7 @@ func _open_loadout(section := "") -> void:
 				var ghost_dmg := roundi(18.0 + legacy.stat_bonus_ghost_damage())
 				_book_line(list, "烛影小灵　[同行中]　白天常伴肩旁，夜晚自动发射灵火助战（灵火伤害 %d，随换肤变色）。" % ghost_dmg)
 			else:
-				_book_line(list, "烛影小灵　[未结伴]　探索隐藏支线「旧烽火台」并守成后解锁。")
+				_book_line(list, "烛影小灵　[未结伴]　通关第 1 站「锈剑营火」后，前往西北角「旧烽火台」守成即可结伴（也可提前到旧烽火台见到它）。")
 			_book_line(list, "换肤材料（点击即时切换营火、旗灯与小灵配色）", true)
 			var skin_grid := _collection_grid(list)
 			for skin_id: String in ["default", "azure_flame", "crimson_ember", "frost_gold"]:
@@ -2074,7 +2106,14 @@ func _operate_machine() -> bool:
 	return false
 
 func pick_up() -> bool:
-	if failed or finished or not _pos_unlocked(world.walker.global_position): return false
+	if failed or finished: return false
+	if not current.night and _talk_perched_ghost():
+		return true
+	if not _pos_unlocked(world.walker.global_position):
+		if world.living_world and world.living_world.try_talk_npc(world.walker.global_position, self):
+			mark_hint_used("living")
+			return true
+		return false
 	var installation := _near_fixture()
 	if current.night and installation >= 0 and current.manifest.sites[installation][0] == "snow_kiln" and current.combat.towers[installation].level > 0 and wood_left > 0:
 		wood_left -= 1
@@ -3232,8 +3271,13 @@ func _refresh_hud() -> void:
 					var full := "长按 Space  攀爬巨轮（登顶按 E 开匣）" if is_wheel else "长按 Space  攀爬（登顶按 E 拾取）"
 					canonical_prompt = full
 					chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.8, hint_for("relic_climb", full, "长按 Space  攀爬"), "", -1.0, Vector2(28, -22), "climb")
-		if not has_world_target and world.living_world != null and area_unlocked:
-			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night)
+		if not has_world_target and _near_perched_ghost():
+			has_world_target = true
+			var full := "E  与烛影小灵交谈"
+			canonical_prompt = full
+			chronicle.set_world_chip("object", _ghost_perch_pos() + Vector3.UP * 0.85, hint_for("ghost_perch", full, "E  交谈"), "", -1.0, Vector2(0, -28))
+		if not has_world_target and world.living_world != null:
+			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night) if area_unlocked else world.living_world.get_npc_prompt(world.walker.global_position, current.night)
 			if not l_prompt.is_empty():
 				has_world_target = true
 				near_living_npc = true
