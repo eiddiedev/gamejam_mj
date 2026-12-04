@@ -25,11 +25,20 @@ func check(ok: bool, description: String) -> void:
 		push_error(description)
 
 func block(size: Vector3, center: Vector3) -> StaticBody3D:
-	var solid := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
-	shape.shape = box
+	return obstacle(box, center)
+
+func cylinder(radius: float, height: float, center: Vector3) -> StaticBody3D:
+	var round_shape := CylinderShape3D.new()
+	round_shape.radius = radius
+	round_shape.height = height
+	return obstacle(round_shape, center)
+
+func obstacle(geometry: Shape3D, center: Vector3) -> StaticBody3D:
+	var solid := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = geometry
 	solid.add_child(shape)
 	solid.position = center
 	fixtures.add_child(solid)
@@ -59,6 +68,10 @@ func run() -> void:
 	await exhaust_and_recover()
 	await jump_and_release()
 	await rail_vault()
+	await contextual_traversal()
+	await curved_wall()
+	await oil_jar_contact_mesh()
+	await inside_corner()
 	for i in 3:
 		var h: float = [.30, .95, 1.80][i]
 		var x := -6.0 - i * 4.0
@@ -107,6 +120,115 @@ func rail_vault() -> void:
 		check(hands_low and continuous and moving_down and frames < 40, "Vault follows a single arc with both hands below the shoulders")
 		check(walker.is_on_floor() and walker.position.z * side < -.60, "Vault lands on the far side without another input")
 	rail.queue_free()
+
+func contextual_traversal() -> void:
+	var barrier := block(Vector3(3, .90, .64), Vector3(-24, GROUND + .45, 0))
+	await spawn(-24, .64)
+	walker.heading = PI * .75
+	walker.request_jump_or_climb()
+	await tick(Vector2(1, -1).normalized())
+	check(walker.climbing.state == Climb.State.MANTLING and walker.figure.layer.clip == Climb.rail_stride,
+		"One Space press at an oblique angle vaults an untagged wall")
+	await tick(Vector2.ZERO, 50)
+	check(walker.is_on_floor() and walker.position.z < -.70, "Untagged vault clears both corners and lands beyond the wall")
+	barrier.queue_free()
+
+	await spawn(10, .30)
+	walker.request_jump_or_climb()
+	await tick()
+	check(walker.climbing.state == Climb.State.WALL and not walker.is_on_floor(),
+		"One Space press grabs the high wall on the next tick")
+	await tick(Vector2.UP, 25)
+	walker.request_jump_or_climb()
+	await tick()
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP, 7)
+	check(walker.climbing.state == Climb.State.FREE, "Release cooldown also rejects a new airborne Space press")
+
+	var ledge := block(Vector3(3, 1.96, 2), Vector3(-24, GROUND + .98, -1))
+	await spawn(-24, 1.20)
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP)
+	check(walker.climbing.state == Climb.State.FREE and not walker.is_on_floor(), "Space jumps when the ledge is out of reach")
+	var caught := false
+	for i in 32:
+		await tick(Vector2.UP)
+		if walker.climbing.state == Climb.State.MANTLING:
+			caught = true
+			break
+	await tick(Vector2.ZERO, 80)
+	check(caught and walker.is_on_floor() and absf(walker.position.y - GROUND - 1.96) < .012,
+		"Jump automatically mantles onto the ledge without another press")
+	ledge.queue_free()
+
+func curved_wall() -> void:
+	var center := Vector3(25, GROUND, 2)
+	var shaft := cylinder(.82, 3.10, center + Vector3.UP * 1.55)
+	var rim := cylinder(1.08, .30, center + Vector3.UP * 3.20)
+	await spawn(center.x, center.z + 1.14)
+	walker.request_jump_or_climb()
+	await tick()
+	var initial_normal := walker.climbing.normal
+	await tick(Vector2.RIGHT, 80)
+	check(walker.climbing.state == Climb.State.WALL and walker.climbing.normal.dot(initial_normal) < .65,
+		"Lateral climbing follows the curved cylinder beyond its original face")
+	var rim_mantled := false
+	for i in 180:
+		await tick(Vector2.UP)
+		rim_mantled = rim_mantled or walker.climbing.state == Climb.State.MANTLING
+		if rim_mantled and walker.climbing.state == Climb.State.FREE:
+			break
+	await tick(Vector2.ZERO, 10)
+	check(rim_mantled and walker.is_on_floor() and absf(walker.position.y - GROUND - 3.35) < .012,
+		"Climbing the curved shaft clears its protruding rim and lands on top")
+	shaft.queue_free()
+	rim.queue_free()
+
+func oil_jar_contact_mesh() -> void:
+	const Contacts = preload("res://assets/maps/valley/giants/RelicContacts.tres")
+	var item := Contacts.find_item_by_name("giant_oil_jar.glb")
+	var jar_shape: ConcavePolygonShape3D = Contacts.get_item_shapes(item)[0]
+	var faces := jar_shape.get_faces()
+	var bounds := AABB(faces[0], Vector3.ZERO)
+	for point: Vector3 in faces:
+		bounds = bounds.expand(point)
+	var scale_factor := 2.28 / bounds.size.y
+	var center := Vector3(-24, GROUND, 2)
+	var jar := obstacle(jar_shape, center - Vector3(bounds.get_center().x, bounds.position.y, bounds.get_center().z) * scale_factor)
+	jar.scale = Vector3.ONE * scale_factor
+	var approach := maxf(bounds.size.x, bounds.size.z) * scale_factor * .5 + .22
+	for side: float in [-1.0, 1.0]:
+		await spawn(center.x, center.z + side * approach)
+		walker.heading = PI if side > 0.0 else 0.0
+		walker.request_jump_or_climb()
+		await tick()
+		check(walker.climbing.state == Climb.State.WALL, "Space attaches to the oil jar's concave contact mesh")
+		var mantled := false
+		for i in 180:
+			await tick(Vector2.UP)
+			mantled = mantled or walker.climbing.state == Climb.State.MANTLING
+			if mantled and walker.climbing.state == Climb.State.FREE:
+				break
+		await tick(Vector2.ZERO, 10)
+		check(mantled and walker.is_on_floor() and walker.position.y > GROUND + 2.18,
+			"Climbing the production oil jar clears its real mesh lip")
+	jar.queue_free()
+
+func inside_corner() -> void:
+	var front := block(Vector3(4, 5, 1), Vector3(-21, GROUND + 2.5, -.5))
+	var side := block(Vector3(1, 5, 4), Vector3(-18.5, GROUND + 2.5, 1))
+	await spawn(-20, .32)
+	walker.request_jump_or_climb()
+	await tick()
+	await tick(Vector2.RIGHT, 96)
+	check(walker.climbing.state == Climb.State.WALL and walker.position.z > .90 and walker.climbing.normal.x < -.95,
+		"Holding right rounds the inside corner and continues along the adjacent wall")
+	var height := walker.position.y
+	await tick(Vector2.UP, 45)
+	check(walker.climbing.state == Climb.State.WALL and walker.position.y > height + .85,
+		"Upward climbing remains available after rounding the inside corner")
+	front.queue_free()
+	side.queue_free()
 
 func contact_error(tip: StringName) -> float:
 	if not walker.climbing._contacts.has(tip):
@@ -157,13 +279,22 @@ func wall_travel() -> void:
 	check(walker.figure.wick.get_parent_node_3d().global_position.distance_to(sockets[&"Hand.L"].global_position) < .11, "Lamp follows the solved left wrist")
 	check(walker.figure._grip.global_position.distance_to(sockets[&"Hand.R"].global_position) < .002, "Tool socket follows the solved right wrist")
 	var mantled := false
+	var hands_relaxed := true
+	var shoulder_idx := walker.figure.skeleton.find_bone("Shoulder.L")
 	for i in 220:
 		await tick(Vector2.UP)
 		mantled = mantled or walker.climbing.state == Climb.State.MANTLING
+		if walker.climbing.state == Climb.State.MANTLING and walker.climbing._age > walker.climbing._duration * .75:
+			var shoulder_y := walker.figure.skeleton.to_global(walker.figure.skeleton.get_bone_global_pose(shoulder_idx).origin).y
+			hands_relaxed = hands_relaxed and sockets[&"Hand.L"].global_position.y < shoulder_y and sockets[&"Hand.R"].global_position.y < shoulder_y
 		if mantled and walker.climbing.state == Climb.State.FREE:
 			break
-	await tick(Vector2.ZERO, 10)
+	for i in 10:
+		await tick(Vector2.ZERO)
+		var shoulder_y := walker.figure.skeleton.to_global(walker.figure.skeleton.get_bone_global_pose(shoulder_idx).origin).y
+		hands_relaxed = hands_relaxed and sockets[&"Hand.L"].global_position.y < shoulder_y and sockets[&"Hand.R"].global_position.y < shoulder_y
 	check(mantled and walker.is_on_floor() and absf(walker.position.y-GROUND-4.2)<.012, "Ascending the high wall transitions over its lip onto the tread")
+	check(hands_relaxed, "Finishing a mantle lowers both hands below shoulder height")
 
 func inclined_wall() -> void:
 	var slope := Basis(Vector3.RIGHT, deg_to_rad(-24))

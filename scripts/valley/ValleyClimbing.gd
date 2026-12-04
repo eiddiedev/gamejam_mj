@@ -1,5 +1,8 @@
 extends Node
 ## All positions are capsule sole or world contact positions, in metres.
+## Unified geometry-driven traversal solver: classifies any scene collider into
+## Vault (thin barrier), Mantle (ledge/platform), or Wall Climb using volume sweeps
+## and depth-profile sampling, with no per-prop manual tagging required.
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Water := preload("res://scripts/valley/ValleyWater.gd")
 const Figure := preload("res://scripts/valley/SurveyWatcher.gd")
@@ -13,8 +16,34 @@ const CLIMB_SPEED := 1.25
 const COST_PER_METRE := .105
 const KICK_COST := .18
 const VAULTABLE_RAIL := &"vaultable_rail"
+
+const PROBE_RADIUS := .21
+const LOW_PROBE_RADIUS := .15
+const GROUND_REACH := .86
+const AUTO_TURN_REACH := .78
+const AIR_REACH := .84
+const AIR_LEDGE_REACH := .62
+const MIN_LEDGE_RISE := .28
+const MAX_VAULT_HEIGHT := 1.48
+const MAX_VAULT_THICKNESS := .74
+const RELEASE_COOLDOWN := .26
+const LANDING_CLEARANCE := .06
+const AUTO_TURN_ANGLES := [30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0]
+
 enum State { FREE, WALL, MANTLING }
+static var mantle_pose := _mantle_pose()
 static var rail_stride := _rail_stride()
+
+static func _mantle_pose() -> Animation:
+	var clip := MANTLE.duplicate() as Animation
+	clip.resource_name = "Mantle"
+	# The source mocap raises both arms overhead at the end to reach another bar;
+	# contact IK already places the hands on the lip during brace/push-up.
+	for track in range(clip.get_track_count() - 1, -1, -1):
+		var bone := String(clip.track_get_path(track).get_subname(0)).get_slice(".", 0)
+		if bone in ["Shoulder", "Arm", "Fore", "Hand"]:
+			clip.remove_track(track)
+	return clip
 
 static func _rail_stride() -> Animation:
 	var clip := MANTLE.duplicate() as Animation
@@ -34,6 +63,7 @@ var exhausted := false
 var jump_in_flight := false
 var wall_visual_offset := Vector3.ZERO
 var wall_pitch := 0.0
+
 var _phase := 0.0
 var _age := 0.0
 var _start := Vector3.ZERO
@@ -41,13 +71,25 @@ var _brace := Vector3.ZERO
 var _lip := Vector3.ZERO
 var _landing := Vector3.ZERO
 var _duration := 1.0
-var _over_rail := false
+var _vaulting := false
+var _raised_y := 0.0
+var _lateral_sign := 1.0
 var _stuck_time := 0.0
+var _mantle_stuck_time := 0.0
+var _release_cooldown := 0.0
 var _contacts: Dictionary[StringName, Transform3D] = {}
 var _weights: Dictionary[StringName, float] = {}
 
+var _torso_shape := CapsuleShape3D.new()
+var _low_shape := SphereShape3D.new()
+
+func _init() -> void:
+	_torso_shape.radius = PROBE_RADIUS
+	_torso_shape.height = 1.04
+	_low_shape.radius = LOW_PROBE_RADIUS
+
 func reset() -> void:
-	release()
+	release(false, true)
 	for tip: StringName in TIPS:
 		figure.set_limb_target(tip, Transform3D.IDENTITY, 0.0)
 	_contacts.clear()
@@ -56,8 +98,10 @@ func reset() -> void:
 	wall_visual_offset = Vector3.ZERO
 	wall_pitch = 0.0
 	stamina = 1.0
+	_release_cooldown = 0.0
 
-func release(kick := false) -> void:
+func release(kick := false, clean_finish := false) -> void:
+	var prev_state := state
 	if state != State.FREE:
 		body.velocity = Vector3.DOWN * .7
 		if kick and stamina >= KICK_COST:
@@ -67,19 +111,35 @@ func release(kick := false) -> void:
 		body.floor_snap_length = 0.0
 		body.motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 		figure.set_traversal_action(null)
+		for tip: StringName in [&"Hand.L", &"Hand.R"]:
+			figure.set_limb_target(tip, Transform3D.IDENTITY, 0.0)
+			_contacts.erase(tip)
+			_weights.erase(tip)
 	state = State.FREE
 	jump_in_flight = false
 	_stuck_time = 0.0
+	_mantle_stuck_time = 0.0
+	if prev_state != State.FREE and not clean_finish:
+		_release_cooldown = RELEASE_COOLDOWN
+
+func can_air_catch() -> bool:
+	return state == State.FREE and not exhausted and _release_cooldown <= 0.0
 
 func free_tick(delta: float, landed: bool) -> void:
 	_relax_lean(delta)
+	if _release_cooldown > 0.0:
+		_release_cooldown = maxf(0.0, _release_cooldown - delta)
 	if landed:
 		jump_in_flight = false
+		_release_cooldown = 0.0
 		stamina = move_toward(stamina, 1.0, delta * .78)
 		if stamina >= 1.0:
 			exhausted = false
 	for tip: StringName in _contacts.keys():
 		_weight_contact(tip, 0.0, delta)
+
+func _is_traversable_body(collider: Object) -> bool:
+	return collider is StaticBody3D or collider is AnimatableBody3D
 
 func _ray(a: Vector3, b: Vector3) -> Dictionary:
 	return body.get_world_3d().direct_space_state.intersect_ray(
@@ -96,227 +156,327 @@ func _allowed(at: Vector3, require_foothold := true) -> bool:
 
 func _face(at: Vector3, inward: Vector3, reach: float) -> Dictionary:
 	var hit := _ray(at, at + inward * reach)
-	if hit.is_empty() or not hit.collider is StaticBody3D or absf(hit.normal.y) >= cos(body.floor_max_angle):
+	if hit.is_empty() or not _is_traversable_body(hit.collider) or absf(hit.normal.y) >= cos(body.floor_max_angle):
 		return {}
-	if hit.normal.dot(inward) > -.42 or not _allowed(hit.position, false):
+	if hit.normal.dot(inward) > -.36 or not _allowed(hit.position, false):
 		return {}
 	return hit
 
-const AUTO_TURN_ANGLES := [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0]
+func _sweep_shape_wall(shape: Shape3D, origin: Vector3, dir: Vector3, travel: float, rails_only: bool) -> Dictionary:
+	if travel <= 0.02:
+		return {}
+	var space := body.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(Basis.IDENTITY, origin)
+	q.motion = dir * travel
+	q.collision_mask = body.collision_mask
+	q.exclude = [body.get_rid()]
+	var frac := space.cast_motion(q)
+	if frac.size() < 2 or frac[1] >= 1.0:
+		return {}
+	q.transform.origin = origin + q.motion * frac[1]
+	q.motion = Vector3.ZERO
+	var info := space.get_rest_info(q)
+	if info.is_empty():
+		return {}
+	var collider := instance_from_id(int(info.get("collider_id", 0)))
+	if not _is_traversable_body(collider):
+		return {}
+	if rails_only and not (collider as Node).is_in_group(VAULTABLE_RAIL):
+		return {}
+	var hit_pos: Vector3 = info.point
+	var hit_n: Vector3 = info.normal
+	if hit_n.dot(dir) > 0.0:
+		hit_n = -hit_n
+	# Refine contact with a short ray right across the contact point to avoid edge/margin skew.
+	var refined := _ray(hit_pos - dir * .14, hit_pos + dir * .14)
+	if not refined.is_empty() and refined.collider == collider and refined.normal.dot(dir) <= -.30:
+		hit_pos = refined.position
+		hit_n = refined.normal
+	if absf(hit_n.y) >= cos(body.floor_max_angle) or hit_n.dot(dir) > -.36:
+		return {}
+	if not _allowed(hit_pos, false):
+		return {}
+	return {"position": hit_pos, "normal": hit_n.normalized(), "collider": collider}
 
-func _find_nearby_face(preferred: Vector3, rails_only: bool, allow_low_only_mantle: bool) -> Dictionary:
-	var pref := Vector3(preferred.x, 0.0, preferred.z)
-	pref = pref.normalized() if pref.length_squared() > 0.001 else Vector3.FORWARD
-	# Pass 1: exact facing direction first (preserves priority when already facing a wall).
-	for height: float in [.85, 1.40, .20]:
-		var hit := _face(body.global_position + Vector3.UP * height, pref, .74)
+func _probe_direction_faces(dir: Vector3, reach: float, rails_only: bool, airborne: bool) -> Array[Dictionary]:
+	var faces: Array[Dictionary] = []
+	var feet := body.global_position
+	var torso_hit := _sweep_shape_wall(_torso_shape, feet + Vector3.UP * .92, dir, maxf(.05, reach - PROBE_RADIUS), rails_only)
+	if not torso_hit.is_empty():
+		faces.append(torso_hit)
+	# Multi-height ray scan supplements the sweep (catches faces right below an overhang or on stepped edges).
+	var heights := [1.15, .75, .14] if airborne else [.85, 1.38, .22]
+	for h: float in heights:
+		var hit := _face(feet + Vector3.UP * h, dir, reach)
 		if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
 			continue
-		if not allow_low_only_mantle and height < .3 and not hit.collider.is_in_group(VAULTABLE_RAIL):
-			# Only accept ankle-height hit if it can mantle; checked by caller if needed.
-			hit["_low"] = true
-		return hit
-	# Pass 2: 360-degree auto-turn scan around the character so player never has to spin awkwardly.
-	var best_hit := {}
-	var best_score := INF
-	for ang_deg: float in AUTO_TURN_ANGLES:
-		if ang_deg == 0.0:
-			continue
-		var dir := pref.rotated(Vector3.UP, deg_to_rad(ang_deg))
-		for height: float in [.85, 1.40, .20]:
-			var hit := _face(body.global_position + Vector3.UP * height, dir, .96)
-			if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
+		var dup := false
+		for existing in faces:
+			if existing.collider == hit.collider and existing.position.distance_squared_to(hit.position) < .04 and existing.normal.dot(hit.normal) > .94:
+				dup = true
+				break
+		if not dup:
+			faces.append(hit)
+	# Low sphere sweep ensures thin low ledges/rails (0.25m - 0.50m) are never missed by thin rays.
+	var low_hit := _sweep_shape_wall(_low_shape, feet + Vector3.UP * .33, dir, maxf(.05, reach - LOW_PROBE_RADIUS), rails_only)
+	if not low_hit.is_empty():
+		var dup_low := false
+		for existing in faces:
+			if existing.collider == low_hit.collider and existing.position.distance_squared_to(low_hit.position) < .05:
+				dup_low = true
+				break
+		if not dup_low:
+			faces.append(low_hit)
+	return faces
+
+## Unified contextual traversal entry point:
+## Automatically selects Vault / Mantle / Wall Climb from obstacle geometry alone.
+func try_traverse(preferred: Vector3, allow_wall := true, rails_only := false, airborne := false) -> bool:
+	if exhausted or state != State.FREE:
+		return false
+	if (airborne and not can_air_catch()) or not _allowed(body.global_position):
+		return false
+	var pref := Vector3(preferred.x, 0.0, preferred.z)
+	pref = pref.normalized() if pref.length_squared() > 0.001 else Vector3.FORWARD
+
+	# Pass 1: Preferred direction (travel input or facing) has strict priority.
+	var primary_reach := GROUND_REACH
+	if airborne:
+		primary_reach = AIR_REACH if allow_wall else AIR_LEDGE_REACH
+	var best := _best_plan_in_direction(pref, primary_reach, allow_wall, rails_only, airborne)
+	if not best.is_empty():
+		return _commit_plan(best)
+
+	# Pass 2: Close-proximity 360-degree auto-turn fallback on grounded press so the player
+	# does not have to align facing pixel-perfectly against a nearby fence, jar, or wall.
+	if not airborne:
+		var best_score := INF
+		for ang_deg: float in AUTO_TURN_ANGLES:
+			var dir := pref.rotated(Vector3.UP, deg_to_rad(ang_deg))
+			var cand := _best_plan_in_direction(dir, AUTO_TURN_REACH, allow_wall, rails_only, false)
+			if cand.is_empty():
 				continue
-			var dist := Vector2(hit.position.x - body.global_position.x, hit.position.z - body.global_position.z).length()
-			# Slight preference for closer walls and smaller turn angles.
-			var score := dist + absf(ang_deg) * 0.0012
+			var hit_pos: Vector3 = cand.face.position
+			var dist := Vector2(hit_pos.x - body.global_position.x, hit_pos.z - body.global_position.z).length()
+			# Slightly prefer Vault/Mantle over Wall Climb when equidistant, and smaller turns.
+			var kind_bias := -.06 if cand.kind != &"wall" else 0.0
+			var score := dist + absf(ang_deg) * 0.0022 + kind_bias
 			if score < best_score:
 				best_score = score
-				best_hit = hit
-				if height < .3 and not hit.collider.is_in_group(VAULTABLE_RAIL):
-					best_hit["_low"] = true
-			break
-	return best_hit
-
-func try_vault(inward: Vector3) -> bool:
-	if exhausted or state != State.FREE or not _allowed(body.global_position):
-		return false
-	var pref := Vector3(inward.x, 0.0, inward.z)
-	pref = pref.normalized() if pref.length_squared() > 0.001 else Vector3.FORWARD
-	# Try facing direction first, then 360-degree auto-turn around nearby obstacles/fences.
-	for ang_deg: float in AUTO_TURN_ANGLES:
-		var dir := pref.rotated(Vector3.UP, deg_to_rad(ang_deg))
-		var reach := .76 if ang_deg == 0.0 else .96
-		for height: float in [.85, .20, 1.40]:
-			var hit := _face(body.global_position + Vector3.UP * height, dir, reach)
-			if hit.is_empty():
-				continue
-			normal = hit.normal
-			if _plan_mantle(hit, MAX_LEDGE):
-				body.velocity = Vector3.ZERO
-				body.floor_snap_length = 0.0
-				body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-				body.move_and_slide()
-				jump_in_flight = false
-				_age = 0.0
-				return true
-			break
+				best = cand
+		if not best.is_empty():
+			return _commit_plan(best)
 	return false
 
+## Proactive ledge catch before a wall contact supplies an inward direction.
+func try_air_ledge(direction: Vector3) -> bool:
+	return not direction.is_zero_approx() and try_traverse(direction, false, false, true)
+
+## Backwards-compatible wrapper used by ValleyEscort and tests.
+func try_vault(inward: Vector3) -> bool:
+	return try_traverse(inward, false)
+
+## Backwards-compatible wrapper used by ValleyEscort and tests.
 func try_grab(inward: Vector3, rails_only := false) -> bool:
-	if exhausted or state != State.FREE or not _allowed(body.global_position):
-		return false
-	var hit := _find_nearby_face(inward, rails_only, false)
-	if hit.is_empty():
-		return false
-	normal = hit.normal
-	if not _plan_mantle(hit, MAX_LEDGE):
-		if hit.collider.is_in_group(VAULTABLE_RAIL):
-			return false
-		# A short ankle-only face without a safe tread cannot support the torso.
-		if bool(hit.get("_low", false)):
-			return false
+	return try_traverse(inward, not rails_only, rails_only)
+
+func _best_plan_in_direction(dir: Vector3, reach: float, allow_wall: bool, rails_only: bool, airborne: bool) -> Dictionary:
+	var faces := _probe_direction_faces(dir, reach, rails_only, airborne)
+	if faces.is_empty():
+		return {}
+	var wall_fallback := {}
+	var max_rise := 1.68 if airborne else MAX_LEDGE
+	for face in faces:
+		var plan := _plan_obstacle(face, max_rise, allow_wall, rails_only, airborne)
+		if plan.is_empty():
+			continue
+		if plan.kind == &"vault" or plan.kind == &"mantle":
+			return plan
+		if wall_fallback.is_empty() and plan.kind == &"wall":
+			wall_fallback = plan
+	return wall_fallback
+
+func _commit_plan(plan: Dictionary) -> bool:
+	var was_free := state == State.FREE
+	normal = plan.normal
+	_age = 0.0
+	if plan.kind == &"wall":
 		state = State.WALL
 		_phase = 0.0
+		_lateral_sign = 1.0
+		_stuck_time = 0.0
 		figure.set_traversal_action(CLIMB, _phase)
-	body.velocity = Vector3.ZERO
-	body.floor_snap_length = 0.0
-	# move_and_collide sweeps below do not refresh CharacterBody floor flags.
-	# Clear the previous grounded slide before the first attached tick.
-	body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-	body.move_and_slide()
+	else:
+		_lip = plan.lip
+		_landing = plan.landing
+		_start = body.global_position
+		_brace = plan.brace
+		_raised_y = plan.raised_y
+		_duration = plan.duration
+		_vaulting = plan.kind == &"vault"
+		_mantle_stuck_time = 0.0
+		state = State.MANTLING
+		figure.set_traversal_action(rail_stride if _vaulting else mantle_pose, 0.0)
+	if was_free:
+		body.velocity = Vector3.ZERO
+		body.floor_snap_length = 0.0
+		# Swept moves do not refresh CharacterBody floor flags.
+		body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+		body.move_and_slide()
 	jump_in_flight = false
-	_age = 0.0
 	return true
 
-func _plan_mantle(face: Dictionary, reach: float) -> bool:
+func _plan_obstacle(face: Dictionary, reach: float, allow_wall: bool, rails_only: bool, airborne: bool) -> Dictionary:
 	var feet := body.global_position
-	var inward := -Vector3(normal.x, 0, normal.z).normalized()
+	var face_n: Vector3 = face.normal
+	var horiz_n := Vector3(face_n.x, 0.0, face_n.z)
+	if horiz_n.length_squared() < 0.001:
+		return {}
+	var inward := -horiz_n.normalized()
 	var base_edge: Vector3 = face.position
-	if absf(normal.y) > .05:
-		# On battered stone the lip can sit well behind the waist-height hit.
-		# Find the last steep contact along the inclined face before probing down.
-		var along := normal.cross(Vector3.UP.cross(normal)).normalized()
+
+	# Follow inclined/battered faces upward to locate the actual top edge.
+	if absf(face_n.y) > .05:
+		var along := face_n.cross(Vector3.UP.cross(face_n)).normalized()
 		if along.y > .05:
 			var span := (feet.y + reach - base_edge.y) / along.y
 			if span > 0.0 and not _face(base_edge + along * span - inward * .16, inward, .32).is_empty():
-				return false
+				# Steep face continues above our mantle reach -> eligible for wall climb only.
+				return _wall_plan(face, allow_wall)
 			var lo := 0.0
 			var hi := maxf(0.0, span)
-			for i in 7:
+			for _i in 7:
 				var mid := (lo + hi) * .5
 				if _face(face.position + along * mid - inward * .16, inward, .32).is_empty():
 					hi = mid
 				else:
 					lo = mid
 			base_edge += along * lo
-	var rail: bool = face.collider.is_in_group(VAULTABLE_RAIL)
-	if not rail:
-		var lip_probe := _ray(feet + Vector3.UP * minf(reach - .05, 1.66) - inward * .24, feet + Vector3.UP * minf(reach - .05, 1.66) + inward * 1.05)
-		if not lip_probe.is_empty() and lip_probe.collider is StaticBody3D:
-			if (lip_probe.position - base_edge).dot(inward) < -.02:
-				base_edge = lip_probe.position
-	var edge_depths: Array = [.045] if rail else [.045, .14, .26]
-	var top := {}
-	var edge := base_edge
-	var rise := 0.0
-	for depth: float in edge_depths:
-		var cand_edge := base_edge + inward * depth
-		cand_edge.y = feet.y
-		var cand_top := _ray(cand_edge + Vector3.UP * (reach + .006), cand_edge + Vector3.UP * .07)
-		if cand_top.is_empty() or cand_top.normal.y < cos(body.floor_max_angle):
+
+	# Read the crest at several depths so bevels and rounded shoulders can expose their tread.
+	var min_rise := .12 if airborne else MIN_LEDGE_RISE
+	for depth: float in [.045, .14, .26, .38]:
+		var edge := base_edge + inward * depth
+		edge.y = feet.y
+		var top := _ray(edge + Vector3.UP * (reach + .02), edge + Vector3.UP * .06)
+		if top.is_empty() or not _is_traversable_body(top.collider) or top.normal.y < cos(body.floor_max_angle):
 			continue
-		if cand_top.collider != face.collider:
-			# A separate capstone must meet a vertical face immediately below its lip.
-			var rim: Vector3 = cand_top.position - Vector3.UP * .06 - inward * .24
+		var rise: float = top.position.y - feet.y
+		if rise < min_rise or rise > reach + .005:
+			continue
+		if top.collider != face.collider:
+			# A cap on a separate collider must meet the wall just below its lip.
+			var rim: Vector3 = top.position - Vector3.UP * .06 - inward * .24
 			if _face(rim, inward, .48).is_empty():
 				continue
-		var cand_rise: float = cand_top.position.y - feet.y
-		if cand_rise < .295 or cand_rise > reach + .003:
-			continue
-		top = cand_top
-		edge = cand_edge
-		rise = cand_rise
-		break
-	if top.is_empty():
-		return false
-	# A palisade has a narrow crest. Probe the ground beyond its far face so
-	# the same climb input lands the watcher outside or inside the camp.
-	var destination := Vector3.ZERO
-	var found_dest := false
-	var backoff_vec := Vector3.ZERO
-	if rail:
-		var far_face := _ray(face.position + inward * 1.65, face.position + inward * .02)
-		if far_face.is_empty() or far_face.collider != face.collider or far_face.normal.dot(inward) < .55:
-			return false
-		var dest_cand: Vector3 = far_face.position + inward * (STANDOFF + .17)
-		dest_cand.y = top.position.y
-		var support := _ray(dest_cand + Vector3.UP * .04, dest_cand - Vector3.UP * (MAX_LEDGE + .22))
+		if rise <= MAX_VAULT_HEIGHT and (not airborne or rails_only):
+			var vault := _try_plan_vault(face, base_edge, top, rise, inward)
+			if not vault.is_empty():
+				return vault
+		if not rails_only:
+			var mantle := _try_plan_mantle_top(face, top, rise, inward)
+			if not mantle.is_empty():
+				return mantle
+	return _wall_plan(face, allow_wall)
+
+func _wall_plan(face: Dictionary, allow_wall: bool) -> Dictionary:
+	if not allow_wall or face.position.y - body.global_position.y < .50 or face.normal.y < -.55:
+		return {}
+	return {"kind": &"wall", "normal": face.normal, "face": face}
+
+func _try_plan_vault(face: Dictionary, base_edge: Vector3, top: Dictionary, rise: float, inward: Vector3) -> Dictionary:
+	var probe := Vector3(base_edge.x, top.position.y - minf(.20, rise * .6), base_edge.z)
+	var far_face := _ray(probe + inward * (MAX_VAULT_THICKNESS + .35), probe + inward * .02)
+	if far_face.is_empty() or far_face.collider != face.collider or far_face.normal.dot(inward) < .48:
+		return {}
+	var thickness: float = (far_face.position - base_edge).dot(inward)
+	if thickness < .03 or thickness > MAX_VAULT_THICKNESS:
+		return {}
+	var behind: Vector3 = far_face.position + inward * (STANDOFF + .17)
+	behind.y = top.position.y
+	var support := _ray(behind + Vector3.UP * .05, behind - Vector3.UP * (MAX_LEDGE + .35))
+	if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
+		return {}
+	if support.position.y > top.position.y - .26 or not _allowed(top.position):
+		return {}
+	return _plan_transfer(face, top.position, support.position, inward, rise, true)
+
+func _try_plan_mantle_top(face: Dictionary, top: Dictionary, rise: float, inward: Vector3) -> Dictionary:
+	if not _allowed(top.position, false):
+		return {}
+	for land_in: float in [.32, .46, .22, .60]:
+		var tread: Vector3 = top.position + inward * land_in
+		var support := _ray(tread + Vector3.UP * .42, tread - Vector3.UP * .42)
 		if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
-			return false
-		if support.collider.is_in_group(VAULTABLE_RAIL) or support.position.y > top.position.y - .15:
-			return false
-		destination = support.position
-		if not _allowed(top.position) or not _allowed(destination):
-			return false
-		var clearance := .055 + .22 * rise
-		var lift := maxf(destination.y, top.position.y) + clearance - feet.y
-		var raised := body.global_transform.translated(Vector3.UP * lift)
-		var cross := Vector3(destination.x - feet.x, 0, destination.z - feet.z)
-		if body.test_move(body.global_transform, Vector3.UP * lift) or body.test_move(raised, cross):
-			return false
-		var descent := destination.y + .05 - raised.origin.y
-		if body.test_move(raised.translated(cross), Vector3.UP * descent):
-			return false
-		found_dest = true
-	else:
-		if not _allowed(top.position):
-			return false
-		for land_in: float in [.32, .46, .20]:
-			var dest_probe: Vector3 = top.position + inward * land_in
-			var support := _ray(dest_probe + Vector3.UP * .36, dest_probe - Vector3.UP * .36)
-			if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
-				continue
-			var dest_cand: Vector3 = support.position
-			if not _allowed(dest_cand):
-				continue
-			var lift := maxf(dest_cand.y, top.position.y) + .055 - feet.y
-			for back_d: float in [0.0, .12, .24]:
-				var back := -inward * back_d
-				if back_d > 0.0 and body.test_move(body.global_transform, back):
-					continue
-				var start_xf := body.global_transform.translated(back)
-				if body.test_move(start_xf, Vector3.UP * lift):
-					continue
-				var raised := start_xf.translated(Vector3.UP * lift)
-				var cross := Vector3(dest_cand.x - raised.origin.x, 0, dest_cand.z - raised.origin.z)
-				if body.test_move(raised, cross):
-					continue
-				destination = dest_cand
-				backoff_vec = back
-				found_dest = true
-				break
-			if found_dest:
-				break
-	if not found_dest:
-		return false
-	_lip = top.position
-	_landing = destination
-	_start = feet
-	_brace = feet + backoff_vec
-	if backoff_vec.is_zero_approx() and absf(normal.y) < .05:
-		_brace += inward * maxf(0, (edge-feet).dot(inward) - .045 - STANDOFF)
-	_age = 0.0
-	_duration = .39 + rise * .13 if rail else .63 + rise * .24
-	_over_rail = rail
-	state = State.MANTLING
-	figure.set_traversal_action(rail_stride if rail else MANTLE, 0.0)
-	return true
+			continue
+		if support.position.y < top.position.y - .35:
+			continue
+		var plan := _plan_transfer(face, top.position, support.position, inward, rise, false)
+		if not plan.is_empty():
+			return plan
+	return {}
+
+func _plan_transfer(face: Dictionary, lip: Vector3, landing: Vector3, inward: Vector3, rise: float, vault: bool) -> Dictionary:
+	if not _allowed(landing):
+		return {}
+	var raised_y := maxf(landing.y, lip.y) + LANDING_CLEARANCE
+	if vault:
+		raised_y += .22 * rise
+	# These are the same segments followed by _mantle_tick. Test the actual player capsule.
+	for backoff: float in [0.0, .12, .24, .36]:
+		var back := -inward * backoff
+		if backoff > 0.0 and body.test_move(body.global_transform, back):
+			continue
+		var brace := body.global_transform.translated(back)
+		var lift := Vector3.UP * (raised_y - brace.origin.y)
+		if body.test_move(brace, lift):
+			continue
+		var raised := brace.translated(lift)
+		var cross := Vector3(landing.x - raised.origin.x, 0.0, landing.z - raised.origin.z)
+		if body.test_move(raised, cross):
+			continue
+		if body.test_move(raised.translated(cross), Vector3.UP * (landing.y + LANDING_CLEARANCE - raised_y)):
+			continue
+		return {
+			"kind": &"vault" if vault else &"mantle",
+			"normal": face.normal,
+			"face": face,
+			"lip": lip,
+			"landing": landing,
+			"brace": brace.origin,
+			"raised_y": raised_y,
+			"duration": (.39 + rise * .13 if vault else .63 + rise * .24) + backoff * .55,
+		}
+	return {}
+
+func _plan_mantle_from_wall(face: Dictionary, reach: float) -> bool:
+	var plan := _plan_obstacle(face, reach, false, false, true)
+	return not plan.is_empty() and _commit_plan(plan)
+
+func _sample_wall(at: Vector3, inward: Vector3, right: Vector3) -> Dictionary:
+	var primary := _face(at + Vector3.UP * .85 - inward * .14, inward, 1.18)
+	if primary.is_empty():
+		# Fallback slightly higher/lower on irregular rocks/jars.
+		primary = _face(at + Vector3.UP * 1.18 - inward * .14, inward, 1.18)
+	if primary.is_empty():
+		primary = _face(at + Vector3.UP * .52 - inward * .14, inward, 1.18)
+	if primary.is_empty():
+		return {}
+	# Blend nearby tangent samples to smooth polygonal/curved relic normals without distorting flat planes.
+	var n_sum: Vector3 = primary.normal * 2.0
+	for offset: Vector3 in [right * .16, -right * .16, Vector3.UP * .36]:
+		var extra := _face(at + Vector3.UP * .85 + offset - inward * .14, inward, 1.18)
+		if not extra.is_empty() and extra.normal.dot(primary.normal) > .68:
+			n_sum += extra.normal
+	primary.normal = n_sum.normalized()
+	return primary
 
 func _move_on_wall(step: Vector3, wall_normal: Vector3) -> void:
 	var rem := step
 	var nudged := false
-	for _i in 3:
+	for _i in 4:
 		if rem.length_squared() <= 1e-8:
 			break
 		var col := body.move_and_collide(rem)
@@ -325,10 +485,10 @@ func _move_on_wall(step: Vector3, wall_normal: Vector3) -> void:
 		var hit_n := col.get_normal()
 		var left := col.get_remainder()
 		var slid := left.slide(hit_n)
-		if not nudged and (hit_n.y < -0.25 or slid.length_squared() < left.length_squared() * 0.25):
+		if not nudged and (hit_n.y < -.20 or slid.length_squared() < left.length_squared() * .30):
 			var out_n := Vector3(wall_normal.x, 0.0, wall_normal.z)
-			if out_n.length_squared() > 0.01:
-				var nudge := out_n.normalized() * 0.045
+			if out_n.length_squared() > .01:
+				var nudge := out_n.normalized() * .05
 				if _allowed(body.global_position + nudge):
 					body.move_and_collide(nudge)
 					nudged = true
@@ -346,53 +506,57 @@ func advance(axes: Vector2, delta: float) -> void:
 		release()
 		return
 	var right := Vector3.UP.cross(normal).normalized()
+	var lateral := axes.x * _lateral_sign
+	if absf(lateral) > .15:
+		var corner := _face(old + Vector3.UP * .85, right * signf(lateral), STANDOFF + .035)
+		if not corner.is_empty() and corner.normal.dot(normal) < .68:
+			var next_right := Vector3.UP.cross(corner.normal).normalized()
+			# Continue around an inside corner by moving away from the old wall.
+			if (next_right * lateral).dot(normal) < 0.0:
+				_lateral_sign = -_lateral_sign
+				lateral = -lateral
+			normal = corner.normal
+			right = next_right
 	var up := normal.cross(right).normalized()
-	var motion := (right * axes.x - up * axes.y) * CLIMB_SPEED * delta
-	var inward := -Vector3(normal.x, 0, normal.z).normalized()
+	var motion := (right * lateral - up * axes.y) * CLIMB_SPEED * delta
+	var inward := -Vector3(normal.x, 0.0, normal.z).normalized()
+
 	var next := old + motion
-	var face := _face(next + Vector3.UP * .85 - inward * .12, inward, 1.14)
+	var face := _sample_wall(next, inward, right)
 	if face.is_empty():
-		# An input crossing a side edge stops there. A vanished support drops us.
-		face = _face(old + Vector3.UP * .85 - inward * .12, inward, 1.14)
+		# Smoothly wrap around curved pillars/oil jars when moving laterally along a convex curve.
+		if absf(lateral) > .15:
+			var turn := signf(lateral) * deg_to_rad(36.0)
+			var wrap_in := inward.rotated(Vector3.UP, turn)
+			var wrapped := _face(next + Vector3.UP * .85 - wrap_in * .18, wrap_in, 1.05)
+			if not wrapped.is_empty() and wrapped.normal.dot(normal) > .55:
+				face = wrapped
+	if face.is_empty():
+		# An input crossing a sharp flat side edge stops there. A vanished support drops us.
+		face = _sample_wall(old, inward, right)
 		if face.is_empty():
 			release()
 			return
 		normal = face.normal
 		if axes.y < -.05:
-			if _plan_mantle(face, MAX_LEDGE):
+			if _plan_mantle_from_wall(face, MAX_LEDGE):
 				return
-			# If a curved rock or jar shoulder flattened into a walkable slope (< 45°) ahead,
-			# smoothly mantle onto it instead of freezing halfway up.
-			var shoulder := _ray(next + Vector3.UP * 1.15 - inward * .12, next + Vector3.UP * .55 + inward * 1.15)
-			if not shoulder.is_empty() and shoulder.collider is StaticBody3D and shoulder.normal.y >= cos(body.floor_max_angle) and _allowed(shoulder.position):
-				var rise_s: float = shoulder.position.y - old.y
-				if rise_s >= .10 and rise_s <= MAX_LEDGE:
-					var lift_s := rise_s + .06
-					if not body.test_move(body.global_transform, Vector3.UP * lift_s):
-						var raised_s := body.global_transform.translated(Vector3.UP * lift_s)
-						var cross_s := Vector3(shoulder.position.x - old.x, 0.0, shoulder.position.z - old.z)
-						if not body.test_move(raised_s, cross_s):
-							_lip = shoulder.position
-							_landing = shoulder.position
-							_start = old
-							_brace = old
-							_age = 0.0
-							_duration = .42 + rise_s * .18
-							_over_rail = false
-							state = State.MANTLING
-							figure.set_traversal_action(MANTLE, 0.0)
-							return
+			if _try_shoulder_mantle(old, next, inward):
+				return
 		motion = Vector3.ZERO
 	normal = face.normal
-	if axes.y < -.05 and _plan_mantle(face, 1.52):
-		return
 	var surface_distance: float = (old + motion + Vector3.UP * .85 - face.position).dot(normal)
 	if axes.y < -.05:
-		var head_hit := _ray(old + Vector3.UP * 1.66 - inward * .22, old + Vector3.UP * 1.66 + inward * 1.05)
-		if not head_hit.is_empty() and head_hit.collider is StaticBody3D:
-			var head_dist: float = (old + motion + Vector3.UP * 1.66 - head_hit.position).dot(normal)
-			if head_dist < surface_distance:
-				surface_distance = head_dist
+		if _plan_mantle_from_wall(face, 1.56):
+			return
+		# Check a protruding rim before moving the capsule's head under it.
+		var head := old + Vector3.UP * 1.66
+		var rim := _face(head - inward * .30, inward, 1.30)
+		if not rim.is_empty() and rim.normal.dot(normal) > .45:
+			if _plan_mantle_from_wall(rim, 2.02):
+				return
+			var rim_distance: float = (head + motion - rim.position).dot(normal)
+			surface_distance = minf(surface_distance, rim_distance)
 	# The vertical capsule touches an incline with its lower hemisphere and
 	# an overhang with its upper one. Preserve clearance at that hemisphere.
 	var clearance := STANDOFF + maxf(.56 * normal.y, -.59 * normal.y)
@@ -401,34 +565,53 @@ func advance(axes: Vector2, delta: float) -> void:
 		_move_on_wall(motion + correction, normal)
 	var chest_distance: float = (body.global_position + Vector3.UP * .85 - face.position).dot(normal)
 	var offset := (Vector3.UP - up) * .85 + normal * (STANDOFF - chest_distance)
-	wall_visual_offset = wall_visual_offset.lerp(offset, 1.0-exp(-20.0*delta))
-	wall_pitch = lerpf(wall_pitch, asin(normal.y), 1.0-exp(-20.0*delta))
+	wall_visual_offset = wall_visual_offset.lerp(offset, 1.0 - exp(-20.0 * delta))
+	wall_pitch = lerpf(wall_pitch, asin(clampf(normal.y, -1.0, 1.0)), 1.0 - exp(-20.0 * delta))
+
 	var moved := minf(motion.length(), (body.global_position - old).slide(normal).length())
-	if axes.length() > .25 and moved < maxf(.002, motion.length() * .12):
+	if axes.length() > .25 and moved < maxf(.002, motion.length() * .15):
 		_stuck_time += delta
-		if _stuck_time >= .20 and axes.y < -.15 and _plan_mantle(face, 2.05):
-			_stuck_time = 0.0
-			return
-		if _stuck_time >= .38:
+		if _stuck_time >= .14 and axes.y < -.15:
+			if _plan_mantle_from_wall(face, 2.05) or _try_shoulder_mantle(old, next, inward):
+				_stuck_time = 0.0
+				return
+		if _stuck_time >= .28:
 			var out_h := Vector3(normal.x, 0.0, normal.z)
 			if out_h.length_squared() > .01:
-				var clear_step := out_h.normalized() * .14
+				var clear_step := out_h.normalized() * .12
 				if _allowed(body.global_position + clear_step):
 					body.move_and_collide(clear_step)
 			_stuck_time = 0.0
 	else:
 		_stuck_time = 0.0
+
 	if not _spend_travel(moved):
 		return
 	if axes.y > .05:
-		var floor_hit := _ray(body.global_position + Vector3.UP * .10, body.global_position - Vector3.UP * .075)
+		var floor_hit := _ray(body.global_position + Vector3.UP * .10, body.global_position - Vector3.UP * .08)
 		if not floor_hit.is_empty() and floor_hit.normal.y >= cos(body.floor_max_angle):
-			release()
+			release(false, true)
 			return
 	var stride := -1.0 if axes.y > .1 or (absf(axes.y) <= .1 and axes.x < 0) else 1.0
 	_phase = fposmod(_phase + stride * moved * CLIMB.length / .88, CLIMB.length)
 	figure.set_traversal_action(CLIMB, _phase)
 	_probe_limbs(0.0, delta)
+
+func _try_shoulder_mantle(old: Vector3, next: Vector3, inward: Vector3) -> bool:
+	# Curved rock / oil jar shoulder flattening into a walkable slope (< 45 deg) ahead.
+	var shoulder := _ray(next + Vector3.UP * 1.25 - inward * .12, next + Vector3.UP * .45 + inward * 1.15)
+	if shoulder.is_empty() or not _is_traversable_body(shoulder.collider):
+		return false
+	if shoulder.normal.y < cos(body.floor_max_angle):
+		return false
+	var rise: float = shoulder.position.y - old.y
+	if rise < .10 or rise > MAX_LEDGE:
+		return false
+	var plan := _plan_transfer(shoulder, shoulder.position, shoulder.position, inward, rise, false)
+	if plan.is_empty():
+		return false
+	plan.normal = normal
+	return _commit_plan(plan)
 
 func _relax_lean(delta: float) -> void:
 	wall_visual_offset = wall_visual_offset.move_toward(Vector3.ZERO, 4.0 * delta)
@@ -445,43 +628,45 @@ func _spend_travel(distance: float) -> bool:
 func _mantle_tick(delta: float) -> void:
 	_relax_lean(delta)
 	var t := minf(1.0, _age / _duration)
-	var raised_y := maxf(_lip.y, _landing.y) + .055
 	var goal: Vector3
-	if _over_rail:
-		# Move up to the face on takeoff, clear the crest in flight and land beyond it.
-		goal = _start.lerp(_brace, smoothstep(0., .28, t)).lerp(_landing, smoothstep(.22, .81, t))
-		var apex := raised_y + .22 * (_lip.y - _start.y)
-		var ground := _start.y if t < .5 else _landing.y + .002
-		goal.y = lerpf(apex, ground, pow(absf(2.0 * t - 1.0), 2.5))
+	if _vaulting:
+		var backed_off := not _brace.is_equal_approx(_start)
+		var lift_start := .15 if backed_off else 0.0
+		goal = _start.lerp(_brace, smoothstep(0.0, .15, t))
+		goal = goal.lerp(_landing, smoothstep(.33, .72, t))
+		goal.y = lerpf(_start.y, _raised_y, smoothstep(lift_start, .33, t))
+		goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.72, 1.0, t))
 	else:
-		goal = _start.lerp(_brace, smoothstep(0, .23, t)).lerp(_landing, smoothstep(.65, .95, t))
-		goal.y = lerpf(_start.y, raised_y, smoothstep(.28, .65, t))
-		goal.y = lerpf(goal.y, _landing.y + .002, smoothstep(.95, 1.0, t))
-	var tread := _ray(_landing + Vector3.UP * .08, _landing - Vector3.UP * .08)
+		goal = _start.lerp(_brace, smoothstep(0.0, .22, t))
+		goal = goal.lerp(_landing, smoothstep(.62, .94, t))
+		goal.y = lerpf(_start.y, _raised_y, smoothstep(.22, .62, t))
+		goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.94, 1.0, t))
+	var tread := _ray(_landing + Vector3.UP * .12, _landing - Vector3.UP * .12)
 	if not _allowed(goal) or tread.is_empty() or tread.normal.y < cos(body.floor_max_angle):
 		release()
 		return
 	var before := body.global_position
-	var rem_m := goal - before
-	for _mi in (1 if _over_rail else 2):
-		var mcol := body.move_and_collide(rem_m)
-		if mcol == null:
-			break
-		rem_m = mcol.get_remainder().slide(mcol.get_normal())
+	body.move_and_collide(goal - before)
 	if not _spend_travel(body.global_position.distance_to(before)):
 		return
-	var max_err := .025 if _over_rail else .075
-	if body.global_position.distance_to(goal) > max_err:
-		release()
-		return
-	if _over_rail:
+	var err := body.global_position.distance_to(goal)
+	if err > .24:
+		_mantle_stuck_time += delta
+		if _mantle_stuck_time > .12:
+			release()
+			return
+	else:
+		_mantle_stuck_time = 0.0
+	if _vaulting:
 		figure.set_traversal_action(rail_stride, t * rail_stride.length)
 	else:
-		figure.set_traversal_action(MANTLE, t * MANTLE.length)
+		figure.set_traversal_action(mantle_pose, t * mantle_pose.length)
 		_probe_limbs(t, delta)
 	if t >= 1.0:
-		release()
-		body.floor_snap_length = .43
+		var landed := body.global_position.distance_to(_landing) < .08
+		release(false, landed)
+		if landed:
+			body.floor_snap_length = .43
 
 func _probe_limbs(progress: float, delta: float) -> void:
 	var outward := Vector3(normal.x, 0, normal.z).normalized()
@@ -538,7 +723,7 @@ func _probe_limbs(progress: float, delta: float) -> void:
 			var planted := beat < 0.0 if hand else beat > 0.0
 			if not mantle and planted and _contacts.has(tip):
 				var old := _contacts[tip].origin
-				if old.distance_to(grip) < .16 and absf((old-grip).dot(hit.normal)) < .013:
+				if old.distance_to(grip) < .16 and absf((old - grip).dot(hit.normal)) < .013:
 					grip = old
 			if not mantle and _contacts.has(tip):
 				var previous := _contacts[tip].origin
