@@ -423,11 +423,12 @@ func _draw() -> void:
 		_draw_route()
 	elif guide.is_layer_visible("guide"):
 		guide.draw_lesson_map(self,_project_world,MID,RADIUS-6.)
-	if view_meters <= VIEW_METERS:
-		for item: Dictionary in guide.local_markers:
-			if not guide.is_layer_visible(item.layer): continue
-			var pos := MID+(Vector2(item.world)-coordinates)*pixels_per_meter
-			if pos.distance_to(MID) < RADIUS-6.: guide.draw_local_marker(self,pos,item.layer)
+	var loot_focus := guide.has_loot_focus()
+	for item: Dictionary in guide.local_markers:
+		if loot_focus and item.layer in ["supplies", "parts"]: continue
+		if not guide.is_layer_visible(item.layer): continue
+		var pos := MID+(Vector2(item.world)-coordinates)*pixels_per_meter
+		if pos.distance_to(MID) < RADIUS-6.: guide.draw_local_marker(self,pos,item.layer)
 	if guide.lesson_target.is_finite() and guide.is_layer_visible("guide"):
 		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-coordinates)*pixels_per_meter
 		if goal.length() < RADIUS-5.:

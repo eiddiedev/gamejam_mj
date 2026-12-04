@@ -506,6 +506,12 @@ func set_map_texture(terrain: Texture2D) -> void:
 	atlas_style.set_shader_parameter("atlas",terrain)
 	atlas_style.set_shader_parameter("map_ready",true)
 
+func has_loot_focus() -> bool:
+	for item: Dictionary in tracked_materials:
+		if str(item.get("kind", "guide")) in ["bone", "embers", "part"]:
+			return true
+	return false
+
 func set_tracked_materials(points: Array[Dictionary]) -> void:
 	tracked_materials = points
 	_redraw_maps()
@@ -872,7 +878,9 @@ func _draw_atlas() -> void:
 	if is_layer_visible("guide"):
 		draw_lesson_map(atlas_ink,project_atlas)
 	if atlas_zoom >= 1.6:
+		var loot_focus := has_loot_focus()
 		for item: Dictionary in local_markers:
+			if loot_focus and item.layer in ["supplies", "parts"]: continue
 			if not is_layer_visible(item.layer): continue
 			var p: Vector2 = item.world
 			var at := project_atlas(Vector3(p.x,0.,p.y))

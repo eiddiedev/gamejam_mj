@@ -276,6 +276,14 @@ func place_at_campaign_spawn() -> void:
 	if not encounters.is_empty() and is_instance_valid(encounters[0]):
 		world.walker.face_point(encounters[0].floor_at(Vector2.ZERO, .11))
 
+func place_at_camp_spawn(index: int) -> void:
+	if index == 0:
+		place_at_campaign_spawn()
+		return
+	if index >= 0 and index < encounters.size() and is_instance_valid(encounters[index]):
+		world.walker.place_at_world(safe_camp_stand(encounters[index]))
+		world.walker.face_point(encounters[index].floor_at(Vector2.ZERO, .11))
+
 func hint_for(cat: String, full_text: String, short_text: String) -> String:
 	if guide.seen("used/" + cat):
 		return short_text
@@ -1665,12 +1673,12 @@ func _start_work(index: int) -> void:
 			need_parts.append("余烬 ×%d" % (price.x - run.embers))
 		if price.y > run.bone:
 			need_parts.append("骨材 ×%d" % (price.y - run.bone))
-		if slot.level >= 1 and slot.health > 0.0 and night_action != &"repair" and not cleared_sites.has(current.manifest.id):
-			_show_missing_callout(index, "%s还缺 %s" % [tower.upgrade_label(index), " / ".join(need_parts)])
-			return
 		var kind := "both" if (price.x > run.embers and price.y > run.bone) else ("embers" if price.x > run.embers else "bone")
 		var icon_hint := "橙「焰」/白「骨」" if kind == "both" else ("橙色「焰」菱形" if kind == "embers" else "白色「骨」菱形")
 		_track_missing_material(kind, "", price)
+		if slot.level >= 1 and slot.health > 0.0 and night_action != &"repair" and not cleared_sites.has(current.manifest.id):
+			_show_missing_callout(index, "%s还缺 %s" % [tower.upgrade_label(index), " / ".join(need_parts)])
+			return
 		var marks: Array = world.minimap.tracked_materials
 		var hint := "当前区域没有剩余物资，可守夜获得补给"
 		if not marks.is_empty():
@@ -2283,24 +2291,41 @@ func _refresh_hud() -> void:
 			var f_full := ""
 			var f_short := ""
 			var f_sub := ""
+			var f_sub_full := ""
 			var f_cat := "fixture_repair"
+			var f_missing := false
 			if current.night:
 				var work: StringName = tower.night_work(fixture)
 				var night_parts := PackedStringArray()
 				if row[0]=="snow_kiln" and slot.level>0 and wood_left>0:
 					night_parts.append("E  取柴（剩 %d）" % wood_left)
 				if work != &"":
+					var n_price := _work_cost(fixture)
 					var hint_s: String = tower.slot_hint(fixture,true)
-					night_parts.append("长按 E 或右键" + hint_s.substr(1))
+					f_full = "长按 E 或右键" + hint_s.substr(1)
+					if work == &"upgrade":
+						f_sub_full = tower.price_text(n_price) + " · " + tower.upgrade_effect(fixture)
+					if not tower.affordable(n_price):
+						var n_miss := PackedStringArray()
+						if n_price.x > run.embers: n_miss.append("余烬 ×%d" % (n_price.x - run.embers))
+						if n_price.y > run.bone: n_miss.append("骨材 ×%d" % (n_price.y - run.bone))
+						if night_parts.is_empty() and tower.service_hint(fixture).is_empty():
+							f_missing = true
+							f_short = "缺 " + " / ".join(n_miss)
+							var n_kind := "both" if (n_price.x > run.embers and n_price.y > run.bone) else ("embers" if n_price.x > run.embers else "bone")
+							if tracked_kind != n_kind or tracked_price != n_price:
+								_track_missing_material(n_kind, "", n_price)
+					else:
+						night_parts.append(f_full)
 				var service: String = tower.service_hint(fixture)
 				if not service.is_empty():
-					night_parts.append(("短按 " if work != &"" else "") + "E 或右键" + service.substr(1))
-				if not night_parts.is_empty():
+					night_parts.append(("短按 " if work != &"" and not f_missing else "") + "E 或右键" + service.substr(1))
+				if not f_missing and not night_parts.is_empty():
 					f_full = "  ·  ".join(night_parts)
-					f_short = "长按 E" if work != &"" else "E"
+					f_short = "E"
 					f_cat = "fixture_repair" if work != &"" else "fixture_use"
-				if work == &"upgrade":
-					f_sub = tower.price_text(_work_cost(fixture)) + " · " + tower.upgrade_effect(fixture)
+					if work == &"upgrade" and not guide.seen("used/fixture_repair"):
+						f_sub = f_sub_full
 			elif slot.level < 3 or slot.health <= 0.:
 				var is_ring_unbuilt: bool = str(row[4]) == "ring_gate" and (slot.level == 0 or slot.health <= 0.0)
 				if is_ring_unbuilt:
@@ -2310,24 +2335,39 @@ func _refresh_hud() -> void:
 				else:
 					var text: String = "%s %s" % [row[3], tower.upgrade_label(fixture)] if slot.level > 0 and slot.health > 0. else "修复" + str(row[3])
 					f_full = "长按 E 或右键  " + text
-					f_short = "长按 E"
-					var price_str := tower.price_text(_work_cost(fixture))
-					f_sub = price_str
+					f_short = "E"
+					var d_price := _work_cost(fixture)
+					var price_str := tower.price_text(d_price)
 					if slot.level == 0 and row[6] != "" and not has_part(row[6]):
-						f_sub += " · 缺" + str(row[6])
-					elif slot.level > 0 and slot.health > 0.:
-						f_sub = tower.upgrade_effect(fixture) + " · " + price_str
-					elif not guide.seen("used/fixture_repair"):
-						f_sub = current.fixture_purpose(fixture) + " · " + price_str
+						f_missing = true
+						f_short = "缺 " + str(row[6])
+						f_sub_full = price_str + " · 缺" + str(row[6])
+						if tracked_kind != "part" or tracked_name != str(row[6]):
+							_track_missing_material("part", str(row[6]), Vector2i.ZERO)
+					elif not tower.affordable(d_price):
+						f_missing = true
+						var d_miss := PackedStringArray()
+						if d_price.x > run.embers: d_miss.append("余烬 ×%d" % (d_price.x - run.embers))
+						if d_price.y > run.bone: d_miss.append("骨材 ×%d" % (d_price.y - run.bone))
+						f_short = "缺 " + " / ".join(d_miss)
+						f_sub_full = (tower.upgrade_effect(fixture) + " · " + price_str) if (slot.level > 0 and slot.health > 0.) else (current.fixture_purpose(fixture) + " · " + price_str)
+						var d_kind := "both" if (d_price.x > run.embers and d_price.y > run.bone) else ("embers" if d_price.x > run.embers else "bone")
+						if tracked_kind != d_kind or tracked_price != d_price:
+							_track_missing_material(d_kind, "", d_price)
+					else:
+						f_sub_full = (tower.upgrade_effect(fixture) + " · " + price_str) if (slot.level > 0 and slot.health > 0.) else (current.fixture_purpose(fixture) + " · " + price_str)
+						if not guide.seen("used/fixture_repair"):
+							f_sub = f_sub_full
 			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():
 				f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
 				f_short = f_full
-				f_sub = current.fixture_purpose(fixture)
-			if not f_full.is_empty():
+				f_sub_full = current.fixture_purpose(fixture)
+			if not f_full.is_empty() or f_missing:
 				has_world_target = true
-				canonical_prompt = f_full
-				canonical_detail = f_sub
-				chronicle.set_world_chip("object", fpos, hint_for(f_cat, f_full, f_short), f_sub, -1.0, Vector2(28, -28))
+				canonical_prompt = f_full if not f_full.is_empty() else f_short
+				canonical_detail = f_sub_full if not f_sub_full.is_empty() else f_sub
+				var chip_txt := f_short if f_missing else hint_for(f_cat, f_full, f_short)
+				chronicle.set_world_chip("object", fpos, chip_txt, "" if f_missing else f_sub, -1.0, Vector2(28, -28))
 		elif discovery >= 0:
 			has_world_target = true
 			var full := "G  调查" + str(discoveries.PLACES[discovery][0])
@@ -2443,14 +2483,20 @@ func _refresh_hud() -> void:
 						chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T"), "", -1.0, Vector2(-18, 0))
 				if not legacy.fresh_start:
 					chronicle.set_world_chip("hearth_save", fire_world + Vector3(1.85, 1.30, -0.45), hint_for("hearth_save", "H  存档", "H"), "", -1.0, Vector2(18, 0))
-			var fuel_parts := PackedStringArray()
-			if ceili(current.fire_hp) < 100:
-				fuel_parts.append(hint_for("hearth_fuel", "I  添火", "I"))
-			if ceili(current.oil) < 100:
-				fuel_parts.append(hint_for("hearth_fuel", "O  补油", "O"))
-			if not fuel_parts.is_empty():
-				var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
-				chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
+			if ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
+				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
+				if not can_fuel:
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "缺 余烬 ×%d" % (9 - run.embers), "", -1.0, Vector2(0, 16))
+					if tracked_kind != "embers" or tracked_price != Vector2i(9, 0):
+						_track_missing_material("embers", "", Vector2i(9, 0))
+				else:
+					var fuel_parts := PackedStringArray()
+					if ceili(current.fire_hp) < 100:
+						fuel_parts.append(hint_for("hearth_fuel", "I  添火", "I"))
+					if ceili(current.oil) < 100:
+						fuel_parts.append(hint_for("hearth_fuel", "O  补油", "O"))
+					var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
 	_check_first_tips(discovery, near_giant_relic, near_living_npc)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
@@ -3120,6 +3166,9 @@ func _update_local_callout() -> void:
 	if survey or world.in_overview or modal_open() or next_camp or failed or finished or work_site >= 0:
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
+	if chronicle.world_chips.has("object") and chronicle.world_chips["object"].panel.visible:
+		chronicle.update_local_callout(Vector2.ZERO, "", false)
+		return
 	if not current.night and _near_supply() >= 0:
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
@@ -3134,7 +3183,7 @@ func _track_missing_material(kind: String, part_name: String, price: Vector2i) -
 	tracked_kind = kind
 	tracked_name = part_name
 	tracked_price = price
-	tracked_time = 18.0
+	tracked_time = 90.0
 	var count := _refresh_tracked_markers()
 	if count > 0 and is_instance_valid(world) and is_instance_valid(world.trail_guide):
 		if not world.trail_guide.is_layer_visible("tracked"):
