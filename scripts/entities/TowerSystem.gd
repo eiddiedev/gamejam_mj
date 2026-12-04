@@ -101,7 +101,7 @@ func build(index: int, kind: String) -> bool:
 	battle.play_cue("wall")
 	if slot.site_trait != "ring_gate":
 		var purpose: String = battle.fixture_purpose(index) if battle.has_method("fixture_purpose") else "等级 %d" % rank
-		battle.announce("%s已修复 · %s" % [battle.support_name[index], purpose])
+		battle.interaction_result.emit("%s已修复" % battle.support_name[index], purpose)
 	combat.add_ring(slot.position, 36.0, FIELD_GOLD, 0.52)
 	return true
 
@@ -129,7 +129,7 @@ func upgrade(index: int) -> bool:
 		slot.install(slot.kind, next, next_health)
 	refresh_links()
 	battle.play_cue("wall")
-	battle.announce("%s已升级至 Lv.%d · %s" % [battle.support_name[index], slot.level, effect])
+	battle.interaction_result.emit("%s已升级至 Lv.%d" % [battle.support_name[index], slot.level], effect)
 	combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.57)
 	return true
 
@@ -244,7 +244,7 @@ func repair(index: int) -> bool:
 	if repair_price(index).x > 0:
 		combat.ember_spent("repair")
 	battle.play_cue("wood")
-	battle.announce("工事已修复")
+	battle.interaction_result.emit("%s已修复" % battle.support_name[index], "")
 	combat.add_ring(slot.position, 31.0, FIELD_GOLD, 0.48)
 	return true
 

@@ -865,7 +865,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
 	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
-	campaign.announce(str(npc.done_text))
+	campaign.interaction_feedback(str(npc.title), str(npc.done_text))
 	_markers_dirty = true
 
 func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
@@ -883,7 +883,7 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
 	var verb := "登顶开启" if act.kind == "platform" else "敲开"
 	campaign.mark_hint_used("living_platform_top" if act.kind == "platform" else "living_break")
-	campaign.announce("已%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
+	campaign.interaction_feedback("已%s%s" % [verb, str(act.title)], "骨材 +%d、余烬 +%d · %s" % [b_gain, e_gain, str(act.lore)])
 	_markers_dirty = true
 
 # ---------------------------------------------------------------------------
@@ -921,7 +921,7 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 				if remain == 0:
 					_complete_npc_quest(npc, campaign)
 				else:
-					campaign.announce("%s进度 · 剩余 %d 处目标" % [str(npc.title), remain])
+					campaign.interaction_feedback(str(npc.title), "剩余 %d 处目标" % remain)
 				_markers_dirty = true
 				return true
 
@@ -936,7 +936,7 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 				_claim_action_reward(act, campaign)
 			else:
 				(act.badge as Label3D).text = "%s\n【按 E 再敲 %d 下】" % [str(act.title), int(act.hits_need) - int(act.hits)]
-				campaign.announce("%s 已松动 · 再敲 %d 下" % [str(act.title), int(act.hits_need) - int(act.hits)])
+				campaign.interaction_feedback("%s已松动" % act.title, "再敲 %d 下" % [int(act.hits_need) - int(act.hits)])
 			return true
 	return false
 

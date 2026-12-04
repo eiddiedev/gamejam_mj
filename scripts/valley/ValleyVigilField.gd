@@ -1,6 +1,7 @@
 extends Node2D
 
 signal report(message: String)
+signal interaction_result(title: String, body: String)
 signal hearth_damaged(remaining_fire: float)
 signal blade_wave_impact(direction: Vector2, terminal: bool)
 signal weapon_impact(direction: Vector2, strength: float)

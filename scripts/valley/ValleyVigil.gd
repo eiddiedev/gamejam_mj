@@ -29,6 +29,11 @@ var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
 var notice_left := 0.
 var notice_priority := -1
 var notice_key := ""
+var notice_title := ""
+var notice_body := ""
+var interaction_title := ""
+var interaction_body := ""
+var interaction_left := 0.0
 var notice_queue: Array[Dictionary] = []
 var manual_page := ""
 var codex_section := "碑文"
@@ -153,6 +158,7 @@ func _install_land(budget: BuildBudget = null) -> void:
 		add_child(field)
 		field.install_lanes()
 		field.report.connect(announce)
+		field.interaction_result.connect(interaction_feedback)
 		field.hearth_damaged.connect(_on_hearth_damaged.bind(field))
 		field.combat.player_sys.injured.connect(_on_watcher_injured.bind(field))
 		field.combat.player_sys.cut_resolved.connect(_on_relic_cut.bind(field))
@@ -504,7 +510,12 @@ func step(delta: float) -> void:
 		run_elapsed += delta
 	_step_work(delta,reading)
 	if not reading:
+		var previous_notice := notice_left
+		var previous_interaction := interaction_left
+		interaction_left = maxf(0., interaction_left - delta)
 		notice_left = maxf(0.,notice_left-delta)
+		if (previous_interaction > 0. and interaction_left == 0.) or (previous_notice > 0. and notice_left == 0.):
+			_render_bulletin()
 		if notice_left == 0. and not notice_queue.is_empty(): _display_notice(notice_queue.pop_front())
 		notification_time = maxf(0.,notification_time-delta)
 		callout_time = maxf(0.,callout_time-delta)
@@ -633,7 +644,7 @@ func repair_installation(index: int) -> bool:
 		current.play_cue("wall")
 		works[active].sync()
 		mark_hint_used("fixture_repair")
-		announce("%s已重新立起" % spec[3])
+		interaction_feedback("%s已重新立起" % spec[3])
 		return true
 	if slot.level > 0:
 		return _upgrade_fixture(index)
@@ -647,7 +658,7 @@ func repair_installation(index: int) -> bool:
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
 			pending_shield_rivet = false
-			announce("已由巨盾铆钉加固 · %s 耐久 +25%%" % str(spec[3]))
+			interaction_feedback("已由巨盾铆钉加固", "%s 耐久 +25%%" % str(spec[3]))
 		works[active].sync()
 		guide.repaired(index)
 	return made
@@ -695,7 +706,7 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		if build_mode:
 			var rp: Vector2i = current.ring_progress()
 			if rp.x >= rp.y:
-				announce(_ring_build_instruction())
+				interaction_feedback(_ring_build_instruction())
 			else:
 				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
@@ -746,7 +757,7 @@ func _try_place_ring_slot(index: int) -> bool:
 		return false
 	if current.player.length() > 22.0 * Field.UNITS:
 		current.play_cue("refused")
-		announce("请靠近营火附近再摆放环营围栏")
+		interaction_feedback("靠近营火后可摆放围栏")
 		return false
 	var slot = current.combat.towers[index]
 	if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
@@ -778,13 +789,13 @@ func _try_place_ring_slot(index: int) -> bool:
 			slot.max_health *= 1.25
 			slot.health = slot.max_health
 			pending_shield_rivet = false
-			announce("已由巨盾铆钉加固 · 环营围栏耐久 +25%")
+			interaction_feedback("已由巨盾铆钉加固", "环营围栏耐久 +25%")
 	if built:
 		works[active].sync()
 		guide.repaired(index)
 		var prog: Vector2i = current.ring_progress()
 		var detail := "围栏挡住地面敌人。靠近并面向围栏，按空格翻过去。"
-		notice("围栏已建 %d/%d 段" % [prog.x, prog.y], detail, "", 0, "ring_build")
+		interaction_feedback("围栏已建 %d/%d 段" % [prog.x, prog.y], detail)
 		next_hud_tick = 0.0
 	return built
 
@@ -1584,9 +1595,9 @@ func handle(event: InputEvent) -> bool:
 				current.play_cue("refused")
 				var rp: Vector2i = current.ring_progress()
 				if rp.x >= rp.y:
-					announce(_ring_build_instruction())
+					interaction_feedback(_ring_build_instruction())
 				else:
-					announce("点击要建造或升级的围栏，也可用 ← → 选段、Enter 确认。")
+					interaction_feedback("选择围栏", "← → 选段，Enter 确认")
 			return true
 		elif event is InputEventKey and event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -2255,6 +2266,7 @@ func reset_land() -> void:
 	select_site(0)
 
 func _clear_announcements() -> void:
+	interaction_left = 0.
 	notice_queue.clear()
 	notice_left = 0.
 	notice_key = ""
@@ -2279,8 +2291,10 @@ func notice(title: String, body: String, cue: String, priority := 2, category :=
 	var key := category if not category.is_empty() else title
 	var item := {"title":title,"body":body,"cue":cue,"priority":priority,"key":key}
 	if notice_left > 0. and key == notice_key:
-		if chronicle.headline.text != title or chronicle.dispatch.text != body:
-			chronicle.set_notice(title,body)
+		if notice_title != title or notice_body != body:
+			notice_title = title
+			notice_body = body
+			_render_bulletin()
 			notice_left = _reading_seconds(title, body, priority)
 		return
 	if priority == 0:
@@ -2295,7 +2309,7 @@ func notice(title: String, body: String, cue: String, priority := 2, category :=
 	if notice_left <= 0. or priority > notice_priority:
 		# A crucial warning can interrupt without losing a queued wave instruction.
 		if notice_left > 0. and notice_priority >= 1 and notice_priority < 4:
-			_queue_notice({"title":chronicle.headline.text,"body":chronicle.dispatch.text,"cue":"","priority":notice_priority,"key":notice_key},true)
+			_queue_notice({"title":notice_title,"body":notice_body,"cue":"","priority":notice_priority,"key":notice_key},true)
 		_display_notice(item)
 	else:
 		_queue_notice(item)
@@ -2310,16 +2324,34 @@ func _queue_notice(item: Dictionary, interrupted := false) -> void:
 	if notice_queue.size() > 8: notice_queue.pop_back()
 
 func _display_notice(item: Dictionary) -> void:
-	chronicle.set_notice(item.title,item.body)
+	notice_title = item.title
+	notice_body = item.body
 	notice_key = item.key
 	notice_priority = item.priority
 	notice_left = _reading_seconds(item.title, item.body, notice_priority)
-	chronicle.bulletin.show()
+	_render_bulletin()
 	if current and not str(item.cue).is_empty(): current.play_cue(item.cue)
 
 func _reading_seconds(title: String, body: String, priority: int) -> float:
 	if priority == 0 or priority == HEARTH_HIT_PRIORITY: return 2.
 	return maxf(6.0, 1.8 + (title.length() + body.length()) / 5.0)
+
+# Player actions have a single live receipt. The next action replaces it immediately.
+func interaction_feedback(title: String, body := "") -> void:
+	interaction_title = title
+	interaction_body = body
+	interaction_left = 2.0
+	next_hud_tick = 0.0
+	_render_bulletin()
+
+func _render_bulletin() -> void:
+	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
+	if interaction_left <= 0.:
+		chronicle.set_notice(notice_title, notice_body)
+	elif notice_left > 0. and notice_priority >= 4:
+		chronicle.set_notice(notice_title, notice_body + "\n" + interaction_title + "　" + interaction_body)
+	else:
+		chronicle.set_notice(interaction_title, interaction_body)
 
 func announce(message: String) -> void:
 	notification = message
@@ -2423,7 +2455,7 @@ func _refresh_map_access() -> void:
 	trail._redraw_maps()
 
 func _refresh_hud() -> void:
-	chronicle.bulletin.visible = notice_left > 0.
+	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
 	chronicle.clear_world_chips()
 	var action := PackedStringArray()
 	var detail := ""
@@ -2920,7 +2952,8 @@ func _release_anvil_forge(idx: int, charge_ratio: float) -> void:
 	var title := str(gp.title).split("·")[0]
 	if is_instance_valid(gp.get("badge")):
 		(gp.badge as Label3D).text = "%s\n【长按蓄力松手 · 还差 %d 锤】" % [title, remaining]
-	announce(("★ 完美锻锤！火花迸射（余烬 +3）· 还差 %d 锤" % remaining) if sweet else ("%s重锤锻打 · 还差 %d 锤（60%%–92%% 松手出完美锻锤）" % [title, remaining]))
+	interaction_feedback("完美锻锤 · 余烬 +3" if sweet else title + "重锤锻打",
+		"还差 %d 锤" % remaining if sweet else "还差 %d 锤（60%%–92%% 松手出完美锻锤）" % remaining)
 
 func _on_plunge_landed(world_pos: Vector3) -> void:
 	if survey or not is_instance_valid(world) or not is_instance_valid(current):
@@ -3116,7 +3149,7 @@ func _try_collect_giant_stash(pickup := false) -> bool:
 		var title := str(gp.title).split("·")[0]
 		if is_instance_valid(gp.get("badge")):
 			(gp.badge as Label3D).text = "%s\n【E 或右键  再敲 %d 下】" % [title, remaining]
-		announce("%s · 再敲 %d 下" % [title, remaining])
+		interaction_feedback(title, "再敲 %d 下" % remaining)
 		return true
 	if gp.kind == "cauldron":
 		if current.night or not current.lantern_on or current.oil <= 0.0:
@@ -3146,78 +3179,78 @@ func _resolve_giant_poi(idx: int) -> bool:
 		"oil_jar":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.play_cue("fuel")
-			announce("已登上%s · 余烬 +%d、骨材 +%d" % [title, int(gp.embers), int(gp.bone)])
+			interaction_feedback("已登上%s" % title, "余烬 +%d、骨材 +%d" % [int(gp.embers), int(gp.bone)])
 		"shield":
 			run.gain_materials(0, int(gp.bone))
 			pending_shield_rivet = true
 			current.play_cue("wall")
-			announce("已撬下%s青铜铆钉 · 骨材 +%d，下座围栏耐久 +25%%" % [title, int(gp.bone)])
+			interaction_feedback("已撬下%s青铜铆钉" % title, "骨材 +%d，下座围栏耐久 +25%%" % int(gp.bone))
 		"war_horn":
 			pending_horn_dread = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
 			current.play_cue("wave")
-			announce("已提灯炙响%s · 附近隐秘补给已标图，下夜初段敌速 -25%%" % title)
+			interaction_feedback("已提灯炙响%s" % title, "附近隐秘补给已标图，下夜初段敌速 -25%")
 		"war_helm":
 			var xp_amt := 16 if str(gp.id) == "wall_helm" else 12
 			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), xp_amt)
 			current.play_cue("fuel")
-			announce("已探查%s · 远征经验 +%d · %s" % [title, xp_amt, current.sign_text()])
+			interaction_feedback("已探查%s" % title, "远征经验 +%d · %s" % [xp_amt, current.sign_text()])
 		"cauldron":
 			var spent: bool = run.spend_embers(4)
 			current.combat.player_hp = current.combat.player_hp_max
 			current.oil = 100.0
 			pending_cauldron_regen = true
 			current.play_cue("simmer")
-			announce("已熬好%s热汤%s。生命和灯油已回满，下一夜每秒恢复 1.5 点生命。" % [title, "（消耗 4 余烬）" if spent else "（借余温熬汤）"])
+			interaction_feedback("已熬好%s热汤" % title, ("%s · 生命和灯油已回满，下一夜每秒恢复 1.5 点生命。" % ("消耗 4 余烬" if spent else "借余温熬汤")))
 		"wine_jar":
 			run.gain_materials(int(gp.embers), 0)
 			pending_wine_flame = true
 			current.play_cue("burn")
-			announce("已启封%s「HOME」烈酒 · 余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % [title, int(gp.embers)])
+			interaction_feedback("已启封%s「HOME」烈酒" % title, "余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % int(gp.embers))
 		"oar":
 			wood_carried += 1
 			chronicle.gain_label.record(0,0,1)
 			current.play_cue("wood")
-			announce("已拆取%s防水柏木 · 获得 1 捆干柴（营火按 I 免费添柴）" % title)
+			interaction_feedback("已拆取%s防水柏木" % title, "获得 1 捆干柴（营火按 I 免费添柴）")
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
 			current.oil = 100.0
 			current.play_cue("hammer")
-			announce("已借%s砺剑生花 · 本轮剑伤 +%d%%，灯油回满" % [title, run_millstone_stacks * 12])
+			interaction_feedback("已借%s砺剑生花" % title, "本轮剑伤 +%d%%，灯油回满" % (run_millstone_stacks * 12))
 		"broken_spear":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			pending_shield_rivet = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
 			world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.5, gp.world_xz.y))
 			current.play_cue("hammer")
-			announce("已撬下%s青铜矛箍 · 余烬 +%d、骨材 +%d，下座围栏耐久 +25%% 并标出周边补给" % [title, int(gp.embers), int(gp.bone)])
+			interaction_feedback("已撬下%s青铜矛箍" % title, "余烬 +%d、骨材 +%d，下座围栏耐久 +25%% 并标出周边补给" % [int(gp.embers), int(gp.bone)])
 		"war_drum":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			pending_horn_dread = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
 			world.giant_relics.Fire.drum_wave(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y, gp.world_xz.y))
 			current.play_cue("wave")
-			announce("已擂响%s · 震出周边补给，下夜初段敌速 -25%%（入夜挥剑可反复震退群怪）" % title)
+			interaction_feedback("已擂响%s" % title, "震出周边补给，下夜初段敌速 -25%（入夜挥剑可反复震退群怪）")
 		"cart_wheel":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			wood_carried += 1
 			chronicle.gain_label.record(0,0,1)
 			current.oil = 100.0
 			current.play_cue("fuel")
-			announce("已登上%s顶端 · 余烬 +%d、骨材 +%d、干柴 +1，灯油回满" % [title, int(gp.embers), int(gp.bone)])
+			interaction_feedback("已登上%s顶端" % title, "余烬 +%d、骨材 +%d、干柴 +1，灯油回满" % [int(gp.embers), int(gp.bone)])
 		"stone_boot":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.oil = minf(100.0, current.oil + 40.0)
 			run.speed_bonus = maxf(run.speed_bonus, 0.15)
 			current.play_cue("fuel")
-			announce("已提灯探明%s · 余烬 +%d、骨材 +%d，获「巨步疾行」（本轮移速 +15%%）" % [title, int(gp.embers), int(gp.bone)])
+			interaction_feedback("已提灯探明%s" % title, "余烬 +%d、骨材 +%d，获「巨步疾行」（本轮移速 +15%%）" % [int(gp.embers), int(gp.bone)])
 		"tent_frame":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.combat.player_hp = current.combat.player_hp_max
 			current.oil = 100.0
 			current.play_cue("simmer")
-			announce("已点燃%s常驻野火 · 满血满油，日后步入帐下皆可免费补充灯油" % title)
+			interaction_feedback("已点燃%s常驻野火" % title, "满血满油，日后步入帐下皆可免费补充灯油")
 		"anvil":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
@@ -3225,7 +3258,7 @@ func _resolve_giant_poi(idx: int) -> bool:
 			pending_wine_flame = true
 			world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.65, gp.world_xz.y))
 			current.play_cue("hammer")
-			announce("已三锤淬刃完成 · 本轮剑伤 +%d%%，下夜前 35 秒长剑附带烈焰灼烧" % (run_millstone_stacks * 12))
+			interaction_feedback("已三锤淬刃完成", "本轮剑伤 +%d%%，下夜前 35 秒长剑附带烈焰灼烧" % (run_millstone_stacks * 12))
 	var markers: Array[Dictionary] = world.giant_relics.poi_markers()
 	world.minimap.set_giant_pois(markers)
 	world.trail_guide.set_giant_pois(markers)
@@ -3354,7 +3387,7 @@ func _strike_drum(index: int, plunge: bool) -> void:
 		if plunge: run.gain_materials(4,0)
 		_resolve_giant_poi(index)
 		return
-	announce("鼓声渐歇，鼓腹里还有东西在轻轻碰响。")
+	interaction_feedback(str(drum.title), "鼓声渐歇，鼓腹里还有东西在轻轻碰响。")
 	world.giant_relics.Fire.drum_wave(world.giant_relics,world.walker.global_position)
 	current.play_cue("wave")
 

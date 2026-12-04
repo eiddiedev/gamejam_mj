@@ -339,10 +339,7 @@ func test() -> void:
 		c._refresh_hud()
 		var counter := "%d/%d" % [placed, progress.y]
 		check(progress.x == placed and c.chronicle.prompt.source.contains(counter),"Each new segment updates the current build count even during another notice")
-		if placed < 4:
-			check(c.notice_key == "ring_build" and c.notice_left <= 2. and c.chronicle.headline.text.contains(counter),"Routine segment receipts briefly show the latest total")
-		else:
-			check(c.notice_key == "fixture_lesson","Remaining segment placements do not interrupt the facility introduction")
+		check(c.interaction_left <= 2. and c.chronicle.headline.text.contains(counter), "Every placement immediately updates the displayed segment count, even during the facility lesson")
 		if placed == 3: c.notice("旧弩床","修好的弩床会射击西路敌人。","",1,"fixture_lesson")
 		check(c.notice_queue.all(func(item): return item.key != "ring_build" and not item.title.contains("围栏已修复")), "No superseded building message waits in the queue")
 	var span_count: int = c.Sites.flag_posts(f.manifest).size()
@@ -354,12 +351,14 @@ func test() -> void:
 	click_ring(selected)
 	check(f.combat.towers[selected].level == 2 and c.run.bone == 100 - level_two_cost.y,
 		"Clicking a built segment buys only its next rank")
+	check(c.chronicle.headline.text.contains("Lv.2"), "The level two result replaces the construction count on click")
 	check(f.combat.towers[next_segment].level == 1, "Reinforcing a segment leaves its neighbour at level one")
 	press(KEY_RIGHT)
 	check(c.keyboard_build_slot == selected, "Built segments remain selectable by keyboard")
 	press(KEY_ENTER)
 	check(f.combat.towers[selected].level == 3 and f.combat.towers[next_segment].level == 1,
 		"A separate keyboard confirmation buys the third rank for that segment")
+	check(c.chronicle.headline.text.contains("Lv.3") and c.notice_queue.all(func(item): return not item.title.contains("升级")), "A second upgrade replaces level two immediately and never queues it")
 	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
 	check(c.notice_queue.is_empty() and c.notice_key != "ring_build", "Starting the watch immediately discards all queued preparation messages")
 	c._refresh_hud()

@@ -195,6 +195,21 @@ func run() -> void:
 		right_click(false)
 		check(f.oil == 68., "A cooked pot cannot grant a second recovery")
 	check(pots == 2, "Both campsite cooking pots verified")
+	for oar: Dictionary in relics.pois:
+		if oar.id != "mill_oar": continue
+		move_to(oar.position)
+		c._clear_announcements()
+		c.notice("白天探索", "沿岸寻找物资", "", 1, "exploration")
+		var wood_before: int = c.wood_carried
+		key(KEY_E, true)
+		key(KEY_E, false)
+		check(c.chronicle.dispatch.text == "再敲 1 下", "The oar hit displays current progress over the ongoing briefing")
+		key(KEY_E, true)
+		key(KEY_E, false)
+		check(oar.collected and c.wood_carried == wood_before + 1 and "1 捆干柴" in c.chronicle.dispatch.text, "The second E press shows the reward in the same frame as granting the wood")
+		check(c.notice_queue.is_empty(), "No outdated oar progress or reward is queued")
+		c.step(2.1)
+		check(not "再敲" in c.chronicle.dispatch.text, "Expired progress never reappears after the reward")
 	relics.reset_all_pois()
 	c.pending_cauldron_regen = false
 	for npc: Dictionary in world.living_world.npcs:

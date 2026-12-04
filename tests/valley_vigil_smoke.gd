@@ -161,8 +161,6 @@ func verify_night_upgrades(field) -> void:
 	campaign.handle(mouse)
 	check(bow.health == bow.max_health and bow.level == 1 and campaign.run.bone == 34,
 		"A damaged bow is repaired for 6 bones before upgrades are offered")
-	var reports: Array[String] = []
-	field.report.connect(func(words: String): reports.append(words))
 	bow.cooldown = 1.1
 	mouse.pressed = true
 	campaign.handle(mouse)
@@ -170,7 +168,7 @@ func verify_night_upgrades(field) -> void:
 	mouse.pressed = false
 	campaign.handle(mouse)
 	check(bow.level == 2 and bow.cooldown == 1.1 and campaign.run.bone == 22, "One hold buys only level two even with enough bones for both")
-	check(reports.any(func(words): return "Lv.2" in words and "穿透" in words), "The upgrade reports this rank's effect")
+	check("Lv.2" in campaign.chronicle.headline.text and "穿透" in campaign.chronicle.dispatch.text, "The completed upgrade immediately displays its new rank and effect")
 	mouse.pressed = true
 	campaign.handle(mouse)
 	campaign._step_work(2.5, false)
