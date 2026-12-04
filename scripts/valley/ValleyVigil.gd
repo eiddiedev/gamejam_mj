@@ -394,7 +394,7 @@ func _talk_perched_ghost() -> bool:
 			return false
 		_record_side_clue(9)
 		return true
-	return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂好奇地凑近你的提灯，歪头打量着你。\n\n旧烽火台还沉睡在寒雾里——先守过第 1 站「锈剑营火」（按 B 可快速归营），再回到这里点亮营火守成一夜，就能带它结伴同行！")
+	return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂好奇地凑近你的提灯，歪头打量着你。\n\n旧烽火台还沉睡在寒雾里——先守过第 3 站「灰炭窑场」（按 B 可快速归营），再回到这里点亮营火守成一夜，就能带它结伴同行！")
 
 func sync_ghost_companion(snap := false) -> void:
 	_ensure_ghost_companion()
@@ -403,13 +403,17 @@ func sync_ghost_companion(snap := false) -> void:
 	var unlocked: bool = legacy.ghost_companion
 	var was_visible: bool = ghost_companion.visible
 	ghost_companion.visible = not survey
+	if unlocked:
+		for sk: String in Specials.GHOST_COMPANION_SKINS:
+			if not legacy.special_materials.has(sk):
+				legacy.grant_special_material(sk, false)
 	ghost_companion.apply_skin(legacy.active_skin)
 	if unlocked:
 		ghost_companion.set_perch_badge("")
 		if (snap or not was_visible) and is_instance_valid(world) and is_instance_valid(world.walker):
 			ghost_companion.snap_to_walker(world.walker)
 	else:
-		var badge_txt := "★ 烛影小灵\n【E 交谈 · 守成此营即可结伴】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 烛影小灵\n【E 交谈 · 守过第1站可结伴】"
+		var badge_txt := "★ 烛影小灵\n【E 交谈 · 守成此营即可结伴】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 烛影小灵\n【E 交谈 · 守过第3站可结伴】"
 		ghost_companion.set_perch_badge(badge_txt)
 		var perch := _ghost_perch_pos()
 		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
@@ -1622,7 +1626,7 @@ func _open_loadout(section := "") -> void:
 				var ghost_dmg := roundi(18.0 + legacy.stat_bonus_ghost_damage())
 				_book_line(list, "烛影小灵　[同行中]　白天常伴肩旁，夜晚自动发射灵火助战（灵火伤害 %d，随换肤变色）。" % ghost_dmg)
 			else:
-				_book_line(list, "烛影小灵　[未结伴]　通关第 1 站「锈剑营火」后，前往西北角「旧烽火台」守成即可结伴（也可提前到旧烽火台见到它）。")
+				_book_line(list, "烛影小灵　[未结伴]　通关第 3 站「灰炭窑场」后，前往西北角「旧烽火台」守成即可结伴（也可提前到旧烽火台见到它）。")
 			_book_line(list, "换肤材料（点击即时切换营火、旗灯与小灵配色）", true)
 			var skin_grid := _collection_grid(list)
 			for skin_id: String in ["default", "azure_flame", "crimson_ember", "frost_gold"]:

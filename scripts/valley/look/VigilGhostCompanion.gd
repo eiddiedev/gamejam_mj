@@ -3,7 +3,8 @@ extends Node3D
 const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const LABEL_FONT: Font = preload("res://heading.tres")
 
-const FOLLOW_HEIGHT := 1.42
+const FOLLOW_HEIGHT := 1.38
+const GHOST_SCALE := 0.66
 const ATTACK_RANGE_M := 15.5
 const ATTACK_COOLDOWN := 1.35
 const BASE_DAMAGE := 18.0
@@ -14,10 +15,15 @@ var head_flame: MeshInstance3D
 var flame_tip: MeshInstance3D
 var left_hand: MeshInstance3D
 var right_hand: MeshInstance3D
+var halo_ring: MeshInstance3D
+var hat_charm: MeshInstance3D
 var scallops: Array[MeshInstance3D] = []
+var motes: Array[MeshInstance3D] = []
 var body_mat := StandardMaterial3D.new()
 var flame_mat := StandardMaterial3D.new()
 var cheek_mat := StandardMaterial3D.new()
+var collar_mat := StandardMaterial3D.new()
+var accent_mat := StandardMaterial3D.new()
 var glow_light := OmniLight3D.new()
 var badge: Label3D
 
@@ -43,7 +49,7 @@ func _ready() -> void:
 	badge.modulate = Color("#ffe7a8")
 	badge.outline_modulate = Color("#131c1a")
 	badge.outline_size = 8
-	badge.position = Vector3(0.0, 1.08, 0.0)
+	badge.position = Vector3(0.0, 0.82, 0.0)
 	badge.visible = false
 	add_child(badge)
 	bolt_root = Node3D.new()
@@ -54,6 +60,7 @@ func _ready() -> void:
 
 func _build_visual() -> void:
 	rig = Node3D.new()
+	rig.scale = Vector3.ONE * GHOST_SCALE
 	add_child(rig)
 
 	# Creamy luminous ghost body material
@@ -89,6 +96,17 @@ func _build_visual() -> void:
 
 	cheek_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cheek_mat.albedo_color = Color("#ffb399")
+
+	collar_mat.albedo_color = Color("#4a6274")
+	collar_mat.roughness = 0.65
+	collar_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+
+	accent_mat.albedo_color = Color("#ffd56b")
+	accent_mat.emission_enabled = true
+	accent_mat.emission = Color("#ffd56b")
+	accent_mat.emission_energy_multiplier = 1.45
+	accent_mat.metallic = 0.35
+	accent_mat.roughness = 0.28
 
 	# 1. Plump round head + tapered lower torso
 	var head := MeshInstance3D.new()
@@ -169,12 +187,163 @@ func _build_visual() -> void:
 		glint.position = Vector3(side * 0.085, 0.168, 0.264)
 		rig.add_child(glint)
 
+		var glint2 := MeshInstance3D.new()
+		glint2.mesh = glint_m
+		glint2.material_override = glint_mat
+		glint2.scale = Vector3.ONE * 0.55
+		glint2.position = Vector3(side * 0.112, 0.125, 0.262)
+		rig.add_child(glint2)
+
 		var cheek := MeshInstance3D.new()
 		cheek.mesh = cheek_m
 		cheek.material_override = cheek_mat
 		cheek.position = Vector3(side * 0.155, 0.085, 0.215)
 		cheek.scale = Vector3(1.15, 0.72, 0.45)
 		rig.add_child(cheek)
+
+	# Tiny happy curved smile
+	var smile := MeshInstance3D.new()
+	var smile_m := TorusMesh.new()
+	smile_m.inner_radius = 0.018
+	smile_m.outer_radius = 0.030
+	smile_m.rings = 10
+	smile_m.ring_segments = 6
+	smile.mesh = smile_m
+	smile.material_override = eye_mat
+	smile.position = Vector3(0.0, 0.095, 0.246)
+	smile.scale = Vector3(1.15, 0.55, 0.45)
+	rig.add_child(smile)
+
+	# 3.5 Cute watcher capelet collar + ribbon bow + glowing chest bell
+	var collar := MeshInstance3D.new()
+	var collar_m := CylinderMesh.new()
+	collar_m.top_radius = 0.235
+	collar_m.bottom_radius = 0.315
+	collar_m.height = 0.115
+	collar_m.radial_segments = 16
+	collar.mesh = collar_m
+	collar.material_override = collar_mat
+	collar.position = Vector3(0.0, 0.02, 0.0)
+	collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(collar)
+
+	var collar_ink := MeshInstance3D.new()
+	collar_ink.mesh = collar_m
+	collar_ink.material_override = ink_mat
+	collar_ink.scale = Vector3(1.07, 1.08, 1.07)
+	collar_ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	collar.add_child(collar_ink)
+
+	var bow_m := SphereMesh.new()
+	bow_m.radius = 0.048
+	bow_m.height = 0.072
+	for side_b: float in [-1.0, 1.0]:
+		var wing := MeshInstance3D.new()
+		wing.mesh = bow_m
+		wing.material_override = collar_mat
+		wing.position = Vector3(side_b * 0.068, 0.015, 0.285)
+		wing.scale = Vector3(1.25, 0.85, 0.52)
+		wing.rotation.z = -side_b * 0.26
+		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rig.add_child(wing)
+
+	var bell := MeshInstance3D.new()
+	var bell_m := SphereMesh.new()
+	bell_m.radius = 0.042
+	bell_m.height = 0.084
+	bell.mesh = bell_m
+	bell.material_override = accent_mat
+	bell.position = Vector3(0.0, 0.008, 0.302)
+	bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(bell)
+
+	# 3.6 Adorable tilted miniature pointed witch/lantern hat on side of head
+	var hat_root := Node3D.new()
+	hat_root.position = Vector3(-0.105, 0.355, -0.02)
+	hat_root.rotation = Vector3(-0.08, 0.14, 0.30)
+	rig.add_child(hat_root)
+
+	var brim := MeshInstance3D.new()
+	var brim_m := CylinderMesh.new()
+	brim_m.top_radius = 0.22
+	brim_m.bottom_radius = 0.235
+	brim_m.height = 0.024
+	brim_m.radial_segments = 16
+	brim.mesh = brim_m
+	brim.material_override = collar_mat
+	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hat_root.add_child(brim)
+
+	var brim_ink := MeshInstance3D.new()
+	brim_ink.mesh = brim_m
+	brim_ink.material_override = ink_mat
+	brim_ink.scale = Vector3(1.07, 1.45, 1.07)
+	brim.add_child(brim_ink)
+
+	var hat_band := MeshInstance3D.new()
+	var band_m := CylinderMesh.new()
+	band_m.top_radius = 0.125
+	band_m.bottom_radius = 0.142
+	band_m.height = 0.042
+	band_m.radial_segments = 16
+	hat_band.mesh = band_m
+	hat_band.material_override = accent_mat
+	hat_band.position = Vector3(0.0, 0.028, 0.0)
+	hat_band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hat_root.add_child(hat_band)
+
+	var cone := MeshInstance3D.new()
+	var cone_m := CylinderMesh.new()
+	cone_m.top_radius = 0.012
+	cone_m.bottom_radius = 0.132
+	cone_m.height = 0.24
+	cone_m.radial_segments = 14
+	cone.mesh = cone_m
+	cone.material_override = collar_mat
+	cone.position = Vector3(0.0, 0.145, 0.0)
+	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hat_root.add_child(cone)
+
+	var cone_ink := MeshInstance3D.new()
+	cone_ink.mesh = cone_m
+	cone_ink.material_override = ink_mat
+	cone_ink.scale = Vector3(1.10, 1.04, 1.10)
+	cone.add_child(cone_ink)
+
+	hat_charm = MeshInstance3D.new()
+	var charm_m := SphereMesh.new()
+	charm_m.radius = 0.032
+	charm_m.height = 0.064
+	hat_charm.mesh = charm_m
+	hat_charm.material_override = accent_mat
+	hat_charm.position = Vector3(0.0, 0.275, 0.0)
+	hat_charm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hat_root.add_child(hat_charm)
+
+	# 3.7 Delicate floating mini halo ring & 3 orbiting stardust motes
+	halo_ring = MeshInstance3D.new()
+	var halo_m := TorusMesh.new()
+	halo_m.inner_radius = 0.115
+	halo_m.outer_radius = 0.132
+	halo_m.rings = 18
+	halo_m.ring_segments = 8
+	halo_ring.mesh = halo_m
+	halo_ring.material_override = accent_mat
+	halo_ring.position = Vector3(0.08, 0.43, -0.01)
+	halo_ring.rotation = Vector3(0.22, 0.0, -0.18)
+	halo_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rig.add_child(halo_ring)
+
+	var mote_m := SphereMesh.new()
+	mote_m.radius = 0.026
+	mote_m.height = 0.052
+	for m_i in 3:
+		var mote := MeshInstance3D.new()
+		mote.mesh = mote_m
+		mote.material_override = flame_mat
+		mote.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rig.add_child(mote)
+		motes.append(mote)
 
 	# 4. Tiny cute floating stubby arms
 	var hand_m := SphereMesh.new()
@@ -203,17 +372,17 @@ func _build_visual() -> void:
 	head_flame = MeshInstance3D.new()
 	head_flame.mesh = f_base
 	head_flame.material_override = flame_mat
-	head_flame.position = Vector3(0.0, 0.48, -0.01)
+	head_flame.position = Vector3(0.08, 0.49, -0.01)
 	head_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rig.add_child(head_flame)
 
 	var f_tip := SphereMesh.new()
-	f_tip.radius = 0.048
-	f_tip.height = 0.11
+	f_tip.radius = 0.046
+	f_tip.height = 0.105
 	flame_tip = MeshInstance3D.new()
 	flame_tip.mesh = f_tip
 	flame_tip.material_override = flame_mat
-	flame_tip.position = Vector3(0.0, 0.65, -0.01)
+	flame_tip.position = Vector3(0.08, 0.65, -0.01)
 	flame_tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rig.add_child(flame_tip)
 
@@ -229,19 +398,36 @@ func apply_skin(skin_id: String) -> void:
 	var skin: Dictionary = Specials.skin_data(skin_id)
 	var f_col: Color = skin.get("ghost_flame", Color("#ffd873"))
 	var b_col: Color = skin.get("ghost_body", Color("#f7f1e3"))
+	var c_col: Color = skin.get("ghost_cloak", skin.get("banner", Color("#4a6274")))
+	var a_col: Color = skin.get("ghost_accent", f_col)
 	body_mat.albedo_color = Color(b_col.r, b_col.g, b_col.b, 0.94)
 	body_mat.emission = f_col.lerp(Color.WHITE, 0.45)
 	flame_mat.albedo_color = f_col
 	flame_mat.emission = f_col
+	collar_mat.albedo_color = c_col
+	accent_mat.albedo_color = a_col
+	accent_mat.emission = a_col
 	glow_light.light_color = f_col
 	cheek_mat.albedo_color = f_col.lerp(Color("#ff9ea8"), 0.55)
+
+func _animate_ornaments(cast_kick := 0.0) -> void:
+	if is_instance_valid(halo_ring):
+		halo_ring.rotation.y = phase * 1.4
+		halo_ring.position.y = 0.43 + sin(phase * 4.2) * 0.022
+	if is_instance_valid(hat_charm):
+		hat_charm.scale = Vector3.ONE * (1.0 + sin(phase * 6.5) * 0.14 + cast_kick * 0.35)
+	for i in motes.size():
+		var ang := phase * 1.85 + float(i) * (TAU / 3.0)
+		var r := 0.44 + sin(phase * 2.5 + float(i)) * 0.04
+		motes[i].position = Vector3(cos(ang) * r, 0.06 + sin(phase * 3.4 + float(i) * 2.1) * 0.16, sin(ang) * r)
+		motes[i].scale = Vector3.ONE * (0.78 + sin(phase * 7.0 + float(i) * 1.7) * 0.25)
 
 func snap_to_walker(walker: Node3D) -> void:
 	if not is_instance_valid(walker):
 		return
 	var forward := Vector3(sin(walker.heading), 0.0, cos(walker.heading))
 	var right := Vector3(forward.z, 0.0, -forward.x)
-	global_position = walker.global_position + right * 0.88 - forward * 0.62 + Vector3.UP * FOLLOW_HEIGHT
+	global_position = walker.global_position + right * 0.72 - forward * 0.42 + Vector3.UP * FOLLOW_HEIGHT
 	velocity = Vector3.ZERO
 	clear_bolts()
 
@@ -294,8 +480,9 @@ func step_perch(delta: float, perch_pos: Vector3, walker: Node3D) -> void:
 	var flame_pulse := 1.0 + sin(phase * 9.0) * 0.12
 	head_flame.scale = Vector3(1.0 / sqrt(flame_pulse), flame_pulse, 1.0 / sqrt(flame_pulse))
 	flame_tip.position.y = 0.65 + sin(phase * 7.2) * 0.045
-	flame_tip.position.x = sin(phase * 5.1) * 0.024
+	flame_tip.position.x = 0.08 + sin(phase * 5.1) * 0.024
 	glow_light.light_energy = 1.85 + sin(phase * 5.0) * 0.25
+	_animate_ornaments(0.0)
 
 func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> void:
 	if not visible or not is_instance_valid(walker):
@@ -307,8 +494,8 @@ func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> v
 	# Compute cute orbiting follow anchor beside the watcher's shoulder
 	var forward := Vector3(sin(walker.heading), 0.0, cos(walker.heading))
 	var right := Vector3(forward.z, 0.0, -forward.x)
-	var orbit_x := 0.90 + sin(phase * 1.45) * 0.16
-	var orbit_z := -0.62 + cos(phase * 1.15) * 0.18
+	var orbit_x := 0.72 + sin(phase * 1.45) * 0.13
+	var orbit_z := -0.42 + cos(phase * 1.15) * 0.14
 	var target_pos := walker.global_position + right * orbit_x + forward * orbit_z + Vector3.UP * (FOLLOW_HEIGHT + sin(phase * 3.2) * 0.14)
 
 	# Teleport smoothly if walker jumped far (e.g., fast travel)
@@ -375,8 +562,9 @@ func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> v
 	var flame_pulse := 1.0 + sin(phase * 9.0) * 0.12 + cast_kick * 0.42
 	head_flame.scale = Vector3(1.0 / sqrt(flame_pulse), flame_pulse, 1.0 / sqrt(flame_pulse))
 	flame_tip.position.y = 0.65 + sin(phase * 7.2) * 0.045 + cast_kick * 0.08
-	flame_tip.position.x = sin(phase * 5.1) * 0.024
+	flame_tip.position.x = 0.08 + sin(phase * 5.1) * 0.024
 	glow_light.light_energy = 1.65 + sin(phase * 5.0) * 0.20 + cast_kick * 1.25
+	_animate_ornaments(cast_kick)
 
 	_step_bolts(delta, field)
 

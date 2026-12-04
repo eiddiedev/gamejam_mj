@@ -16,6 +16,80 @@ const SKINS := {
 		"banner": Color("#274954"),
 		"ghost_flame": Color("#ffd873"),
 		"ghost_body": Color("#f7f1e3"),
+		"ghost_cloak": Color("#4a6274"),
+		"ghost_accent": Color("#ffd56b"),
+	},
+	"sakura_blush": {
+		"id": "sakura_blush",
+		"name": "樱粉灯霞",
+		"category": "skin",
+		"source": "结伴 · 烛影小灵",
+		"desc": "如春樱落灯般柔和的桃粉灵焰，小鬼魂换上樱红小帽与玫瑰金铃铛。",
+		"flame_outer": Vector3(0.95, 0.28, 0.48),
+		"flame_mid": Vector3(1.95, 0.72, 1.05),
+		"flame_core": Vector3(3.15, 2.05, 2.45),
+		"spark": Vector3(2.65, 1.15, 1.65),
+		"light": Color("#ff96b8"),
+		"rune": Color("#ffb5ce"),
+		"banner": Color("#7d3852"),
+		"ghost_flame": Color("#ff9ec4"),
+		"ghost_body": Color("#fff0f5"),
+		"ghost_cloak": Color("#c8587a"),
+		"ghost_accent": Color("#ffe08a"),
+	},
+	"lavender_mist": {
+		"id": "lavender_mist",
+		"name": "紫藤星雾",
+		"category": "skin",
+		"source": "结伴 · 烛影小灵",
+		"desc": "揉入紫藤花雾与星尘的丁香灵焰，小鬼魂戴上深紫星芒小尖帽。",
+		"flame_outer": Vector3(0.45, 0.20, 0.92),
+		"flame_mid": Vector3(1.15, 0.62, 1.95),
+		"flame_core": Vector3(2.45, 1.95, 3.20),
+		"spark": Vector3(1.75, 1.15, 2.65),
+		"light": Color("#b892ff"),
+		"rune": Color("#d0b3ff"),
+		"banner": Color("#46356b"),
+		"ghost_flame": Color("#c9a6ff"),
+		"ghost_body": Color("#f4efff"),
+		"ghost_cloak": Color("#5d448f"),
+		"ghost_accent": Color("#e8d9ff"),
+	},
+	"mint_wisp": {
+		"id": "mint_wisp",
+		"name": "薄荷萤露",
+		"category": "skin",
+		"source": "结伴 · 烛影小灵",
+		"desc": "清凉透亮的翡翠萤火，小鬼魂披上青黛小披肩与薄荷星环。",
+		"flame_outer": Vector3(0.08, 0.72, 0.48),
+		"flame_mid": Vector3(0.32, 1.68, 1.15),
+		"flame_core": Vector3(1.75, 3.05, 2.55),
+		"spark": Vector3(0.85, 2.45, 1.85),
+		"light": Color("#72f0b8"),
+		"rune": Color("#95f7cb"),
+		"banner": Color("#245c50"),
+		"ghost_flame": Color("#78f7c4"),
+		"ghost_body": Color("#ebfff7"),
+		"ghost_cloak": Color("#2d7564"),
+		"ghost_accent": Color("#ffe985"),
+	},
+	"honey_pumpkin": {
+		"id": "honey_pumpkin",
+		"name": "蜜糖南瓜灯",
+		"category": "skin",
+		"source": "结伴 · 烛影小灵",
+		"desc": "秋夜万圣风味的蜜橘灯火，小鬼魂戴上墨绿叶帽与琥珀小铃铛。",
+		"flame_outer": Vector3(1.12, 0.34, 0.04),
+		"flame_mid": Vector3(2.15, 0.85, 0.14),
+		"flame_core": Vector3(3.30, 2.10, 0.65),
+		"spark": Vector3(2.80, 1.20, 0.22),
+		"light": Color("#ffaa44"),
+		"rune": Color("#ffc66d"),
+		"banner": Color("#3b5c34"),
+		"ghost_flame": Color("#ffbe55"),
+		"ghost_body": Color("#fff2dc"),
+		"ghost_cloak": Color("#3f6e38"),
+		"ghost_accent": Color("#ff9b3d"),
 	},
 	"azure_flame": {
 		"id": "azure_flame",
@@ -32,6 +106,8 @@ const SKINS := {
 		"banner": Color("#1f5a68"),
 		"ghost_flame": Color("#6ef5f0"),
 		"ghost_body": Color("#e2fbfa"),
+		"ghost_cloak": Color("#216b7a"),
+		"ghost_accent": Color("#9efdf8"),
 	},
 	"crimson_ember": {
 		"id": "crimson_ember",
@@ -48,6 +124,8 @@ const SKINS := {
 		"banner": Color("#7a222b"),
 		"ghost_flame": Color("#ff7a88"),
 		"ghost_body": Color("#ffeae8"),
+		"ghost_cloak": Color("#8f2934"),
+		"ghost_accent": Color("#ffd07a"),
 	},
 	"frost_gold": {
 		"id": "frost_gold",
@@ -64,6 +142,26 @@ const SKINS := {
 		"banner": Color("#4d5d6b"),
 		"ghost_flame": Color("#fff1a8"),
 		"ghost_body": Color("#f7f6ea"),
+		"ghost_cloak": Color("#55697a"),
+		"ghost_accent": Color("#fff0a6"),
+	},
+	"moonlight_pearl": {
+		"id": "moonlight_pearl",
+		"name": "月白珠光",
+		"category": "skin",
+		"source": "重返旧营火 / 困难守夜",
+		"desc": "凝结北境月华的冷白珠光，小鬼魂披上靛蓝星夜斗篷与银月光环。",
+		"flame_outer": Vector3(0.22, 0.44, 0.98),
+		"flame_mid": Vector3(0.75, 1.25, 2.15),
+		"flame_core": Vector3(2.35, 2.75, 3.30),
+		"spark": Vector3(1.45, 1.95, 2.85),
+		"light": Color("#a8d4ff"),
+		"rune": Color("#cbe5ff"),
+		"banner": Color("#2a3f66"),
+		"ghost_flame": Color("#bfe0ff"),
+		"ghost_body": Color("#f5f9ff"),
+		"ghost_cloak": Color("#2f4a7a"),
+		"ghost_accent": Color("#e6f2ff"),
 	},
 }
 
@@ -141,12 +239,20 @@ const LORES := {
 	},
 }
 
+const GHOST_COMPANION_SKINS := [
+	"sakura_blush",
+	"lavender_mist",
+	"mint_wisp",
+	"honey_pumpkin",
+]
+
 const REVISIT_POOL := [
 	"titan_rivet",
 	"crimson_ember",
 	"warden_echo_revisit",
 	"whale_wick",
 	"frost_gold",
+	"moonlight_pearl",
 	"ember_heart",
 ]
 
@@ -178,7 +284,7 @@ static func side_camp_rewards(camp_id: String) -> Array[String]:
 		"wreck":
 			return ["azure_flame", "father_log_wreck"]
 		"wood_outpost":
-			return ["father_cloak_outpost"]
+			return ["father_cloak_outpost", "sakura_blush", "lavender_mist", "mint_wisp", "honey_pumpkin"]
 		"snow_stele":
 			return ["frost_marrow", "father_oath_stele"]
 		_:
