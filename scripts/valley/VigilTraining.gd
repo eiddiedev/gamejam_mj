@@ -132,48 +132,17 @@ func add_offer(id: String, index: int) -> void:
 	glyph.position = Vector2(CARD_W * .5, 119)
 	b.add_child(glyph)
 	centered(b, title, 13, 35, 25, Atlas.CREAM, true)
-	if id == "bolt":
-		glyph.position.y = 84.
-		glyph.scale = Vector2.ONE * .49
-		draw_bolt_steps(b, rank)
-	else:
-		var description := centered(b, effect, 197, 50, 17, Atlas.CREAM)
-		description.name = "Effect"
-		description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		description.add_theme_constant_override("line_spacing", 0)
+	var description := centered(b, effect, 197, 50, 17, Atlas.CREAM)
+	description.name = "Effect"
+	description.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	description.add_theme_constant_override("line_spacing", 0)
 	Atlas.fill(b, Rect2(32, 271, CARD_W-64, 1), Color("#8f805955"))
 	var rank_text := "第 %d 级" % rank
-	if rank == 5 and id != "bolt":
+	if rank == 5:
 		var preview := "%s · %s" % [Lessons.card(id, 6)[0], "终阶已开放" if campaign.legacy.finale_unlocked else "解锁第五关后可选"]
 		centered(b, preview, 252, 18, 12, Atlas.GOLD)
 	var rank_line := centered(b, rank_text, 272, 26, 16, Atlas.GOLD, true)
 	rank_line.name = "Rank"
-
-func draw_bolt_steps(button: Button, offered: int) -> void:
-	var trigger := centered(button, Lessons.BOLT_TRIGGER, 121, 21, 14, Atlas.CREAM)
-	trigger.name = "Effect"
-	for rank in range(1, Lessons.MAX_RANK + 1):
-		var ink := Atlas.MUTED
-		var marker := ""
-		var y := 146 + (rank - 1) * 20
-		if rank == offered:
-			ink = Atlas.GOLD
-			marker = " · 本次"
-			Atlas.fill(button, Rect2(16, y, CARD_W - 32, 20), Color("#a784583d"))
-		elif rank == offered - 1:
-			ink = Color("#bce2d4")
-			marker = " · 当前"
-			Atlas.fill(button, Rect2(16, y, CARD_W - 32, 20), Color("#57917b38"))
-		elif rank == Lessons.MAX_RANK and not campaign.legacy.finale_unlocked:
-			marker = " · 锁定"
-		var step := Atlas.label(button, "Lv.%d  %s%s" % [rank, Lessons.choice_effect("bolt", rank), marker],
-			Rect2(23, y, CARD_W - 42, 20), 13, ink)
-		step.name = "BoltLv%d" % rank
-		step.autowrap_mode = TextServer.AUTOWRAP_OFF
-		step.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		if rank == Lessons.MAX_RANK and not campaign.legacy.finale_unlocked:
-			step.tooltip_text = "解锁第五关后可选"
-			step.mouse_filter = MOUSE_FILTER_PASS
 
 func centered(parent: Control, caption: String, y: int, height: int, points: int, ink: Color, heading := false) -> Label:
 	var line := Atlas.label(parent, caption, Rect2(17, y, CARD_W-34, height), points, ink, heading)

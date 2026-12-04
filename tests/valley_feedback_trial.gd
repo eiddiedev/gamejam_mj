@@ -85,13 +85,12 @@ func play_reward_case(trial) -> void:
 		if bolt:
 			check(bolt.get_node("Effect").text.contains("1.65") and bolt.accessibility_name.contains("随身重弩"),
 				"The portable crossbow card states its name and automatic firing cadence")
-			for level in range(1, 7):
-				var row := bolt.get_node("BoltLv%d" % level) as Label
-				check(Rect2(Vector2.ZERO, bolt.size).encloses(row.get_rect())
-					and row.get_theme_font("font").get_string_size(row.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= row.size.x,
-					"Portable crossbow step %d fits inside the card" % level)
-			check("本次" in bolt.get_node("BoltLv%d" % (pick + 1)).text
-				and (pick == 0 or "当前" in bolt.get_node("BoltLv1").text), "The offered and current ranks are highlighted")
+			var effect := bolt.get_node("Effect") as Label
+			var offered_effect: String = preload("res://scripts/valley/VigilLessons.gd").choice_effect("bolt", pick + 1)
+			check(effect.text.ends_with(offered_effect) and bolt.get_node("Rank").text == "第 %d 级" % (pick + 1),
+				"The crossbow shows the effect and rank of this pick")
+			check(bolt.get_node_or_null("BoltLv6") == null and effect.get_line_count() <= 2,
+				"The crossbow uses the compact offer layout")
 		var key := InputEventKey.new()
 		key.physical_keycode = KEY_1
 		key.keycode = KEY_1
