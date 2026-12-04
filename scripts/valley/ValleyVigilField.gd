@@ -217,6 +217,19 @@ func ring_fully_upgraded() -> bool:
 			return false
 	return not ring_slot_indices.is_empty()
 
+func ring_maxed_count() -> Vector2i:
+	var maxed := 0
+	for i in ring_slot_indices:
+		if i < combat.towers.size():
+			var slot = combat.towers[i]
+			if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
+				maxed += 1
+	return Vector2i(maxed, ring_slot_indices.size())
+
+func ring_segment_index(slot_index: int) -> int:
+	var pos := ring_slot_indices.find(slot_index)
+	return pos + 1 if pos >= 0 else 0
+
 func barricade_hp_scale() -> float:
 	var s := 1.30 if run.relics.has("重铸铁砧") else 1.0
 	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_barricade_scale"):

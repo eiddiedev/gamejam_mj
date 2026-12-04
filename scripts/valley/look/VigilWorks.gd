@@ -586,7 +586,10 @@ func _refresh_ring_ghosts() -> void:
 			var level: int = slot.level + 1 if working else 1
 			var action := "升至 Lv.%d" % level if working else ("重建" if slot.level > 0 else "建造")
 			var price: Vector2i = field.combat.tower_sys.cost("barricade", level, i)
-			tag.text = "%s · %s" % [action, field.combat.tower_sys.price_text(price)]
+			var seg_no: int = field.ring_segment_index(i)
+			var seg_total: int = field.ring_slot_indices.size()
+			var seg_prefix := ("第 %d/%d 段 · " % [seg_no, seg_total]) if seg_no > 0 else ""
+			tag.text = "%s%s · %s" % [seg_prefix, action, field.combat.tower_sys.price_text(price)]
 			tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
 
 func sync(shadowed_lamps := true) -> void:

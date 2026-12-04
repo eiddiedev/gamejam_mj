@@ -729,15 +729,16 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		if build_mode:
 			var rp: Vector2i = current.ring_progress()
 			if rp.x >= rp.y:
-				interaction_feedback(_ring_build_instruction())
+				interaction_feedback(_ring_build_instruction(), "如要拾取或交互，请先按 T 退出建造模式")
 			else:
-				show_catalog_tip("build_mode", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（%d 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。" % current.ring_segment_cost())
+				show_catalog_tip("build_mode", "环营围栏需【逐边/逐段】建造和升级！\n鼠标移到金色虚影点左键，或用 ← → 切换不同边按 Enter 建造/升一级（%d 骨材/段）。\n如要拾取物资或互动，请先按 T 退出建造模式。" % current.ring_segment_cost())
 	next_hud_tick = 0.0
 
 func _ring_build_instruction() -> String:
+	var mx: Vector2i = current.ring_maxed_count()
 	if current.ring_fully_upgraded():
-		return "全营围栏已满级"
-	return "← → 选段 · Enter 或左键建造或升一级"
+		return "整圈围栏已全部满级（%d/%d 段）" % [mx.x, mx.y]
+	return "逐边建造/升级：← → 切段 · Enter 或左键操作当前段（满级 %d/%d 段）" % [mx.x, mx.y]
 
 func _cycle_build_slot(direction: int) -> void:
 	var slots := current.ring_slot_indices
@@ -817,8 +818,9 @@ func _try_place_ring_slot(index: int) -> bool:
 		works[active].sync()
 		guide.repaired(index)
 		var prog: Vector2i = current.ring_progress()
-		var detail := "围栏挡住地面敌人。靠近并面向围栏，按空格翻过去。"
-		interaction_feedback("围栏已建 %d/%d 段" % [prog.x, prog.y], detail)
+		var seg_no: int = current.ring_segment_index(index)
+		var detail := "每段围栏需逐边建造与升级 · 如要拾取，请先按 T 退出建造模式。"
+		interaction_feedback("已建第 %d/%d 段围栏（全圈已建 %d/%d 段）" % [seg_no, prog.y, prog.x, prog.y], detail)
 		next_hud_tick = 0.0
 	return built
 
@@ -1529,10 +1531,6 @@ func sync_aim_to_facing(prefer_travel := false) -> void:
 # A press may start in the field and end over a HUD button. Finish that hold
 # before GUI controls consume its release.
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
-		if world and world.walker.release_facility_climb():
-			get_viewport().set_input_as_handled()
-		return
 	if not (held_attack or held_interact) or event.is_pressed(): return
 	var source := 0
 	if event is InputEventKey: source = event.physical_keycode
@@ -1540,26 +1538,6 @@ func _input(event: InputEvent) -> void:
 	if source != 0 and source in [held_attack, held_interact]:
 		handle(event)
 		get_viewport().set_input_as_handled()
-
-func _request_context_climb() -> void:
-	var walker = world.walker
-	var feet: Vector3 = walker.global_position
-	if walker.is_on_floor() and walker.climbing.state == walker.Climbing.State.FREE and not walker.reading_atlas and _pos_unlocked(feet):
-		var relics = world.giant_relics
-		var drum: int = relics.nearest_war_drum(feet)
-		var prop: Dictionary = relics.near_climb_hint(feet)
-		if drum >= 0 and _standing_drum(feet) < 0:
-			prop = relics.pois[drum]
-		if not prop.is_empty() and _pos_unlocked(prop.position):
-			walker.facility_approach.begin(prop.marker.get_parent(), prop.position)
-			return
-		for platform: Dictionary in world.living_world.actions:
-			if platform.done or platform.kind != "platform": continue
-			var top: Vector3 = platform.top_pos
-			if Vector2(feet.x, feet.z).distance_to(platform.xz) <= 5.4 and feet.y < top.y - .3 and _pos_unlocked(top):
-				walker.facility_approach.begin(platform.node, top)
-				return
-	walker.request_jump_or_climb()
 
 func handle(event: InputEvent) -> bool:
 	if walking_to_stele or finished:
@@ -1569,8 +1547,6 @@ func handle(event: InputEvent) -> bool:
 			elif finished and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
 				close_stele_ending()
 		return true
-	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
-		return world.walker.release_facility_climb()
 	var interact_input := 0
 	var attack_input := 0
 	if event is InputEventKey:
@@ -1636,7 +1612,10 @@ func handle(event: InputEvent) -> bool:
 			return false
 	if interact_input:
 		if event.is_echo() or held_interact: return true
-		if build_mode: return true
+		if build_mode:
+			current.play_cue("refused")
+			interaction_feedback("当前处于建造模式", "如要拾取或交互，请先按 T 退出建造模式")
+			return true
 		if interact_input == KEY_E and not is_focus_mode() and pick_up(): return true
 		if not build_mode and work_site < 0 and cooking_poi < 0 and forge_poi < 0 and pry_poi < 0:
 			held_interact = interact_input
@@ -1738,7 +1717,7 @@ func handle(event: InputEvent) -> bool:
 				_tend_fire(event.physical_keycode == KEY_O)
 			return true
 		KEY_SPACE:
-			_request_context_climb()
+			world.walker.request_jump_or_climb()
 			return true
 		KEY_T:
 			if not current.night and not next_camp and not failed and not finished:
@@ -2665,7 +2644,15 @@ func _refresh_hud() -> void:
 			has_world_target = true
 			var rp: Vector2i = current.ring_progress()
 			action.append(_ring_build_instruction())
-			action.append("T  退出建造（%d/%d）" % [rp.x, rp.y])
+			action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
+			if supply >= 0:
+				var sup_b := _supply_at(supply)
+				chronicle.set_world_chip("object", sup_b.node.global_position + Vector3.UP * 0.85, "如要拾取，请先按 T 退出建造模式", "", -1.0, Vector2(22, -26))
+			elif world.giant_relics != null and area_unlocked:
+				var b_poi := _near_action_poi(fixture)
+				if b_poi >= 0:
+					var gp_b: Dictionary = world.giant_relics.pois[b_poi]
+					chronicle.set_world_chip("object", gp_b.position + Vector3.UP * 1.35, "如要拾取或交互，请先按 T 退出建造模式", "", -1.0, Vector2(0, -34))
 		elif _active_relic_poi() >= 0 and world.giant_relics != null:
 			has_world_target = true
 			var active_poi := _active_relic_poi()
@@ -2780,9 +2767,12 @@ func _refresh_hud() -> void:
 					var d_price := _work_cost(fixture)
 					var available := Vector2i(run.embers, maxi(0, run.bone - _first_watch_bone_reserve(fixture)))
 					var short := (d_price - available).max(Vector2i.ZERO)
+					var seg_no: int = current.ring_segment_index(fixture) if is_ring else 0
+					var seg_total: int = current.ring_slot_indices.size()
+					var seg_name := ("本段围栏（第 %d/%d 段）" % [seg_no, seg_total]) if is_ring else str(row[3])
 					if short == Vector2i.ZERO:
-						f_full = "长按 E 或右键  %s%s" % [row[3], tower.upgrade_label(fixture)]
-						f_short = "长按 E  升级"
+						f_full = "长按 E 或右键  %s%s" % [seg_name, tower.upgrade_label(fixture)]
+						f_short = ("长按 E  升级本段（Lv.%d→%d）" % [slot.level, next_lv]) if is_ring else "长按 E  升级"
 						f_sub_full = tower.upgrade_effect(fixture) + " · " + tower.price_text(d_price)
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
@@ -2791,7 +2781,7 @@ func _refresh_hud() -> void:
 						var d_miss := PackedStringArray()
 						if short.x > 0: d_miss.append("余烬 ×%d" % short.x)
 						if short.y > 0: d_miss.append("骨材 ×%d" % short.y)
-						f_short = "缺 %s（升至 Lv.%d）" % [" / ".join(d_miss), next_lv]
+						f_short = ("缺 %s（本段升至 Lv.%d）" if is_ring else "缺 %s（升至 Lv.%d）") % [" / ".join(d_miss), next_lv]
 						f_sub_full = "升至 Lv.%d 还差 %s" % [next_lv, " / ".join(d_miss)]
 						var d_kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
 						if tracked_kind != d_kind or tracked_price != d_price:
@@ -2823,8 +2813,18 @@ func _refresh_hud() -> void:
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
 			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():
-				f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
-				f_short = f_full
+				if str(row[4]) == "ring_gate":
+					var mx: Vector2i = current.ring_maxed_count()
+					var seg_no: int = current.ring_segment_index(fixture)
+					if current.ring_fully_upgraded():
+						f_full = "整圈环营围栏 · 已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y]
+						f_short = f_full
+					else:
+						f_full = "本段围栏（第 %d/%d 段）已满级 Lv.3（整圈满级 %d/%d 段 · 其他边还可升级）" % [seg_no, mx.y, mx.x, mx.y]
+						f_short = "本段已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
+				else:
+					f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
+					f_short = f_full
 				f_sub_full = current.fixture_purpose(fixture)
 			if not f_full.is_empty() or f_missing:
 				has_world_target = true
@@ -3738,9 +3738,10 @@ func _onboarding_step() -> String:
 	if guide.campaign == null or walking_to_stele or finished: return ""
 	if build_mode and is_instance_valid(current) and not current.night:
 		var rp: Vector2i = current.ring_progress()
-		if rp.x >= rp.y:
-			return _ring_build_instruction() + " · T 退出"
-		return "建造 %d/%d · 点虚影或 Enter · T 退出" % [rp.x, rp.y]
+		var mx: Vector2i = current.ring_maxed_count()
+		if current.ring_fully_upgraded():
+			return "整圈围栏已全部满级（%d/%d 段）· 如要拾取请按 T 退出" % [mx.x, mx.y]
+		return "逐段建造（已建 %d/%d · 满级 %d/%d）· ← → 切边 · 如要拾取请按 T 退出" % [rp.x, rp.y, mx.x, mx.y]
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
 		return "未解锁区域 · 按 B 归营"
 	guide.update_route()
