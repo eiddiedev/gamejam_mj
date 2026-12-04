@@ -26,6 +26,7 @@ const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
+var side_clue_signs: Dictionary = {}
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -138,6 +139,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	if budget: await budget.checkpoint()
 	if not survey:
 		discoveries.setup(self)
+		_setup_side_clue_signs()
 		_ensure_ghost_companion()
 		restoring = false
 		if legacy.checkpoint.is_empty():
@@ -313,6 +315,56 @@ func _ensure_all_pickups_visible() -> bool:
 		if not found:
 			placed_xz.append(Vector2(orig.x, orig.z))
 	return moved
+
+func _setup_side_clue_signs() -> void:
+	if survey:
+		return
+	for index: int in Sites.SIDE_CLUES:
+		if side_clue_signs.has(index):
+			continue
+		var pos: Vector3 = side_clue_target(index)
+		var lbl := Label3D.new()
+		lbl.text = "◆ 支线线索 · %s\n【E 调查】" % str(Sites.SIDE_CLUES[index][2])
+		lbl.font = Atlas.HEADER
+		lbl.font_size = 26
+		lbl.pixel_size = 0.008
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lbl.no_depth_test = true
+		lbl.modulate = Color("#ffe38a")
+		lbl.outline_modulate = Color("#241910")
+		lbl.outline_size = 7
+		lbl.visibility_range_end = 26.0
+		lbl.position = pos + Vector3.UP * 1.95
+		lbl.visible = false
+		add_child(lbl)
+		side_clue_signs[index] = lbl
+
+func _sync_side_clue_signs() -> void:
+	if side_clue_signs.is_empty():
+		return
+	var hide_all: bool = survey or failed or current.night or is_focus_mode()
+	for index: int in side_clue_signs:
+		var lbl: Label3D = side_clue_signs[index]
+		if not is_instance_valid(lbl):
+			continue
+		lbl.visible = not hide_all and can_discover_side(index)
+
+func _region_lock_info(pos: Vector3) -> Dictionary:
+	if not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
+		return {"reg": -1, "title": "未解锁区", "reason": "先守成当前营火后开放"}
+	var reg: int = world.trail_guide.region_at(Vector2(pos.x, pos.z))
+	if reg < 0 or reg >= Sites.CAMPS.size():
+		return {"reg": reg, "title": "未解锁区", "reason": "先守成当前营火后开放"}
+	var title: String = str(Sites.CAMPS[reg].title)
+	if Sites.SIDE_CLUES.has(reg):
+		var src_i: int = int(Sites.SIDE_CLUES[reg][0])
+		var src_name: String = str(Sites.CAMPS[src_i].title)
+		return {"reg": reg, "title": title, "reason": "先守成第 %d 站「%s」后解锁此支线" % [src_i + 1, src_name]}
+	if reg > 0 and reg < Sites.MAIN_COUNT:
+		var prev_i: int = mini(reg - 1, maxi(chapter, 0))
+		var prev_name: String = str(Sites.CAMPS[prev_i].title)
+		return {"reg": reg, "title": title, "reason": "先守成第 %d 站「%s」后开放" % [prev_i + 1, prev_name]}
+	return {"reg": reg, "title": title, "reason": "先守成当前营火后开放"}
 
 func _ensure_ghost_companion() -> void:
 	if survey or is_instance_valid(ghost_companion) or not is_instance_valid(world):
@@ -709,7 +761,11 @@ func step(delta: float) -> void:
 				_locked_tip_cd = 4.5
 				var first_locked: bool = not guide.seen("tip/locked_zone")
 				if first_locked and not show_catalog_tip("locked_zone"):
-					notice("未解锁区域", "可自由游览河谷风光，但此地物资与互动需先守住当前营火后开放（按 B 快速归营）", "", 3, "locked_zone")
+					var linfo := _region_lock_info(world.walker.global_position)
+					notice("未解锁区 · %s" % linfo.title, "%s（可自由观光，按 B 快速归营）" % linfo.reason, "", 3, "locked_zone")
+				elif not first_locked:
+					var linfo2 := _region_lock_info(world.walker.global_position)
+					notice("未解锁区 · %s" % linfo2.title, "%s · 按 B 归营" % linfo2.reason, "", 2, "locked_zone")
 			_in_locked_zone = now_locked
 		else:
 			_in_locked_zone = false
@@ -2108,7 +2164,7 @@ func _operate_machine() -> bool:
 	return false
 
 func pick_up() -> bool:
-	if failed or finished: return false
+	if failed or (finished and not ending_seen): return false
 	var feet: Vector3 = world.walker.global_position
 	var area_unlocked := _pos_unlocked(feet)
 	var installation := _near_fixture() if area_unlocked else -1
@@ -2124,7 +2180,15 @@ func pick_up() -> bool:
 	if world.living_world and world.living_world.try_interact_e(feet, self, area_unlocked):
 		mark_hint_used("living")
 		return true
-	return area_unlocked and _try_collect_giant_stash(true)
+	if area_unlocked and _try_collect_giant_stash(true):
+		return true
+	if area_unlocked and not current.night and not is_focus_mode():
+		var disc := discoveries.nearest()
+		if disc >= 0:
+			mark_hint_used("discovery")
+			discoveries.open(disc)
+			return true
+	return false
 
 func interact() -> void:
 	if failed or finished: return
@@ -2875,7 +2939,7 @@ func _refresh_map_access() -> void:
 	trail.travel_available = not next_camp and not current.night and not current.ended and not failed
 	var open_ground: Array[int] = []
 	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
-	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
+	if cleared_sites.has("sandstone") or cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
 	trail.set_camp_access(open, history, hard, open_ground)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
@@ -2913,6 +2977,11 @@ func _refresh_map_access() -> void:
 		var pos: Vector3 = pickup.node.global_position
 		var xz := Vector2(pos.x,pos.z)
 		if trail.point_unlocked(xz): marks.append({"layer":"supplies","world":xz})
+	for side_i: int in Sites.SIDE_CLUES:
+		if can_discover_side(side_i):
+			var cp: Vector3 = side_clue_target(side_i)
+			marks.append({"layer":"side_clue","world":Vector2(cp.x, cp.z),"label":"支线线索 · " + str(Sites.SIDE_CLUES[side_i][2])})
+	_sync_side_clue_signs()
 	_apply_camp_state(active)
 	trail.local_markers = marks
 	trail._redraw_maps()
@@ -2927,6 +2996,7 @@ func _refresh_hud() -> void:
 	var day_no: int = active + 1 if active < Sites.MAIN_COUNT else clampi(chapter + 1, 1, Sites.MAIN_COUNT)
 	var phase := ("第 %d 天 · 白天" % day_no) if active < Sites.MAIN_COUNT else ("第 %d 天 · 支线" % day_no)
 	var area_unlocked := _pos_unlocked(world.walker.global_position)
+	_sync_side_clue_signs()
 	var side := _near_side() if area_unlocked else -1
 	var discovery := discoveries.nearest()
 	var near_giant_relic := false
@@ -2961,6 +3031,10 @@ func _refresh_hud() -> void:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
 			phase = "距天亮 %d:%02d" % [floori(left/60.),left%60]
+		elif not area_unlocked:
+			var lock_info := _region_lock_info(world.walker.global_position)
+			phase = "未解锁区 · %s" % lock_info.title
+			detail = "%s · 按 B 归营" % lock_info.reason
 		var fixture := _near_fixture() if area_unlocked else -1
 		if fixture >= 0 and fixture < current.manifest.sites.size() and str(current.manifest.sites[fixture][4]) == "ring_gate":
 			if current.player.length() < 1.85 * Field.UNITS:
@@ -3283,6 +3357,21 @@ func _refresh_hud() -> void:
 				var l_short := str(l_prompt.get("short", full))
 				canonical_prompt = full
 				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for(l_cat, full, l_short), "", -1.0, Vector2(28, -22), l_cat)
+		if not has_world_target and not area_unlocked and not current.night and not is_focus_mode():
+			var lock_info2 := _region_lock_info(world.walker.global_position)
+			var lock_reg: int = int(lock_info2.reg)
+			if lock_reg >= 0 and lock_reg < encounters.size() and is_instance_valid(encounters[lock_reg]):
+				var camp_hearth: Vector3 = encounters[lock_reg].floor_at(Vector2.ZERO, 1.35)
+				if world.walker.global_position.distance_to(camp_hearth) <= 6.8:
+					has_world_target = true
+					chronicle.set_world_chip("object", camp_hearth + Vector3.UP * 0.9, "「%s」尚未解锁" % lock_info2.title, "%s · 按 B 归营" % lock_info2.reason, -1.0, Vector2(0, -28))
+			if not has_world_target:
+				var locked_disc := discoveries.nearest_locked()
+				if locked_disc >= 0:
+					has_world_target = true
+					var h_idx: int = Sites.index_of(discoveries.HOME[locked_disc])
+					var h_name: String = str(Sites.CAMPS[h_idx].title) if h_idx >= 0 else lock_info2.title
+					chronicle.set_world_chip("object", discoveries.signs[locked_disc].global_position + Vector3.UP * 0.4, "「%s」暂未开放" % str(discoveries.PLACES[locked_disc][0]), "先解锁「%s」" % h_name, -1.0, Vector2(0, -28))
 
 		# Tier 1 Campfire Canopy (higher UI layer, persistent directly above campfire whenever within hearth reach, auto-hides when leaving).
 		if area_unlocked and not current.night and not is_focus_mode() and current.player.length() < HEARTH_REACH:

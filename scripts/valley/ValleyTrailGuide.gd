@@ -371,8 +371,18 @@ func update_camp_preview(i: int) -> void:
 	var hard := challenge_button.button_pressed
 	var id: String = sites.oath_for(i,hard)
 	var line := str(destinations[i])
+	var is_side_camp := destinations.size() >= 9 and i >= destinations.size() - 3
 	if i not in unlocked:
-		line += "　·　曾经到访" if i in explored else "　·　尚未点亮"
+		if i in explored:
+			line += "　·　曾经到访"
+		elif is_side_camp and sites.SIDE_CLUES.has(i):
+			var src_i: int = int(sites.SIDE_CLUES[i][0])
+			var src_name: String = str(sites.CAMPS[src_i].title)
+			line += "　·　隐藏支线（守成「%s」后可探访）" % src_name
+		elif i > 0 and i < sites.MAIN_COUNT:
+			line += "　·　未解锁（先守成第 %d 站「%s」）" % [i, str(sites.CAMPS[i - 1].title)]
+		else:
+			line += "　·　尚未点亮"
 	elif not travel_available:
 		line += "　·　白天自由行动时可前往"
 	elif hard and i not in challenges:
@@ -402,7 +412,8 @@ func _position_button(i: int) -> void:
 		x = pin.x - button.size.x - 11.
 	button.position = Vector2(clampf(x,frame.position.x,frame.end.x-button.size.x),clampf(pin.y-button.size.y*.5,frame.position.y,frame.end.y-button.size.y))
 	button.disabled = campaign_map and (not travel_available or i not in unlocked or (challenge_button.button_pressed and i not in challenges))
-	button.tooltip_text = "白天自由行动时可前往" if not travel_available else (("曾到访 · 本次远征尚未点亮" if i in explored else "沿主路守成后点亮") if button.disabled else ("前往营火" if campaign_map else "标记路线"))
+	var locked_tip := "曾到访 · 本次远征尚未点亮" if i in explored else ("先守成「%s」后点亮" % str(destinations[i - 1]) if (i > 0 and i < destinations.size() - 3) else "沿主路守成后点亮")
+	button.tooltip_text = "白天自由行动时可前往" if not travel_available else (locked_tip if button.disabled else ("前往营火" if campaign_map else "标记路线"))
 	if campaign_map and travel_available and i in unlocked and challenge_button.button_pressed:
 		button.tooltip_text = "前往营火，按 Enter 挑战困难守夜" if i in challenges else "先在普通难度守住这座营火"
 	button.add_theme_color_override("font_disabled_color", Color("#c5c0b4") if i in explored else Color("#928e84"))
@@ -887,9 +898,24 @@ func _draw_atlas() -> void:
 	if lesson_target.is_finite() and is_layer_visible("guide"): atlas_ink.draw_circle(project_atlas(lesson_target),3.,GOLD,true,-1,true)
 	if is_layer_visible("guide"):
 		draw_lesson_map(atlas_ink,project_atlas)
+	if is_layer_visible("guide"):
+		for item: Dictionary in local_markers:
+			if item.layer != "side_clue": continue
+			var p: Vector2 = item.world
+			var at := project_atlas(Vector3(p.x, 0., p.y))
+			atlas_ink.draw_circle(at, 10.5, Color("#ffd97a44"), true, -1, true)
+			var dia := PackedVector2Array([at + Vector2(0, -6.5), at + Vector2(6.5, 0), at + Vector2(0, 6.5), at + Vector2(-6.5, 0)])
+			atlas_ink.draw_colored_polygon(dia, Color("#ffd873"))
+			dia.append(dia[0])
+			atlas_ink.draw_polyline(dia, INK, 1.4, true)
+			atlas_ink.draw_string(atlas_font, at + Vector2(-3.2, 3.2), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, INK)
+			var c_label := str(item.get("label", ""))
+			if not c_label.is_empty():
+				atlas_ink.draw_string(atlas_font, at + Vector2(10.0, 4.0), c_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffe9a6"))
 	if atlas_zoom >= 1.6:
 		var loot_focus := has_loot_focus()
 		for item: Dictionary in local_markers:
+			if item.layer == "side_clue": continue
 			if loot_focus and item.layer in ["supplies", "parts"]: continue
 			if not is_layer_visible(item.layer): continue
 			var p: Vector2 = item.world
@@ -899,10 +925,17 @@ func _draw_atlas() -> void:
 	var occupied_rects: Array[Rect2] = [Rect2(me - Vector2(18, 30), Vector2(36, 46))]
 	if is_layer_visible("camps"):
 		for i in camp_ids.size():
-			if not camp_buttons[i].visible: continue
+			var is_side := destinations.size() >= 9 and i >= destinations.size() - 3
+			if not camp_buttons[i].visible:
+				if campaign_map and is_side and i not in unlocked and i not in explored:
+					var m_at := map_pin(i)
+					if atlas_rect().grow(-8.).has_point(m_at):
+						atlas_ink.draw_circle(m_at, 8.0, Color("#1c191499"), true, -1, true)
+						atlas_ink.draw_arc(m_at, 7.6, 0., TAU, 18, Color("#d4b46ab0"), 1.5, true)
+						atlas_ink.draw_string(atlas_font, m_at + Vector2(-3.5, 4.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#ffe39a"))
+				continue
 			var at := map_pin(i)
 			var is_boss := destinations.size() >= 9 and i in BOSS_CAMP_INDICES
-			var is_side := destinations.size() >= 9 and i >= destinations.size() - 3
 			var ring_col := GOLD if i == destination else (Color("#ffcf70") if is_boss else (Color("#9ad6c8") if is_side else CAMP))
 			if campaign_map and i not in unlocked: ring_col = Color("#9e9a90")
 			if is_boss:

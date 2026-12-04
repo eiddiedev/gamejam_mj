@@ -40,7 +40,7 @@ func setup(owner: Node3D) -> void:
 		sign.modulate = Atlas.GOLD
 		sign.font_size = 28
 		sign.pixel_size = .008
-		sign.visibility_range_end = 14
+		sign.visibility_range_end = 24
 		sign.hide()
 		campaign.add_child(sign)
 		signs.append(sign)
@@ -52,18 +52,48 @@ func setup(owner: Node3D) -> void:
 	deserter.process_mode = Node.PROCESS_MODE_DISABLED
 	campaign.add_child(deserter)
 
+func _home_unlocked(i: int) -> bool:
+	var idx: int = campaign.Sites.index_of(HOME[i])
+	return idx in campaign.visited_camps or campaign.is_site_unlocked(idx)
+
+func nearest_locked() -> int:
+	var feet: Vector3 = campaign.world.walker.global_position
+	var here := Vector2(feet.x, feet.z)
+	var suppressed: bool = campaign.is_focus_mode() or campaign.next_camp or campaign.current.night or campaign.failed
+	if suppressed:
+		return -1
+	var best := -1
+	var best_d := 4.8
+	for i in PLACES.size():
+		if spent.has(i) or _home_unlocked(i):
+			continue
+		var d := here.distance_to(Layout.pixels_to_world(PLACES[i][1]))
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
 func nearest() -> int:
 	var feet: Vector3 = campaign.world.walker.global_position
 	var here := Vector2(feet.x,feet.z)
 	var result := -1
-	var nearest_range := 3.1
+	var nearest_range := 3.4
 	var suppressed: bool = campaign.is_focus_mode()
 	for i in PLACES.size():
 		var distance := here.distance_to(Layout.pixels_to_world(PLACES[i][1]))
-		var visible_here: bool = not suppressed and campaign.Sites.index_of(HOME[i]) in campaign.visited_camps and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and not campaign.finished and distance < 12.
-		signs[i].visible = visible_here
+		var unlocked_here: bool = _home_unlocked(i)
+		var base_ok: bool = not suppressed and not campaign.next_camp and not spent.has(i) and not campaign.current.night and not campaign.failed and (not campaign.finished or campaign.ending_seen)
+		var visible_here: bool = base_ok and unlocked_here and distance < 22.
+		var locked_hint_here: bool = base_ok and not unlocked_here and distance < 8.5
+		signs[i].visible = visible_here or locked_hint_here
 		if visible_here:
-			signs[i].text = ("◇  " + str(PLACES[i][0])) if distance < 4.5 else "◇"
+			signs[i].modulate = Atlas.GOLD
+			signs[i].text = ("◇  " + str(PLACES[i][0]) + "\n【G / E 调查】") if distance < 8.0 else "◇  " + str(PLACES[i][0])
+		elif locked_hint_here:
+			var h_idx: int = campaign.Sites.index_of(HOME[i])
+			var h_name: String = str(campaign.Sites.CAMPS[h_idx].title) if h_idx >= 0 else "附近营火"
+			signs[i].modulate = Color("#a8a296")
+			signs[i].text = "◇  %s\n【解锁「%s」后可调查】" % [str(PLACES[i][0]), h_name]
 		if visible_here and distance < nearest_range:
 			nearest_range = distance
 			result = i
