@@ -568,12 +568,21 @@ func present(delta: float) -> void:
 	if not world.in_overview:
 		if not modal_open() and not failed and not finished and not walking_to_stele:
 			sync_aim_to_facing()
-			if build_mode and is_instance_valid(current) and not current.night and active >= 0 and active < works.size():
-				var hover_idx := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
-				var can_afford: bool = true
-				if hover_idx >= 0:
-					can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
-				works[active].set_build_hover(hover_idx, can_afford)
+			if is_instance_valid(current) and not current.night and not current.ended and not next_camp and active >= 0 and active < works.size():
+				if build_mode:
+					var hover_idx := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
+					var can_afford: bool = true
+					if hover_idx >= 0:
+						can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
+					works[active].set_build_hover(hover_idx, can_afford)
+				elif work_site < 0 and _active_relic_poi() < 0 and current.player.length() <= 22.0 * Field.UNITS:
+					var hover_idx := _ring_slot_under_mouse(get_viewport().get_mouse_position(), true, false)
+					var can_afford: bool = true
+					if hover_idx >= 0:
+						can_afford = bool(current.combat.tower_sys.affordable(_work_cost(hover_idx)))
+					works[active].set_build_hover(hover_idx, can_afford)
+				else:
+					works[active].set_build_hover(-1, true)
 		chronicle.sync_world_chips(world.guide_camera)
 		lighting.step(delta)
 	else:
@@ -752,7 +761,7 @@ func _cycle_build_slot(direction: int) -> void:
 			keyboard_build_slot = index
 			break
 
-func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
+func _ring_slot_under_mouse(screen_pos: Vector2, built_only := false, include_maxed := false) -> int:
 	if not is_instance_valid(current) or not is_instance_valid(world) or not is_instance_valid(world.guide_camera):
 		return -1
 	var cam: Camera3D = world.guide_camera
@@ -763,7 +772,10 @@ func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
 	var best_sq := 1.05 ** 2
 	for idx: int in current.ring_slot_indices:
 		var slot = current.combat.towers[idx]
-		if slot.level >= TowerSystem.MAX_LEVEL and (slot.health > 0.0 or slot.will_time > 0.0):
+		var alive: bool = slot.level > 0 and (slot.health > 0.0 or slot.will_time > 0.0)
+		if built_only and slot.level == 0:
+			continue
+		if not include_maxed and slot.level >= TowerSystem.MAX_LEVEL and alive:
 			continue
 		var site: Dictionary = works[active].sites[idx]
 		var pose: Transform3D = site.anchor.global_transform
@@ -775,6 +787,49 @@ func _ring_slot_under_mouse(screen_pos: Vector2) -> int:
 			best_sq = d_sq
 			best_idx = idx
 	return best_idx
+
+func _try_click_ring_upgrade(screen_pos: Vector2) -> bool:
+	if build_mode or not _can_choose_camp() or world.in_overview or work_site >= 0 or _active_relic_poi() >= 0:
+		return false
+	if _standing_drum(world.walker.global_position) >= 0 or current.player.length() > 22.0 * Field.UNITS:
+		return false
+	var idx := _ring_slot_under_mouse(screen_pos, true, true)
+	if idx < 0:
+		return false
+	var slot = current.combat.towers[idx]
+	var seg_no: int = current.ring_segment_index(idx)
+	var mx: Vector2i = current.ring_maxed_count()
+	if slot.level >= TowerSystem.MAX_LEVEL and slot.health > 0.0:
+		current.play_cue("refused")
+		if current.ring_fully_upgraded():
+			interaction_feedback("整圈围栏已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y])
+		else:
+			interaction_feedback("本段围栏（第 %d/%d 段）已满级 Lv.3" % [seg_no, mx.y], "整圈满级 %d/%d 段 · 可直接点击其他未满级段升级" % [mx.x, mx.y])
+		return true
+	var price := _work_cost(idx)
+	if not current.combat.tower_sys.affordable(price):
+		current.play_cue("refused")
+		var lack := maxi(1, price.y - run.bone)
+		var next_lv: int = 1 if slot.health <= 0.0 else mini(TowerSystem.MAX_LEVEL, slot.level + 1)
+		_track_missing_material("bone", "", price)
+		_show_missing_callout(idx, "第 %d/%d 段升至 Lv.%d 缺 骨材 ×%d" % [seg_no, mx.y, next_lv, lack])
+		return true
+	world.walker.face_point(works[active].sites[idx].anchor.global_position)
+	if slot.health <= 0.0:
+		if not _leaves_first_repair_material(idx, price):
+			return true
+		if current.combat.tower_sys.spend(price):
+			slot.install("barricade", slot.level, slot.max_health)
+			current.play_cue("wall")
+			works[active].sync()
+			mark_hint_used("fixture_repair")
+			interaction_feedback("第 %d/%d 段围栏已重新立起" % [seg_no, mx.y])
+			next_hud_tick = 0.0
+		return true
+	if _upgrade_fixture(idx):
+		var new_mx: Vector2i = current.ring_maxed_count()
+		interaction_feedback("第 %d/%d 段围栏已升至 Lv.%d" % [seg_no, new_mx.y, slot.level], "整圈满级 %d/%d 段 · 可继续点击其他段升级" % [new_mx.x, new_mx.y])
+	return true
 
 func _try_place_ring_slot(index: int) -> bool:
 	if not build_mode or not _can_choose_camp() or world.in_overview or index not in current.ring_slot_indices:
@@ -1616,11 +1671,19 @@ func handle(event: InputEvent) -> bool:
 			current.play_cue("refused")
 			interaction_feedback("当前处于建造模式", "如要拾取或交互，请先按 T 退出建造模式")
 			return true
+		if interact_input == MOUSE_BUTTON_RIGHT and not current.night and event is InputEventMouseButton:
+			var clicked_ring := _ring_slot_under_mouse(event.position, true, true)
+			if clicked_ring >= 0 and clicked_ring != _near_fixture():
+				if _try_click_ring_upgrade(event.position):
+					return true
 		if interact_input == KEY_E and not is_focus_mode() and pick_up(): return true
 		if not build_mode and work_site < 0 and cooking_poi < 0 and forge_poi < 0 and pry_poi < 0:
 			held_interact = interact_input
 			interact()
 		return true
+	if attack_input == MOUSE_BUTTON_LEFT and event.is_pressed() and not event.is_echo() and not build_mode and not current.night and event is InputEventMouseButton:
+		if _try_click_ring_upgrade(event.position):
+			return true
 	if attack_input and event.is_pressed() and not event.is_echo() and not build_mode and world.walker.request_plunge():
 		current.play_cue("wave")
 		return true

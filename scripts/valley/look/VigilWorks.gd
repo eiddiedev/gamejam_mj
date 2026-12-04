@@ -573,7 +573,8 @@ func _refresh_ring_ghosts() -> void:
 		var site: Dictionary = sites[i]
 		var slot = field.combat.towers[i]
 		var working: bool = slot.level > 0 and (slot.health > 0 or slot.will_time > 0)
-		var selected: bool = build_mode and not field.night and i == build_hover_index and (not working or slot.level < TowerSystem.MAX_LEVEL)
+		var can_hover_here: bool = (build_mode and (not working or slot.level < TowerSystem.MAX_LEVEL)) or (not build_mode and working and slot.level < TowerSystem.MAX_LEVEL)
+		var selected: bool = not field.night and i == build_hover_index and can_hover_here
 		var ghost: MeshInstance3D = site.ghost
 		ghost.visible = build_mode and not field.night and not working
 		if ghost.visible:
@@ -584,7 +585,7 @@ func _refresh_ring_ghosts() -> void:
 		tag.visible = selected
 		if selected:
 			var level: int = slot.level + 1 if working else 1
-			var action := "升至 Lv.%d" % level if working else ("重建" if slot.level > 0 else "建造")
+			var action := ("点击升至 Lv.%d" if not build_mode else "升至 Lv.%d") % level if working else ("重建" if slot.level > 0 else "建造")
 			var price: Vector2i = field.combat.tower_sys.cost("barricade", level, i)
 			var seg_no: int = field.ring_segment_index(i)
 			var seg_total: int = field.ring_slot_indices.size()
