@@ -13,15 +13,15 @@ const SHADOW := [S,S,S,S,S,S]
 const AIR := [M,M,M,M,M,M]
 const COLUMN := [C,C,C,C,C,C,C,C]
 const ESCORT := [C,C,S,C,C,S]
-# Opening watch in seconds: western road, bridge mouth, then a mixed assault.
-const FIRST_SHADE := 28.
-const FIRST_MOTHS := 58.
+# Opening watch in seconds (75s): western road, bridge mouth, then a mixed assault.
+const FIRST_SHADE := 23.
+const FIRST_MOTHS := 48.
 const FIRST_BEATS := [
-	[.2,0,[C,C,C]], [4.,0,FOOT], [10.,0,FOOT], [17.,0,FOOT], [23.,0,[C,C,C,C,C]],
-	[FIRST_SHADE,1,[S,S,S,S,S]], [35.,1,[S,S,S,S,S]],
-	[43.,1,[S,S,S,S,S]], [51.,1,[S,S,S,S,S]],
-	[FIRST_MOTHS,2,[M,M,C,C]], [64.,0,FOOT],
-	[70.,1,[M,M,S,S,C]], [76.,0,[C,C,C,C,C,C,C]]]
+	[.2,0,[C,C,C]], [3.3,0,FOOT], [8.3,0,FOOT], [14.1,0,FOOT], [19.1,0,[C,C,C,C,C]],
+	[FIRST_SHADE,1,[S,S,S,S,S]], [29.1,1,[S,S,S,S,S]],
+	[35.8,1,[S,S,S,S,S]], [42.5,1,[S,S,S,S,S]],
+	[FIRST_MOTHS,2,[M,M,C,C]], [53.3,0,FOOT],
+	[58.3,1,[M,M,S,S,C]], [63.3,0,[C,C,C,C,C,C,C]]]
 # Northern shadows own the warned section. The south and east columns regroup
 # before the champion, then return in two-sided sorties through dawn.
 const OSSUARY_BEATS := [
@@ -135,6 +135,14 @@ const PACK_SALVAGE := {
 	"fallen_king":[Vector2i(24,31),Vector2i(34,45)],
 	"ossuary_hunt":[Vector2i(16,21),Vector2i(21,28)]
 }
+const LATE_SALVAGE_BUDGET := {
+	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
+	"watermill":[Vector2i(20,29),Vector2i(26,34)], "root_keep":[Vector2i(20,28),Vector2i(26,31)],
+	"high_bridge":[Vector2i(21,31),Vector2i(26,36)], "obsidian_wall":[Vector2i(22,29),Vector2i(25,34)]
+}
+const LEGACY_WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
+	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
+
 static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	var camp: String = field.manifest.id
 	var opening := camp == "fallen_king"
@@ -178,16 +186,20 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 			length += path[i-1].distance_to(path[i])
 		distances.append(length)
 	# Put small patrols between assaults. Inside a pure-wave window use the same enemy.
+	var legacy_len: float = float(LEGACY_WATCH_LENGTH.get(camp, field.watch_length))
 	var previous := 0.
+	var legacy_prev := 0.
 	for i in march.size():
 		var beat: Array = march[i]
 		var start: float = beat[0] if opening else beat[0] * field.watch_length
-		if not ranked_packs and start-previous > 23.:
+		var legacy_start: float = beat[0] if opening else beat[0] * legacy_len
+		if not ranked_packs and legacy_start - legacy_prev > 23.:
 			var at := (start + previous)*.5
 			var lane: int = (side + i)%lane_count
 			var mix := [C,S,C,M]
 			if camp == "watermill" and beat[0] == .465:
 				previous = start
+				legacy_prev = legacy_start
 				continue
 			if camp == "watermill" and at > .445*field.watch_length and at < .68*field.watch_length:
 				mix = [M,M,M]
@@ -197,6 +209,7 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 			for j in (2 if camp == "wreck" else 3+int(field.biome >= 2)):
 				result.append([at+.49*j,mix[(j+i)%mix.size()],lane,false])
 		previous = start
+		legacy_prev = legacy_start
 	# Keep a last, fast-arriving squad in play near dawn even on short approach routes.
 	var final_lane := distances.find(distances.min())
 	var approach_time := distances[final_lane] / float(field.combat.enemy_sys.get_def(C).base_speed)
@@ -212,7 +225,7 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	if ranked_packs:
 		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
 	elif REINFORCEMENTS.has(camp):
-		reinforce(field,result,distances)
+		reinforce(field,result,distances,hard)
 	return result
 
 static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: float) -> Array:
@@ -224,7 +237,7 @@ static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: flo
 static func patrol_salvage(cursor: int) -> Vector2i:
 	return Vector2i(int(cursor%4 == 0),int(cursor%3 == 0))
 
-static func reinforce(field, schedule: Array, distances: Array[float]) -> void:
+static func reinforce(field, schedule: Array, distances: Array[float], hard := false) -> void:
 	# The authored watch has already been sorted, so its original cursor-based
 	# drops can be recovered exactly, including those of a marked shade boss.
 	var budget := Vector2i.ZERO
@@ -238,13 +251,21 @@ static func reinforce(field, schedule: Array, distances: Array[float]) -> void:
 		else:
 			budget += share
 	var camp: String = field.manifest.id
+	if LATE_SALVAGE_BUDGET.has(camp):
+		budget = LATE_SALVAGE_BUDGET[camp][int(hard)]
 	var spacing := 12. if camp in ["high_bridge","root_keep","obsidian_wall","sandstone"] else 20.
-	for group: Array in REINFORCEMENTS[camp]:
-		var lane: int = group[1]
+	var ratio: float = clampf(field.watch_length / float(LEGACY_WATCH_LENGTH.get(camp, field.watch_length)), 0.25, 1.0)
+	var stride := 2 if ratio < 0.65 else 1
+	var groups: Array = REINFORCEMENTS[camp]
+	for gi in groups.size():
+		var group: Array = groups[gi]
 		var kinds: Array = group[2]
+		if gi % stride != 0 and not (camp == "watermill" and M in kinds):
+			continue
+		var lane: int = group[1]
 		var speed: float = field.combat.enemy_sys.get_def(kinds[0]).base_speed
-		var latest: float = field.watch_length - distances[lane]/speed - 9.
-		var at := minf(group[0],latest)
+		var latest: float = maxf(6.0, field.watch_length - distances[lane]/speed - 9.)
+		var at := minf(float(group[0]) * ratio, latest)
 		for j in kinds.size():
 			schedule.append(rank_member(at,kinds,lane,j,spacing))
 	schedule.sort_custom(func(a,b): return a[0] < b[0])

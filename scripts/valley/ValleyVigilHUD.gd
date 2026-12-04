@@ -1,5 +1,7 @@
 extends Control
 
+signal auto_attack_toggled
+
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Glyph := preload("res://scripts/valley/VigilLessonGlyph.gd")
@@ -41,6 +43,7 @@ var _last_ember_tip := ""
 var _last_bone_tip := ""
 var rank: Label
 var skills: HBoxContainer
+var auto_attack_btn: Button
 var displayed_levels := {}
 var note: Panel
 var bulletin: Panel
@@ -308,8 +311,19 @@ func _ready() -> void:
 	add_child(skills)
 	skills.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	skills.offset_left = 20
-	skills.offset_top = -124
+	skills.offset_top = -142
+	skills.offset_right = 320
+	skills.offset_bottom = -102
 	skills.hide()
+	auto_attack_btn = Atlas.button(self, "自动攻击：关 [V]", Rect2(-188, -114, 164, 30), func(): auto_attack_toggled.emit(), false, 13)
+	auto_attack_btn.name = "AutoAttackToggle"
+	auto_attack_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	auto_attack_btn.offset_left = -188
+	auto_attack_btn.offset_right = -24
+	auto_attack_btn.offset_top = -114
+	auto_attack_btn.offset_bottom = -84
+	auto_attack_btn.focus_mode = Control.FOCUS_NONE
+	auto_attack_btn.hide()
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -595,6 +609,7 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 		var slot := Atlas.panel(skills, Rect2(), Color("#111714e8"), Color("#71674d"))
 		slot.name = id
 		slot.custom_minimum_size = Vector2(42, 36)
+		slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		slot.mouse_filter = Control.MOUSE_FILTER_PASS
 		slot.tooltip_text = "%s · Lv.%d" % [Lessons.NAMES[id], level]
 		var glyph := Glyph.new()
@@ -638,6 +653,12 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
 	refresh_skills(legacy.levels, field.night)
+	if is_instance_valid(auto_attack_btn):
+		auto_attack_btn.visible = field.night and not field.ended
+		if auto_attack_btn.visible:
+			var on: bool = bool(legacy.get("auto_attack"))
+			auto_attack_btn.text = "自动攻击：开 [V]" if on else "自动攻击：关 [V]"
+			auto_attack_btn.modulate = Color("#ffe599") if on else Color("#c8c2b2")
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:

@@ -29,6 +29,9 @@ var fire: Node3D
 var mandible: MeshInstance3D
 var jaw_line: MeshInstance3D
 var camp_flame: MeshInstance3D
+var camp_glow: OmniLight3D
+var camp_rune_mat: StandardMaterial3D
+var camp_banner_mat: StandardMaterial3D
 var camp_lit_nodes: Array[Node3D] = []
 var opened := false
 var usable := false
@@ -700,11 +703,13 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 	banner_mat.albedo_color = banner_col
 	banner_mat.roughness = 0.85
 	banner_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	camp_banner_mat = banner_mat
 	var gold_emit := StandardMaterial3D.new()
 	gold_emit.albedo_color = rune_col
 	gold_emit.emission_enabled = true
 	gold_emit.emission = rune_col
 	gold_emit.emission_energy_multiplier = 2.0 if is_boss else 1.65
+	camp_rune_mat = gold_emit
 
 	# 1. Stepped octagonal stone altar plinth (visual only, open center sky!)
 	var plinth := MeshInstance3D.new()
@@ -810,7 +815,26 @@ func _build_grand_camp_shrine(parent: Node3D) -> void:
 	glow.omni_range = 16.5 if is_boss else 13.0
 	glow.position.y = 1.65
 	parent.add_child(glow)
+	camp_glow = glow
 	camp_lit_nodes.append(glow)
+	if field and field.stage and field.stage.campaign and field.stage.campaign.legacy:
+		apply_skin(field.stage.campaign.legacy.active_skin)
+
+func apply_skin(skin_id: String) -> void:
+	var skin: Dictionary = preload("res://scripts/valley/VigilSpecialMaterials.gd").skin_data(skin_id)
+	if is_instance_valid(camp_flame) and camp_flame.material_override is ShaderMaterial:
+		var mat := camp_flame.material_override as ShaderMaterial
+		mat.set_shader_parameter("flame_outer", skin.flame_outer)
+		mat.set_shader_parameter("flame_mid", skin.flame_mid)
+		mat.set_shader_parameter("flame_core", skin.flame_core)
+		mat.set_shader_parameter("spark_color", skin.spark)
+	if is_instance_valid(camp_glow):
+		camp_glow.light_color = skin.light
+	if camp_rune_mat:
+		camp_rune_mat.albedo_color = skin.rune
+		camp_rune_mat.emission = skin.rune
+	if camp_banner_mat:
+		camp_banner_mat.albedo_color = skin.banner
 
 func _round_tower(mesh: RefCounted,height: float,id: String) -> void:
 	var layers := ceili(height/.35)

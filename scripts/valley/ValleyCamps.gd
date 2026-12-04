@@ -303,3 +303,29 @@ func set_fuel(index: int,ratio: float) -> void:
 	if bounce:
 		bounce.visible = ratio > 0.
 		bounce.light_energy = ratio*5.
+
+func apply_skin(skin_id: String) -> void:
+	var skin: Dictionary = preload("res://scripts/valley/VigilSpecialMaterials.gd").skin_data(skin_id)
+	for i in fires.size():
+		var light := fires[i]
+		if is_instance_valid(light):
+			light.light_color = skin.light
+		var hearth := light.get_parent()
+		if not is_instance_valid(hearth):
+			continue
+		var flame := hearth.get_node_or_null("Flame") as MeshInstance3D
+		if flame and flame.material_override is ShaderMaterial:
+			var mat := flame.material_override as ShaderMaterial
+			mat.set_shader_parameter("flame_outer", skin.flame_outer)
+			mat.set_shader_parameter("flame_mid", skin.flame_mid)
+			mat.set_shader_parameter("flame_core", skin.flame_core)
+			mat.set_shader_parameter("spark_color", skin.spark)
+		var bounce := hearth.get_node_or_null("CourtReflectedFirelight") as SpotLight3D
+		if bounce:
+			bounce.light_color = skin.light
+		if i < shrine_lit_groups.size():
+			for n: Node3D in shrine_lit_groups[i]:
+				if is_instance_valid(n) and n is MeshInstance3D and n.material_override is StandardMaterial3D:
+					var sm := n.material_override as StandardMaterial3D
+					sm.albedo_color = skin.rune
+					sm.emission = skin.rune

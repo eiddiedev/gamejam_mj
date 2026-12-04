@@ -21,7 +21,10 @@ const CAMP_STAND_OFFSET_M := 1.28
 const BUILT_IN_HEARTHS := {"fallen_king":0,"sandstone":1,"root_keep":2,"obsidian_wall":3}
 const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
 const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
+const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
+const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
+var ghost_companion: Node3D = null
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new()
 var notice_left := 0.
 var notice_priority := -1
@@ -107,6 +110,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	lighting.setup(world)
 	world.hud.add_child(chronicle)
 	chronicle.gain_sound_requested.connect(audio.play_cue.bind("pickup"))
+	chronicle.auto_attack_toggled.connect(toggle_auto_attack)
 	if not world.walker.plunge_landed.is_connected(_on_plunge_landed):
 		world.walker.plunge_landed.connect(_on_plunge_landed)
 	var skiff := world.get_node_or_null("RiverAndCrossings/MooringRowboat") as Node3D
@@ -117,6 +121,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	select_site(0)
 	if not survey:
 		discoveries.setup(self)
+		_ensure_ghost_companion()
 		restoring = false
 		if legacy.checkpoint.is_empty():
 			place_at_campaign_spawn()
@@ -125,6 +130,8 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 			Checkpoint.write(self,"day")
 		else:
 			Checkpoint.restore(self)
+		sync_ghost_companion(true)
+		apply_active_skin()
 		if not budget:
 			guide.setup(self)
 	if survey:
@@ -186,6 +193,36 @@ func _install_land(budget: BuildBudget = null) -> void:
 				var store := scenery.make_pickup(loot)
 				store.node.hide()
 				scenery.caches.append(store)
+
+func _ensure_ghost_companion() -> void:
+	if survey or is_instance_valid(ghost_companion) or not is_instance_valid(world):
+		return
+	ghost_companion = GhostCompanion.new()
+	ghost_companion.visible = false
+	world.add_child(ghost_companion)
+
+func sync_ghost_companion(snap := false) -> void:
+	_ensure_ghost_companion()
+	if not is_instance_valid(ghost_companion):
+		return
+	var unlocked: bool = legacy.ghost_companion
+	var was_visible: bool = ghost_companion.visible
+	ghost_companion.visible = unlocked and not survey
+	ghost_companion.apply_skin(legacy.active_skin)
+	if ghost_companion.visible and (snap or not was_visible) and is_instance_valid(world) and is_instance_valid(world.walker):
+		ghost_companion.snap_to_walker(world.walker)
+
+func apply_active_skin() -> void:
+	var skin_id: String = legacy.active_skin
+	for w in works:
+		if is_instance_valid(w) and w.has_method("apply_skin"):
+			w.apply_skin(skin_id)
+	if is_instance_valid(world) and is_instance_valid(world.scenery):
+		var hearths: Node = world.scenery.get_node_or_null("CampHearths")
+		if hearths and hearths.has_method("apply_skin"):
+			hearths.apply_skin(skin_id)
+	if is_instance_valid(ghost_companion):
+		ghost_companion.apply_skin(skin_id)
 
 func is_focus_mode() -> bool:
 	return build_mode or work_site >= 0 or forge_poi >= 0 or pry_poi >= 0 or cooking_poi >= 0 or scan_poi >= 0
@@ -435,11 +472,17 @@ func step(delta: float) -> void:
 		if not current.night and not current.ended:
 			_step_giant_lantern_pois(delta)
 		var modifiers: Dictionary = OathDatabase.player_modifiers(run.oaths,current.player.length(),current.fire_hp)
-		world.walker.speed_multiplier = (float(modifiers.move) * current.pace_factor(current.player)
+		world.walker.speed_multiplier = (float(modifiers.move) * (1.0 + legacy.stat_bonus_move_speed()) * current.pace_factor(current.player)
 			* current.combat.player_move_factor())
 		world.walker.allow_sprint = not current.night
 		_drum_wave_cooldown = maxf(0.,_drum_wave_cooldown-delta)
 		current.step_guard(delta)
+		if current.night and not current.ended:
+			_step_auto_attack(delta)
+		if is_instance_valid(ghost_companion):
+			sync_ghost_companion(false)
+			if ghost_companion.visible:
+				ghost_companion.step(delta, world.walker, current, legacy.stat_bonus_ghost_damage())
 	if not reading and not failed and not finished and not current.ended and not next_camp:
 		if world.living_world != null:
 			var lw_pos: Vector3 = world.walker.global_position if _pos_unlocked(world.walker.global_position) else Vector3(99999.0, 0.0, 99999.0)
@@ -571,8 +614,8 @@ func _offer_supply_run() -> void:
 		if world.trail_guide.region_at(Vector2(pos.x,pos.z)) == active: return
 	var previous: int = Sites.SIDE_CLUES[active][0] if Sites.SIDE_CLUES.has(active) else active - 1
 	if not cleared_sites.has(Sites.CAMPS[previous].id): return
-	notice("本地物资已收齐","升满机关还缺%s。按 M 打开地图，点击「%s」前往。\n到营火旁按 Enter 守夜，守住就能带回补给。" % [
-		current.combat.tower_sys.price_text(shortage),Sites.CAMPS[previous].title],"",3,"supply_run")
+	notice("本地物资已收齐","重返「%s」或探索隐藏支线可收集特殊材料（换肤/永久属性/隐藏叙事）与补给。按 M 打开地图即可前往。" % [
+		Sites.CAMPS[previous].title],"",3,"supply_run")
 
 func repair_installation(index: int) -> bool:
 	if current.night or next_camp or current.player.distance_to(current.slot_points[index])>HAND_REACH:
@@ -592,6 +635,8 @@ func repair_installation(index: int) -> bool:
 		announce("%s重新立起" % spec[3])
 		return true
 	if slot.level > 0:
+		if index in current.ring_slot_indices:
+			return _upgrade_campfire_ring(index)
 		var up: bool = _leaves_first_repair_material(index,_work_cost(index)) and current.combat.upgrade(index)
 		if up: mark_hint_used("fixture_repair")
 		return up
@@ -970,6 +1015,18 @@ func _open_settings() -> void:
 		world.apply_frame_limit()
 		world.adjust_display()
 		world.update_hints())
+	var auto_btn := CheckButton.new()
+	auto_btn.text = "夜间自动攻击（快捷键 V）"
+	auto_btn.button_pressed = legacy.auto_attack
+	auto_btn.position = Vector2(340, 132)
+	auto_btn.add_theme_font_override("font", Atlas.BODY)
+	panel.add_child(auto_btn)
+	auto_btn.toggled.connect(func(on: bool):
+		if legacy.auto_attack != on:
+			legacy.auto_attack = on
+			legacy.save()
+			current.play_cue("ui_confirm")
+			next_hud_tick = 0.0)
 	Atlas.fill(panel,Rect2(30,178,820,1),Atlas.EDGE.darkened(.4))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation",32)
@@ -978,7 +1035,7 @@ func _open_settings() -> void:
 	_key_group(left,"移动与战斗",[
 		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃或自动转向翻越围栏/低障；长按自动转向攀爬，登顶自动翻上"],
 		[["Shift"],"白天奔跑，夜间冲刺"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
-		[["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
+		[["V"],"开关夜间自动攻击"], [["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
 		[["M"],"打开地图，Esc 返回"], [["滚轮"],"调整视角或地图缩放"]])
 	var right := _controls_column(columns)
@@ -1172,9 +1229,41 @@ func _show_oaths(panel: Panel) -> void:
 func _open_loadout(section := "") -> void:
 	if not section.is_empty(): bag_section = section
 	var panel := _manual_sheet("bag","随身行囊")
-	_manual_tabs(panel,["装备","物资","效果","图纸"],bag_section,_open_loadout)
+	_manual_tabs(panel,["装备","物资","特殊材料","效果","图纸"],bag_section,_open_loadout)
 	var list := _manual_list(panel,127.)
 	match bag_section:
+		"特殊材料":
+			_book_line(list, "幻想生物同伴", true)
+			if legacy.ghost_companion:
+				var ghost_dmg := roundi(18.0 + legacy.stat_bonus_ghost_damage())
+				_book_line(list, "烛影小灵　[同行中]　白天常伴肩旁，夜晚自动发射灵火助战（灵火伤害 %d，随换肤变色）。" % ghost_dmg)
+			else:
+				_book_line(list, "烛影小灵　[未结伴]　探索隐藏支线「旧烽火台」并守成后解锁。")
+			_book_line(list, "换肤材料（点击即时切换营火、旗灯与小灵配色）", true)
+			var skin_grid := _collection_grid(list)
+			for skin_id: String in ["default", "azure_flame", "crimson_ember", "frost_gold"]:
+				var item: Dictionary = Specials.SKINS[skin_id]
+				var owned: bool = legacy.has_special_material(skin_id)
+				var active_now: bool = legacy.active_skin == skin_id
+				var box := _collection_entry(skin_grid)
+				_book_line(box, "%s　[%s]" % [str(item.name), "使用中" if active_now else ("已解锁" if owned else "未获得")], true)
+				_book_line(box, str(item.desc) if owned else ("获取途径：" + str(item.source)))
+				if owned:
+					var btn := Atlas.button(box, "当前使用中" if active_now else "切换此配色", Rect2(), func():
+						if legacy.equip_skin(skin_id):
+							apply_active_skin()
+							announce("已切换配色：%s" % str(item.name))
+							_open_loadout("特殊材料"), active_now, 14)
+					btn.custom_minimum_size = Vector2(0, 32)
+					btn.disabled = active_now
+			_book_line(list, "永久属性材料（获得后自动生效）", true)
+			var stat_grid := _collection_grid(list)
+			for stat_id: String in ["frost_marrow", "titan_rivet", "whale_wick", "ember_heart"]:
+				var item: Dictionary = Specials.STATS[stat_id]
+				var owned: bool = legacy.has_special_material(stat_id)
+				var box := _collection_entry(stat_grid)
+				_book_line(box, "%s　[%s]" % [str(item.name), "已生效" if owned else "未获得"], true)
+				_book_line(box, str(item.desc) if owned else ("获取途径：" + str(item.source)))
 		"装备":
 			_book_line(list,"已装备　%d / %d" % [legacy.levels.size(),legacy.Lessons.SLOT_COUNT],true)
 			if legacy.levels.is_empty(): _book_line(list,"守夜时获得经验，可习得装备。")
@@ -1310,6 +1399,17 @@ func _open_journal() -> void:
 	var panel := _manual_sheet("journal","巡夜记录")
 	Atlas.button(panel,"重温西路接火",Rect2(630,25,210,36),_replay_story)
 	var list := _manual_list(panel)
+	var unlocked_lores: Array[Dictionary] = []
+	for lore_id: String in Specials.LORES:
+		if legacy.has_special_material(lore_id):
+			unlocked_lores.append(Specials.LORES[lore_id])
+	_book_line(list, "隐藏叙事残页（%d / %d）" % [unlocked_lores.size(), Specials.LORES.size()], true)
+	if unlocked_lores.is_empty():
+		_book_line(list, "探索隐藏支线（废渡口 / 旧烽火台 / 雪盆孤碑）或重返旧营火可收集隐藏叙事材料。")
+	else:
+		for lore: Dictionary in unlocked_lores:
+			_book_line(list, "%s　·　%s" % [str(lore.name), str(lore.source)], true)
+			_book_line(list, str(lore.body))
 	for index: int in Sites.SIDE_CLUES:
 		if not can_discover_side(index): continue
 		var button := Atlas.button(list,"查阅" + str(Sites.SIDE_CLUES[index][2]) + "的线索",Rect2(),func():
@@ -1537,7 +1637,42 @@ func handle(event: InputEvent) -> bool:
 				sync_aim_to_facing(true)
 				current.combat.dash()
 				return true
+		KEY_V:
+			if not failed and not finished:
+				toggle_auto_attack()
+			return true
 	return false
+
+func toggle_auto_attack() -> void:
+	legacy.auto_attack = not legacy.auto_attack
+	legacy.save()
+	if is_instance_valid(current):
+		current.play_cue("ui_confirm" if legacy.auto_attack else "ui_back")
+	announce("夜间自动攻击已开启（按 V 随时切换）" if legacy.auto_attack else "夜间自动攻击已关闭")
+	next_hud_tick = 0.0
+
+func _step_auto_attack(_delta: float) -> void:
+	if not legacy.auto_attack or held_attack != 0 or work_site >= 0 or modal_open():
+		return
+	var ps = current.combat.player_sys
+	if ps.slash_left > 0.0 or ps.dash_left > 0.0 or ps.recovery_left > 0.0 or ps.charge_started:
+		return
+	var best = null
+	var best_sq := (4.6 * Field.UNITS) ** 2
+	for foe in current.combat.enemies:
+		if foe.removed or foe.health <= 0.0:
+			continue
+		var d_sq: float = current.player.distance_squared_to(foe.position)
+		if d_sq < best_sq:
+			best_sq = d_sq
+			best = foe
+	if best == null:
+		return
+	var dir: Vector2 = (best.position - current.player).normalized()
+	if not dir.is_zero_approx():
+		current.aim = dir
+		world.walker.face_point(current.floor_at(best.position, 0.0))
+	current.combat.slash(false)
 
 func _tend_fire(oil_only: bool) -> void:
 	# The HUD rounds up. A fractional tick of night drain must not spend a bundle while it still reads 100.
@@ -1625,6 +1760,51 @@ func _work_cost(index: int) -> Vector2i:
 		return current.combat.tower_sys.repair_price(index)
 	var level := 1 if slot.health <= 0. else mini(3,slot.level+1)
 	return current.combat.tower_sys.cost(current.support_kind[index],level,index)
+
+func _first_watch_bone_reserve(index: int) -> int:
+	if current.night or not needs_first_watch_lesson():
+		return 0
+	if index in [0, 1] and current.combat.towers[index].level == 0:
+		return 0
+	var required := 0
+	for core in 2:
+		if current.combat.towers[core].level > 0: continue
+		required += current.combat.tower_sys.cost(current.support_kind[core], 1, core).y
+	if required <= 0:
+		return 0
+	var ground := 0
+	var nearby := wild_supplies.duplicate()
+	nearby.append_array(works[active].caches)
+	for supply: Dictionary in nearby:
+		if not supply.available or supply.bone <= 0: continue
+		var at: Vector3 = supply.node.global_position
+		if world.trail_guide.point_unlocked(Vector2(at.x,at.z)): ground += int(supply.bone)
+		if ground >= required: return 0
+	return maxi(0, required - ground)
+
+func _upgrade_campfire_ring(index: int) -> bool:
+	var reserve := _first_watch_bone_reserve(index)
+	var plan: Dictionary = current.ring_upgrade_plan(reserve)
+	if int(plan.get("levels_gained", 0)) <= 0:
+		if reserve > 0 and int(current.ring_upgrade_plan(0).get("levels_gained", 0)) > 0:
+			_leaves_first_repair_material(index, _work_cost(index))
+		return false
+	var res: Dictionary = current.combat.upgrade_ring_bulk(reserve)
+	if not bool(res.get("ok", false)):
+		return false
+	works[active].sync()
+	mark_hint_used("fixture_repair")
+	if not bool(res.get("maxed", false)):
+		var short: Vector2i = res.get("shortage", Vector2i.ZERO)
+		if short.y > 0 or short.x > 0:
+			var next_lv := int(res.get("next_level", 2))
+			var next_price: Vector2i = current.combat.tower_sys.cost("barricade", next_lv, index)
+			var kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
+			_track_missing_material(kind, "", next_price)
+	else:
+		_prune_tracked_materials()
+	next_hud_tick = 0.0
+	return true
 
 func _leaves_first_repair_material(index: int, price: Vector2i) -> bool:
 	if current.night or price.y == 0 or not needs_first_watch_lesson():
@@ -1715,7 +1895,11 @@ func _step_work(delta: float,reading: bool) -> void:
 		work_site = -1
 		match night_work_action:
 			"repair": current.combat.tower_sys.repair(index)
-			"upgrade": current.combat.upgrade(index)
+			"upgrade":
+				if index in current.ring_slot_indices:
+					_upgrade_campfire_ring(index)
+				else:
+					current.combat.upgrade(index)
 			_: repair_installation(index)
 	elif floori(work_elapsed/.54) > last_beat:
 		current.play_cue("hammer")
@@ -1830,9 +2014,24 @@ func _reward_night(field: Field) -> void:
 			best["wins"] = wins
 			best["clears"] = int(best.get("clears", 0)) + 1
 	legacy.challenges[id] = best
+	var new_specials: Array[String] = []
+	var unlocked_ghost := false
 	if first_clear:
 		if id == "wreck": run.blueprints["barricade"] = maxi(2,run.blueprints.get("barricade",1))
-		if id == "wood_outpost" and "巡夜油芯" not in run.relics: run.relics.append("巡夜油芯")
+		if id == "wood_outpost":
+			if "巡夜油芯" not in run.relics: run.relics.append("巡夜油芯")
+			if legacy.unlock_ghost_companion():
+				unlocked_ghost = true
+		for mat_id: String in Specials.side_camp_rewards(id):
+			if legacy.grant_special_material(mat_id):
+				new_specials.append(mat_id)
+	else:
+		var revisit_id := Specials.next_revisit_reward(legacy.special_materials)
+		if not revisit_id.is_empty() and legacy.grant_special_material(revisit_id):
+			new_specials.append(revisit_id)
+	if is_instance_valid(ghost_companion):
+		ghost_companion.clear_bolts()
+	sync_ghost_companion(unlocked_ghost)
 
 	field.ended = false
 	field.heal_fire(48.)
@@ -1856,6 +2055,12 @@ func _reward_night(field: Field) -> void:
 	if learned_plan: bullets.append("取得二阶围栏图纸")
 	for relic: String in run.relics:
 		if relic not in previous_relics: bullets.append("取得" + relic)
+	if unlocked_ghost:
+		bullets.append("结伴幻想生物「烛影小灵」")
+	for mat_id: String in new_specials:
+		var m_item: Dictionary = Specials.get_item(mat_id)
+		if not m_item.is_empty():
+			bullets.append("获得%s「%s」" % [Specials.category_label(str(m_item.category)), str(m_item.name)])
 	var summary := "　·　".join(bullets) + "。"
 	if hard_mode:
 		if id == "ossuary_hunt":
@@ -1873,6 +2078,14 @@ func _reward_night(field: Field) -> void:
 		if first_clear and Sites.SIDE_CLUES[index][0] == active:
 			result += "%s有支线线索。" % Sites.SIDE_CLUES[index][2]
 	notice("黎明 · " + str(field.manifest.title),result,"dawn",4,"camp_settlement")
+	if unlocked_ghost:
+		show_once_tip("ghost_companion_unlock", "新同伴结伴 · 烛影小灵", "一团暖融融的小灯灵从旧圆塔飞了出来，认出了父亲的提灯！\n白天它会一直浮在你肩旁同行，夜晚会自动向附近来敌发射灵火助战。\n\n可在「守夜手册 → 随身行囊 → 特殊材料」更换配色。")
+	else:
+		for mat_id: String in new_specials:
+			var m_item: Dictionary = Specials.get_item(mat_id)
+			if str(m_item.get("category", "")) == "lore":
+				show_once_tip("lore_" + mat_id, "隐藏叙事解锁 · " + str(m_item.name), str(m_item.body) + "\n\n（已收录至「守夜手册 → 巡夜记录」）")
+				break
 	if march_on:
 		select_site(active + 1, true)
 	else:
@@ -2242,7 +2455,12 @@ func _refresh_hud() -> void:
 			var working = tower.towers[work_site]
 			var upgrading: bool = night_work_action == &"upgrade" or (not current.night and working.level > 0 and working.health > 0.0)
 			var task: String = tower.upgrade_label(work_site) if upgrading else "修缮中"
-			var txt := "%s · %s" % [str(current.support_name[work_site]), task]
+			var title_str := str(current.support_name[work_site])
+			if upgrading and work_site in current.ring_slot_indices:
+				var plan: Dictionary = current.ring_upgrade_plan(_first_watch_bone_reserve(work_site))
+				title_str = "营火环营"
+				task = "整体升至 Lv.%d" % int(plan.get("target_level", mini(3, working.level + 1)))
+			var txt := "%s · %s" % [title_str, task]
 			canonical_prompt = txt
 			chronicle.set_world_chip("object", wpos, txt, "松开取消", progress, Vector2(0, -34))
 		elif build_mode:
@@ -2327,11 +2545,38 @@ func _refresh_hud() -> void:
 					if work == &"upgrade" and not guide.seen("used/fixture_repair"):
 						f_sub = f_sub_full
 			elif slot.level < 3 or slot.health <= 0.:
-				var is_ring_unbuilt: bool = str(row[4]) == "ring_gate" and (slot.level == 0 or slot.health <= 0.0)
+				var is_ring: bool = str(row[4]) == "ring_gate"
+				var is_ring_unbuilt: bool = is_ring and (slot.level == 0 or slot.health <= 0.0)
 				if is_ring_unbuilt:
 					f_full = "T  建造围栏"
 					f_short = "T"
 					f_cat = "hearth_build"
+				elif is_ring:
+					var plan: Dictionary = current.ring_upgrade_plan(_first_watch_bone_reserve(fixture))
+					var gained := int(plan.get("levels_gained", 0))
+					var next_lv := int(plan.get("next_level", mini(3, slot.level + 1)))
+					if gained > 0:
+						var target_lv := int(plan.get("target_level", slot.level + 1))
+						var total_cost: Vector2i = plan.get("total_cost", _work_cost(fixture))
+						var price_str := tower.price_text(total_cost)
+						var text := "营火环营整体连升 Lv.%d → Lv.%d" % [int(plan.from_level), target_lv] if gained >= 2 else "营火环营整体升至 Lv.%d" % target_lv
+						f_full = "长按 E 或右键  " + text
+						f_short = "E"
+						f_sub_full = price_str + " · 全部围栏同步升级"
+						if not guide.seen("used/fixture_repair"):
+							f_sub = f_sub_full
+					else:
+						f_missing = true
+						var d_price: Vector2i = tower.cost("barricade", next_lv, fixture)
+						var short: Vector2i = plan.get("shortage", Vector2i(maxi(0, d_price.x - run.embers), maxi(0, d_price.y - run.bone)))
+						var d_miss := PackedStringArray()
+						if short.x > 0: d_miss.append("余烬 ×%d" % short.x)
+						if short.y > 0: d_miss.append("骨材 ×%d" % short.y)
+						f_short = "缺 %s（升至 Lv.%d）" % [" / ".join(d_miss), next_lv]
+						f_sub_full = "升至 Lv.%d 还差 %s" % [next_lv, " / ".join(d_miss)]
+						var d_kind := "both" if (short.x > 0 and short.y > 0) else ("embers" if short.x > 0 else "bone")
+						if tracked_kind != d_kind or tracked_price != d_price:
+							_track_missing_material(d_kind, "", d_price)
 				else:
 					var text: String = "%s %s" % [row[3], tower.upgrade_label(fixture)] if slot.level > 0 and slot.health > 0. else "修复" + str(row[3])
 					f_full = "长按 E 或右键  " + text

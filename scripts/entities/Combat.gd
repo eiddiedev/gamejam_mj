@@ -125,6 +125,10 @@ func upgrade(index: int) -> bool:
 	return tower_sys.upgrade(index)
 
 
+func upgrade_ring_bulk(reserve_bone := 0) -> Dictionary:
+	return tower_sys.upgrade_ring_bulk(reserve_bone)
+
+
 func slot_hint(index: int, night: bool) -> String:
 	return tower_sys.slot_hint(index, night)
 

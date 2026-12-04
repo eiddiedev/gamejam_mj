@@ -3,6 +3,7 @@ extends RefCounted
 signal vitality_changed(rank: int)
 
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
+const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const AFFINITY := {"blade":["SWORE","NEAR","DUST","FAST","STOP"],"ring":["DUST","WRAP","MARK","FAST","STOP","WILL"],"lamp":["MIGHT","MARK","CAMP","FIGHT","BOND","SHARK"],"spark":["DUST","MIGHT","MARK","FIGHT"],"step":["FAST","STOP","NEAR","WRAP"]}
 # Godot dictionaries preserve insertion order, which is also the order of the five slots.
 var levels := {}
@@ -20,6 +21,10 @@ var explored := {}
 var challenges := {}
 var oath_archive := {}
 var blueprint_archive := {}
+var special_materials := {}
+var active_skin := "default"
+var ghost_companion := false
+var auto_attack := false
 var checkpoint := {}
 var manual_save := {}
 var history: Array = []
@@ -40,7 +45,7 @@ func setup() -> void:
 			var data = file.get_var(false)
 			file.close()
 			if data is Dictionary and data.get("version", 0) in [1, 2, 3, 4, 5]:
-				for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+				for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
 					set(key, data.get(key, get(key)))
 				last_family = data.get("last_family", data.get("primary", ""))
 				expedition_picks = data.get("expedition_picks", 0)
@@ -73,7 +78,7 @@ func save() -> void:
 	if file_path.is_empty():
 		return
 	var data := {"version":5}
-	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits"]:
+	for key in ["finale_unlocked","blueprint_archive","explored","challenges","oath_archive","journal","levels","last_family","expedition_picks","xp","learned","pending","seed_value","claims","checkpoint","manual_save","history","credits","special_materials","active_skin","ghost_companion","auto_attack"]:
 		data[key] = get(key)
 	var file := FileAccess.open(file_path+".tmp",FileAccess.WRITE)
 	if file == null:
@@ -259,3 +264,76 @@ func offers(owned: Array,forced: String,tag: String,previous: Array = []) -> Arr
 		if picks.size()==3: break
 		picks.append(id)
 	return picks
+
+func grant_special_material(id: String, persist := true) -> bool:
+	if Specials.get_item(id).is_empty() or special_materials.has(id):
+		return false
+	special_materials[id] = true
+	if persist: save()
+	return true
+
+func has_special_material(id: String) -> bool:
+	return id == "default" or special_materials.has(id)
+
+func equip_skin(id: String, persist := true) -> bool:
+	if not Specials.SKINS.has(id) or not has_special_material(id):
+		return false
+	active_skin = id
+	if persist: save()
+	return true
+
+func unlock_ghost_companion(persist := true) -> bool:
+	if ghost_companion:
+		return false
+	ghost_companion = true
+	if persist: save()
+	return true
+
+func stat_bonus_blade_damage() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("blade_damage", 0.0))
+	return total
+
+func stat_bonus_ghost_damage() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("ghost_damage", 0.0))
+	return total
+
+func stat_bonus_barricade_scale() -> float:
+	var total := 1.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("barricade_scale", 0.0))
+	return total
+
+func stat_bonus_move_speed() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("move_speed", 0.0))
+	return total
+
+func stat_bonus_camp_heal() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("camp_heal", 0.0))
+	return total
+
+func stat_bonus_fire_mitigation() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("fire_mitigation", 0.0))
+	return clampf(total, 0.0, 0.5)
+
+func stat_bonus_fuel_bonus() -> float:
+	var total := 0.0
+	for id: String in Specials.STATS:
+		if special_materials.has(id):
+			total += float(Specials.STATS[id].get("fuel_bonus", 0.0))
+	return total

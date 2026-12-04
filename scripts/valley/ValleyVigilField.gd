@@ -17,8 +17,8 @@ const UNITS := 40.0
 const SWORD_STEP_LIMIT := 0.5 * UNITS
 const RAIL_RENDER_LAYER := 1 << 10
 const SWORD_THROUGH_RAIL := &"sword_through_rail"
-const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
-	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
+const WATCH_LENGTH := {"fallen_king":75., "ossuary_hunt":120., "charcoal_kilns":135., "watermill":150., "sandstone":145., "root_keep":155.,
+	"high_bridge":165., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -196,6 +196,59 @@ func ring_progress() -> Vector2i:
 		if idx < combat.towers.size() and combat.towers[idx].level > 0 and combat.towers[idx].health > 0.0:
 			built += 1
 	return Vector2i(built, ring_slot_indices.size())
+
+func ring_level() -> int:
+	if ring_slot_indices.is_empty() or combat == null:
+		return 0
+	var min_built := 999
+	var built_any := false
+	for idx: int in ring_slot_indices:
+		if idx < combat.towers.size():
+			var slot = combat.towers[idx]
+			if slot.level > 0 and slot.health > 0.0:
+				built_any = true
+				min_built = mini(min_built, int(slot.level))
+	return min_built if built_any else 0
+
+func ring_upgrade_plan(reserve_bone := 0) -> Dictionary:
+	var max_lv := 3
+	var cur := ring_level()
+	if cur <= 0 or ring_slot_indices.is_empty() or combat == null:
+		return {"from_level": 0, "target_level": 0, "levels_gained": 0, "total_cost": Vector2i.ZERO, "next_level": 1, "shortage": Vector2i.ZERO, "maxed": false}
+	var rem_embers := int(run.embers)
+	var rem_bone := int(run.bone)
+	var target := cur
+	var total_cost := Vector2i.ZERO
+	var next_lv := cur + 1
+	var shortage := Vector2i.ZERO
+	var ref_idx: int = ring_slot_indices[0]
+	for lv in range(cur + 1, max_lv + 1):
+		var step: Vector2i = combat.tower_sys.cost("barricade", lv, ref_idx)
+		if rem_embers >= step.x and rem_bone - step.y >= reserve_bone:
+			rem_embers -= step.x
+			rem_bone -= step.y
+			total_cost += step
+			target = lv
+			next_lv = lv + 1
+		else:
+			next_lv = lv
+			shortage = Vector2i(maxi(0, step.x - rem_embers), maxi(0, step.y - maxi(0, rem_bone - reserve_bone)))
+			break
+	return {
+		"from_level": cur,
+		"target_level": target,
+		"levels_gained": target - cur,
+		"total_cost": total_cost,
+		"next_level": next_lv,
+		"shortage": shortage,
+		"maxed": target >= max_lv,
+	}
+
+func barricade_hp_scale() -> float:
+	var s := 1.30 if run.relics.has("重铸铁砧") else 1.0
+	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_barricade_scale"):
+		s *= float(stage.campaign.legacy.stat_bonus_barricade_scale())
+	return s
 
 func ring_segment_cost() -> int:
 	if manifest.id == "fallen_king":
@@ -688,15 +741,30 @@ func _step_echo(delta: float) -> void:
 	if echo_age >= ECHO_DURATION:
 		echo_age = -1.
 
+func special_blade_damage_bonus() -> float:
+	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_blade_damage"):
+		return float(stage.campaign.legacy.stat_bonus_blade_damage())
+	return 0.0
+
+func special_camp_heal_scale() -> float:
+	if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_camp_heal"):
+		return 1.0 + float(stage.campaign.legacy.stat_bonus_camp_heal())
+	return 1.0
+
 func heal_fire(amount: float) -> void:
 	if not ended:
-		fire_hp = minf(100.0, fire_hp + amount)
+		var scale := 1.0
+		if stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_fuel_bonus"):
+			scale += float(stage.campaign.legacy.stat_bonus_fuel_bonus())
+		fire_hp = minf(100.0, fire_hp + amount * scale)
 
 func hurt_fire(amount: float, enemy_hit := false) -> void:
 	if not night or ended or amount <= 0.0 or fire_hp <= 0.0:
 		return
 	if enemy_hit and "嗜血断刃" in run.relics:
 		amount *= 1.25
+	if enemy_hit and stage and stage.campaign and stage.campaign.legacy and stage.campaign.legacy.has_method("stat_bonus_fire_mitigation"):
+		amount *= (1.0 - float(stage.campaign.legacy.stat_bonus_fire_mitigation()))
 	fire_hp = maxf(0., fire_hp - amount)
 	if enemy_hit:
 		if night_age >= next_hearth_hit_sound:

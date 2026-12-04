@@ -77,15 +77,15 @@ func run() -> void:
 			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
 		if index == 0:
-			check(c.current.watch_length == 90., "Ninety-second opening watch")
+			check(c.current.watch_length == 75., "Seventy-five-second opening watch")
 		else:
-			check(c.current.watch_length >= 300. and c.current.watch_length <= 420., "Five to seven minute later watch")
+			check(c.current.watch_length >= 120. and c.current.watch_length <= 180., "Two to three minute later watch")
 		var before := Vector2i(c.run.embers,c.run.bone)
 		var surviving_fire := ceili(c.current.fire_hp)
 		var key: String = c.night_key()
 		if index == 0:
 			world.walker.input_enabled = false
-			world.walker.travel = Vector2.LEFT
+			world.walker.travel = Vector2.RIGHT
 			for tick in 48:
 				world.walker._physics_process(1./60.)
 				if tick % 8 == 0: await physics_frame

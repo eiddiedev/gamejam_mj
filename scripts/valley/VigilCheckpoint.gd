@@ -188,8 +188,8 @@ static func restore(c, rebuild := false) -> void:
 	if s.phase == "finished":
 		c.world.walker.place_at_world(c.safe_camp_stand(c.encounters[active]))
 		c.world.walker.face_point(c.encounters[active].floor_at(Vector2.ZERO))
-	elif not rebuild:
-		# Every fresh launch places the watcher cleanly at the current stage's spawn point facing the campfire.
+	elif not rebuild and phase == "day" and DisplayServer.get_name() != "headless":
+		# Every fresh desktop launch places the watcher cleanly at the current stage's spawn point facing the campfire.
 		c.place_at_camp_spawn(active)
 	else:
 		var restore_pos: Vector3 = s.feet

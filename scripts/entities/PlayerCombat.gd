@@ -96,7 +96,10 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	advance_dash(delta)
 	advance_strike(weighted, enemies)
 	if is_healing_at_camp():
-		player_hp = minf(player_hp_max, player_hp + delta * CAMP_HEAL_PER_SECOND)
+		var heal_bonus := 1.0
+		if battle.has_method("special_camp_heal_scale"):
+			heal_bonus = float(battle.special_camp_heal_scale())
+		player_hp = minf(player_hp_max, player_hp + delta * CAMP_HEAL_PER_SECOND * heal_bonus)
 
 	_tick_vitality(delta)
 
@@ -317,6 +320,8 @@ func resolve_cut(enemies: Array[Enemy]) -> void:
 	var wine_active: bool = battle.wine_flame_left > 0.0
 	if wine_active:
 		damage *= 1.25
+	if battle.has_method("special_blade_damage_bonus"):
+		damage += float(battle.special_blade_damage_bonus())
 	var connected := false
 	var hits := 0
 	cut_resolving.emit()

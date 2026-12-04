@@ -95,7 +95,7 @@ func build(index: int, kind: String) -> bool:
 	if slot.level > 0 or not spend(cost(kind,1,index)):
 		return false
 	var rank: int = clampi(battle.run.blueprints.get(kind, 1), 1, 3)
-	var hp_scale := 1.30 if battle.run.relics.has("重铸铁砧") else 1.0
+	var hp_scale: float = battle.barricade_hp_scale() if (kind == "barricade" and battle.has_method("barricade_hp_scale")) else (1.30 if battle.run.relics.has("重铸铁砧") else 1.0)
 	slot.install(kind, rank, data.health_at(rank) * hp_scale)
 	refresh_links()
 	battle.play_cue("wall")
@@ -104,6 +104,64 @@ func build(index: int, kind: String) -> bool:
 		battle.announce("%s已修复 · %s" % [battle.support_name[index], purpose])
 	combat.add_ring(slot.position, 36.0, FIELD_GOLD, 0.52)
 	return true
+
+
+func upgrade_ring_bulk(reserve_bone := 0) -> Dictionary:
+	if not battle.has_method("ring_upgrade_plan"):
+		return {"ok": false}
+	var plan: Dictionary = battle.ring_upgrade_plan(reserve_bone)
+	var gained := int(plan.get("levels_gained", 0))
+	if gained <= 0:
+		plan["ok"] = false
+		return plan
+	var total_cost: Vector2i = plan.get("total_cost", Vector2i.ZERO)
+	if not spend(total_cost):
+		plan["ok"] = false
+		return plan
+	var target_level := int(plan.get("target_level", 1))
+	var data := get_def("barricade")
+	var hp_scale: float = battle.barricade_hp_scale() if battle.has_method("barricade_hp_scale") else (1.30 if battle.run.relics.has("重铸铁砧") else 1.0)
+	var target_hp := data.health_at(target_level) * hp_scale
+	var built_count := 0
+	for idx: int in battle.ring_slot_indices:
+		if idx >= 0 and idx < towers.size() and towers[idx].level > 0 and towers[idx].health > 0.0:
+			built_count += 1
+	var raise_all: bool = built_count >= 2 or battle.ring_slot_indices.size() <= 1
+	for idx: int in battle.ring_slot_indices:
+		if idx < 0 or idx >= towers.size():
+			continue
+		var slot := towers[idx]
+		if not raise_all and (slot.level == 0 or slot.health <= 0.0):
+			continue
+		if battle.night and slot.level > 0 and slot.health > 0.0:
+			slot.level = maxi(slot.level, target_level)
+			slot.max_health = maxf(slot.max_health, target_hp)
+			slot.health = slot.max_health
+		else:
+			var next_lv := maxi(slot.level, target_level)
+			var next_hp := data.health_at(next_lv) * hp_scale
+			slot.install("barricade", next_lv, next_hp)
+		combat.add_ring(slot.position, 48.0, FIELD_GOLD, 0.57)
+	refresh_links()
+	battle.play_cue("wall")
+	var from_lv := int(plan.get("from_level", 1))
+	var msg := ""
+	if gained >= 2:
+		msg = "营火环营整体连升 Lv.%d → Lv.%d（消耗 %s）" % [from_lv, target_level, price_text(total_cost)]
+	else:
+		msg = "营火环营整体升至 Lv.%d（消耗 %s）" % [target_level, price_text(total_cost)]
+	if bool(plan.get("maxed", false)):
+		msg += " · 已满级"
+	else:
+		var short: Vector2i = plan.get("shortage", Vector2i.ZERO)
+		var miss := PackedStringArray()
+		if short.x > 0: miss.append("余烬 ×%d" % short.x)
+		if short.y > 0: miss.append("骨材 ×%d" % short.y)
+		if not miss.is_empty():
+			msg += " · 升至 Lv.%d 还差 %s" % [int(plan.get("next_level", target_level + 1)), " / ".join(miss)]
+	battle.announce(msg)
+	plan["ok"] = true
+	return plan
 
 
 func upgrade(index: int) -> bool:

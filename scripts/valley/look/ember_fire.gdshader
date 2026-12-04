@@ -1,6 +1,11 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
+uniform vec3 flame_outer = vec3(1.08, 0.17, 0.016);
+uniform vec3 flame_mid = vec3(1.98, 0.59, 0.077);
+uniform vec3 flame_core = vec3(3.25, 1.57, 0.48);
+uniform vec3 spark_color = vec3(2.6, 0.71, 0.13);
+
 varying float seed;
 
 void vertex() {
@@ -40,12 +45,10 @@ void fragment() {
 	float heat=max(center,max(left,right));
 	float alpha = smoothstep(.04,.34,heat)*smoothstep(.0,.06,p.y);
 	float value=heat*(1.-.60*p.y)+(n-.57)*.23;
-	vec3 red_ochre=vec3(1.08,.17,.016);
-	vec3 saffron=vec3(1.98,.59,.077);
-	vec3 flame=mix(red_ochre,saffron,smoothstep(.24,.43,value));
+	vec3 flame=mix(flame_outer,flame_mid,smoothstep(.24,.43,value));
 	float heart=max(lick(p,-.075,.29,.68+.07*sin(t*1.24),t*.88,.05),
 		lick(p,.145,.17,.42+.06*sin(t*.9),t*.72,-.04));
-	flame=mix(flame,vec3(3.25,1.57,.48),smoothstep(.30,.52,heart));
+	flame=mix(flame,flame_core,smoothstep(.30,.52,heart));
 	float sparks=0.;
 	for (int i=0; i<9; i++) {
 		float phase=float(i)*2.399+seed;
@@ -54,6 +57,6 @@ void fragment() {
 		vec2 d=(p-pos)/vec2(.016+.009*(1.-rise),.034+.016*(1.-rise));
 		sparks=max(sparks,(1.-smoothstep(.24,1.,dot(d,d)))*smoothstep(.0,.21,rise)*(1.-smoothstep(.79,1.,rise)));
 	}
-	ALBEDO=mix(flame,vec3(2.6,.71,.13),step(alpha,sparks));
+	ALBEDO=mix(flame,spark_color,step(alpha,sparks));
 	ALPHA=max(alpha,sparks);
 }
