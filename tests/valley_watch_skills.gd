@@ -108,6 +108,24 @@ func verify_ballista(field) -> void:
 	bow.level = 1
 	combat.clear_enemies()
 
+func verify_oil_trough(field) -> void:
+	var combat = field.combat
+	var trough = combat.towers[field.support_kind.find("oil")]
+	trough.install("oil", 1, combat.tower_sys.get_def("oil").health_at(1))
+	var foe = combat.spawn(combat.Enemy.CRAWLER, 0)
+	foe.position = trough.position
+	field.player = trough.position - Vector2.RIGHT * 130.
+	field.aim = Vector2.RIGHT
+	field.lantern_on = true
+	field.oil = 100.
+	field.hazards.weather_left = 4.
+	combat.tick(1./60.)
+	check(not trough.spent, "Fog keeps a trough 130 units away beyond the lantern's ignition range")
+	field.hazards.reset_weather()
+	combat.tick(1./60.)
+	check(trough.spent and trough.burn > 0., "The lantern ignites the occupied trough once the fog clears")
+	combat.clear_enemies()
+
 func verify_blade_contacts(campaign) -> void:
 	var field = campaign.current
 	var actor = field.combat.player_sys
@@ -283,6 +301,8 @@ func run() -> void:
 			if name_id in ["ossuary_hunt","watermill"]: check(pure >= 9,name_id+" has a full exclusive wave")
 			if name_id == "ossuary_hunt": check(late_giants == (2 if challenge else 1),"Hard hunt adds a second colossus")
 			check(xp == field.CampWaves.WATCH_XP[name_id],name_id+" encounter budget")
+		if field.manifest.id == "wreck":
+			verify_oil_trough(field)
 		field.night = false
 	var bridge = campaign.encounters[6]
 	bridge.night = true

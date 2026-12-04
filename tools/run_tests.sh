@@ -29,6 +29,7 @@ UI_TESTS=(
 ACTION_TESTS=(
   "tests/valley_watcher_actions.gd"
   "tests/valley_climbing.gd"
+  "tests/valley_watcher_cape.gd"
 )
 
 SAVE_TESTS=(
@@ -43,9 +44,9 @@ usage() {
   --fast       日常核心快检（3 个：守夜冒烟、刷怪寻路、营地推进，约 18s）
   --combat     战斗 / 技能 / 怪物 AI / 路线（6 个）
   --ui         引导 / 选卡 / 战斗 HUD / 交互反馈（4 个）
-  --action     角色操作 / 攀爬（2 个）
+  --action     角色操作 / 攀爬 / 披风（3 个）
   --save       新旧存档与远征流程（1 个）
-  --all        全部 16 个核心回归测试
+  --all        全部 17 个核心回归测试
   --list       列出所有分组与测试文件
   -h, --help   显示帮助
 
@@ -53,7 +54,7 @@ usage() {
   ./tools/run_tests.sh                       # 跑核心快检（约 18s）
   ./tools/run_tests.sh --fast --combat       # 核心快检 + 战斗专项
   ./tools/run_tests.sh valley_climbing       # 只跑单个测试
-  ./tools/run_tests.sh --all                 # 合并前全量回归（16 个）
+  ./tools/run_tests.sh --all                 # 合并前全量回归（17 个）
 EOF
 }
 

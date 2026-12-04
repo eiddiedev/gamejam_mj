@@ -113,19 +113,22 @@ func _select_mode(mode: int) -> void:
 		guard._player.play(GAITS[mode], 0.0)
 		guard_layer.travel_speed = METERS_PER_SECOND[mode]
 		_duration = float(clip.get_meta(&"cycle_distance_m")) / guard_layer.travel_speed
+	# The timeline samples the clip. Only the modifiers consume playback time.
+	guard._player.speed_scale = 0.0
 	# A static flat stage supplies the same tread to each boot at any scrub time.
 	for boot in guard.pose._boots:
 		boot.ground = {"normal": Vector3.UP, "position": Vector3.ZERO}
 	_sample()
 
 
-func _sample() -> void:
+func _sample(delta := 0.0) -> void:
 	var clip_time := _phase * guard._player.current_animation_length
 	if _mode == Mode.SWORD:
 		_combat.strike_clock = _phase * _duration
 		clip_time = 0.0
 	guard._player.seek(clip_time, true)
-	guard.present_pose(0.0)
+	var speed: float = 0.0 if _mode == Mode.SWORD else METERS_PER_SECOND[_mode]
+	guard.present_pose(delta, guard.global_basis.z * speed)
 	timeline.set_value_no_signal(_phase)
 	%Time.text = "%.2f / %.2f s" % [_phase * _duration, _duration]
 
@@ -133,13 +136,14 @@ func _sample() -> void:
 func _process(delta: float) -> void:
 	if _playing:
 		_phase = fposmod(_phase + delta * _rate / _duration, 1.0)
-		_sample()
+		_sample(delta * _rate)
 
 
 func _scrub(phase: float) -> void:
 	_playing = false
 	%Playback.text = "播放"
 	_phase = clampf(phase, 0.0, 1.0)
+	guard.cape.reset_motion()
 	_sample()
 
 

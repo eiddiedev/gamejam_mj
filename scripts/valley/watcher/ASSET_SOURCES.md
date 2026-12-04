@@ -2,7 +2,9 @@
 
 玩家模型 `lantern_guard.glb` 来自本项目的[正、左、右、背四张角色设定图](../../../design/characters/lantern_guard)和 [Tripo 私有资产「中世纪骑士3d模型」](https://studio.tripo3d.com/workspace/rigging/c23ae561-d069-44d4-a2b8-88a687099538)。Tripo 生成几何体、2K 底色贴图和 41 骨人形蒙皮。游戏将整个人物等比缩放至约 1.76 米，并沿用原始关节层级和四肢比例。身体和长剑共 10,505 个三角面。
 
-游戏的 22 个动作控制骨按新角色的关节位置设置。`TripoMotion.gd` 在步态、动作叠加和攀爬 IK 之后驱动 Tripo 的变形骨。披风下摆使用衣摆控制骨，提灯按提手刚性绑定到 `Lamp`。原模型的剑独立挂在右手工具挂点上，局部 +Y 从握柄中心指向剑尖。剑迹取自网格的实际长度。`field_watcher.glb` 继续用于逃兵 NPC 和原动作烘焙。
+游戏的 22 个动作控制骨按新角色的关节位置设置。`TripoMotion.gd` 在步态、动作叠加和攀爬 IK 之后驱动 Tripo 的变形骨。旧动画继续使用 `Tail.L` 和 `Tail.R` 轨道。提灯按提手刚性绑定到 `Lamp`。原模型的剑独立挂在右手工具挂点上，局部 +Y 从握柄中心指向剑尖。剑迹取自网格的实际长度。`field_watcher.glb` 继续用于逃兵 NPC 和原动作烘焙。
+
+主角的披风在 Blender 中沿左右两翼和中央折痕各布置 4 节变形骨，命名为 `CapeL01…04`、`CapeC01…04` 和 `CapeR01…04`。三列从 `Spine02` 延伸至下摆，肩部逐渐过渡到原有蒙皮。内侧和磨损边缘沿用双面布料材质，底摆局部的浅色 UV 已移到同一张原始贴图的红布区域。
 
 风化大衣、双层披肩、兜帽、围巾、皮带、行囊、靴子及提灯在本项目中使用 Blender 建模。提灯玻璃的火光贴图为本项目绘制。模型沿用原有 22 根骨骼、逆绑定矩阵以及 Idle、Walk、Run 三个原地循环。
 
@@ -20,7 +22,9 @@
 
 在编辑器打开 [WatcherMotionPreview.tscn](../../../scenes/valley/WatcherMotionPreview.tscn) 并按 **F6**。右侧切换行走、慢跑、冲刺或挥剑。挥剑可以选择三段轻击或重击。拖动底部时间轴暂停并定位，拖动模型区域旋转，滚轮缩放。运行时滑杆会立刻作用于当前角色，暂停时也能看到区别。**保存到游戏** 会写入本目录的 `lantern_motion_settings.tres`。**还原修改** 回到上次保存的姿势。
 
-游戏每帧先用移动距离选取步态帧，再按战斗计时覆盖攻击涉及的关节。`LanternGuardPose.gd` 调整握剑、提灯和站姿。`WatcherPose.gd` 平滑过渡，并用双骨逆运动学（IK）让脚贴地、手够到攀爬点。最后 `TripoMotion.gd` 将结果传给蒙皮骨骼，模型顶点按骨骼权重随之移动。
+游戏每帧先用移动距离选取步态帧，再按战斗计时覆盖攻击涉及的关节。`LanternGuardPose.gd` 调整握剑、提灯和站姿。`WatcherPose.gd` 平滑过渡，并用双骨逆运动学（IK）让脚贴地、手够到攀爬点。`TripoMotion.gd` 将结果传给蒙皮骨骼。随后 `WatcherCape.gd` 在同一次 `skeleton.advance(delta)` 中运行原生弹簧骨。胸腹、骨盆和两侧四肢的胶囊随最终姿态移动。
+
+披风在骨架局部空间求解。微风和阵风按世界位置取样，风阻来自角色实际位移，转身时下摆会沿侧向滞后。预览台用当前步态速度模拟原地播放时的风阻。调整布料软硬可改 `WatcherCape.gd` 中自肩至下摆排列的 `STIFFNESS` 和 `DRAG`。运行 `./tools/run_tests.sh valley_watcher_cape valley_watcher_preview` 可检查披风和预览播放。
 
 在文件系统双击本目录的 **lantern_motion_settings.tres**，在检查器修改并保存。每次改一个参数，再用同一动作对照。
 
