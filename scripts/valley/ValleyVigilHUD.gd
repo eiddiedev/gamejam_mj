@@ -46,6 +46,12 @@ var _last_bone_tip := ""
 var rank: Label
 var skills: HBoxContainer
 var auto_attack_btn: Button
+var auto_attack_head_btn: Button
+var auto_attack_follow_btn: Button
+var _auto_attack_head_style: Atlas.InkPlate
+var _auto_attack_follow_style: Atlas.InkPlate
+var _auto_attack_btn_style_on: Atlas.InkPlate
+var _auto_attack_btn_style_off: Atlas.InkPlate
 var displayed_levels := {}
 var note: Panel
 var bulletin: Panel
@@ -320,15 +326,67 @@ func _ready() -> void:
 	skills.offset_right = 320
 	skills.offset_bottom = -102
 	skills.hide()
-	auto_attack_btn = Atlas.button(self, "自动攻击：关 [V]", Rect2(-188, -114, 164, 30), func(): auto_attack_toggled.emit(), false, 13)
+	auto_attack_btn = Atlas.button(self, "自动攻击：关  [V]", Rect2(-220, -124, 196, 38), func(): auto_attack_toggled.emit(), false, 15)
 	auto_attack_btn.name = "AutoAttackToggle"
 	auto_attack_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	auto_attack_btn.offset_left = -188
+	auto_attack_btn.offset_left = -220
 	auto_attack_btn.offset_right = -24
-	auto_attack_btn.offset_top = -114
-	auto_attack_btn.offset_bottom = -84
+	auto_attack_btn.offset_top = -124
+	auto_attack_btn.offset_bottom = -86
 	auto_attack_btn.focus_mode = Control.FOCUS_NONE
+	auto_attack_btn.tooltip_text = "按 V 或点击切换夜间自动攻击"
+	_auto_attack_btn_style_on = Atlas.InkPlate.new()
+	_auto_attack_btn_style_on.fill = Color("#3a2813f2")
+	_auto_attack_btn_style_on.accent = Color("#f6cd7a")
+	_auto_attack_btn_style_on.chamfer = 7.0
+	_auto_attack_btn_style_off = Atlas.InkPlate.new()
+	_auto_attack_btn_style_off.fill = Color("#161918e0")
+	_auto_attack_btn_style_off.accent = Color("#5d6660")
+	_auto_attack_btn_style_off.chamfer = 7.0
 	auto_attack_btn.hide()
+
+	# First-combat overhead prompt floating above the watcher's head until the player chooses once.
+	auto_attack_head_btn = Button.new()
+	auto_attack_head_btn.name = "AutoAttackHeadPrompt"
+	auto_attack_head_btn.text = "按 [V] 开启自动攻击"
+	auto_attack_head_btn.size = Vector2(218, 44)
+	auto_attack_head_btn.focus_mode = Control.FOCUS_NONE
+	auto_attack_head_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	auto_attack_head_btn.z_index = 10
+	auto_attack_head_btn.tooltip_text = "按 V 或直接点击开启自动攻击（之后可在右下角随时切换）"
+	auto_attack_head_btn.add_theme_font_override("font", Atlas.HEADER)
+	auto_attack_head_btn.add_theme_font_size_override("font_size", 16)
+	auto_attack_head_btn.add_theme_color_override("font_color", Color("#ffebb2"))
+	auto_attack_head_btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	_auto_attack_head_style = Atlas.InkPlate.new()
+	_auto_attack_head_style.fill = Color("#241a11f4")
+	_auto_attack_head_style.accent = Color("#f5c973")
+	_auto_attack_head_style.chamfer = 8.0
+	auto_attack_head_btn.add_theme_stylebox_override("normal", _auto_attack_head_style)
+	auto_attack_head_btn.add_theme_stylebox_override("hover", _auto_attack_head_style)
+	auto_attack_head_btn.add_theme_stylebox_override("pressed", _auto_attack_head_style)
+	auto_attack_head_btn.pressed.connect(func(): auto_attack_toggled.emit())
+	auto_attack_head_btn.hide()
+	add_child(auto_attack_head_btn)
+
+	# Compact lit/dim [V] badge following the watcher's bottom-right after the first choice.
+	auto_attack_follow_btn = Button.new()
+	auto_attack_follow_btn.name = "AutoAttackFollowBadge"
+	auto_attack_follow_btn.text = "V"
+	auto_attack_follow_btn.size = Vector2(30, 30)
+	auto_attack_follow_btn.focus_mode = Control.FOCUS_NONE
+	auto_attack_follow_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	auto_attack_follow_btn.z_index = 9
+	auto_attack_follow_btn.add_theme_font_override("font", Atlas.HEADER)
+	auto_attack_follow_btn.add_theme_font_size_override("font_size", 15)
+	_auto_attack_follow_style = Atlas.InkPlate.new()
+	_auto_attack_follow_style.chamfer = 5.0
+	auto_attack_follow_btn.add_theme_stylebox_override("normal", _auto_attack_follow_style)
+	auto_attack_follow_btn.add_theme_stylebox_override("hover", _auto_attack_follow_style)
+	auto_attack_follow_btn.add_theme_stylebox_override("pressed", _auto_attack_follow_style)
+	auto_attack_follow_btn.pressed.connect(func(): auto_attack_toggled.emit())
+	auto_attack_follow_btn.hide()
+	add_child(auto_attack_follow_btn)
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -673,11 +731,17 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
 	refresh_skills(legacy.levels, field.night)
 	if is_instance_valid(auto_attack_btn):
-		auto_attack_btn.visible = field.night and not field.ended
+		var chosen_once: bool = camp.guide.seen("used/auto_attack_choice")
+		var on: bool = bool(legacy.get("auto_attack"))
+		auto_attack_btn.visible = field.night and not field.ended and chosen_once
 		if auto_attack_btn.visible:
-			var on: bool = bool(legacy.get("auto_attack"))
-			auto_attack_btn.text = "自动攻击：开 [V]" if on else "自动攻击：关 [V]"
-			auto_attack_btn.modulate = Color("#ffe599") if on else Color("#c8c2b2")
+			auto_attack_btn.text = "自动攻击：开  [V]" if on else "自动攻击：关  [V]"
+			var st := _auto_attack_btn_style_on if on else _auto_attack_btn_style_off
+			auto_attack_btn.add_theme_stylebox_override("normal", st)
+			auto_attack_btn.add_theme_stylebox_override("hover", st)
+			auto_attack_btn.add_theme_stylebox_override("pressed", st)
+			auto_attack_btn.add_theme_color_override("font_color", Color("#ffeaa8") if on else Color("#8a918b"))
+			auto_attack_btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if on else Color(0.88, 0.88, 0.88, 0.82)
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
@@ -964,3 +1028,57 @@ func sync_world_chips(cam: Camera3D) -> void:
 				break
 		panel.position = pos
 		placed.append(Rect2(pos, sz))
+
+func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: bool, has_enemies: bool, chosen_once: bool, enabled: bool) -> void:
+	if not is_instance_valid(auto_attack_head_btn) or not is_instance_valid(auto_attack_follow_btn):
+		return
+	if not visible or not active_night or not is_instance_valid(cam):
+		auto_attack_head_btn.hide()
+		auto_attack_follow_btn.hide()
+		return
+	var vp := get_viewport_rect().size
+	if not chosen_once and has_enemies:
+		auto_attack_follow_btn.hide()
+		var head_world := walker_pos + Vector3.UP * 2.28
+		if cam.is_position_behind(head_world):
+			auto_attack_head_btn.hide()
+			return
+		var sp := cam.unproject_position(head_world)
+		var sz := auto_attack_head_btn.size
+		var pos := Vector2(
+			clampf(sp.x - sz.x * 0.5, 16.0, maxf(16.0, vp.x - sz.x - 16.0)),
+			clampf(sp.y - sz.y - 12.0, 96.0, maxf(96.0, vp.y - sz.y - 24.0))
+		)
+		auto_attack_head_btn.position = pos
+		auto_attack_head_btn.text = "按 [V] 关闭自动攻击" if enabled else "按 [V] 开启自动攻击"
+		auto_attack_head_btn.show()
+	elif chosen_once:
+		auto_attack_head_btn.hide()
+		var badge_world := walker_pos + Vector3.UP * 0.35
+		if cam.is_position_behind(badge_world):
+			auto_attack_follow_btn.hide()
+			return
+		var sp := cam.unproject_position(badge_world)
+		var sz := auto_attack_follow_btn.size
+		auto_attack_follow_btn.position = Vector2(
+			clampf(sp.x + 24.0, 12.0, maxf(12.0, vp.x - sz.x - 12.0)),
+			clampf(sp.y + 4.0, 96.0, maxf(96.0, vp.y - sz.y - 12.0))
+		)
+		if enabled:
+			_auto_attack_follow_style.fill = Color("#422d14f2")
+			_auto_attack_follow_style.accent = Color("#ffd97d")
+			auto_attack_follow_btn.add_theme_color_override("font_color", Color("#fff3c2"))
+			auto_attack_follow_btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			auto_attack_follow_btn.modulate = Color(1.06, 1.02, 0.94, 1.0)
+			auto_attack_follow_btn.tooltip_text = "自动攻击：已开启（按 V 或点击关闭）"
+		else:
+			_auto_attack_follow_style.fill = Color("#141716cc")
+			_auto_attack_follow_style.accent = Color("#58615b")
+			auto_attack_follow_btn.add_theme_color_override("font_color", Color("#7d857f"))
+			auto_attack_follow_btn.add_theme_color_override("font_hover_color", Color("#cfd6d0"))
+			auto_attack_follow_btn.modulate = Color(0.84, 0.84, 0.84, 0.72)
+			auto_attack_follow_btn.tooltip_text = "自动攻击：已关闭（按 V 或点击开启）"
+		auto_attack_follow_btn.show()
+	else:
+		auto_attack_head_btn.hide()
+		auto_attack_follow_btn.hide()

@@ -703,9 +703,13 @@ func present(delta: float) -> void:
 				else:
 					works[active].set_build_hover(-1, true)
 		chronicle.sync_world_chips(world.guide_camera)
+		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
+		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
 		lighting.step(delta)
 	else:
 		chronicle.clear_world_chips(true)
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack)
 		world.walker.figure.present_pose(delta)
 	chronicle.advance_prompt_fades(delta)
 
@@ -1249,6 +1253,7 @@ func _open_settings() -> void:
 	auto_btn.toggled.connect(func(on: bool):
 		if legacy.auto_attack != on:
 			legacy.auto_attack = on
+			mark_hint_used("auto_attack_choice")
 			legacy.save()
 			current.play_cue("ui_confirm")
 			next_hud_tick = 0.0)
@@ -1944,7 +1949,9 @@ func handle(event: InputEvent) -> bool:
 
 func toggle_auto_attack() -> void:
 	legacy.auto_attack = not legacy.auto_attack
+	mark_hint_used("auto_attack_choice")
 	legacy.save()
+	next_hud_tick = 0.0
 	if is_instance_valid(current):
 		current.play_cue("ui_confirm" if legacy.auto_attack else "ui_back")
 	announce("夜间自动攻击已开启（按 V 随时切换）" if legacy.auto_attack else "夜间自动攻击已关闭")
@@ -3192,6 +3199,9 @@ func _refresh_hud() -> void:
 		if not canonical_detail.is_empty():
 			chronicle.brief.source = canonical_detail
 	chronicle.sync_world_chips(world.guide_camera)
+	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
+	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
+	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
