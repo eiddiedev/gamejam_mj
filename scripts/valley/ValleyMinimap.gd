@@ -492,9 +492,6 @@ func _draw_route() -> void:
 	steps.clear()
 	var limit := RADIUS-3.
 	var previous := Vector2.ZERO
-	if guide.approach_blocked:
-		var first := guide.itinerary[0]
-		previous = (Vector2(first.x,first.z)-coordinates)*pixels_per_meter
 	for point: Vector3 in guide.itinerary:
 		var next := (Vector2(point.x,point.z)-coordinates)*pixels_per_meter
 		var delta := next-previous

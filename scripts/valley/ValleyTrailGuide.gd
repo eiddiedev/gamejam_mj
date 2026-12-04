@@ -24,7 +24,6 @@ var route_revision := 0
 var destination := 0
 var map_open := false
 var arrived := false
-var approach_blocked := false
 var camera: Camera3D
 var feet := Vector3.ZERO
 var player_heading := PI
@@ -681,11 +680,7 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 			distance += segment
 			previous = point
 		arrived = distance < (1.2 if lesson_target.is_finite() else 3.5)
-		approach_blocked = crosses_deep_water(here,itinerary[0])
-		if approach_blocked:
-			next_turn = here
-			bearing.text = "%s  ·  前方深水，沿岸找桥或浅滩" % destinations[destination]
-		elif arrived:
+		if arrived:
 			bearing.text = "已到达  " + destinations[destination]
 		else:
 			bearing.text = "%s  ·  %d 米" % [destinations[destination],ceili(distance)]
@@ -710,7 +705,7 @@ func update_position(here: Vector3, overview: bool, facing := PI) -> void:
 			_position_button(i)
 			var camp_tint := Color("#a8d0c4") if destinations.size()>=9 and i>=destinations.size()-3 else CAMP
 			button.add_theme_color_override("font_color", GOLD if i == destination else camp_tint)
-	elif not approach_blocked:
+	else:
 		pointer_angle = (camera.unproject_position(next_turn)-camera.unproject_position(here)).angle()
 	_redraw_maps()
 
@@ -800,11 +795,7 @@ func _draw() -> void:
 	var center := Vector2(35,75)
 	draw_circle(center,10.5,Color("#23312cd9"),true,-1,true)
 	draw_arc(center,9.5,0.,TAU,32,Color("#acaa8b"),1.0,true)
-	if approach_blocked:
-		for y in [-2.0,1.5]:
-			draw_polyline(PackedVector2Array([center+Vector2(-5.,y),center+Vector2(-2.,y-1.4),
-				center+Vector2(1.5,y+.8),center+Vector2(5.,y-.8)]),CAMP,1.15,true)
-	elif arrived:
+	if arrived:
 		draw_circle(center,3.,GOLD,true,-1,true)
 	else:
 		var arrow := PackedVector2Array()

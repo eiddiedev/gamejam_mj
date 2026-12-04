@@ -7,6 +7,8 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Backwater: JSON = preload("res://scripts/valley/keep_backwater.json")
 const SurfaceShader = preload("res://scripts/valley/crossings/river.gdshader")
 const WADE_LIMIT := .62
+const WADING_FLOOR_LAYER := 2
+const WADING_DEPTH := .48
 const BUCKET_METRES := 9.0
 const SURVEY_MARGIN := 3.6
 const RIPPLE_COUNT := 6
@@ -206,6 +208,17 @@ func bind_to(crossings: Node3D) -> void:
 	var river := crossings.get_node("River") as MeshInstance3D
 	_material = river.get_active_material(0).duplicate() as ShaderMaterial
 	river.material_override = _material
+	# The walker can follow the riverbed into the channel, then wade at thigh depth.
+	# Use the baked water footprint so bridges, rocks and higher ground still take precedence.
+	var support := StaticBody3D.new()
+	support.name = "WadingFloor"
+	support.collision_layer = WADING_FLOOR_LAYER
+	support.collision_mask = 0
+	support.position.y = -WADING_DEPTH
+	var collision := CollisionShape3D.new()
+	collision.shape = river.mesh.create_trimesh_shape()
+	support.add_child(collision)
+	river.add_child(support)
 	reset_contact()
 
 

@@ -477,4 +477,20 @@ func night_hit() -> void:
 		await physics_frame
 		actor._physics_process(DT)
 	check(actor.global_position.y < at.y-.1, "Injured watcher falls under gravity")
+	await cross_keep_river(actor)
 	stage.free()
+
+func cross_keep_river(actor: Walker) -> void:
+	actor.place_at(Vector2(1136, 497))
+	var destination := actor.Layout.pixels_to_world(Vector2(1136, 549))
+	var crossed_channel := false
+	for i in 570:
+		await physics_frame
+		var xz := Vector2(actor.position.x, actor.position.z)
+		if xz.distance_to(destination) < .4: break
+		actor.travel = xz.direction_to(destination)
+		actor._physics_process(DT)
+		if actor.Water.surface_at(xz) - actor.Relief.height_at(xz) > actor.Water.WADE_LIMIT:
+			crossed_channel = crossed_channel or (actor.is_on_floor() and actor.wading_depth > .25)
+	check(crossed_channel, "The player keeps their footing in the deep water at the keep")
+	check(Vector2(actor.position.x, actor.position.z).distance_to(destination) < .4 and actor.wading_depth < .03, "Holding movement crosses the river and reaches the opposite bank")

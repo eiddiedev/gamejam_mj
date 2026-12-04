@@ -77,6 +77,7 @@ func request_climb() -> void:
 
 func _ready() -> void:
 	name = "Watcher"
+	collision_mask |= Water.WADING_FLOOR_LAYER
 	floor_snap_length = .43
 	floor_max_angle = deg_to_rad(45)
 	floor_constant_speed = true
@@ -96,7 +97,8 @@ func _ready() -> void:
 
 func place_at(pixel: Vector2) -> void:
 	var at := Layout.pixels_to_world(pixel)
-	place_at_world(Vector3(at.x, Relief.height_at(at)+.11, at.y))
+	var floor_y := maxf(Relief.height_at(at), Water.surface_at(at) - Water.WADING_DEPTH)
+	place_at_world(Vector3(at.x, floor_y + .11, at.y))
 
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()

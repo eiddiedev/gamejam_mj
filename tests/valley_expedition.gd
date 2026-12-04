@@ -324,7 +324,28 @@ func verify_builds() -> void:
 	check(foe.health<hp,"Lamp burn deals damage over time")
 	c.legacy.levels.lamp=1
 	check(f.lamp_fans().size()==1,"First rank has one beam")
+func verify_keep_supplies() -> void:
+	var works = c.works[c.Sites.index_of("root_keep")]
+	var points: Array[Vector2] = []
+	for cache: Array in works.field.manifest.cache:
+		points.append(cache[0])
+	# Check every nearby random roll, including spots a camp find can reuse.
+	for group: Array in c.Salvage.LANDMARKS:
+		for pixel: Vector2 in group.slice(1):
+			if pixel.distance_to(works.field.manifest.fire) < 65.:
+				points.append(pixel)
+	for pixel in points:
+		var ground: Vector3 = works.field.floor_at(works.field.to_field(pixel))
+		var xz := Vector2(ground.x, ground.z)
+		var target := ground + Vector3.UP * .18
+		var eye: Vector3 = target + world.field_view_direction(xz) * world.FOLLOW_DISTANCE
+		var ray := PhysicsRayQueryParameters3D.create(eye, target, 1, [world.walker.get_rid()])
+		var hit: Dictionary = world.get_world_3d().direct_space_state.intersect_ray(ray)
+		check(hit.is_empty(), "Keep supply at %s must be visible from the field camera (%s)" % [pixel, hit.get("collider", "")])
+		check(world.walker.Water.depth_at(ground) < .02, "Keep supply sits on dry ground: %s" % pixel)
+
 func verify_machines() -> void:
+	verify_keep_supplies()
 	for id in ["charcoal_kilns","watermill"]:
 		camp(id)
 		var f=c.current
