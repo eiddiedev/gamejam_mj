@@ -50,6 +50,7 @@ var world: Node3D
 var run: Node
 var encounters: Array[Field] = []
 var works: Array[Works] = []
+var field_supplies: Array[Dictionary] = []
 var wild_supplies: Array[Dictionary] = []
 var current: Field
 var lighting := Look.new()
@@ -179,7 +180,7 @@ func _install_land(budget: BuildBudget = null) -> void:
 		for loot: Array in Salvage.roll(legacy.stream("salvage/%d"%run.cycle)):
 			if budget: await budget.checkpoint()
 			var pickup := works[0].make_pickup(loot)
-			pickup.node.hide()
+			pickup.erase("camp")
 			wild_supplies.append(pickup)
 			occupied[loot[0]]=true
 		for scenery in works:
@@ -190,15 +191,11 @@ func _install_land(budget: BuildBudget = null) -> void:
 				var tagged := "camp-find/%d/%s/%d"%[run.cycle,site.id,pile]
 				var loot := Salvage.camp_find(site.fire,occupied,legacy.stream(tagged))
 				if loot.is_empty(): continue
-				var pickup := scenery.make_pickup(loot)
-				pickup.node.hide()
-				scenery.caches.append(pickup)
+				scenery.caches.append(scenery.make_pickup(loot))
 		# Keep new stores behind historical cache indices for existing checkpoints.
 		for scenery in works:
 			for loot: Array in Sites.STARTER_STORES.get(scenery.field.manifest.id, []):
-				var store := scenery.make_pickup(loot)
-				store.node.hide()
-				scenery.caches.append(store)
+				scenery.caches.append(scenery.make_pickup(loot))
 
 func _ensure_ghost_companion() -> void:
 	if survey or is_instance_valid(ghost_companion) or not is_instance_valid(world):
@@ -255,14 +252,14 @@ func _apply_camp_state(index: int) -> void:
 	works[index].set_activity(opened,usable and not field.ended)
 	if index == active:
 		var focused := is_focus_mode()
-		for pickup in wild_supplies:
-			var p3: Vector3 = pickup.node.global_position if is_instance_valid(pickup.node) else Vector3.ZERO
-			var unlocked_here: bool = survey or world.trail_guide.point_unlocked(Vector2(p3.x, p3.z))
+		for pickup in field_supplies:
 			var distance := _pickup_distance_sq(pickup)
-			var tracked_here := _is_pickup_tracked(pickup)
-			var visible_here: bool = usable and not field.night and not field.ended and pickup.available and unlocked_here and (distance < 45. ** 2 or tracked_here)
+			var wild: bool = not pickup.has("camp")
+			var tracked := _is_pickup_tracked(pickup)
+			var visible_here := _supply_ready(pickup) and (not wild or distance < 45. ** 2 or tracked)
 			pickup.node.visible = visible_here
-			pickup.mark.show_at(not focused and visible_here and (distance < 15. ** 2 or tracked_here),distance < (HAND_REACH/Field.UNITS) ** 2,distance < 6. ** 2 or tracked_here)
+			pickup.mark.show_at(not focused and visible_here and (distance < 18. ** 2 or tracked),
+				distance < (HAND_REACH/Field.UNITS) ** 2, not pickup.loose or distance < 6. ** 2 or tracked)
 		_sync_focus_markers()
 	var hearth: int = BUILT_IN_HEARTHS.get(field.manifest.id,-1)
 	if hearth >= 0:
@@ -273,7 +270,7 @@ func is_site_unlocked(index: int) -> bool:
 	if index < 0 or index >= Sites.CAMPS.size():
 		return false
 	if index < Sites.MAIN_COUNT:
-		return index <= chapter
+		return index <= chapter or (next_camp and index == active and index == chapter + 1)
 	return index in side_spent
 
 func can_discover_side(index: int) -> bool:
@@ -395,6 +392,13 @@ func select_site(index: int, march := false) -> void:
 	else:
 		_arrive()
 
+func _finish_march_at_fire() -> void:
+	world.walker.place_at_world(safe_camp_stand(current))
+	world.walker.face_point(current.floor_at(Vector2.ZERO))
+	world.focus = world.walker.global_position
+	world.update_camera(1.)
+	_arrive()
+
 func _arrive() -> void:
 	var marched := next_camp
 	if marched:
@@ -443,7 +447,7 @@ func step(delta: float) -> void:
 		return
 	_locked_tip_cd = maxf(0.0, _locked_tip_cd - delta)
 	lesson_beat_left = maxf(0., lesson_beat_left - delta)
-	if current.night and lesson_beat_left <= 0. and legacy.can_train() and not modal_open() and not world.in_overview and not failed and not finished:
+	if not current.ended and not next_camp and lesson_beat_left <= 0. and legacy.can_train() and not modal_open() and not world.in_overview and not failed and not finished:
 		open_training()
 	var reading: bool = world.in_overview or modal_open()
 	if reading or failed or finished or current.ended or current.night or next_camp:
@@ -466,6 +470,8 @@ func step(delta: float) -> void:
 		current.player = current.field_point(world.walker.global_position)
 		if escort.advance(world.walker,delta):
 			_arrive()
+		elif escort.is_stalled(world.walker.global_position, delta):
+			_finish_march_at_fire()
 		else:
 			march_save_left -= delta
 			if march_save_left <= 0.:
@@ -560,12 +566,12 @@ func present(delta: float) -> void:
 	chronicle.advance_prompt_fades(delta)
 
 func collect(index: int) -> bool:
-	if index < 0 or index >= works[active].caches.size()+wild_supplies.size() or current.ended:
+	if index < 0 or index >= field_supplies.size() or current.ended:
 		return false
 	var pickup := _supply_at(index)
 	if absf(world.walker.global_position.y - pickup.node.global_position.y) > 1.8:
 		return false
-	if not pickup.available or pickup.get("watch",night_number)!=night_number or not works[active].usable or current.night or next_camp or _pickup_distance_sq(pickup)>(HAND_REACH/Field.UNITS) ** 2:
+	if not _supply_ready(pickup) or _pickup_distance_sq(pickup)>(HAND_REACH/Field.UNITS) ** 2:
 		return false
 	var first_fence: bool = current.manifest.id == "fallen_king" and run.cycle == 1 and current.combat.towers[0].level == 0
 	var fence_price: int = current.combat.tower_sys.cost("barricade",1,0).y if first_fence else 0
@@ -582,7 +588,7 @@ func collect(index: int) -> bool:
 	if bones == 0 and embers == 0: current.play_cue("pickup")
 	var receipt := PackedStringArray()
 	if not pickup.loose:
-		gear[current.manifest.id+"/"+pickup.name] = true
+		gear[str(pickup.camp)+"/"+pickup.name] = true
 		receipt.append(pickup.name)
 	if bones > 0:
 		receipt.append("骨材 +%d" % bones)
@@ -600,6 +606,7 @@ func collect(index: int) -> bool:
 	else:
 		_prune_tracked_materials()
 	_offer_supply_run()
+	if next_camp: Checkpoint.write(self, "march")
 	return true
 
 func _offer_supply_run() -> void:
@@ -804,21 +811,21 @@ func _pickup_distance_sq(pickup: Dictionary) -> float:
 	return offset.x*offset.x+offset.z*offset.z
 
 func _supply_at(index: int) -> Dictionary:
-	var local := works[active].caches
-	return local[index] if index < local.size() else wild_supplies[index-local.size()]
+	return field_supplies[index]
+
+func _supply_ready(pickup: Dictionary) -> bool:
+	return (not survey and not failed and not finished and not current.ended and not current.night
+		and pickup.available and pickup.get("watch",night_number) == night_number
+		and (pickup.has("camp") or _pos_unlocked(pickup.node.global_position)))
 
 func _near_supply() -> int:
 	var best := (HAND_REACH/Field.UNITS)**2
 	var index := -1
-	var local_count := works[active].caches.size()
-	for i in local_count + wild_supplies.size():
+	for i in field_supplies.size():
 		var supply := _supply_at(i)
-		if i >= local_count and is_instance_valid(supply.node):
-			var sp: Vector3 = supply.node.global_position
-			if not world.trail_guide.point_unlocked(Vector2(sp.x, sp.z)):
-				continue
+		if not _supply_ready(supply): continue
 		var range_sq := _pickup_distance_sq(supply)
-		if supply.available and supply.get("watch",night_number)==night_number and range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
+		if range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
 			best = range_sq
 			index = i
 	return index
@@ -1582,8 +1589,17 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if retreat_left > 0. or dawn_left > 0. or (current.night and current.combat.player_sys.recovery_left > 0.):
 		return true
-	if next_camp or failed or finished:
-		if next_camp or not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
+	if next_camp:
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_B:
+			_finish_march_at_fire()
+			return true
+		if event is InputEventKey and event.pressed and event.physical_keycode in [KEY_W,KEY_A,KEY_S,KEY_D] and not escort.path.is_empty():
+			escort.stop(world.walker)
+		if interact_input == KEY_E and not event.is_echo():
+			return collect(_near_supply())
+		return false
+	if failed or finished:
+		if not (event is InputEventKey and event.physical_keycode == KEY_ENTER):
 			return false
 	if interact_input:
 		if event.is_echo() or held_interact: return true
@@ -2029,12 +2045,23 @@ func _grant_night_supplies(field: Field, receipt := "", full_watch := true) -> v
 	run.ally = false
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
-	var replay_bonus := 24 if full_watch and cleared_sites.has(field.manifest.id) else 0
-	var biome_embers: int = field.biome * 5 + replay_bonus
-	var biome_bones: int = field.biome * 4 + replay_bonus
+	var replay := full_watch and cleared_sites.has(field.manifest.id)
+	var biome_embers: int = field.biome * 5 + (24 if replay else 0)
+	var biome_bones: int = field.biome * 4 + (6 if replay else 0)
 	run.gain_materials((28 if field.elite else 16) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0), (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0))
 	if "守火铜环" in run.relics:
 		field.heal_fire(12.)
+
+func grant_main_clear_training() -> int:
+	var target := 0
+	for i in Sites.MAIN_COUNT:
+		if cleared_sites.has(Sites.CAMPS[i].id):
+			target = Sites.MAIN_CLEAR_RANKS[i]
+	var ranks := legacy.pending
+	for rank: int in legacy.levels.values(): ranks += rank
+	var missing := maxi(0, target - ranks)
+	legacy.pending += missing
+	return missing
 
 func _reward_night(field: Field) -> void:
 	if not field.ended: return
@@ -2050,6 +2077,7 @@ func _reward_night(field: Field) -> void:
 	completed_watches[id] = watch_serial
 	if not hard_mode:
 		cleared_sites[id] = int(cleared_sites.get(id,0)) + 1
+	var growth := grant_main_clear_training() if first_clear and not field.optional else 0
 	var best: Dictionary = legacy.challenges.get(id, {})
 	if hard_mode and met_goal:
 		best["fire"] = maxf(float(best.get("fire", 0.)), surviving_fire)
@@ -2098,6 +2126,7 @@ func _reward_night(field: Field) -> void:
 		bullets.append("骨材 +%d" % supplies.y)
 	else:
 		bullets.append("守成补给已领取")
+	if growth > 0: bullets.append("首通补足 %d 次装备升级" % growth)
 	if learned_plan: bullets.append("取得二阶围栏图纸")
 	for relic: String in run.relics:
 		if relic not in previous_relics: bullets.append("取得" + relic)
@@ -2184,7 +2213,7 @@ func forced_oath() -> String:
 	return Sites.oath_for(active, hard_mode)
 
 func open_training() -> void:
-	if is_instance_valid(training) or not current.night or not legacy.can_train(): return
+	if is_instance_valid(training) or current.ended or next_camp or not legacy.can_train(): return
 	cancel_pointer_charge()
 	training = preload("res://scripts/valley/VigilTraining.gd").new()
 	world.hud.add_child(training)
@@ -2267,6 +2296,7 @@ func reset_land() -> void:
 	encounters.clear()
 	works.clear()
 	wild_supplies.clear()
+	field_supplies.clear()
 	chapter = 0
 	night_number = 1
 	active = 0
@@ -2453,12 +2483,19 @@ func _refresh_map_access() -> void:
 	if is_instance_valid(world.giant_relics):
 		world.giant_relics.sync_region_locks(trail)
 		world.giant_relics.step_drums(current.night)
+	# Preserve local and wild pickup indices used by interactions, then add other open main camps.
+	for pickup in field_supplies: pickup.node.hide()
+	field_supplies.assign(works[active].caches)
+	field_supplies.append_array(wild_supplies)
 	var marks: Array[Dictionary] = []
 	for i in open:
 		for fixture: Dictionary in works[i].sites:
 			if fixture.get("ring", false): continue
 			var pos: Vector3 = fixture.anchor.global_position
 			marks.append({"layer":"fixtures","world":Vector2(pos.x,pos.z)})
+		if i != active:
+			if i >= Sites.MAIN_COUNT: continue
+			field_supplies.append_array(works[i].caches)
 		for pickup: Dictionary in works[i].caches:
 			if not pickup.available or pickup.get("watch",1) != 1: continue
 			var pos: Vector3 = pickup.node.global_position
@@ -2473,6 +2510,7 @@ func _refresh_map_access() -> void:
 		var pos: Vector3 = pickup.node.global_position
 		var xz := Vector2(pos.x,pos.z)
 		if trail.point_unlocked(xz): marks.append({"layer":"supplies","world":xz})
+	_apply_camp_state(active)
 	trail.local_markers = marks
 	trail._redraw_maps()
 
@@ -2503,7 +2541,14 @@ func _refresh_hud() -> void:
 		action.append("Enter  开启下一轮永夜巡守")
 	elif next_camp:
 		phase = "第 %d 天 · 行军" % day_no
-		detail = "正沿路前往" + str(current.manifest.title)
+		detail = "前往%s营火" % current.manifest.title
+		action.append("B  抵达营火")
+		if not escort.path.is_empty(): detail += " · WASD 自行探索"
+		var nearby := _near_supply()
+		if nearby >= 0:
+			var pickup := _supply_at(nearby)
+			canonical_prompt = "E  拾取 " + str(pickup.name)
+			chronicle.set_world_chip("object", pickup.node.global_position + Vector3.UP * .85, canonical_prompt, "", -1., Vector2(22,-26))
 	else:
 		if current.night:
 			var left := ceili(maxf(0.,current.watch_length-current.night_age))
@@ -2854,22 +2899,11 @@ func _unlocked_loot_progress() -> Vector2i:
 		return Vector2i.ZERO
 	var total := 0
 	var got := 0
-	if active >= 0 and active < works.size():
-		for pickup: Dictionary in works[active].caches:
-			if pickup.get("watch", night_number) != night_number:
-				continue
-			total += 1
-			if not bool(pickup.get("available", true)):
-				got += 1
-	for pickup: Dictionary in wild_supplies:
-		if not is_instance_valid(pickup.get("node")):
-			continue
-		var p3: Vector3 = pickup.node.global_position
-		if not world.trail_guide.point_unlocked(Vector2(p3.x, p3.z)):
-			continue
+	for pickup in field_supplies:
+		if pickup.get("watch", night_number) != night_number: continue
+		if not pickup.has("camp") and not _pos_unlocked(pickup.node.global_position): continue
 		total += 1
-		if not bool(pickup.get("available", true)):
-			got += 1
+		if not pickup.available: got += 1
 	if is_instance_valid(world.giant_relics):
 		for relic: Dictionary in world.giant_relics.pois:
 			if int(relic.get("bone", 0)) <= 0 and int(relic.get("embers", 0)) <= 0:
@@ -3196,6 +3230,8 @@ func _resolve_giant_poi(idx: int) -> bool:
 	var title := str(gp.title)
 	mark_hint_used("relic_" + str(gp.get("verb", kind)))
 	legacy.journal["relic/"+str(gp.id)] = true
+	var practice_xp: int = {"cauldron":24, "millstone":32, "cart_wheel":32, "stone_boot":24}.get(kind, 0)
+	if practice_xp > 0: legacy.award("giant_practice/" + str(gp.id), practice_xp, false)
 	legacy.save()
 	match kind:
 		"oil_jar":
@@ -3220,10 +3256,9 @@ func _resolve_giant_poi(idx: int) -> bool:
 		"cauldron":
 			var spent: bool = run.spend_embers(4)
 			current.combat.player_hp = current.combat.player_hp_max
-			current.oil = 100.0
 			pending_cauldron_regen = true
 			current.play_cue("simmer")
-			interaction_feedback("已熬好%s热汤" % title, ("%s · 生命和灯油已回满，下一夜每秒恢复 1.5 点生命。" % ("消耗 4 余烬" if spent else "借余温熬汤")))
+			interaction_feedback("已熬好%s热汤" % title, ("%s · 经验 +%d，生命已回满，下一夜每秒恢复 1.5 点生命。" % ["消耗 4 余烬" if spent else "借余温熬汤", practice_xp]))
 		"wine_jar":
 			run.gain_materials(int(gp.embers), 0)
 			pending_wine_flame = true
@@ -3237,9 +3272,8 @@ func _resolve_giant_poi(idx: int) -> bool:
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
-			current.oil = 100.0
 			current.play_cue("hammer")
-			interaction_feedback("已借%s砺剑生花" % title, "本轮剑伤 +%d%%，灯油回满" % (run_millstone_stacks * 12))
+			interaction_feedback("已借%s砺剑生花" % title, "本轮剑伤 +%d%%，经验 +%d" % [run_millstone_stacks * 12, practice_xp])
 		"broken_spear":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			pending_shield_rivet = true
@@ -3258,15 +3292,13 @@ func _resolve_giant_poi(idx: int) -> bool:
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			wood_carried += 1
 			chronicle.gain_label.record(0,0,1)
-			current.oil = 100.0
 			current.play_cue("fuel")
-			interaction_feedback("已登上%s顶端" % title, "余烬 +%d、骨材 +%d、干柴 +1，灯油回满" % [int(gp.embers), int(gp.bone)])
+			interaction_feedback("已登上%s顶端" % title, "余烬 +%d、骨材 +%d、干柴 +1，经验 +%d" % [int(gp.embers), int(gp.bone), practice_xp])
 		"stone_boot":
 			run.gain_materials(int(gp.embers), int(gp.bone))
-			current.oil = minf(100.0, current.oil + 40.0)
 			run.speed_bonus = maxf(run.speed_bonus, 0.15)
 			current.play_cue("fuel")
-			interaction_feedback("已提灯探明%s" % title, "余烬 +%d、骨材 +%d，获「巨步疾行」（本轮移速 +15%%）" % [int(gp.embers), int(gp.bone)])
+			interaction_feedback("已提灯探明%s" % title, "余烬 +%d、骨材 +%d，经验 +%d，本轮移速 +15%%" % [int(gp.embers), int(gp.bone), practice_xp])
 		"tent_frame":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.combat.player_hp = current.combat.player_hp_max
@@ -3381,11 +3413,11 @@ func _detonate_jar_index(idx: int) -> void:
 			foe.provoke()
 			current.combat.damage_enemy(foe, 48.0, true)
 			hits += 1
-	current.oil = minf(100.0, current.oil + 14.0)
+	legacy.award("cracked_jar/" + str(jar.id), 18)
 	current.play_cue("jar_burst")
 	if is_instance_valid(lighting.impact):
 		lighting.impact.kick_on_kill(blast_2d.direction_to(current.player),4.5)
-	announce("裂纹油罐已炸开，%d 名敌人着火。灯油 +14" % hits if hits > 0 else "裂纹油罐已炸开。灯油 +14")
+	announce("裂纹油罐已炸开，%d 名敌人着火。经验 +18" % hits if hits > 0 else "裂纹油罐已炸开。经验 +18")
 
 func _standing_drum(feet: Vector3) -> int:
 	if not is_instance_valid(world.giant_relics): return -1
@@ -3554,18 +3586,14 @@ func _refresh_tracked_markers() -> int:
 		_clear_tracked_material()
 		return 0
 	var markers: Array[Dictionary] = []
-	var pools: Array = []
-	if active < works.size():
-		pools.append_array(works[active].caches)
-	pools.append_array(wild_supplies)
-	for pickup in pools:
+	for pickup in field_supplies:
 		if not pickup.available or pickup.get("watch", night_number) != night_number:
 			continue
 		var matched := false
 		var tag := ""
 		var item_kind := "guide"
 		if tracked_kind == "part":
-			matched = not pickup.loose and str(pickup.name) == tracked_name
+			matched = pickup.get("camp","") == current.manifest.id and str(pickup.name) == tracked_name
 			tag = tracked_name
 			item_kind = "part"
 		elif tracked_kind == "bone":

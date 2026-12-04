@@ -221,6 +221,8 @@ func verify_journey() -> void:
 			campaign.present(.016)
 			check(absf(campaign.lighting.stars-.5) < .02, "The valley receives half daylight midway through dawn")
 			campaign.step(1.61)
+			while campaign.legacy.can_train():
+				campaign.legacy.learn(campaign.legacy.lesson_offers()[0])
 			if campaign.next_camp:
 				place(campaign.current.manifest.fire)
 				campaign.step(1./60.)

@@ -188,7 +188,8 @@ func run() -> void:
 		right_click(true)
 		c.step(1.55)
 		right_click(false)
-		check(pot.collected and f.oil == 100. and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
+		check(pot.collected and f.oil == 55. and c.legacy.claims.has("giant_practice/" + str(pot.id)) and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
+		while c.legacy.can_train(): c.legacy.learn(c.legacy.lesson_offers()[0])
 		f.oil = 68.
 		right_click(true)
 		c.step(2.)
@@ -261,7 +262,7 @@ func run() -> void:
 		check(jar.detonated,"Actual oil vessel ignites via "+kind)
 		f.oil = 50.
 		c._detonate_jar_index(0)
-		check(f.oil == 50., "The same jar cannot grant oil twice")
+		check(f.oil == 50. and c.legacy.claims.has("cracked_jar/" + str(jar.id)), "Detonation awards exploration XP without refilling oil")
 		relics.reset_cracked_jars()
 		await physics_frame
 	for idx in relics.cracked_jars.size():
@@ -280,6 +281,7 @@ func run() -> void:
 			for tick in 50: f.combat.player_sys.advance_strike(1./60.,f.combat.enemies)
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
+	while c.legacy.can_train(): c.legacy.learn(c.legacy.lesson_offers()[0])
 	await check_assisted_drum_climb()
 	check_drums()
 	check_night_plunge()

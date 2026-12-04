@@ -822,9 +822,10 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 						(cr.shrine_badge as Label3D).text = "灯龛已亮"
 					var e_gain: int = 10 + int(cr.biome) * 3
 					campaign.run.gain_materials(e_gain, 0)
-					campaign.current.oil = 100.0
+					var xp_gain := 24 + 4 * int(cr.biome)
+					campaign.legacy.award("wisp_shrine/" + str(cr.id), xp_gain)
 					campaign.current.play_cue("burn")
-					campaign.announce("灯蛾群已涌入暗灯龛点亮路标 · 余烬 +%d，提灯油回满！" % e_gain)
+					campaign.announce("灯蛾群已涌入暗灯龛点亮路标 · 余烬 +%d，经验 +%d" % [e_gain, xp_gain])
 					_markers_dirty = true
 
 	# 3) Auto-claim climbed reef platform chests when standing on top deck!
@@ -1032,7 +1033,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 				var w_act := "领着灯蛾走向旁边暗灯龛" if cr.state == "following" else ("按 F 开启提灯吸引灯蛾群" if not lantern_on else "靠近灯蛾群带它们点亮暗灯龛")
 				return {
 					"action": w_act,
-					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可回满灯油并获余烬",
+					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可获得经验与余烬",
 					"cat": "living_wisp",
 					"short": w_act,
 				}

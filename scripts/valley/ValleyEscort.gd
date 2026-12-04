@@ -4,6 +4,9 @@ extends RefCounted
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const CELL := .72
 const RADIUS := 12
+const STALL_SECONDS := 8.0
+var stall_anchor := Vector3.ZERO
+var stalled_for := 0.0
 var last_progress := Vector2.ZERO
 var progress_time := 0.
 var path := PackedVector3Array()
@@ -18,6 +21,8 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int)
 	walker.allow_sprint = false
 	walker.speed_multiplier = 1.65
 	destination = hearth
+	stall_anchor = walker.global_position
+	stalled_for = 0.
 	var graph: AStar3D = guide.network
 	var entry := graph.get_closest_point(walker.global_position)
 	if guide.crosses_deep_water(walker.global_position,graph.get_point_position(entry)):
@@ -34,6 +39,15 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int)
 	last_progress = Vector2(walker.position.x,walker.position.z)
 	progress_time = 0.
 
+func is_stalled(feet: Vector3, delta: float) -> bool:
+	if path.is_empty(): return false
+	if stall_anchor.distance_squared_to(feet) > 2.0 ** 2:
+		stall_anchor = feet
+		stalled_for = 0.0
+	else:
+		stalled_for += delta
+	return stalled_for >= STALL_SECONDS
+
 func advance(walker: CharacterBody3D, delta: float) -> bool:
 	if walker.climbing.state != walker.Climbing.State.FREE:
 		return false
@@ -45,6 +59,7 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 		var ahead := walker.get_world_3d().direct_space_state.intersect_ray(ray)
 		if ahead.is_empty() or not ahead.collider.is_in_group(walker.Climbing.VAULTABLE_RAIL):
 			return true
+	if path.is_empty(): return false
 	while cursor < path.size()-1:
 		var next := path[cursor]
 		if feet.distance_to(Vector2(next.x,next.z)) > .48:

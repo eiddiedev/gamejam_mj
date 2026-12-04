@@ -103,6 +103,8 @@ func run() -> void:
 		if index + 1 < c.Sites.MAIN_COUNT:
 			verify_repair_budget(index + 1, Vector2i(c.run.embers,c.run.bone) - before)
 			check(c.next_camp and c.active == index+1 and origin.distance_to(world.walker.position)<.02 and not c.works[index+1].opened, "First clear starts a walk at the player's feet while the next fire is dark")
+			if index == 2: verify_road_supplies()
+			if index == 6: verify_stalled_march()
 			if not await walk_to_next_fire():
 				if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 				quit(1)
@@ -166,6 +168,41 @@ func run() -> void:
 	await process_frame
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if errors else 0)
+
+func verify_stalled_march() -> void:
+	var original: Dictionary = c.Checkpoint.build_snapshot(c, "march")
+	var start: Vector3 = world.walker.global_position
+	var destination: Vector3 = c.safe_camp_stand(c.current)
+	# The walker remains blocked while campaign physics and escort retries keep ticking.
+	for tick in 70: c.step(.1)
+	check(c.next_camp and world.walker.global_position == start, "A brief obstruction leaves time to route around it")
+	for tick in 15: c.step(.1)
+	check(not c.next_camp and world.walker.input_enabled and world.walker.global_position.distance_to(destination) < .03, "A stalled seventh-to-eighth march recovers to a safe stand by the next fire")
+	check(c.legacy.checkpoint.phase == "day" and c.legacy.checkpoint.cleared == original.cleared and c.legacy.checkpoint.state == original.state, "Recovery saves daylight without awarding another victory")
+	c.legacy.checkpoint = original
+	c.Checkpoint.restore(c, true)
+	press_camp_key(KEY_W)
+	for tick in 90: c.step(.1)
+	check(c.next_camp and world.walker.global_position.distance_to(start) < .03, "Stopping voluntarily to explore never triggers a rescue")
+	press_camp_key(KEY_B)
+	check(not c.next_camp and world.walker.global_position.distance_to(destination) < .03 and world.walker.input_enabled, "B reaches the destination from a manual detour")
+	c.legacy.checkpoint = original
+	c.Checkpoint.restore(c, true)
+
+func verify_road_supplies() -> void:
+	var original: Dictionary = c.Checkpoint.build_snapshot(c, "march")
+	var item: Dictionary = c.works[3].caches[0]
+	check(item.node.visible and not c.works[3].opened and not c.is_site_unlocked(4), "Only the next main camp releases supplies before arrival")
+	press_camp_key(KEY_W)
+	check(world.walker.input_enabled and c.escort.path.is_empty(), "WASD leaves the escorted path to collect supplies")
+	world.walker.place_at_world(item.node.global_position)
+	var bone: int = c.run.bone
+	press_camp_key(KEY_E)
+	check(not item.available and not item.node.visible and c.run.bone == bone + item.bone and c.gear.has(item.camp + "/" + item.name), "Roadside salvage is collected once for its owning camp")
+	c.Checkpoint.restore(c, true)
+	check(c.next_camp and c.escort.path.is_empty() and not c.works[3].opened and not c.works[3].caches[0].available and c.run.bone == bone + item.bone, "Reload preserves the detour and harvested cargo")
+	c.legacy.checkpoint = original
+	c.Checkpoint.restore(c, true)
 
 func verify_vitality_saves() -> void:
 	var before: Dictionary = c.Checkpoint.build_snapshot(c, "day")
@@ -307,7 +344,16 @@ func clear_watch() -> bool:
 		click.pressed = true
 		page._input(click)
 	if c.dawn_left <= 0.: return false
+	var won_camp: int = c.active
 	c.step(c.DAWN_SECONDS)
+	if won_camp < c.Sites.MAIN_COUNT:
+		var earned: int = c.legacy.pending
+		for rank: int in c.legacy.levels.values(): earned += rank
+		check(earned >= c.Sites.MAIN_CLEAR_RANKS[won_camp], "Main clear grants the expected cumulative equipment ranks")
+	while c.legacy.can_train():
+		var choices: Array = c.legacy.lesson_offers()
+		choices.erase("vitality")
+		c.legacy.learn(choices[0] if not choices.is_empty() else "vitality")
 	await process_frame
 	return not c.current.ended
 

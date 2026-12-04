@@ -160,11 +160,36 @@ func run() -> void:
 	await verify_boss()
 	await verify_old_checkpoint()
 	await verify_exploration_slots()
+	await verify_sixth_clear_growth()
 	print("Expedition checks finished with %d errors"%failures)
 	world.free()
 	DirAccess.remove_absolute(profile)
 	OS.unset_environment("NIGHTWATCH_PROFILE")
 	quit(1 if failures else 0)
+
+func verify_sixth_clear_growth() -> void:
+	camp("root_keep")
+	var old: Dictionary = c.Checkpoint.build_snapshot(c, "day")
+	old.erase("growth_ver")
+	old.cleared.clear()
+	for i in 6: old.cleared[c.Sites.CAMPS[i].id] = 1
+	old.expedition.levels = {"blade":5,"ring":1,"bolt":1,"hook":1,"lamp":1}
+	old.expedition.expedition_picks = 9
+	old.expedition.learned = 9
+	old.expedition.last_family = "blade"
+	old.expedition.xp = 17
+	old.expedition.pending = 0
+	c.legacy.checkpoint = old
+	c.legacy.save()
+	await reload_world()
+	check(c.legacy.pending == 11 and c.legacy.xp == 17 and c.legacy.strength("blade") == 5, "Six cleared camps top a nine-rank old save up to twenty total ranks")
+	c.step(.3)
+	check(is_instance_valid(c.training), "The player can spend the catch-up choices in daylight")
+	if is_instance_valid(c.training):
+		while c.training.presenting: await process_frame
+		c.training.choose("blade")
+		await reload_world()
+		check(c.legacy.strength("blade") == 6 and c.legacy.pending == 10 and c.legacy.xp == 17, "A chosen sixth rank and remaining choices persist without duplicate compensation")
 
 func verify_old_checkpoint() -> void:
 	camp("sandstone")

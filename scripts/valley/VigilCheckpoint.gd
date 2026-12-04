@@ -26,11 +26,13 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 	for item in giants.pois:
 		relics[item.id] = [item.collected, item.hits]
 	var jars: Array = giants.cracked_jars.map(func(jar): return 4 if jar.detonated else int(jar.hits))
-	return {"pacing_ver":4,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
+	return {"growth_ver":1,"pacing_ver":4,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
 		"hard":c.hard_mode,"watch_serial":c.watch_serial,"cleared":c.cleared_sites,"completed":c.completed_watches,"gained_oath":c.gained_oath,
 		"expedition":c.legacy.expedition_snapshot(),"elapsed":c.run_elapsed,"buffs":buffs,"giants":relics,"jars":jars,
 		"living":c.world.living_world.snapshot(),"feet":c.world.walker.global_position,"spent":ids(c,c.side_spent),"sites":sites,"state":state,
 		"wood":Vector2i(c.wood_left,c.wood_carried),"gear":c.gear,"discoveries":c.discoveries.spent,
+		"manual_march":phase == "march" and c.escort.path.is_empty(),
+		"march_cache":c.works[c.active].caches.map(func(item):return item.available) if phase == "march" else [],
 		"pending_wood":c.discoveries.pending_wood,"wild":c.wild_supplies.map(func(item):return item.available),
 		"rewarded":c.rewarded,"forge_refresh":c.forge_refresh}.duplicate(true)
 
@@ -157,6 +159,7 @@ static func restore(c, rebuild := false) -> void:
 	var phase: String = s.phase
 	if int(s.get("pacing_ver",1)) < 3:
 		phase = migrate_watches(c, s)
+	if not s.has("growth_ver"): c.grant_main_clear_training()
 	c.completed_watches = s.get("completed", c.cleared_sites).duplicate()
 	for id: String in c.run.oaths:
 		if not c.legacy.oath_archive.has(id): c.legacy.oath_archive[id] = "旧碑文"
@@ -192,6 +195,10 @@ static func restore(c, rebuild := false) -> void:
 		phase = "march"
 	if phase == "march" and active > 0 and active < c.Sites.MAIN_COUNT and active not in c.visited_camps:
 		c.chapter = mini(c.chapter,active - 1)
+	if phase == "march":
+		var cache: Array = s.get("march_cache", [])
+		for i in mini(cache.size(), c.works[active].caches.size()):
+			c.works[active].caches[i].available = cache[i]
 	if s.phase == "finished":
 		c.world.walker.place_at_world(c.safe_camp_stand(c.encounters[active]))
 		c.world.walker.face_point(c.encounters[active].floor_at(Vector2.ZERO))
@@ -210,6 +217,7 @@ static func restore(c, rebuild := false) -> void:
 	c.world.update_camera(1.)
 	c.legacy.finale_unlocked = c.chapter >= 4
 	c.select_site(active, phase == "march")
+	if phase == "march" and s.get("manual_march", false): c.escort.stop(c.world.walker)
 	for i in c.works.size(): c._apply_camp_state(i)
 	match phase:
 		"old_half_dawn":

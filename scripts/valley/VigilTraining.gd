@@ -160,6 +160,8 @@ func choose(id: String) -> void:
 	if not book.learn(id):
 		locked = false
 		return
+	if not campaign.current.night:
+		campaign.Checkpoint.write(campaign, "day")
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	campaign.current.play_cue("rite" if original else "skill_confirm")
 	campaign.announce("已习得 · " + str(Lessons.card(id, book.strength(id))[0]))

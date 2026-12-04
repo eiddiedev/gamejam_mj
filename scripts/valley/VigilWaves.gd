@@ -127,8 +127,8 @@ const WARNINGS := {
 	"wood_outpost":[.35,"林下有人吟咒。离开箭塔，打断灰烬咒术师。"],
 	"snow_stele":[.36,"碑后的雪地留下脚印。举灯扫过碑龛。"]
 }
-const WATCH_XP := {"fallen_king":124,"ossuary_hunt":106,"charcoal_kilns":111,"sandstone":115,
-	"watermill":128,"root_keep":139,"high_bridge":157,"obsidian_wall":169,
+const WATCH_XP := {"fallen_king":160,"ossuary_hunt":256,"charcoal_kilns":366,"sandstone":598,
+	"watermill":640,"root_keep":640,"high_bridge":640,"obsidian_wall":640,
 	"wreck":82,"wood_outpost":102,"snow_stele":122}
 # Ember and bone budgets for ordinary troops, on normal and hard watches.
 const PACK_SALVAGE := {
@@ -220,7 +220,11 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		if row[0] < field.watch_length * .70: continue
 		var speed: float = field.combat.enemy_sys.get_def(row[1]).base_speed
 		var travel := maxf(4., distances[row[2]] / speed + 5.)
-		row[0] = minf(row[0], field.watch_length - travel + fmod(float(row[0]), 1.))
+		var adjusted := minf(row[0], field.watch_length - travel + fmod(float(row[0]), 1.))
+		# Even along the longer bridge approach, late ground troops follow the moth wave.
+		if camp == "watermill" and row[1] != M:
+			adjusted = maxf(adjusted, .62 * field.watch_length)
+		row[0] = adjusted
 	result.sort_custom(func(a,b): return a[0] < b[0])
 	if ranked_packs:
 		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
@@ -285,14 +289,14 @@ static func distribute_salvage(schedule: Array, budget: Vector2i) -> void:
 
 static func xp_shares(field, schedule: Array) -> PackedInt32Array:
 	if field.manifest.id == "fallen_king":
-		# Reward the 18th and 44th defeats with enough XP for the two early choices.
+		# Reward the 14th and 34th defeats with enough XP for the two early choices.
 		var opening := PackedInt32Array()
 		var paid := 0
 		for n in range(1,schedule.size()+1):
 			var cumulative: int
-			if n <= 18: cumulative = floori(40.*n/18.)
-			elif n <= 44: cumulative = 40 + floori(82.*(n-18)/26.)
-			else: cumulative = 122 + floori((WATCH_XP.fallen_king-122.)*(n-44)/(schedule.size()-44))
+			if n <= 14: cumulative = floori(40.*n/14.)
+			elif n <= 34: cumulative = 40 + floori(82.*(n-14)/20.)
+			else: cumulative = 122 + floori((WATCH_XP.fallen_king-122.)*(n-34)/(schedule.size()-34))
 			opening.append(cumulative-paid)
 			paid = cumulative
 		return opening

@@ -72,11 +72,11 @@ func verify_opening_experience(campaign) -> void:
 			check(false, "Every opening reward can be collected")
 			break
 		field.combat.damage_enemy(field.combat.enemies.back(), 1000., true)
-		check(legacy.pending == int(n == 18 or n >= 44), "Opening choices open at precisely kills 18 and 44")
-		if n == 18:
+		check(legacy.pending == int(n == 14 or n >= 34), "Opening choices open at precisely kills 14 and 34")
+		if n == 14:
 			check("bolt" in legacy.lesson_offers() and legacy.learn("bolt"), "First choice guarantees a learnable portable crossbow")
 		field.combat.clear_enemies()
-	check(legacy.xp == 2 and legacy.pending == 1, "Clearing the opening roster pays exactly 124 XP")
+	check(legacy.xp == 38 and legacy.pending == 1, "Clearing the opening roster pays exactly 160 XP")
 	legacy.restore_expedition(original)
 
 func verify_ballista(field) -> void:

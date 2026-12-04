@@ -257,6 +257,7 @@ func populate(budget: BuildBudget = null) -> void:
 func make_pickup(loot: Array) -> Dictionary:
 	var where: Vector2 = field.to_field(loot[0])
 	var pocket := _anchor("Salvage",where,where.angle())
+	pocket.hide()
 	if loot.size() > 4 and loot[4] == "upper_deck":
 		var road: AStar3D = field.stage.trail_guide.network
 		for id in road.get_point_ids():
@@ -292,7 +293,7 @@ func make_pickup(loot: Array) -> Dictionary:
 	_mesh(pocket,brush,paint)
 	var mark := Mark.new()
 	mark.attach(pocket,.51 if loose else .78,true)
-	return {"mark":mark,"node":pocket,"name":loot[1],"bone":loot[2],"embers":loot[3],"available":true,"point":where,"loose":loose}
+	return {"camp":field.manifest.id,"mark":mark,"node":pocket,"name":loot[1],"bone":loot[2],"embers":loot[3],"available":true,"point":where,"loose":loose}
 
 func _place_watch_relics() -> void:
 	if field.manifest.id not in ["sandstone","root_keep","obsidian_wall"]:
@@ -525,12 +526,6 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 		for n: Node3D in camp_lit_nodes:
 			if is_instance_valid(n):
 				n.visible = lit_now
-	for pickup in caches:
-		var available: bool = usable and not field.night and pickup.available and pickup.get("watch",field.stage.campaign.night_number)==field.stage.campaign.night_number
-		pickup.node.visible = available
-		var distance: float = field.player.distance_squared_to(pickup.point)
-		var sign_near: bool = not pickup.loose or distance < (field.UNITS * 6.) ** 2
-		pickup.mark.show_at(not focus_active and available and distance < (field.UNITS * 18.) ** 2,distance < 86. ** 2,sign_near)
 	var teach_fence: bool = field.manifest.id == "fallen_king" and field.run.cycle == 1 and not field.night and field.combat.towers[0].level == 0
 	for i in sites.size():
 		var slot = field.combat.towers[i]
