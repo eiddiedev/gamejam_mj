@@ -102,51 +102,92 @@ func _face(at: Vector3, inward: Vector3, reach: float) -> Dictionary:
 		return {}
 	return hit
 
+const AUTO_TURN_ANGLES := [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0]
+
+func _find_nearby_face(preferred: Vector3, rails_only: bool, allow_low_only_mantle: bool) -> Dictionary:
+	var pref := Vector3(preferred.x, 0.0, preferred.z)
+	pref = pref.normalized() if pref.length_squared() > 0.001 else Vector3.FORWARD
+	# Pass 1: exact facing direction first (preserves priority when already facing a wall).
+	for height: float in [.85, 1.40, .20]:
+		var hit := _face(body.global_position + Vector3.UP * height, pref, .74)
+		if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
+			continue
+		if not allow_low_only_mantle and height < .3 and not hit.collider.is_in_group(VAULTABLE_RAIL):
+			# Only accept ankle-height hit if it can mantle; checked by caller if needed.
+			hit["_low"] = true
+		return hit
+	# Pass 2: 360-degree auto-turn scan around the character so player never has to spin awkwardly.
+	var best_hit := {}
+	var best_score := INF
+	for ang_deg: float in AUTO_TURN_ANGLES:
+		if ang_deg == 0.0:
+			continue
+		var dir := pref.rotated(Vector3.UP, deg_to_rad(ang_deg))
+		for height: float in [.85, 1.40, .20]:
+			var hit := _face(body.global_position + Vector3.UP * height, dir, .96)
+			if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
+				continue
+			var dist := Vector2(hit.position.x - body.global_position.x, hit.position.z - body.global_position.z).length()
+			# Slight preference for closer walls and smaller turn angles.
+			var score := dist + absf(ang_deg) * 0.0012
+			if score < best_score:
+				best_score = score
+				best_hit = hit
+				if height < .3 and not hit.collider.is_in_group(VAULTABLE_RAIL):
+					best_hit["_low"] = true
+			break
+	return best_hit
+
 func try_vault(inward: Vector3) -> bool:
 	if exhausted or state != State.FREE or not _allowed(body.global_position):
 		return false
-	for height: float in [.85, .20, 1.40]:
-		var hit := _face(body.global_position + Vector3.UP * height, inward, .76)
-		if hit.is_empty():
-			continue
-		normal = hit.normal
-		if _plan_mantle(hit, MAX_LEDGE):
-			body.velocity = Vector3.ZERO
-			body.floor_snap_length = 0.0
-			body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-			body.move_and_slide()
-			jump_in_flight = false
-			_age = 0.0
-			return true
+	var pref := Vector3(inward.x, 0.0, inward.z)
+	pref = pref.normalized() if pref.length_squared() > 0.001 else Vector3.FORWARD
+	# Try facing direction first, then 360-degree auto-turn around nearby obstacles/fences.
+	for ang_deg: float in AUTO_TURN_ANGLES:
+		var dir := pref.rotated(Vector3.UP, deg_to_rad(ang_deg))
+		var reach := .76 if ang_deg == 0.0 else .96
+		for height: float in [.85, .20, 1.40]:
+			var hit := _face(body.global_position + Vector3.UP * height, dir, reach)
+			if hit.is_empty():
+				continue
+			normal = hit.normal
+			if _plan_mantle(hit, MAX_LEDGE):
+				body.velocity = Vector3.ZERO
+				body.floor_snap_length = 0.0
+				body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+				body.move_and_slide()
+				jump_in_flight = false
+				_age = 0.0
+				return true
+			break
 	return false
 
 func try_grab(inward: Vector3, rails_only := false) -> bool:
 	if exhausted or state != State.FREE or not _allowed(body.global_position):
 		return false
-	for height: float in [.85, .20, 1.40]:
-		var hit := _face(body.global_position + Vector3.UP * height, inward, .72)
-		if hit.is_empty() or (rails_only and not hit.collider.is_in_group(VAULTABLE_RAIL)):
-			continue
-		normal = hit.normal
-		if not _plan_mantle(hit, MAX_LEDGE):
-			if hit.collider.is_in_group(VAULTABLE_RAIL):
-				return false
-			# A short face without a safe tread cannot support the torso.
-			if height < .3:
-				continue
-			state = State.WALL
-			_phase = 0.0
-			figure.set_traversal_action(CLIMB, _phase)
-		body.velocity = Vector3.ZERO
-		body.floor_snap_length = 0.0
-		# move_and_collide sweeps below do not refresh CharacterBody floor flags.
-		# Clear the previous grounded slide before the first attached tick.
-		body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-		body.move_and_slide()
-		jump_in_flight = false
-		_age = 0.0
-		return true
-	return false
+	var hit := _find_nearby_face(inward, rails_only, false)
+	if hit.is_empty():
+		return false
+	normal = hit.normal
+	if not _plan_mantle(hit, MAX_LEDGE):
+		if hit.collider.is_in_group(VAULTABLE_RAIL):
+			return false
+		# A short ankle-only face without a safe tread cannot support the torso.
+		if bool(hit.get("_low", false)):
+			return false
+		state = State.WALL
+		_phase = 0.0
+		figure.set_traversal_action(CLIMB, _phase)
+	body.velocity = Vector3.ZERO
+	body.floor_snap_length = 0.0
+	# move_and_collide sweeps below do not refresh CharacterBody floor flags.
+	# Clear the previous grounded slide before the first attached tick.
+	body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	body.move_and_slide()
+	jump_in_flight = false
+	_age = 0.0
+	return true
 
 func _plan_mantle(face: Dictionary, reach: float) -> bool:
 	var feet := body.global_position

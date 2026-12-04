@@ -968,7 +968,7 @@ func _open_settings() -> void:
 	_manual_list(panel,191).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
-		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃或翻越围栏/低障；贴壁长按开始攀爬，登顶自动翻上"],
+		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃或自动转向翻越围栏/低障；长按自动转向攀爬，登顶自动翻上"],
 		[["Shift"],"白天奔跑，夜间冲刺"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
 		[["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
