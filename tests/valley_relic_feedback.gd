@@ -288,6 +288,7 @@ func run() -> void:
 		check(relics.cracked_jars[idx].detonated,"Each distinct cracked jar can explode in the same watch")
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
 	while c.legacy.can_train(): c.legacy.learn(c.legacy.lesson_offers()[0])
+	await check_assisted_drum_climb()
 	check_drums()
 	check_night_plunge()
 	world.free()

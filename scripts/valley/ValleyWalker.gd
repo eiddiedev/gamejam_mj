@@ -32,37 +32,36 @@ var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
 signal plunge_landed(world_pos: Vector3)
 
-const CLIMB_HOLD_SECONDS := 0.20
 var coyote_left := 0.0
 var jump_buffer := 0.0
+var facility_approach := preload("res://scripts/valley/ValleyFacilityApproach.gd").new()
 var climb_requested := false
-var vault_requested := false
-var space_holding := false
-var space_hold_time := 0.0
+var air_grab_buffer := 0.0
+var _ledge_on_approach := false
 var plunge_active := false
 
 func request_jump_or_climb() -> void:
-	if reading_atlas:
+	if reading_atlas or plunge_active or climbing.state == Climbing.State.MANTLING:
 		return
-	if climbing.state == Climbing.State.WALL:
-		climb_requested = true
-		space_holding = false
-		space_hold_time = 0.0
-		return
-	if not input_enabled:
-		climb_requested = true
-		request_jump()
-		return
-	# Short tap: vault over fences/low ledges first, else jump; holding Space latches onto tall walls.
-	vault_requested = true
-	space_holding = true
-	space_hold_time = 0.0
-	request_jump()
+	request_climb()
+	if request_jump():
+		_ledge_on_approach = true
+		if not is_on_floor():
+			air_grab_buffer = .16
+
+func release_facility_climb() -> bool:
+	if not is_instance_valid(facility_approach.facility): return false
+	var tapped := facility_approach.held < facility_approach.HOLD
+	facility_approach.clear()
+	if tapped and not reading_atlas:
+		request_jump_or_climb()
+	return true
 
 func request_jump() -> bool:
 	if reading_atlas or climbing.state != Climbing.State.FREE:
 		return false
-	jump_buffer = 0.16
+	jump_buffer = .16
+	_ledge_on_approach = false
 	return true
 
 func request_plunge() -> bool:
@@ -106,10 +105,10 @@ func place_at(pixel: Vector2) -> void:
 
 func place_at_world(feet: Vector3) -> void:
 	climbing.reset()
+	facility_approach.clear()
 	climb_requested = false
-	vault_requested = false
-	space_holding = false
-	space_hold_time = 0.0
+	air_grab_buffer = 0.0
+	_ledge_on_approach = false
 	plunge_active = false
 	coyote_left = 0.0
 	jump_buffer = 0.0
@@ -135,31 +134,36 @@ func _physics_process(delta: float) -> void:
 		var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		var down := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
+	if is_instance_valid(facility_approach.facility):
+		if reading_atlas or not input_enabled:
+			facility_approach.clear()
+		else:
+			var was_pending := facility_approach.held < facility_approach.HOLD
+			facility_approach.held += delta
+			if was_pending and facility_approach.held >= facility_approach.HOLD:
+				if not facility_approach.plan(self):
+					facility_approach.clear()
+					request_jump_or_climb()
+			if not facility_approach.route.is_empty() and climbing.state == Climbing.State.FREE:
+				travel = facility_approach.steer(self, delta)
 	previous_feet = global_position - combat_motion
 	previous_heading = heading
 	previous_step_offset = visual_step_offset
 	visual_step_offset = move_toward(visual_step_offset, 0.0, delta * 3.1)
 	combat_motion = Vector3.ZERO
 	var climb_now := climb_requested and not reading_atlas
-	var vault_now := vault_requested and not reading_atlas
 	climb_requested = false
-	vault_requested = false
-	if space_holding:
-		if reading_atlas or not input_enabled or not Input.is_physical_key_pressed(KEY_SPACE):
-			space_holding = false
-			space_hold_time = 0.0
-		else:
-			space_hold_time += delta
-			if space_hold_time >= CLIMB_HOLD_SECONDS and climbing.state == Climbing.State.FREE:
-				climb_now = true
+	if air_grab_buffer > 0.0:
+		air_grab_buffer = maxf(0.0, air_grab_buffer - delta)
 	if climbing.state != Climbing.State.FREE:
 		taking_step = false
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
 		if climb_now and climbing.state == Climbing.State.WALL:
 			climbing.release(not axes.is_zero_approx())
 		else:
-			climbing.advance(axes, delta)
+			climbing.advance(Vector2.UP if not facility_approach.route.is_empty() else axes, delta)
 		jump_buffer = 0.0
+		air_grab_buffer = 0.0
 		coyote_left = 0.0
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
@@ -193,21 +197,9 @@ func _physics_process(delta: float) -> void:
 		coyote_left = 0.14
 	else:
 		coyote_left = maxf(0.0, coyote_left - delta)
-	if vault_now and climbing.try_vault(Vector3(sin(heading), 0, cos(heading))):
-		jump_buffer = 0.0
-		coyote_left = 0.0
-		taking_step = false
-		space_holding = false
-		space_hold_time = 0.0
-		heading = atan2(-climbing.normal.x, -climbing.normal.z)
-		return
-	if climb_now and climbing.try_grab(Vector3(sin(heading), 0, cos(heading))):
-		jump_buffer = 0.0
-		coyote_left = 0.0
-		taking_step = false
-		space_holding = false
-		space_hold_time = 0.0
-		heading = atan2(-climbing.normal.x, -climbing.normal.z)
+	var intent_dir := Vector3(travel.x, 0.0, travel.y).normalized() if travel.length_squared() > .01 else Vector3(sin(heading), 0.0, cos(heading))
+	if climb_now and not plunge_active and climbing.try_traverse(intent_dir, true, false, not was_grounded):
+		_begin_traversal()
 		return
 	if jump_buffer > 0.0:
 		jump_buffer = maxf(0.0, jump_buffer - delta)
@@ -234,14 +226,9 @@ func _physics_process(delta: float) -> void:
 		var progress := (global_position-from.origin).dot(horizontal)
 		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
 			visual_step_offset = maxf(-MAX_STEP_HEIGHT,visual_step_offset-(global_position.y-from.origin.y))
-	elif climbing.jump_in_flight and is_on_wall() and not is_on_floor() and not reading_atlas:
-		var inward := -get_wall_normal()
-		inward.y = 0.0
-		if horizontal.dot(inward) > .00001 and climbing.try_grab(inward.normalized()):
-			heading = atan2(-climbing.normal.x, -climbing.normal.z)
-			taking_step = false
-			jump_buffer = 0.0
-			return
+	elif not is_on_floor() and _try_air_traversal(intent_dir, horizontal):
+		_begin_traversal()
+		return
 	elif grounded and is_on_floor() and from.origin.y-global_position.y > .09:
 		visual_step_offset = minf(MAX_STEP_HEIGHT,visual_step_offset+from.origin.y-global_position.y)
 	wading_depth = Water.depth_at(global_position)
@@ -251,6 +238,8 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 	elif is_on_floor():
 		safe_position = position
+		if jump_buffer <= 0.0:
+			_ledge_on_approach = false
 	if plunge_active and is_on_floor():
 		plunge_active = false
 		plunge_landed.emit(global_position)
@@ -264,6 +253,30 @@ func _physics_process(delta: float) -> void:
 		figure.pose.probe_ground(self, _pelvis_yaw(heading))
 		if water:
 			water.update_contact(global_position, step, delta)
+
+func _begin_traversal() -> void:
+	jump_buffer = 0.0
+	air_grab_buffer = 0.0
+	_ledge_on_approach = false
+	coyote_left = 0.0
+	taking_step = false
+	heading = atan2(-climbing.normal.x, -climbing.normal.z)
+
+func _try_air_traversal(intent: Vector3, motion: Vector3) -> bool:
+	if not (climbing.jump_in_flight or air_grab_buffer > 0.0 or _ledge_on_approach):
+		return false
+	if reading_atlas or plunge_active or not climbing.can_air_catch():
+		return false
+	if is_on_wall():
+		var wall := get_wall_normal()
+		var inward := Vector3(-wall.x, 0.0, -wall.z).normalized()
+		if motion.dot(inward) > .00001 or travel.dot(Vector2(inward.x, inward.z)) > .08:
+			if climbing.try_traverse(inward, true, false, true):
+				return true
+	if air_grab_buffer > 0.0:
+		return climbing.try_traverse(intent, true, false, true)
+	# Space can anticipate a ledge. A direct jump request keeps its trajectory until contact.
+	return _ledge_on_approach and velocity.y < 3.6 and motion.length_squared() > .00001 and climbing.try_air_ledge(motion)
 
 # Sample the tread just past the face the capsule actually touched. A single
 # point only proposes the height; the entire capsule must still fit on the

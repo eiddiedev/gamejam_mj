@@ -1140,13 +1140,12 @@ func _manual_sheet(id: String, title: String) -> Panel:
 		var chosen: bool = nav[0] == id or (id == "confirm" and _confirm_origin == "saves" and nav[0] == "saves")
 		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
-	Atlas.fill(sheet,Rect2(28,422,152,1),Atlas.EDGE.darkened(.4))
+	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
 	var origin := _confirm_origin if id.begins_with("confirm") else id
-	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,434,152,38),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
+	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,484,152,40),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
 	retry_button.disabled = not _can_restart_camp()
-	Atlas.button(sheet,"重开本局",Rect2(28,480,152,38),_confirm_expedition.bind(false,origin),id == "confirm" and _confirm_origin != "saves",15)
-	Atlas.button(sheet,"退出游戏",Rect2(28,526,152,38),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
-	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,594,152,40),_close_settings,false,15)
+	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
+	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -1314,11 +1313,11 @@ func _open_saves() -> void:
 	next.disabled = not cycle_complete()
 	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool, origin := "saves") -> void:
-	_confirm_origin = origin
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重开本局（第一周目）？")
-	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史、特殊材料和手记保留）。",Rect2(30,115,800,70),18)
-	_manual_button(panel,"确认重开本局" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
+func _confirm_expedition(next: bool) -> void:
+	_confirm_origin = "saves"
+	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
+	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
+	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
 
 func _can_restart_camp() -> bool:
@@ -1696,6 +1695,10 @@ func sync_aim_to_facing(prefer_travel := false) -> void:
 # A press may start in the field and end over a HUD button. Finish that hold
 # before GUI controls consume its release.
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
+		if world and world.walker.release_facility_climb():
+			get_viewport().set_input_as_handled()
+		return
 	if not (held_attack or held_interact) or event.is_pressed(): return
 	var source := 0
 	if event is InputEventKey: source = event.physical_keycode
@@ -1703,6 +1706,27 @@ func _input(event: InputEvent) -> void:
 	if source != 0 and source in [held_attack, held_interact]:
 		handle(event)
 		get_viewport().set_input_as_handled()
+
+func _request_context_climb() -> void:
+	var walker = world.walker
+	var feet: Vector3 = walker.global_position
+	if walker.is_on_floor() and walker.climbing.state == walker.Climbing.State.FREE and not walker.reading_atlas and _pos_unlocked(feet):
+		var relics = world.giant_relics
+		var drum: int = relics.nearest_war_drum(feet)
+		var prop: Dictionary = relics.near_climb_hint(feet)
+		if drum >= 0 and _standing_drum(feet) < 0:
+			prop = relics.pois[drum]
+		if not prop.is_empty() and _pos_unlocked(prop.position):
+			walker.facility_approach.begin(prop.marker.get_parent(), prop.position)
+			return
+		for platform: Dictionary in world.living_world.actions:
+			if str(platform.get("kind", "")) != "platform":
+				continue
+			var top: Vector3 = platform.top_pos
+			if Vector2(feet.x, feet.z).distance_to(platform.xz) <= 5.4 and feet.y < top.y - .3 and _pos_unlocked(top):
+				walker.facility_approach.begin(platform.node, top)
+				return
+	walker.request_jump_or_climb()
 
 func handle(event: InputEvent) -> bool:
 	if walking_to_stele or finished:
@@ -1712,6 +1736,8 @@ func handle(event: InputEvent) -> bool:
 			elif finished and event.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
 				close_stele_ending()
 		return true
+	if event is InputEventKey and event.physical_keycode == KEY_SPACE and not event.pressed:
+		return world.walker.release_facility_climb()
 	var interact_input := 0
 	var attack_input := 0
 	if event is InputEventKey:
@@ -1890,7 +1916,7 @@ func handle(event: InputEvent) -> bool:
 				_tend_fire(event.physical_keycode == KEY_O)
 			return true
 		KEY_SPACE:
-			world.walker.request_jump_or_climb()
+			_request_context_climb()
 			return true
 		KEY_T:
 			if not current.night and not next_camp and not failed and not finished:
