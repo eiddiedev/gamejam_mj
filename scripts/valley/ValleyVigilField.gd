@@ -37,6 +37,9 @@ var biome := 0
 var elite := false
 var paths: Array[PackedVector2Array] = []
 var mill_channel := PackedVector2Array()
+var mill_west := Vector2.ZERO
+var mill_span := Vector2.ZERO
+var mill_deck_heights := Vector2.ZERO
 var detours: Array[PackedVector2Array] = []
 var slot_points: Array[Vector2] = []
 var support_kind: Array[String] = []
@@ -256,6 +259,11 @@ func to_field(pixel: Vector2) -> Vector2:
 func floor_at(at: Vector2, height := 0.0) -> Vector3:
 	var xz := xz_origin+at/UNITS
 	var bed := Relief.height_at(xz)
+	if not mill_span.is_zero_approx():
+		var along := (xz - mill_west).dot(mill_span) / mill_span.length_squared()
+		if along >= 0.0 and along <= 1.0 and xz.distance_squared_to(mill_west + mill_span * along) <= Layout.MILL_BRIDGE_HALF_WIDTH ** 2:
+			var deck_y := lerpf(mill_deck_heights.x, mill_deck_heights.y, along) + sin(PI * along) * Layout.MILL_BRIDGE_CAMBER
+			return Vector3(xz.x, maxf(bed, deck_y) + height, xz.y)
 	var nearest := .80**2
 	var deck_height := bed
 	for tread in decks:
@@ -314,13 +322,20 @@ func support_trait(index: int) -> String:
 
 func install_lanes() -> void:
 	var graph: AStar3D = stage.trail_guide.network
+	if manifest.has("mill_intake"):
+		mill_west = Layout.pixels_to_world(Layout.MILL_BRIDGE.front())
+		var east := Layout.pixels_to_world(Layout.MILL_BRIDGE.back())
+		mill_span = east - mill_west
+		mill_deck_heights = Vector2(Relief.height_at(mill_west), Relief.height_at(east)) + Vector2.ONE * 0.035
 	var hearth := floor_at(Vector2.ZERO)
 	var end := graph.get_closest_point(hearth)
 	for index in manifest.entries.size():
 		var entrance: Vector2 = manifest.entries[index]
 		var lane := PackedVector2Array()
-		if manifest.get("approaches",{}).has(index):
-			var beads: Array = manifest.approaches[index]
+		var beads: Array = manifest.get("approaches", {}).get(index, [])
+		if manifest.has("mill_intake"):
+			beads = [entrance] + Layout.MILL_BRIDGE + [manifest.fire]
+		if not beads.is_empty():
 			lane.append(to_field(beads[0]))
 			for point in range(1,beads.size()):
 				var a := to_field(beads[point-1])
@@ -1212,7 +1227,7 @@ func machine_hint() -> String:
 		return "风箱鼓风中" if machine_active > 0. else "E 或右键  鼓风 · 3 余烬（%d 秒后自动鼓风）" % ceili(machine_wait)
 	if machine_wait>0.: return "%d 秒后可再次启动"%ceili(machine_wait)
 	if manifest.id == "high_bridge": return "E 或右键  落下西北桥头链闸"
-	return "E 或右键  启动水轮，向后拖拽敌人"
+	return "E 或右键  启动水轮，把桥头敌人拖向对岸"
 
 func operate_industry() -> bool:
 	if not near_machine(): return false

@@ -525,13 +525,8 @@ func _boardwalk(half: float, heavy: bool) -> void:
 
 
 func _military_bridge() -> void:
-	_curve(
-		PackedVector2Array(
-			[Vector2(658, 584), Vector2(686, 583.7), Vector2(723, 583.2), Vector2(750, 583)]
-		),
-		.17
-	)
-	_boardwalk(1.85, true)
+	_curve(PackedVector2Array(Layout.MILL_BRIDGE), Layout.MILL_BRIDGE_CAMBER)
+	_boardwalk(Layout.MILL_BRIDGE_HALF_WIDTH, true)
 
 
 func _lower_gallery() -> void:

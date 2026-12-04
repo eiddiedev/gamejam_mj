@@ -3,6 +3,9 @@ extends RefCounted
 ## Pixel coordinates refer to the artwork inside the atlas frame.
 const MAP_SIZE := Vector2(1448, 1086)
 const METERS_PER_PIXEL := 0.30
+const MILL_BRIDGE := [Vector2(658, 584), Vector2(686, 583.7), Vector2(723, 583.2), Vector2(750, 583)]
+const MILL_BRIDGE_HALF_WIDTH := 1.85
+const MILL_BRIDGE_CAMBER := 0.17
 const LAYOUT: JSON = preload("res://scripts/valley/valley_layout.json")
 const KEEP_APPROACH: JSON = preload("res://scripts/valley/keep_approach.json")
 const CAMP_NAMES := ["陨王遗谷", "蚀沙古台", "枯木环堡", "黑曜长墙"]

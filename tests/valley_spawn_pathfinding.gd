@@ -24,7 +24,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	field = world.campaign.current
 	await physics_frame
-	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_bridge, test_all_camps]:
+	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_mill_bridge, test_bridge, test_all_camps]:
 		check(await test.call() == true, "%s finished" % test.get_method())
 	world.queue_free()
 	await process_frame
@@ -345,16 +345,17 @@ func test_moths() -> bool:
 
 func test_water() -> bool:
 	var mill = world.campaign.encounters[4]
+	var bank := Vector2(0., 8. * mill.UNITS)
 	var wet := Vector2.INF
 	for x in range(0, -1450, -16):
-		var p := Vector2(x, 0)
+		var p := Vector2(x, bank.y)
 		if River.depth_at(mill.floor_at(p)) > River.WADE_LIMIT:
 			wet = p
 			break
 	check(wet.is_finite(), "Watermill fixture contains a deep channel")
 	if not wet.is_finite():
 		return false
-	check(mill.find_motion_path(Vector2.ZERO, wet, 10.0).is_empty(), "Deep water cannot be a ground destination")
+	check(mill.find_motion_path(bank, wet, 10.0).is_empty(), "Deep water cannot be a ground destination")
 	var far_bank := Vector2.INF
 	for x in range(roundi(wet.x) - 12, -1500, -12):
 		var p := Vector2(x, wet.y)
@@ -363,9 +364,9 @@ func test_water() -> bool:
 			break
 	check(far_bank.is_finite(), "Both banks of the channel have a dry endpoint")
 	if far_bank.is_finite():
-		var path: PackedVector2Array = mill.find_motion_path(Vector2.ZERO, far_bank, 10.0)
+		var path: PackedVector2Array = mill.find_motion_path(bank, far_bank, 10.0)
 		check(path != PackedVector2Array([far_bank]), "Ground path cannot shortcut over intermediate deep water")
-		var prior := Vector2.ZERO
+		var prior := bank
 		var dry := true
 		for p in path:
 			var steps := maxi(1, ceili(prior.distance_to(p) / 5.0))
@@ -373,7 +374,51 @@ func test_water() -> bool:
 				dry = dry and River.depth_at(mill.floor_at(prior.lerp(p, float(i) / steps))) <= River.WADE_LIMIT
 			prior = p
 		check(dry, "Every returned segment stays on dry or wadeable ground")
-	check(mill.find_motion_path(Vector2.ZERO, wet, 8.0, true) == PackedVector2Array([wet]), "Flying moths can cross the channel")
+	check(mill.find_motion_path(bank, wet, 8.0, true) == PackedVector2Array([wet]), "Flying moths can cross the channel")
+	return true
+
+func test_mill_bridge() -> bool:
+	var mill = world.campaign.encounters[4]
+	var west: Vector2 = mill.to_field(mill.Layout.MILL_BRIDGE.front())
+	var east: Vector2 = mill.to_field(mill.Layout.MILL_BRIDGE.back())
+	var space = world.get_world_3d().direct_space_state
+	for fraction: float in [.2, .5, .8]:
+		for side: float in [-1.0, 0.0, 1.0]:
+			var point := west.lerp(east, fraction) + west.direction_to(east).orthogonal() * side * float(mill.UNITS)
+			var feet: Vector3 = mill.floor_at(point)
+			var ray := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .25, feet - Vector3.UP * .25, 1)
+			var hit: Dictionary = space.intersect_ray(ray)
+			check(not hit.is_empty() and hit.collider.name == "BridgeAndFordCollision" and absf(hit.position.y - feet.y) < .04, "Enemy feet align to the physical timber deck across its width")
+	for lane in mill.paths.size():
+		var foe: Enemy = mill.combat.spawn(Enemy.COLOSSUS if lane == 1 else Enemy.CRAWLER, lane)
+		if not foe: return false
+		check(foe.position.x < west.x, "Ground lane %d starts on the far bank" % lane)
+		var crossed_middle := false
+		var on_bridge := true
+		var previous := foe.position
+		for point in foe.path:
+			var steps := maxi(1, ceili(previous.distance_to(point) / mill.UNITS))
+			for i in range(1, steps + 1):
+				var at := previous.lerp(point, float(i) / steps)
+				if at.x < west.x + mill.UNITS or at.x > east.x - mill.UNITS: continue
+				crossed_middle = true
+				var deck := Geometry2D.get_closest_point_to_segment(at, west, east)
+				on_bridge = on_bridge and deck.distance_to(at) < mill.Layout.MILL_BRIDGE_HALF_WIDTH * mill.UNITS
+			previous = point
+		check(crossed_middle and on_bridge, "The real spawn route crosses the timber deck on lane %d" % lane)
+		if lane == 0:
+			mill.player = mill.fire_point
+			var clutch: Vector2 = mill.to_field(mill.manifest.mill_intake)
+			for tick in 900:
+				mill.combat.enemy_sys.step_camp_walker(foe, foe.speed, .1)
+				if foe.position.x > clutch.x + mill.UNITS: break
+			check(foe.position.x > clutch.x and foe.position.x < east.x, "A walking attacker reaches the wheel on the bridge deck")
+			var before := foe.position
+			mill.machine_active = 1.
+			mill.work_pulse = 0.
+			mill._step_machine(.02)
+			check(foe.position.x < before.x and foe.rooted > 0., "The active wheel pulls the attacker back toward the far bank")
+	mill.combat.clear_enemies()
 	return true
 
 func test_bridge() -> bool:
