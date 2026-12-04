@@ -696,7 +696,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 						for s2: Dictionary in npc.subs:
 							if s2.done:
 								count_done += 1
-						campaign.announce("提灯照出守夜铜牌（%d/3）" % count_done)
+						campaign.announce("已提灯照出守夜铜牌（%d/3）" % count_done)
 						_markers_dirty = true
 					else:
 						all_found = false
@@ -824,7 +824,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					campaign.run.gain_materials(e_gain, 0)
 					campaign.current.oil = 100.0
 					campaign.current.play_cue("burn")
-					campaign.announce("灯蛾群涌入暗灯龛点亮路标 · 余烬 +%d，提灯油回满！" % e_gain)
+					campaign.announce("灯蛾群已涌入暗灯龛点亮路标 · 余烬 +%d，提灯油回满！" % e_gain)
 					_markers_dirty = true
 
 	# 3) Auto-claim climbed reef platform chests when standing on top deck!
@@ -863,6 +863,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.wood_carried += 1
 	elif qkind == "pilings":
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
+	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
 	campaign.announce(str(npc.done_text))
 	_markers_dirty = true
@@ -881,7 +882,8 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	campaign.run.gain_materials(e_gain, b_gain)
 	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
 	var verb := "登顶开启" if act.kind == "platform" else "敲开"
-	campaign.announce("%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
+	campaign.mark_hint_used("living_platform_top" if act.kind == "platform" else "living_break")
+	campaign.announce("已%s%s · 骨材 +%d、余烬 +%d · %s" % [verb, str(act.title), b_gain, e_gain, str(act.lore)])
 	_markers_dirty = true
 
 # ---------------------------------------------------------------------------
@@ -967,7 +969,8 @@ func try_interact_e(player_pos: Vector3, campaign: Node) -> bool:
 				var e_gain: int = 7 + int(cr.biome) * 3
 				campaign.run.gain_materials(e_gain, b_gain)
 				campaign.current.play_cue("fuel")
-				campaign.announce("开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
+				campaign.mark_hint_used("living_raven_cache")
+				campaign.announce("已开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
 				_markers_dirty = true
 				return true
 	# 3) Climb platform chest (if standing near top)
@@ -996,47 +999,58 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool) -> Dictio
 					continue
 				if p2.distance_to(sub.xz as Vector2) <= 4.2:
 					if qkind == "bell":
-						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint)}
+						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint), "cat": "living_bell", "short": "E"}
 					elif qkind == "hearth":
-						return {"action": ("举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"), "detail": str(npc.hint)}
+						var h_act := "举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"
+						return {"action": h_act, "detail": str(npc.hint), "cat": "living_hearth", "short": h_act}
 					elif qkind == "crystals":
-						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint)}
+						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint), "cat": "living_crystals", "short": "E"}
 					elif qkind == "pilings":
-						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint)}
+						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint), "cat": "living_pilings", "short": "E"}
 					elif qkind == "mud_tags":
-						return {"action": ("提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"), "detail": str(npc.hint)}
+						var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
+						return {"action": m_act, "detail": str(npc.hint), "cat": "living_mud_tags", "short": m_act}
 		if p2.distance_to(npc.xz as Vector2) <= 5.2:
-			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint)}
+			return {"action": "旅人 · " + str(npc.title), "detail": str(npc.hint), "cat": "living_npc", "short": "旅人 · " + str(npc.title)}
 
 	for cr in creatures:
 		if cr.done:
 			continue
 		var kind := str(cr.kind)
 		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
-			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资"}
+			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "cat": "living_raven_cache", "short": "E"}
 		if p2.distance_to(cr.xz as Vector2) <= 5.6:
 			if kind == "stag":
+				var s_act := "保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"
 				return {
-					"action": ("保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"),
-					"detail": "强光或 Shift 奔跑会惊走河谷白鹿，熄灯轻步即可获赠鹿角骨材"
+					"action": s_act,
+					"detail": "强光或 Shift 奔跑会惊走河谷白鹿，熄灯轻步即可获赠鹿角骨材",
+					"cat": "living_stag",
+					"short": s_act,
 				}
 			elif kind == "wisp":
+				var w_act := "领着灯蛾走向旁边暗灯龛" if cr.state == "following" else ("按 F 开启提灯吸引灯蛾群" if not lantern_on else "靠近灯蛾群带它们点亮暗灯龛")
 				return {
-					"action": ("领着灯蛾走向旁边暗灯龛" if cr.state == "following" else ("开提灯(F)吸引灯蛾群" if not lantern_on else "靠近灯蛾群带它们点亮暗灯龛")),
-					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可回满灯油并获余烬"
+					"action": w_act,
+					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可回满灯油并获余烬",
+					"cat": "living_wisp",
+					"short": w_act,
 				}
 			elif kind == "raven" and cr.state == "idle":
-				return {"action": "靠近或举灯惊起守夜渡鸦 · 随它寻宝", "detail": "渡鸦将飞向二十余米外的隐秘补给点"}
+				var r_act := "靠近或举灯惊起守夜渡鸦 · 随它寻宝"
+				return {"action": r_act, "detail": "渡鸦将飞向二十余米外的隐秘补给点", "cat": "living_raven", "short": r_act}
 
 	for act in actions:
 		if act.done:
 			continue
 		if act.kind == "platform":
 			var top: Vector3 = act.top_pos
+			if _at_reef_cache(player_pos, top):
+				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "cat": "living_platform_top", "short": "E"}
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
-				return {"action": "Space  跳攀%s（登顶取匣）" % str(act.title), "detail": str(act.lore)}
+				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "cat": "living_platform_climb", "short": "长按 Space"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
-			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore)}
+			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "cat": "living_break", "short": "E（%d/%d）" % [int(act.hits), int(act.hits_need)]}
 	return {}
 
 func consume_dirty() -> bool:
