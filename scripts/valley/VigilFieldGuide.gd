@@ -24,8 +24,6 @@ const ENTRIES := [
 var campaign
 var overlay: Control
 var kind := -1
-var browsing := false
-var reading_archive := false
 var replay := false
 var enabled := false
 var route_kind := ""
@@ -217,40 +215,19 @@ func check_field() -> void:
 			remember(journal_key)
 			if page != foe.kind: remember("foe/%d" % foe.kind)
 			backlog.append(page)
-	if not backlog.is_empty(): show_entry(backlog.pop_front(),false)
+	if not backlog.is_empty(): show_entry(backlog.pop_front())
 
-func browsable_pages() -> Array[int]:
-	if campaign.bestiary_seen_only: return known_pages()
-	var all: Array[int] = []
-	all.assign(range(ENTRIES.size() + REGIONAL_PAGES.size()))
-	return all
-
-func read_archive(index: int) -> void:
-	reading_archive = true
-	show_entry(index,true)
-
-func show_entry(index: int, review: bool) -> void:
+func show_entry(index: int) -> void:
 	kind = index
-	browsing = review
 	var dossier := preload("res://scripts/valley/VigilDossier.gd").new()
 	mount(dossier)
-	dossier.open(self,index,review)
-	if not review: campaign.current.play_cue("rite")
-
-func turn(index: int) -> void:
-	dismiss()
-	campaign.current.play_cue("page_turn")
-	show_entry(index,true)
+	dossier.open(self,index)
+	campaign.current.play_cue("rite")
 
 func close_entry() -> void:
-	campaign.current.play_cue("ui_back" if browsing else "ui_confirm")
-	if not browsing and kind >= 0:
+	campaign.current.play_cue("ui_confirm")
+	if kind >= 0:
 		var base: int = REGIONAL_PAGES[kind].kind if REGIONAL_PAGES.has(kind) else kind
 		remember("foe/%d"%base)
 	dismiss()
-	if browsing: campaign._returning_manual = true
-	if reading_archive: campaign._open_bestiary(kind)
-	elif browsing: campaign._open_journal()
 	kind = -1
-	reading_archive = false
-	browsing = false

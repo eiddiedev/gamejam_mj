@@ -22,7 +22,7 @@ static func portrait_for(index: int) -> AtlasTexture:
 	tile.filter_clip = true
 	return tile
 
-func open(book, index: int, review: bool) -> void:
+func open(book, index: int) -> void:
 	guide = book
 	color = Color("#140f0c65")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -66,16 +66,10 @@ func open(book, index: int, review: bool) -> void:
 	bar = HBoxContainer.new()
 	bar.add_theme_constant_override("separation",10)
 	page.add_child(bar)
-	if review and index >= 0:
-		var known: Array[int] = guide.browsable_pages()
-		if known.size()>1:
-			command("上一篇",guide.turn.bind(known[posmod(known.find(index)-1,known.size())]),false)
-			command("下一篇",guide.turn.bind(known[(known.find(index)+1)%known.size()]),false)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
-	var close_text := "返回手册" if review else "记下，继续守夜"
-	command("返回怪物志" if guide.reading_archive else close_text,guide.close_entry,true).grab_focus()
+	command("记下，继续守夜",guide.close_entry,true).grab_focus()
 	resized.connect(layout)
 	layout()
 

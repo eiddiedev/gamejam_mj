@@ -163,18 +163,19 @@ static func box(color: Color, edge: Color) -> StyleBoxFlat:
 	result.content_margin_right = 8
 	return result
 
-static func volume_slider(panel: Control, caption: String, channel: String, initial: float, y: float) -> HSlider:
-	label(panel, caption, Rect2(30, y + 2, 92, 26), 15, CREAM, true)
+static func volume_slider(panel: Control, caption: String, channel: String, initial: float, at: Vector2) -> HSlider:
+	label(panel, caption, Rect2(at, Vector2(140,26)), 15, CREAM, true)
 	var slider := HSlider.new()
-	slider.position = Vector2(128, y + 6)
-	slider.size = Vector2(400, 20)
+	slider.position = at + Vector2(0,35)
+	slider.size = Vector2(252,20)
+	slider.accessibility_name = caption
 	slider.min_value = 0.0
 	slider.max_value = 100.0
 	slider.step = 5.0
 	slider.value = roundf(initial * 100.0)
 	style_slider(slider)
 	panel.add_child(slider)
-	var readout := label(panel, "%d%%" % roundi(slider.value), Rect2(540, y + 2, 70, 26), 15, GOLD)
+	var readout := label(panel, "%d%%" % roundi(slider.value), Rect2(at + Vector2(182,0),Vector2(70,26)), 15, GOLD)
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	slider.value_changed.connect(func(v: float):
 		RunState.set_volume(channel, v / 100.0)

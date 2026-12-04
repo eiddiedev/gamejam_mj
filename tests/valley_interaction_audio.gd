@@ -154,9 +154,8 @@ func run() -> void:
 	press(KEY_ESCAPE)
 	check(is_instance_valid(campaign.settings),"Esc did not open the volume settings")
 	if is_instance_valid(campaign.settings):
-		check(campaign.manual_page == "home" and campaign.settings.find_children("*","HSlider",true,false).is_empty(),"Pause home contains navigation")
-		campaign._open_preferences()
-		campaign._open_sound()
+		check(campaign.manual_page == "preferences","Esc opens settings directly")
+		check(campaign.settings.find_children("*","CheckButton",true,false).size() == 1,"Display preference shares the audio and controls page")
 		var sliders = campaign.settings.find_children("*","HSlider",true,false)
 		check(sliders.size() == 3,"Three working audio channels required")
 		sliders[2].value = 0
@@ -164,10 +163,6 @@ func run() -> void:
 		campaign.audio.play_cue("wood")
 		check(not voice_playing("wood") and campaign.run.sfx_volume == 0.,"Effects slider failed to mute")
 		sliders[2].value = 100
-		press(KEY_ESCAPE)
-		check(campaign.manual_page == "preferences","Esc returns from sound to settings")
-		press(KEY_ESCAPE)
-		check(campaign.manual_page == "home","Esc returns from settings to home")
 		press(KEY_ESCAPE)
 	check(not campaign.modal_open(),"Closing settings did not return control")
 	stand(field.manifest.fire)

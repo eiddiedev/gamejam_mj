@@ -156,16 +156,13 @@ func check_layout(card) -> void:
 func check_boss_plates() -> void:
 	c.bestiary_seen_only = false
 	c._open_bestiary()
-	var thumbnails: Array = c.settings.find_children("*","TextureButton",true,false)
-	check(thumbnails.size() == 10, "Archive includes all seven species and three regional champions")
-	for button: TextureButton in thumbnails:
-		if button.accessibility_name.contains("骸将"):
-			button.pressed.emit()
-			break
-	check(guide.kind == guide.RegionalPage.BROKEN_SWORD and not guide.seen("boss/ossuary_hunt"),
-		"Browsing a portrait does not fabricate an encounter")
-	if guide.overlay: guide.close_entry()
-	check(is_instance_valid(c.settings), "Leaving a full-page archive plate returns to the list")
+	var known: Array = guide.known_pages()
+	var hidden := 0
+	for label: Label in c.settings.find_children("*","Label",true,false):
+		if label.text == "？？？": hidden += 1
+	check(hidden == 10 - known.size(),"Each undiscovered species or champion has only a hidden entry")
+	check(c.settings.find_children("Portrait","TextureRect",true,false).size() == known.size(),"Only discovered monsters show their portrait")
+	check(not guide.seen("boss/ossuary_hunt"),"Browsing does not fabricate an encounter")
 	c._close_settings()
 	var regions := []
 	for page: int in guide.REGIONAL_PAGES:
@@ -395,12 +392,17 @@ func test() -> void:
 	c._open_settings()
 	c._open_journal()
 	c._open_bestiary()
-	c._read_archive_plate(0)
-	check(guide.browsing and guide.kind == 0,"Book can be reopened at camp")
-	guide.turn(5)
-	check(guide.kind==5,"Browse unlocked boss")
-	guide.close_entry()
-	check(c.settings != null,"Review returns to the manual")
+	check(c.manual_page == "bestiary" and guide.overlay == null,"All known monsters can be read in the shared collection")
+	var has_counter := false
+	for label: Label in c.settings.find_children("*","Label",true,false):
+		if label.text == "应对　" + str(guide.ENTRIES[0][1]): has_counter = true
+	check(has_counter,"The archive includes tactics without opening a second page")
+	c._open_oath_archive()
+	for id: String in root.get_node("OathDatabase").OATHS:
+		if id in c.run.oaths or c.legacy.oath_archive.has(id): continue
+		for label: Label in c.settings.find_children("*","Label",true,false):
+			check(not label.text.contains(id),"Locked oaths hide their rewritten word")
+	c._open_journal()
 	c._replay_story()
 	var replay = guide.overlay
 	replay.player.finished.emit()

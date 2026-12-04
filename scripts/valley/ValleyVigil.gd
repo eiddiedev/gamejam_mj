@@ -26,7 +26,7 @@ var notice_priority := -1
 var notice_key := ""
 var notice_queue: Array[Dictionary] = []
 var manual_page := ""
-var bestiary_seen_only := true
+var bestiary_seen_only := false
 var training: Control
 var lesson_beat_left := 0.0
 var skill_debuts: Dictionary[String, String] = {}
@@ -701,7 +701,7 @@ func _near_side() -> int:
 func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
-func _manual_sheet(id: String, title: String, extent := Vector2(580,526)) -> Panel:
+func _manual_sheet(id: String, title: String) -> Panel:
 	cancel_pointer_charge()
 	var turning := is_instance_valid(settings)
 	if turning:
@@ -713,9 +713,30 @@ func _manual_sheet(id: String, title: String, extent := Vector2(580,526)) -> Pan
 	manual_page = id
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := Atlas.panel(curtain,Rect2(Vector2.ZERO,extent),Atlas.PANEL,Atlas.EDGE)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
-	Atlas.label(panel,title,Rect2(30,19,extent.x-60,44),29,Atlas.GOLD,true,true)
+	var sheet := Atlas.panel(curtain,Rect2(0,0,1112,684),Atlas.PANEL,Atlas.EDGE)
+	sheet.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	Atlas.fill(sheet,Rect2(12,12,1088,660),Color("#1c1915ed"))
+	Atlas.fill(sheet,Rect2(207,25,1,634),Atlas.EDGE.darkened(.35))
+	Atlas.label(sheet,"守夜手册",Rect2(32,29,160,44),25,Atlas.GOLD,true)
+	var sections := [
+		["preferences","设置",_open_settings], ["bag","随身行囊",_open_loadout],
+		["archive","誓言碑文",_open_oath_archive], ["bestiary","怪物图鉴",_open_bestiary],
+		["landmarks","河谷遗物",_open_landmarks], ["journal","巡夜记录",_open_journal],
+		["saves","营火存档",_open_saves]]
+	for index in sections.size():
+		var nav: Array = sections[index]
+		var chosen: bool = nav[0] == id or (id == "confirm" and nav[0] == "saves")
+		var button := Atlas.button(sheet,nav[1],Rect2(28,96+index*54,152,40),nav[2],chosen)
+		if chosen: button.grab_focus()
+	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
+	if not turning: resume.grab_focus()
+	var panel := Panel.new()
+	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.position = Vector2(210,14)
+	panel.size = Vector2(880,650)
+	sheet.add_child(panel)
+	Atlas.label(panel,title,Rect2(30,17,800,46),29,Atlas.GOLD,true,true)
 	if not _returning_manual: current.play_cue("page_turn" if turning else "ui_confirm")
 	_returning_manual = false
 	return panel
@@ -725,69 +746,76 @@ var _returning_manual := false
 func _manual_button(panel: Panel, title: String, y: float, callback: Callable, primary := false) -> Button:
 	return Atlas.button(panel,title,Rect2(30,y,panel.size.x-60,42),callback,primary,17)
 
-func _manual_footer(panel: Panel) -> void:
-	_manual_button(panel,"返回上一级   Esc",panel.size.y-66,_manual_back).grab_focus()
-
 func _open_settings() -> void:
-	var panel := _manual_sheet("home","守夜手册")
-	var resume := _manual_button(panel,"继续行程",84,_close_settings,true)
-	_manual_button(panel,"营火存档",141,_open_saves)
-	_manual_button(panel,"随身行囊",198,_open_loadout)
-	_manual_button(panel,"守夜手记",255,_open_journal)
-	_manual_button(panel,"设置",312,_open_preferences)
-	Atlas.label(panel,"驻地　" + str(current.manifest.title),Rect2(31,414,500,32),15,Atlas.MUTED)
-	resume.grab_focus()
-
-func _open_preferences() -> void:
 	var panel := _manual_sheet("preferences","设置")
-	_manual_button(panel,"声音",92,_open_sound)
-	_manual_button(panel,"操作",151,_open_controls)
-	_manual_button(panel,"画面",210,_open_video)
-	_manual_footer(panel)
-
-func _open_sound() -> void:
-	var panel := _manual_sheet("sound","声音",Vector2(640,440))
-	Atlas.volume_slider(panel,"总音量","master",run.master_volume,106.)
-	Atlas.volume_slider(panel,"环境音效","ambience",run.ambience_volume,171.)
-	var effects := Atlas.volume_slider(panel,"战斗音效","sfx",run.sfx_volume,236.)
-	effects.drag_ended.connect(func(changed: bool):
-		if changed: current.play_cue("ui_confirm"))
-	_manual_footer(panel)
-
-func _open_controls() -> void:
-	var panel := _manual_sheet("controls","操作")
-	var rows := [
-		"WASD　移动与转向　　Space　昼夜通用跳跃　　C　攀爬 / 松手",
-		"Shift　白天奔跑 / 夜间闪避冲刺　　鼠标左键 / J　夜间挥剑，长按重斩，空中按下重擂",
-		"T　进入或退出建造，← → 选位，Enter 放置，或左键点击。面向围栏按 C 翻越",
-		"E　拾取、交谈或登顶开匣　　G　调查遗迹　　K / 右键　操作机关（按住修缮）",
-		"R 长按聚光　　F　开关提灯（三阶 Shift + F 切换四照）；Q　营火添火 / Shift+Q 补油",
-		"Enter　营火开始守夜　　B　白天快速归营　　H　营火存档",
-		"M　打开总图（WASD 平移，+ / − 缩放，Tab 选营火，Enter 前往）",
-		"[ / ] 调小地图范围，+ / − 调镜头；也可用滚轮"
-	]
-	for i in rows.size(): Atlas.label(panel,rows[i],Rect2(30,80+i*40,520,38),15)
-	_manual_footer(panel)
-
-func _open_video() -> void:
-	var panel := _manual_sheet("video","画面")
-	var button := _manual_button(panel,"",100,func():
-		world.power_saver = not world.power_saver
+	var channels := [["总音量","master",run.master_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
+	for i in channels.size():
+		var channel: Array = channels[i]
+		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,70))
+		if channel[1] == "sfx":
+			slider.drag_ended.connect(func(changed: bool):
+				if changed: current.play_cue("ui_confirm"))
+	var saver := CheckButton.new()
+	saver.text = "省电模式（限制为 30 帧）"
+	saver.button_pressed = world.power_saver
+	saver.position = Vector2(28,132)
+	saver.add_theme_font_override("font",Atlas.BODY)
+	panel.add_child(saver)
+	saver.toggled.connect(func(on: bool):
+		world.power_saver = on
 		world.apply_frame_limit()
 		world.adjust_display()
-		world.update_hints()
-		_open_video())
-	button.text = "省电模式　" + ("开启 · 30 帧" if world.power_saver else "关闭")
-	_manual_footer(panel)
+		world.update_hints())
+	Atlas.fill(panel,Rect2(30,178,820,1),Atlas.EDGE.darkened(.4))
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation",32)
+	_manual_list(panel,191).add_child(columns)
+	var left := _controls_column(columns)
+	_key_group(left,"移动与战斗",[
+		[["W","A","S","D"],"移动与转向"], [["Space"],"跳跃"], [["C"],"攀爬、松手或翻越围栏"],
+		[["Shift"],"白天奔跑，夜间冲刺"], [["左键","或","J"],"挥剑，长按重斩，空中下砸"],
+		[["F"],"开关提灯"], [["Shift","+","F"],"切换四向照明（提灯三阶）"],[["R"],"白天长按聚光探查"]])
+	_key_group(left,"地图与视角",[
+		[["M"],"打开或关闭地图"], [["W","A","S","D"],"在地图上平移"],
+		[["Tab","→","Enter"],"选中营火，再确认前往"],
+		[["滚轮","或","＋","／","−"],"缩放地图或镜头"], [["[","]"],"调整小地图范围"]])
+	var right := _controls_column(columns)
+	_key_group(right,"营地与探索",[
+		[["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["右键","或","K"],"使用机关，长按修缮"],
+		[["Q"],"在营火旁添火"], [["Shift","+","Q"],"在营火旁补灯油"],
+		[["Enter"],"在营火旁开始守夜"], [["B"],"白天返回营地"], [["H"],"在营火旁存档"]])
+	_key_group(right,"建造围栏",[
+		[["T"],"进入或退出建造"], [["←","→"],"选择围栏位置"],
+		[["Enter"],"建造选中的围栏"], [["左键"],"直接点击虚影建造"]])
 
-func _open_journal() -> void:
-	var panel := _manual_sheet("journal","守夜手记")
-	_manual_button(panel,"怪物图鉴",86,_open_bestiary)
-	_manual_button(panel,"旧事 · 重温西路接火",146,_replay_story)
-	_manual_button(panel,"巡夜记录与支线线索",206,_open_history)
-	_manual_button(panel,"誓言碑文",266,_open_oath_archive)
-	_manual_button(panel,"河谷遗物",326,_open_landmarks)
-	_manual_footer(panel)
+func _controls_column(parent: HBoxContainer) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation",3)
+	parent.add_child(column)
+	return column
+
+func _key_group(column: VBoxContainer, title: String, bindings: Array) -> void:
+	_book_line(column,title,true)
+	for binding: Array in bindings:
+		var row := HBoxContainer.new()
+		column.add_child(row)
+		var keys := HBoxContainer.new()
+		keys.custom_minimum_size.x = 151
+		keys.add_theme_constant_override("separation",3)
+		row.add_child(keys)
+		for key: String in binding[0]:
+			var cap := Atlas.label(keys,key,Rect2(),14,Atlas.CREAM)
+			cap.autowrap_mode = TextServer.AUTOWRAP_OFF
+			cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			if key not in ["或","+","／"] and not (key == "→" and "Tab" in binding[0]):
+				var edge := Atlas.box(Color("#37352d"),Color("#978668"))
+				edge.border_width_bottom = 3
+				edge.content_margin_left = 5
+				edge.content_margin_right = 5
+				cap.add_theme_stylebox_override("normal",edge)
+				cap.custom_minimum_size = Vector2(25,23)
+		_book_line(row,binding[1])
 
 func _open_saves() -> void:
 	var panel := _manual_sheet("saves","营火存档")
@@ -802,35 +830,25 @@ func _open_saves() -> void:
 	load_btn.disabled = not legacy.has_manual_save()
 	var recent := "%s　%s" % [legacy.manual_save.get("camp_title","营火"),legacy.manual_save.get("saved_at","")]
 	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。白天在营火旁按 H 保存。",Rect2(30,262,520,50),15,Atlas.MUTED)
-	_manual_button(panel,"远征管理",342,_open_expedition_menu)
-	_manual_footer(panel)
-
-func _open_expedition_menu() -> void:
-	var panel := _manual_sheet("expeditions","远征管理")
-	Atlas.label(panel,"开启新远征会从锈剑营火重新出发。本趟的技能、经验、材料、誓言效果与随身遗物都会重置，图纸、地图历史和手记保留。",Rect2(30,81,520,94),17,Atlas.CREAM)
-	_manual_button(panel,"重新开始第一周目",202,_confirm_expedition.bind(false))
-	var next := _manual_button(panel,"开启下一周目",265,_confirm_expedition.bind(true))
+	Atlas.label(panel,"重新开始",Rect2(30,340,800,38),20,Atlas.GOLD,true)
+	Atlas.label(panel,"开启新远征会从锈剑营火重新出发。本趟的技能、经验、材料、誓言效果与随身遗物都会重置，图纸、地图历史和手记保留。",Rect2(30,385,815,58),17,Atlas.CREAM)
+	_manual_button(panel,"重新开始第一周目",456,_confirm_expedition.bind(false))
+	var next := _manual_button(panel,"开启下一周目",511,_confirm_expedition.bind(true))
 	next.disabled = not cycle_complete()
-	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,323,520,46),15,Atlas.MUTED)
-	_manual_footer(panel)
+	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
 
 func _confirm_expedition(next: bool) -> void:
 	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
 	Atlas.label(panel,"确认后将替换本趟远征及其营火存档。",Rect2(30,115,520,70),18)
 	_manual_button(panel,"确认开启",213,continue_cycle if next else restart_run)
-	_manual_footer(panel)
+	_manual_button(panel,"取消",272,_open_saves).grab_focus()
 
 func _manual_back() -> void:
 	if not is_instance_valid(settings): return
 	current.play_cue("ui_back")
 	_returning_manual = true
-	match manual_page:
-		"sound","controls","video": _open_preferences()
-		"history","bestiary","archive","landmarks": _open_journal()
-		"expeditions": _open_saves()
-		"confirm": _open_expedition_menu()
-		"home": _close_settings(false)
-		_: _open_settings()
+	if manual_page == "confirm": _open_saves()
+	else: _close_settings(false)
 
 func _active_buff_lines() -> Array[String]:
 	var out: Array[String] = []
@@ -855,7 +873,9 @@ func _active_buff_lines() -> Array[String]:
 func _manual_list(panel: Panel, top := 84.) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.position = Vector2(30,top)
-	scroll.size = Vector2(panel.size.x-60,panel.size.y-top-82)
+	scroll.size = Vector2(panel.size.x-60,panel.size.y-top-20)
+	scroll.focus_mode = Control.FOCUS_ALL
+	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(scroll)
 	var list := VBoxContainer.new()
@@ -876,7 +896,7 @@ func _write_oath(list: Container, id: String, source: String) -> void:
 	_book_line(list,"%s\n%s\n%s" % [OathDatabase.usage(id),od.get("effect",""),source])
 
 func _open_landmarks() -> void:
-	var panel := _manual_sheet("landmarks","河谷遗物",Vector2(684,556))
+	var panel := _manual_sheet("landmarks","河谷遗物")
 	var list := _manual_list(panel)
 	var found := 0
 	for item: Dictionary in world.giant_relics.pois:
@@ -894,23 +914,23 @@ func _open_landmarks() -> void:
 		found += 1
 	if found == 0:
 		_book_line(list,"调查河谷里的旧器物后，可以在这里重读它的来历。")
-	_manual_footer(panel)
 
 func _open_oath_archive() -> void:
-	var panel := _manual_sheet("archive","誓言碑文",Vector2(684,556))
-	var list := _manual_list(panel)
-	_book_line(list,"碑文在历次远征间保留。")
+	var panel := _manual_sheet("archive","誓言碑文")
+	var grid := _collection_grid(_manual_list(panel,118.))
+	var learned := 0
 	for id: String in OathDatabase.OATHS:
-		var known: bool = legacy.oath_archive.has(id) or id in run.oaths
-		if known:
-			var source := str(legacy.oath_archive.get(id,Sites.oath_source(id)))
-			_write_oath(list,id,source + ("　·　本次远征生效" if id in run.oaths else "　·　往期碑文"))
-		else:
-			_book_line(list,"%s → %s　%s" % [OathDatabase.get_oath(id).base,id,Sites.oath_source(id)])
-	_manual_footer(panel)
+		if not legacy.oath_archive.has(id) and id not in run.oaths: continue
+		learned += 1
+		var source := str(legacy.oath_archive.get(id,Sites.oath_source(id)))
+		_write_oath(_collection_entry(grid),id,source + ("　·　本次远征生效" if id in run.oaths else "　·　往期碑文"))
+	var total := OathDatabase.OATHS.size()
+	Atlas.label(panel,"已解锁 %d / %d" % [learned,total],Rect2(30,70,280,34),16,Atlas.MUTED)
+	for missing in total-learned:
+		_book_line(_collection_entry(grid),"？？？")
 
 func _open_loadout() -> void:
-	var panel := _manual_sheet("bag","随身行囊",Vector2(684,556))
+	var panel := _manual_sheet("bag","随身行囊")
 	var list := _manual_list(panel)
 	_book_line(list,"装备　%d / %d" % [legacy.levels.size(), legacy.Lessons.SLOT_COUNT],true)
 	if legacy.levels.is_empty(): _book_line(list,"守夜时获得经验，可习得装备。")
@@ -934,61 +954,72 @@ func _open_loadout() -> void:
 	var buffs := _active_buff_lines()
 	if buffs.is_empty(): _book_line(list,"尚无生效中的增益。")
 	for line in buffs: _book_line(list,line)
-	_manual_footer(panel)
 
-func _open_bestiary(selected_entry := -1) -> void:
-	var panel := _manual_sheet("bestiary","怪物图鉴",Vector2(684,568))
+func _collection_grid(list: Container) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation",20)
+	grid.add_theme_constant_override("v_separation",12)
+	list.add_child(grid)
+	return grid
+
+func _collection_entry(grid: GridContainer) -> VBoxContainer:
+	var card := PanelContainer.new()
+	var style := Atlas.box(Color("#2b2821"),Color("#595144"))
+	style.content_margin_top = 8.
+	style.content_margin_bottom = 8.
+	style.content_margin_left = 12.
+	style.content_margin_right = 12.
+	card.add_theme_stylebox_override("panel",style)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(card)
+	var entry := VBoxContainer.new()
+	entry.add_theme_constant_override("separation",6)
+	card.add_child(entry)
+	return entry
+
+func _open_bestiary() -> void:
+	var panel := _manual_sheet("bestiary","怪物图鉴")
 	var known := guide.known_pages()
-	Atlas.label(panel,"已遇 %d / 10" % known.size(),Rect2(30,76,240,33),16,Atlas.MUTED)
-	Atlas.button(panel,"仅看已遇" if not bestiary_seen_only else "查看全部",Rect2(485,69,162,34),func():
+	var count: int = guide.ENTRIES.size() + guide.REGIONAL_PAGES.size()
+	Atlas.label(panel,"已遇 %d / %d" % [known.size(),count],Rect2(30,70,280,34),16,Atlas.MUTED)
+	var filter_button := Atlas.button(panel,"仅看已遇",Rect2(690,64,150,36),func():
 		bestiary_seen_only = not bestiary_seen_only
-		_open_bestiary(),false,15)
-	var list := _manual_list(panel,122.)
+		_open_bestiary(),bestiary_seen_only,15)
+	filter_button.toggle_mode = true
+	filter_button.set_pressed_no_signal(bestiary_seen_only)
+	var list := _manual_list(panel,118.)
 	if bestiary_seen_only and known.is_empty():
-		_add_plate_row(list,-1,"手记尚空","第一次遇到敌人时，它的画像与应对会记录在此。")
-	for index in 10:
-		if bestiary_seen_only and index not in known: continue
+		_book_line(list,"尚未遇见怪物。守夜时遇见后，会在这里记录它的招式与应对方法。")
+	var grid := _collection_grid(list)
+	for index in known:
+		var entry := _collection_entry(grid)
+		var row := HBoxContainer.new()
+		entry.add_child(row)
+		var art := TextureRect.new()
+		art.name = "Portrait"
+		art.texture = preload("res://scripts/valley/VigilDossier.gd").portrait_for(index)
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		art.custom_minimum_size = Vector2(60,64)
+		row.add_child(art)
 		var boss: Dictionary = guide.REGIONAL_PAGES.get(index,{})
-		var title := str(boss.title) if not boss.is_empty() else str(guide.Enemy.NAMES[index])
+		_book_line(row,str(boss.title) if not boss.is_empty() else str(guide.Enemy.NAMES[index]),true)
 		var words: Array = boss.text if not boss.is_empty() else guide.ENTRIES[index]
-		var thumb := _add_plate_row(list,index,title + ("　·　已遇" if index in known else "　·　未遇"),words[0])
-		if index == selected_entry:
-			thumb.grab_focus.call_deferred()
-			var scroll := list.get_parent() as ScrollContainer
-			scroll.ensure_control_visible.call_deferred(thumb)
-	_manual_footer(panel)
+		_book_line(entry,words[0])
+		_book_line(entry,"应对　" + str(words[1]))
+	if not bestiary_seen_only:
+		for missing in count-known.size():
+			_book_line(_collection_entry(grid),"？？？")
 
-func _add_plate_row(list: VBoxContainer, index: int, title: String, copy: String) -> TextureButton:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",20)
-	list.add_child(row)
-	var art := TextureButton.new()
-	art.texture_normal = preload("res://scripts/valley/VigilDossier.gd").portrait_for(index)
-	art.ignore_texture_size = true
-	art.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-	art.custom_minimum_size = Vector2(70,98)
-	art.accessibility_name = "查看插图 · " + title
-	art.pressed.connect(_read_archive_plate.bind(index))
-	row.add_child(art)
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(words)
-	_book_line(words,title,true)
-	_book_line(words,copy)
-	return art
-
-func _read_archive_plate(entry: int) -> void:
-	_close_settings(false)
-	current.play_cue("page_turn")
-	guide.read_archive(entry)
-
-func _open_history() -> void:
-	var panel := _manual_sheet("history","巡夜记录",Vector2(684,558))
+func _open_journal() -> void:
+	var panel := _manual_sheet("journal","巡夜记录")
+	Atlas.button(panel,"重温西路接火",Rect2(630,25,210,36),_replay_story)
 	var list := _manual_list(panel)
 	for index: int in Sites.SIDE_CLUES:
 		if not can_discover_side(index): continue
 		var button := Atlas.button(list,"查阅" + str(Sites.SIDE_CLUES[index][2]) + "的线索",Rect2(),func():
-			if unlock_side_clue(index): _open_history(),false,16)
+			if unlock_side_clue(index): _open_journal(),false,16)
 		button.custom_minimum_size.y = 37.
 		button.disabled = current.night or current.field_point(world.walker.global_position).length() > HEARTH_REACH
 		if button.disabled: _book_line(list,"白天回到营火旁可查阅这条线索。")
@@ -1005,7 +1036,6 @@ func _open_history() -> void:
 	if legacy.history.is_empty() and list.get_child_count() == 0: _book_line(list,"守成后，会在这里记下营火与沿途听到的线索。")
 	for item: Dictionary in legacy.history:
 		_book_line(list,"%s　·　第 %d 轮　·　%s　·　击杀 %d　·　誓言 %d" % [item.get("result","远征"),item.get("cycle",1),item.get("camp","锈剑营火"),item.get("kills",0),item.get("oaths",0)])
-	_manual_footer(panel)
 
 func _replay_story() -> void:
 	_close_settings(false)
