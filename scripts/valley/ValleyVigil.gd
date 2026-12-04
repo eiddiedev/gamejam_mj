@@ -102,6 +102,7 @@ var _tracked_pickups: Array[Dictionary] = []
 var _in_locked_zone := false
 var _locked_tip_cd := 0.0
 var build_mode := false
+var _pickup_visibility_passes := 0
 
 func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world = valley
@@ -199,6 +200,113 @@ func _install_land(budget: BuildBudget = null) -> void:
 		for scenery in works:
 			for loot: Array in Sites.STARTER_STORES.get(scenery.field.manifest.id, []):
 				scenery.caches.append(scenery.make_pickup(loot))
+		_ensure_all_pickups_visible()
+		_pickup_visibility_passes = 2
+
+func _physics_process(_delta: float) -> void:
+	if _pickup_visibility_passes > 0:
+		_pickup_visibility_passes -= 1
+		if _pickup_visibility_passes == 0 and not survey and is_instance_valid(world) and not works.is_empty():
+			if _ensure_all_pickups_visible():
+				_refresh_map_access()
+
+func _pickup_spot_clear(space: PhysicsDirectSpaceState3D, base_pos: Vector3, relief: Script, water: Script) -> bool:
+	var xz := Vector2(base_pos.x, base_pos.z)
+	var half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5 - Vector2(4.0, 4.0)
+	if absf(xz.x) > half.x or absf(xz.y) > half.y:
+		return false
+	var water_h: float = water.surface_at(xz)
+	if water_h > -9000.0 and base_pos.y + 0.06 < water_h + 0.14:
+		return false
+	var gy: float = relief.height_at(xz)
+	for off: Vector2 in [Vector2(0.6, 0.0), Vector2(-0.6, 0.0), Vector2(0.0, 0.6), Vector2(0.0, -0.6)]:
+		if absf(relief.height_at(xz + off) - gy) > 0.55:
+			return false
+	# 1. No overhanging giant bone, bridge, chain, arch, boulder, or solid structure directly above.
+	var q_up := PhysicsRayQueryParameters3D.create(base_pos + Vector3.UP * 18.0, base_pos + Vector3.UP * 0.20, 1)
+	if not space.intersect_ray(q_up).is_empty():
+		return false
+	# 2. Clear camera sightline corridor for BOTH the pickup and a standing watcher beside it.
+	var cam_back: Vector3 = world.field_view_direction(xz).normalized()
+	var cam_right := Vector3(cam_back.z, 0.0, -cam_back.x).normalized()
+	var cam_ground_back := Vector3(cam_back.x, 0.0, cam_back.z).normalized()
+	for h: float in [0.15, 0.50, 1.10, 1.65]:
+		for lat: float in [-0.60, 0.0, 0.60]:
+			var target: Vector3 = base_pos + Vector3.UP * h + cam_right * lat
+			var q_cam := PhysicsRayQueryParameters3D.create(target + cam_back * 48.0, target + cam_back * 0.25, 1)
+			var hit: Dictionary = space.intersect_ray(q_cam)
+			if not hit.is_empty() and hit.collider.name != &"RiverValleyGround":
+				return false
+	for h: float in [0.50, 1.15]:
+		var target_back: Vector3 = base_pos + Vector3.UP * h - cam_ground_back * 0.50
+		var q_back := PhysicsRayQueryParameters3D.create(target_back + cam_back * 48.0, target_back + cam_back * 0.25, 1)
+		var hit_back: Dictionary = space.intersect_ray(q_back)
+		if not hit_back.is_empty() and hit_back.collider.name != &"RiverValleyGround":
+			return false
+	# 3. Horizontal clearance so the pickup is never embedded against a rock/bone/wall.
+	var center := base_pos + Vector3.UP * 0.55
+	for i in 8:
+		var a := float(i) * (TAU / 8.0)
+		var dir := Vector3(cos(a), 0.0, sin(a))
+		var hit_side: Dictionary = space.intersect_ray(PhysicsRayQueryParameters3D.create(center, center + dir * 0.55, 1))
+		if not hit_side.is_empty() and hit_side.collider.name != &"RiverValleyGround":
+			return false
+	return true
+
+func _ensure_all_pickups_visible() -> bool:
+	if not is_instance_valid(world) or world.get_world_3d() == null:
+		return false
+	var moved := false
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var relief := preload("res://scripts/valley/ValleyRelief.gd")
+	var water := preload("res://scripts/valley/ValleyWater.gd")
+	var items: Array[Dictionary] = []
+	for ci in works.size():
+		for pi in works[ci].caches.size():
+			var p: Dictionary = works[ci].caches[pi]
+			if is_instance_valid(p.get("node")):
+				items.append({"pickup": p, "field": encounters[ci]})
+	for p: Dictionary in wild_supplies:
+		if is_instance_valid(p.get("node")):
+			items.append({"pickup": p, "field": encounters[0]})
+	var placed_xz: Array[Vector2] = []
+	for entry in items:
+		var pickup: Dictionary = entry.pickup
+		var node: Node3D = pickup.node
+		var orig: Vector3 = node.global_position
+		if _pickup_spot_clear(space, orig, relief, water):
+			placed_xz.append(Vector2(orig.x, orig.z))
+			continue
+		var cam_back: Vector3 = world.field_view_direction(Vector2(orig.x, orig.z)).normalized()
+		var base_ang := atan2(cam_back.z, cam_back.x)
+		var rings: Array = [1.2, 2.2, 3.4, 4.8, 6.4, 8.2, 10.2, 12.5, 15.0]
+		var found := false
+		for radius: float in rings:
+			for step in 16:
+				var offset_ang := float((step + 1) / 2) * (TAU / 16.0) * (1.0 if step % 2 == 0 else -1.0)
+				var ang := base_ang + offset_ang
+				var cand_xz := Vector2(orig.x + cos(ang) * radius, orig.z + sin(ang) * radius)
+				var too_close := false
+				for other: Vector2 in placed_xz:
+					if other.distance_squared_to(cand_xz) < 1.56:
+						too_close = true
+						break
+				if too_close:
+					continue
+				var gy: float = relief.height_at(cand_xz)
+				var cand := Vector3(cand_xz.x, gy - 0.06, cand_xz.y)
+				if _pickup_spot_clear(space, cand, relief, water):
+					node.global_position = cand
+					pickup.point = entry.field.field_point(node.global_position)
+					placed_xz.append(cand_xz)
+					moved = true
+					found = true
+					break
+			if found:
+				break
+		if not found:
+			placed_xz.append(Vector2(orig.x, orig.z))
+	return moved
 
 func _ensure_ghost_companion() -> void:
 	if survey or is_instance_valid(ghost_companion) or not is_instance_valid(world):
