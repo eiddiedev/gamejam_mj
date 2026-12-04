@@ -126,26 +126,29 @@ func run() -> void:
 	field.oil = 42.
 	stand(field.manifest.fire)
 	press(KEY_Q)
+	press(KEY_Q,true)
+	check(field.fire_hp == 64. and field.oil == 42., "Retired fuel bindings do not spend supplies")
+	press(KEY_I)
 	check(field.fire_hp == 92. and field.oil == 42. and voice_playing("fuel"),"Fuel interaction failed")
 	field.fire_hp = 100.
 	field.oil = 60.
 	var before_fuel: int = campaign.run.embers
 	campaign.wood_carried = 1
-	press(KEY_Q)
+	press(KEY_I)
 	check(campaign.wood_carried == 1 and campaign.run.embers == before_fuel and field.oil == 60., "A full fire refuses wood even when the lamp needs oil")
 	field.fire_hp = 70.
-	press(KEY_Q,true)
+	press(KEY_O)
 	check(campaign.wood_carried == 0 and field.fire_hp == 70. and field.oil == 93., "Refilling the lamp spends one bundle and leaves the damaged hearth alone")
 	field.fire_hp = 100.
-	press(KEY_Q)
+	press(KEY_I)
 	check(campaign.run.embers == before_fuel, "A full fire refuses embers")
-	press(KEY_Q,true)
-	press(KEY_Q,true)
+	press(KEY_O)
+	press(KEY_O)
 	check(field.oil == 100. and campaign.run.embers == before_fuel - 9, "Oil caps at full and a repeated refill spends nothing")
 	field.fire_hp = 99.9
 	field.oil = 99.9
-	press(KEY_Q)
-	press(KEY_Q,true)
+	press(KEY_I)
+	press(KEY_O)
 	check(campaign.run.embers == before_fuel - 9, "A fractional tick of drain still reads full and cannot cost supplies")
 	stand(campaign.discoveries.PLACES[0][1])
 	press(KEY_G)

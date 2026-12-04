@@ -233,23 +233,23 @@ func exhaust_and_recover() -> void:
 
 func jump_and_release() -> void:
 	await spawn(10, 1.15)
-	walker.request_jump()
+	walker.request_jump_or_climb()
 	await tick(Vector2.UP, 2)
 	check(not walker.is_on_floor() and walker.climbing.state == Climb.State.FREE, "Ordinary jump starts outside grab range")
 	await tick(Vector2.UP, 25)
 	check(walker.climbing.state == Climb.State.WALL, "Jumping into a wall catches it without a second press")
 	var energy := walker.climbing.stamina
 	var at := walker.position
-	walker.request_climb()
+	walker.request_jump_or_climb()
 	await tick()
 	await tick(Vector2.ZERO, 6)
 	check(walker.climbing.state == Climb.State.FREE and walker.position.y < at.y-.06 and is_equal_approx(energy, walker.climbing.stamina), "Stationary release falls without paying for a kick")
 	await spawn(10, .35)
-	walker.request_climb()
+	walker.request_jump_or_climb()
 	await tick(Vector2.UP, 34)
 	at = walker.position
 	energy = walker.climbing.stamina
-	walker.request_climb()
+	walker.request_jump_or_climb()
 	await tick(Vector2.UP)
 	await tick(Vector2.ZERO, 6)
 	check(walker.position.z > at.z+.23 and walker.position.y > at.y+.20 and is_equal_approx(energy-walker.climbing.stamina, Climb.KICK_COST), "Directional release kicks away with a discrete stamina cost")
@@ -318,7 +318,11 @@ func night_hit() -> void:
 	key.physical_keycode = KEY_C
 	stage._unhandled_input(key)
 	actor._physics_process(DT)
-	check(actor.climbing.state == Climb.State.WALL, "C grabs a wall during the night watch")
+	check(actor.climbing.state == Climb.State.FREE and actor.jump_buffer == 0, "C no longer triggers traversal")
+	key.physical_keycode = KEY_SPACE
+	stage._unhandled_input(key)
+	actor._physics_process(DT)
+	check(actor.climbing.state == Climb.State.WALL, "Space grabs a wall during the night watch")
 	actor.travel = Vector2.UP
 	for i in 30:
 		await physics_frame

@@ -403,12 +403,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_zoom = clampf(target_zoom*pow(.88,steps),MIN_ZOOM,MAX_ZOOM)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_C:
-				if not campaign or campaign.survey:
-					walker.request_climb()
 			KEY_SPACE:
 				if not campaign or campaign.survey:
-					walker.request_jump()
+					walker.request_jump_or_climb()
 			KEY_EQUAL, KEY_KP_ADD:
 				target_zoom = clampf(target_zoom * .88, MIN_ZOOM, MAX_ZOOM)
 			KEY_MINUS, KEY_KP_SUBTRACT:
@@ -519,8 +516,8 @@ func update_hints() -> void:
 	if in_overview:
 		controls.text = "WASD 平移   + / − 缩放   Tab 选项   Enter 确认   M 收起"
 	elif campaign_mode and (not campaign or not campaign.survey):
-		controls.text = "WASD 移动   左键/J 攻击   Space 跳跃   C 攀爬/松手   T 环营建造   E 拾取   K/右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
+		controls.text = "WASD 移动   左键/J 攻击   空格 跳跃、攀爬或松手   T 环营建造   E 拾取   K/右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
 	else:
-		controls.text = "WASD 行走     Space 跳跃     C 攀爬、松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
+		controls.text = "WASD 行走     空格 跳跃、攀爬或松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
 	if not in_overview:
 		controls.text += "   F10  " + ("省电 30 帧" if power_saver else "切换省电模式")

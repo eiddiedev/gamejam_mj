@@ -230,11 +230,11 @@ func verify_west_fence() -> void:
 		check((walker.position - center).dot(normal) * side > .25, "Walked through west fence from side %d" % side)
 		var climb_key := InputEventKey.new()
 		climb_key.pressed = true
-		climb_key.physical_keycode = KEY_C
+		climb_key.physical_keycode = KEY_SPACE
 		stage._unhandled_input(climb_key)
 		walker.travel = Vector2.ZERO
 		walker._physics_process(TICK)
-		check(walker.climbing.state == walker.Climbing.State.MANTLING, "C vaults the intact fence from side %d" % side)
+		check(walker.climbing.state == walker.Climbing.State.MANTLING, "Space vaults the intact fence from side %d" % side)
 		for tick in 90:
 			await physics_frame
 			walker._physics_process(TICK)

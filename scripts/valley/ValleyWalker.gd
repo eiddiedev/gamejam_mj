@@ -36,6 +36,11 @@ var jump_buffer := 0.0
 var climb_requested := false
 var plunge_active := false
 
+func request_jump_or_climb() -> void:
+	# The physics tick consumes a successful grab before the buffered jump.
+	request_climb()
+	request_jump()
+
 func request_jump() -> bool:
 	if reading_atlas or climbing.state != Climbing.State.FREE:
 		return false

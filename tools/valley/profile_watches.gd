@@ -202,7 +202,7 @@ func measure(mode: String) -> bool:
 				f.move_watcher_in_world(f.player,f.player.direction_to(post)*minf(113.*time_step,f.player.distance_to(post)),12.)
 			if mode != "idle_control" and f.player.length() < c.HEARTH_REACH and (f.fire_hp < 62. or f.oil < 22.) and c.run.embers >= 9:
 				var refuel := InputEventKey.new()
-				refuel.physical_keycode = KEY_Q
+				refuel.physical_keycode = KEY_I if f.fire_hp < 62. else KEY_O
 				refuel.pressed = true
 				c.handle(refuel)
 				repairs += 1

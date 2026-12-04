@@ -649,7 +649,7 @@ func _try_place_ring_slot(index: int) -> bool:
 		works[active].sync()
 		guide.repaired(index)
 		var prog: Vector2i = current.ring_progress()
-		var detail := "围栏挡住地面敌人。靠近并面向围栏，按 C 翻过去。"
+		var detail := "围栏挡住地面敌人。靠近并面向围栏，按空格翻过去。"
 		notice("围栏已建 %d/%d 段" % [prog.x, prog.y], detail, "", 0, "ring_build")
 		next_hud_tick = 0.0
 	return built
@@ -772,7 +772,7 @@ func _open_settings() -> void:
 	_manual_list(panel,191).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
-		[["W","A","S","D"],"移动与转向"], [["Space"],"跳跃"], [["C"],"攀爬、松手或翻越围栏"],
+		[["W","A","S","D"],"移动与转向"], [["Space"],"跳跃或翻栏。贴壁攀爬，再按松手"],
 		[["Shift"],"白天奔跑，夜间冲刺"], [["左键","或","J"],"挥剑，长按重斩，空中下砸"],
 		[["F"],"开关提灯"], [["Shift","+","F"],"切换四向照明（提灯三阶）"],[["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
@@ -782,7 +782,7 @@ func _open_settings() -> void:
 	var right := _controls_column(columns)
 	_key_group(right,"营地与探索",[
 		[["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["右键","或","K"],"使用机关，长按修缮"],
-		[["Q"],"在营火旁添火"], [["Shift","+","Q"],"在营火旁补灯油"],
+		[["I"],"在营火旁添火"], [["O"],"在营火旁补灯油"],
 		[["Enter"],"在营火旁开始守夜"], [["B"],"白天返回营地"], [["H"],"在营火旁存档"]])
 	_key_group(right,"建造围栏",[
 		[["T"],"进入或退出建造"], [["←","→"],"选择围栏位置"],
@@ -863,7 +863,7 @@ func _active_buff_lines() -> Array[String]:
 	if run_millstone_stacks > 0:
 		out.append("◆ 巨裔石磨砺刃（%d 层）：本次远征挥剑伤害 +%d%%。" % [run_millstone_stacks, run_millstone_stacks * 12])
 	if wood_carried > 0:
-		out.append("◆ 随身防水柏木柴 ×%d：在营火旁按 Q 消耗一捆柴，恢复 38 点火势。" % wood_carried)
+		out.append("◆ 随身防水柏木柴 ×%d：在营火旁按 I 消耗一捆柴，恢复 38 点火势。" % wood_carried)
 	if run.ally:
 		out.append("◆ 石堡助战民兵：下一夜将出营协助巡守迎敌。")
 	if discoveries.pending_wood:
@@ -1212,15 +1212,12 @@ func handle(event: InputEvent) -> bool:
 				current.play_cue("refused")
 				announce("灯油已耗尽，无法举灯聚光探查。")
 				return true
-		KEY_Q:
+		KEY_I, KEY_O:
 			if not failed and current.player.length() < HEARTH_REACH:
-				_tend_fire(event.shift_pressed)
+				_tend_fire(event.physical_keycode == KEY_O)
 			return true
 		KEY_SPACE:
-			world.walker.request_jump()
-			return true
-		KEY_C:
-			world.walker.request_climb()
+			world.walker.request_jump_or_climb()
 			return true
 		KEY_T:
 			if not current.night and not next_camp and not failed and not finished:
@@ -1239,7 +1236,7 @@ func _tend_fire(oil_only: bool) -> void:
 		notice("灯油已满", "", "", 0, "camp_fuel")
 		return
 	if not oil_only and ceili(current.fire_hp) >= 100:
-		var detail := "按 Shift + Q 单独补油（%s）。" % _fuel_price() if ceili(current.oil) < 100 else "灯油也已满。"
+		var detail := "按 O 单独补油（%s）。" % _fuel_price() if ceili(current.oil) < 100 else "灯油也已满。"
 		notice("营火已满", detail, "", 0, "camp_fuel")
 		return
 	var use_wood := wood_carried > 0
@@ -1281,7 +1278,7 @@ func pick_up() -> bool:
 		wood_left -= 1
 		wood_carried += 1
 		current.play_cue("wood")
-		announce("取出一捆干柴 · 回营火按 Q 添柴")
+		announce("取出一捆干柴 · 回营火按 I 添柴")
 		return true
 	var supply := _near_supply()
 	if not current.night and supply >= 0 and collect(supply): return true
@@ -1726,7 +1723,7 @@ func _on_hearth_damaged(remaining_fire: float, field: Field) -> void:
 	var body := "剩余火势 %d/100" % ceili(remaining_fire)
 	if remaining_fire < 40.0:
 		tips_shown["low_fire"] = true
-		body += "　回到篝火旁按 Q 添火"
+		body += "　回到篝火旁按 I 添火"
 	if remaining_fire < 30.0:
 		title = "篝火受击，即将熄灭"
 	notice(title, body, "", HEARTH_HIT_PRIORITY, "hearth_hit")
@@ -1914,7 +1911,7 @@ func _refresh_hud() -> void:
 		elif supply >= 0:
 			action.append("E  拾取 "+str(_supply_at(supply).name))
 			if active == 0 and supply == 1 and run.cycle == 1 and current.combat.towers[0].level == 0:
-				detail = "按 T 进入建造，← → 选西侧，Enter 放置。靠近围栏按 C 翻越。"
+				detail = "按 T 进入建造，← → 选西侧，Enter 放置。靠近围栏按空格翻越。"
 		elif fixture >= 0 and not build_mode:
 			var row: Array = current.manifest.sites[fixture]
 			var slot = current.combat.towers[fixture]
@@ -1960,9 +1957,9 @@ func _refresh_hud() -> void:
 							detail = "初次守住西路烽火，可在旧碑上立下第一道誓言。"
 						else: detail = "在这里点火开始守夜，也可以保存当前进度。"
 				if ceili(current.fire_hp) < 100:
-					action.append("Q  添火（%s）" % _fuel_price())
+					action.append("I  添火（%s）" % _fuel_price())
 				if ceili(current.oil) < 100:
-					action.append("Shift + Q  补灯油（%s）" % _fuel_price())
+					action.append("O  补灯油（%s）" % _fuel_price())
 			if current.near_machine():
 				action.append(current.machine_hint())
 			if current.can_ring_jaw():
@@ -2038,7 +2035,7 @@ func _refresh_hud() -> void:
 							if detail.is_empty():
 								detail = "顺着巨轮中央的厚木斜坡走上顶部平台，按 E 取回高空补给匣与干柴。"
 						else:
-							action.append("C  攀爬巨盾和油罐（登顶按 E 拾取补给）")
+							action.append("空格  攀爬巨盾和油罐（登顶按 E 拾取补给）")
 							if detail.is_empty():
 								detail = "爬到最高的油罐顶部，可拾取骨材和余烬。"
 			if world.living_world != null and area_unlocked:
@@ -2463,7 +2460,7 @@ func _resolve_giant_poi(idx: int) -> bool:
 		"oar":
 			wood_carried += 1
 			current.play_cue("wood")
-			announce("拆取%s防水柏木 · 获得 1 捆干柴（营火按 Q 免费添柴）" % title)
+			announce("拆取%s防水柏木 · 获得 1 捆干柴（营火按 I 免费添柴）" % title)
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
@@ -2838,4 +2835,4 @@ func _check_first_tips(discovery: int) -> void:
 		announce("发现可调查遗迹 · 按 G 调查，查看可选奖励")
 	elif current.night and current.fire_hp < 40. and not tips_shown.has("low_fire"):
 		tips_shown["low_fire"] = true
-		announce("营火火势偏低 · 回到营火旁按 Q 添火")
+		announce("营火火势偏低 · 回到营火旁按 I 添火")

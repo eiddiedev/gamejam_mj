@@ -261,4 +261,4 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_U: open_cards()
 			KEY_EQUAL, KEY_KP_ADD: zoom = clampf(zoom * .88, 10., 25.)
 			KEY_MINUS, KEY_KP_SUBTRACT: zoom = clampf(zoom * 1.14, 10., 25.)
-			KEY_F,KEY_V,KEY_SPACE,KEY_SHIFT,KEY_C: campaign.handle(event)
+			KEY_F,KEY_V,KEY_SPACE,KEY_SHIFT: campaign.handle(event)
