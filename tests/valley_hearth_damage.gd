@@ -125,6 +125,38 @@ func run() -> void:
 	check(hud.campfire_plate.visible and is_equal_approx(hud.campfire_bar.value, 75.0)
 			and hud.campfire_value.text == "75 / 100" and not hud.campfire_alert.visible,
 		"Overhead campfire bar shows live fire health during night")
+	campaign._clear_announcements()
+	field.fire_hp = 38.
+	campaign.notice("营火火势危急", "请回营火旁按 I 添火。", "", 3, "low_fire")
+	var reading_time: float = campaign.notice_left
+	field.fire_hp = 31.6
+	campaign._sync_campfire_overhead(.016)
+	check(hud.dispatch.text.contains("32/100") and hud.fire_emergency_label.text.contains("32%")
+			and hud.campfire_value.text == "32 / 100" and campaign.notice_left == reading_time,
+		"Passive burn refreshes all visible fire totals together without restarting the bulletin")
+	field.fire_hp = 19.
+	campaign._sync_campfire_overhead(.016)
+	check(hud.headline.text.contains("即将熄灭") and hud.dispatch.text.contains("19/100"),
+		"A visible warning escalates as the hearth reaches critical fire")
+	campaign.notice("测试优先提示", "", "", 6, "test_priority")
+	campaign.notice("营火火势危急", "", "", 3, "low_fire")
+	field.fire_hp = 29.6
+	campaign._display_notice(campaign.notice_queue.pop_front())
+	check(hud.dispatch.text.contains("30/100"), "A queued warning opens with current fire")
+	campaign.notice("测试优先提示", "", "", 6, "test_priority")
+	field.heal_fire(55.)
+	var pending: Dictionary = campaign.notice_queue.pop_back()
+	campaign.notice_left = 0.
+	campaign._display_notice(pending)
+	campaign._sync_campfire_overhead(.016)
+	check(campaign.notice_left == 0. and not hud.fire_emergency_banner.visible,
+		"Refueling clears the emergency and discards a queued low-fire warning")
+	campaign._clear_announcements()
+	field.fire_hp = 37.
+	campaign.notice("营火火势危急", "", "", 3, "low_fire")
+	field.heal_fire(55.)
+	campaign._sync_campfire_overhead(.016)
+	check(not hud.bulletin.visible, "Refueling also dismisses a warning already on screen")
 	field.fire_hp = 35.0
 	campaign._sync_campfire_overhead(0.05)
 	var low_accent_a: Color = hud._campfire_style.accent

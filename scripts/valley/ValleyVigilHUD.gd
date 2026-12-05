@@ -873,53 +873,6 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
 	hearth.visible = false
 	hearth.value = field.fire_hp
-	var fire_low_active: bool = combat_hud_on and not bool(camp.failed) and float(field.fire_hp) > 0.0 and float(field.fire_hp) <= CAMPFIRE_LOW_HP
-	var fire_crit_active: bool = fire_low_active and float(field.fire_hp) <= CAMPFIRE_CRIT_HP
-	if fire_low_active:
-		var dt_est := get_process_delta_time()
-		_fire_warn_phase = fmod(_fire_warn_phase + dt_est * (15.0 if fire_crit_active else 7.0), TAU)
-	else:
-		_fire_warn_phase = 0.0
-	var f_wave := (0.5 + 0.5 * sin(_fire_warn_phase)) if fire_low_active else 0.0
-	if is_instance_valid(fire_danger_edges):
-		fire_danger_edges.visible = fire_low_active
-		if fire_low_active:
-			if fire_crit_active:
-				fire_danger_edges.color = Color("#ff1810").lerp(Color("#ff621c"), f_wave)
-				fire_danger_edges.modulate.a = lerpf(0.62, 0.98, f_wave)
-			else:
-				fire_danger_edges.color = Color("#e83814").lerp(Color("#ff7b24"), f_wave)
-				fire_danger_edges.modulate.a = lerpf(0.28, 0.58, f_wave)
-	if is_instance_valid(fire_emergency_banner):
-		fire_emergency_banner.visible = fire_low_active
-		if fire_low_active:
-			var pct := ceili(field.fire_hp)
-			if fire_crit_active:
-				fire_emergency_label.text = "⚠ 营火即将熄灭（仅剩 %d%%）！立刻回营按 I 添火！" % pct
-				_fire_banner_style.fill = Color("#5a0b0cf8").lerp(Color("#a81c14fc"), f_wave)
-				_fire_banner_style.accent = Color("#ff3824").lerp(Color("#fff28c"), f_wave)
-				fire_emergency_label.add_theme_color_override("font_color", Color("#ffcf8a").lerp(Color("#ffffff"), f_wave))
-				_fire_banner_glow_col = Color("#ff3020", lerpf(0.45, 0.98, f_wave))
-			else:
-				fire_emergency_label.text = "⚠ 营火火势危急（仅剩 %d%%）· 请回营火旁按 I 添火" % pct
-				_fire_banner_style.fill = Color("#3d160ef2").lerp(Color("#6b2612f6"), f_wave)
-				_fire_banner_style.accent = Color("#e8662c").lerp(Color("#ffe07d"), f_wave)
-				fire_emergency_label.add_theme_color_override("font_color", Color("#ffd699").lerp(Color("#fff8d6"), f_wave))
-				_fire_banner_glow_col = Color("#ff7828", lerpf(0.22, 0.68, f_wave))
-			fire_emergency_banner.queue_redraw()
-			_fire_banner_glow.queue_redraw()
-	if is_instance_valid(fire_bar_br):
-		fire_bar_br.value = field.fire_hp
-		fire_num_lbl.text = "%d" % ceili(field.fire_hp)
-		var f_fill := fire_bar_br.get_theme_stylebox("fill") as StyleBoxFlat
-		if f_fill:
-			if fire_crit_active:
-				f_fill.bg_color = Color("#ff241c").lerp(Color("#fff09c"), f_wave)
-			elif fire_low_active:
-				f_fill.bg_color = Color("#ff5b2e").lerp(Color("#ffd26b"), f_wave)
-			else:
-				f_fill.bg_color = Color("#ffae51")
-		fire_num_lbl.add_theme_color_override("font_color", Color("#ff6854").lerp(Color("#ffffff"), f_wave) if fire_crit_active else (Color("#ffbe78") if fire_low_active else PAPER))
 	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
 	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
@@ -1390,10 +1343,59 @@ func _draw_campfire_icon() -> void:
 func flash_campfire_hit() -> void:
 	_campfire_hit_flash = 0.45
 
+func _sync_fire_emergency(fire_hp: float, enabled: bool, delta: float) -> void:
+	var fire_low_active: bool = enabled and fire_hp > 0.0 and fire_hp <= CAMPFIRE_LOW_HP
+	var fire_crit_active: bool = fire_low_active and fire_hp <= CAMPFIRE_CRIT_HP
+	if fire_low_active:
+		_fire_warn_phase = fmod(_fire_warn_phase + delta * (15.0 if fire_crit_active else 7.0), TAU)
+	else:
+		_fire_warn_phase = 0.0
+	var f_wave := (0.5 + 0.5 * sin(_fire_warn_phase)) if fire_low_active else 0.0
+	if is_instance_valid(fire_danger_edges):
+		fire_danger_edges.visible = fire_low_active
+		if fire_low_active:
+			if fire_crit_active:
+				fire_danger_edges.color = Color("#ff1810").lerp(Color("#ff621c"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.62, 0.98, f_wave)
+			else:
+				fire_danger_edges.color = Color("#e83814").lerp(Color("#ff7b24"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.28, 0.58, f_wave)
+	if is_instance_valid(fire_emergency_banner):
+		fire_emergency_banner.visible = fire_low_active
+		if fire_low_active:
+			var pct := ceili(fire_hp)
+			if fire_crit_active:
+				fire_emergency_label.text = "⚠ 营火即将熄灭（仅剩 %d%%）！立刻回营按 I 添火！" % pct
+				_fire_banner_style.fill = Color("#5a0b0cf8").lerp(Color("#a81c14fc"), f_wave)
+				_fire_banner_style.accent = Color("#ff3824").lerp(Color("#fff28c"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffcf8a").lerp(Color("#ffffff"), f_wave))
+				_fire_banner_glow_col = Color("#ff3020", lerpf(0.45, 0.98, f_wave))
+			else:
+				fire_emergency_label.text = "⚠ 营火火势危急（仅剩 %d%%）· 请回营火旁按 I 添火" % pct
+				_fire_banner_style.fill = Color("#3d160ef2").lerp(Color("#6b2612f6"), f_wave)
+				_fire_banner_style.accent = Color("#e8662c").lerp(Color("#ffe07d"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffd699").lerp(Color("#fff8d6"), f_wave))
+				_fire_banner_glow_col = Color("#ff7828", lerpf(0.22, 0.68, f_wave))
+			fire_emergency_banner.queue_redraw()
+			_fire_banner_glow.queue_redraw()
+	if is_instance_valid(fire_bar_br):
+		fire_bar_br.value = fire_hp
+		fire_num_lbl.text = "%d" % ceili(fire_hp)
+		var f_fill := fire_bar_br.get_theme_stylebox("fill") as StyleBoxFlat
+		if f_fill:
+			if fire_crit_active:
+				f_fill.bg_color = Color("#ff241c").lerp(Color("#fff09c"), f_wave)
+			elif fire_low_active:
+				f_fill.bg_color = Color("#ff5b2e").lerp(Color("#ffd26b"), f_wave)
+			else:
+				f_fill.bg_color = Color("#ffae51")
+		fire_num_lbl.add_theme_color_override("font_color", Color("#ff6854").lerp(Color("#ffffff"), f_wave) if fire_crit_active else (Color("#ffbe78") if fire_low_active else PAPER))
+
 func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, show_bar: bool, active_night: bool, delta := 0.0, field_id := 0, feet := Vector3.INF) -> void:
 	if not is_instance_valid(campfire_plate):
 		return
 	var clamped_hp := clampf(fire_hp, 0.0, 100.0)
+	_sync_fire_emergency(clamped_hp, visible and show_bar and active_night, delta)
 	if field_id != 0 and field_id != _campfire_field_id:
 		_campfire_field_id = field_id
 		_campfire_prev_hp = clamped_hp

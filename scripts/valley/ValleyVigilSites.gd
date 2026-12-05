@@ -62,7 +62,7 @@ const CAMPS := [
 		["west_bow",Vector2(394,471),"ballista","西崖旧射台","battery",.32,"",1.2]],
 	 "cache":[[Vector2(349,493),"挡风石",10,4],[Vector2(406,478),"箭塔转轴",6,5],
 		[Vector2(449,511),"破炭篓",0,18],[Vector2(364,530),"战后骨材",14,2]]},
-	{"id":"watermill","title":"断桨水磨","biome":2,"nights":1,"fire":Vector2(766,585),
+	{"id":"watermill","title":"断桨水磨","biome":2,"nights":1,"fire":Vector2(766,585),"safe_stand":Vector2(775,592),
 	 "flag_posts":[Vector2(1.747, 0.638), Vector2(-0.638, 1.747), Vector2(-1.747, -0.638), Vector2(0.638, -1.747)],
 	 "entries":[Vector2(624,582),Vector2(630,562),Vector2(620,600)],
 	 "industry":"clutch","mill_intake":Vector2(735,583),"building":Vector2(754,573),

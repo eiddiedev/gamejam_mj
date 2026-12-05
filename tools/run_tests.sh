@@ -18,6 +18,7 @@ COMBAT_TESTS=(
   "tests/valley_ossuary_champion.gd"
   "tests/valley_camp_routes.gd"
   "tests/valley_outpost_night_assault.gd"
+  "tests/valley_mill_recovery.gd"
 )
 
 UI_TESTS=(
@@ -49,11 +50,11 @@ usage() {
 
 分组选项（可多选，默认 --fast）:
   --fast       日常核心快检（3 个：守夜冒烟、刷怪寻路、营地推进，约 18s）
-  --combat     战斗 / 技能 / 怪物 AI / 路线（7 个）
+  --combat     战斗 / 技能 / 怪物 AI / 路线（8 个）
   --ui         引导 / 选卡 / 战斗 HUD / 交互反馈与场景音频（5 个）
   --action     角色操作 / 生灵与委托 / 挥锤 / 攀爬 / 披风（8 个）
   --save       存档读写与远征流程（1 个）
-  --all        全部 24 个核心回归测试
+  --all        全部 25 个核心回归测试
   --list       列出所有分组与测试文件
   -h, --help   显示帮助
 
@@ -61,7 +62,7 @@ usage() {
   ./tools/run_tests.sh                       # 跑核心快检（约 18s）
   ./tools/run_tests.sh --fast --combat       # 核心快检 + 战斗专项
   ./tools/run_tests.sh valley_climbing       # 只跑单个测试
-  ./tools/run_tests.sh --all                 # 合并前全量回归（24 个）
+  ./tools/run_tests.sh --all                 # 合并前全量回归（25 个）
 EOF
 }
 

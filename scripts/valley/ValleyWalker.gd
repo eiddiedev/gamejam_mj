@@ -146,13 +146,20 @@ func place_at_world(feet: Vector3) -> void:
 	figure.reset_motion()
 	reset_physics_interpolation()
 
-func find_recovery_position(fallback: Vector3) -> Vector3:
+func find_recovery_position(fallback: Vector3, prefer_fallback := false) -> Vector3:
 	var space := get_world_3d().direct_space_state
 	var clearance := PhysicsShapeQueryParameters3D.new()
 	clearance.shape = capsule
 	clearance.collision_mask = collision_mask
 	clearance.exclude = [get_rid()]
 	clearance.margin = safe_margin
+	if prefer_fallback:
+		var prescribed := _recovery_floor(fallback, space, clearance)
+		if prescribed.is_finite():
+			return prescribed
+		var nearby_fallback := _recovery_near(fallback, space, clearance)
+		if nearby_fallback.is_finite():
+			return nearby_fallback
 	var gap := global_position.distance_squared_to(safe_position)
 	if gap >= .75 ** 2 and gap <= 12.0 ** 2:
 		var previous := _recovery_floor(safe_position, space, clearance)

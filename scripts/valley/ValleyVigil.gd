@@ -41,6 +41,7 @@ var notice_priority := -1
 var notice_key := ""
 var notice_title := ""
 var notice_body := ""
+var _shown_fire_hp := -1
 var interaction_title := ""
 var interaction_body := ""
 var interaction_left := 0.0
@@ -567,6 +568,8 @@ func _can_choose_camp() -> bool:
 			and retreat_left <= 0. and dawn_left <= 0. and not modal_open()
 
 func safe_camp_stand(field: Field) -> Vector3:
+	if field.manifest.has("safe_stand"):
+		return field.floor_at(field.to_field(field.manifest.safe_stand), .11)
 	var dir := Vector2(-0.74, 0.67).normalized()
 	return field.floor_at(dir * (CAMP_STAND_OFFSET_M * Field.UNITS), .11)
 
@@ -862,13 +865,11 @@ func step(delta: float) -> void:
 			_step_auto_attack(delta)
 			_low_fire_warn_cd = maxf(0.0, _low_fire_warn_cd - delta)
 			_low_oil_warn_cd = maxf(0.0, _low_oil_warn_cd - delta)
-			if current.fire_hp <= 22.0 and _low_fire_warn_cd <= 0.0:
-				_low_fire_warn_cd = 6.0
-				notice("营火即将熄灭！", "营火火势仅剩 %d/100（归零即失守），立刻回营火旁按 I 添火！" % ceili(current.fire_hp), "alarm", 4, "low_fire_crit")
-			elif current.fire_hp <= 38.0 and _low_fire_warn_cd <= 0.0:
-				_low_fire_warn_cd = 10.0
-				notice("营火火势危急", "营火正在衰减（%d/100），请尽快回营火旁按 I 添火。" % ceili(current.fire_hp), "alarm", 3, "low_fire_warn")
-			elif current.fire_hp > 48.0:
+			if _fire_warning_active() and _low_fire_warn_cd <= 0.0:
+				var critical: bool = current.fire_hp <= Chronicle.CAMPFIRE_CRIT_HP
+				_low_fire_warn_cd = 6.0 if critical else 10.0
+				notice("营火火势危急", "请回营火旁按 I 添火。", "alarm", 4 if critical else 3, "low_fire")
+			elif current.fire_hp > Chronicle.CAMPFIRE_LOW_HP:
 				_low_fire_warn_cd = 0.0
 			if current.lantern_on and current.oil <= 25.0 and _low_oil_warn_cd <= 0.0:
 				_low_oil_warn_cd = 16.0
@@ -917,7 +918,7 @@ func step(delta: float) -> void:
 		notice_left = maxf(0.,notice_left-delta)
 		if (previous_interaction > 0. and interaction_left == 0.) or (previous_notice > 0. and notice_left == 0.):
 			_render_bulletin()
-		if notice_left == 0. and not notice_queue.is_empty(): _display_notice(notice_queue.pop_front())
+		while notice_left == 0. and not notice_queue.is_empty(): _display_notice(notice_queue.pop_front())
 		notification_time = maxf(0.,notification_time-delta)
 		callout_time = maxf(0.,callout_time-delta)
 		if tracked_time > 0.:
@@ -1667,7 +1668,8 @@ func _reset_watcher() -> void:
 		return
 	_close_settings(false)
 	var watcher = world.walker
-	var destination: Vector3 = watcher.find_recovery_position(safe_camp_stand(current))
+	var prefer_camp_stand: bool = current.manifest.has("safe_stand") and current.field_point(watcher.global_position).length() <= HEARTH_REACH
+	var destination: Vector3 = watcher.find_recovery_position(safe_camp_stand(current), prefer_camp_stand)
 	if not destination.is_finite():
 		current.play_cue("refused")
 		interaction_feedback("未找到安全落脚点")
@@ -3196,7 +3198,11 @@ func _queue_notice(item: Dictionary, interrupted := false) -> void:
 	notice_queue.insert(i,item)
 	if notice_queue.size() > 8: notice_queue.pop_back()
 
+func _fire_warning_active() -> bool:
+	return current != null and current.night and not current.ended and current.fire_hp > 0. and current.fire_hp <= Chronicle.CAMPFIRE_LOW_HP
+
 func _display_notice(item: Dictionary) -> void:
+	if item.key == "low_fire" and not _fire_warning_active(): return
 	notice_title = item.title
 	notice_body = item.body
 	notice_key = item.key
@@ -3217,12 +3223,32 @@ func interaction_feedback(title: String, body := "") -> void:
 	next_hud_tick = 0.0
 	_render_bulletin()
 
+func _notice_shows_live_fire() -> bool:
+	return notice_key in ["low_fire", "hearth_hit", "fire_revive"] or (notice_key == "camp_fuel" and notice_title == "已添火")
+
 func _render_bulletin() -> void:
+	var title := notice_title
+	var body := notice_body
+	if notice_left > 0. and _notice_shows_live_fire():
+		_shown_fire_hp = ceili(current.fire_hp)
+		if notice_key == "low_fire":
+			var critical := current.fire_hp <= Chronicle.CAMPFIRE_CRIT_HP
+			title = "营火即将熄灭！" if critical else "营火火势危急"
+			body = "营火火势仅剩 %d/100，立刻回营火旁按 I 添火！" % _shown_fire_hp if critical else "营火正在衰减（%d/100），请尽快回营火旁按 I 添火。" % _shown_fire_hp
+			notice_priority = 4 if critical else 3
+		elif notice_key == "fire_revive":
+			body = "消耗 25 点火势拉回一命（本夜仅限 1 次，剩余火势 %d/100）" % _shown_fire_hp
+		elif notice_key == "camp_fuel":
+			body = "火势 %d/100" % _shown_fire_hp
+		else:
+			title = "篝火受击，即将熄灭" if current.fire_hp < 30. else "篝火受击"
+			body = "剩余火势 %d/100" % _shown_fire_hp
+			if current.fire_hp < 40.: body += "　回到篝火旁按 I 添火"
 	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
 	if interaction_left <= 0.:
-		chronicle.set_notice(notice_title, notice_body)
+		chronicle.set_notice(title, body)
 	elif notice_left > 0. and notice_priority >= 4:
-		chronicle.set_notice(notice_title, notice_body + "\n" + interaction_title + "　" + interaction_body)
+		chronicle.set_notice(title, body + "\n" + interaction_title + "　" + interaction_body)
 	else:
 		chronicle.set_notice(interaction_title, interaction_body)
 
@@ -3850,6 +3876,12 @@ func _sync_campfire_overhead(delta := 0.0) -> void:
 	if not is_instance_valid(current):
 		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, delta)
 		return
+	if notice_left > 0. and _notice_shows_live_fire():
+		if notice_key == "low_fire" and not _fire_warning_active():
+			notice_left = 0.
+			_render_bulletin()
+		elif _shown_fire_hp != ceili(current.fire_hp):
+			_render_bulletin()
 	var opened: bool = active in visited_camps
 	var in_field: bool = opened and not survey and not world.in_overview and not modal_open() \
 		and not failed and not finished and not walking_to_stele and not next_camp and not current.ended
