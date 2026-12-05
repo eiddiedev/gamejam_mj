@@ -23,8 +23,8 @@ const FIELD_TARGET_LIMITS: Array[Vector3i] = [
 ]
 const DASH_TIME := 0.16
 const DASH_IFRAME_TAIL := 0.14
-const POTION_HEAL_FRACTION := 0.48
-const POTION_COOLDOWN := 3.5
+const POTION_HEAL_FRACTION := 0.38
+const POTION_COOLDOWN := 5.0
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
 const CAMP_HEAL_RADIUS := 145.0
@@ -178,7 +178,7 @@ func reset_cooldowns() -> void:
 func drink_potion() -> float:
 	if player_hp <= 0.0 or player_hp >= player_hp_max or potion_cooldown > 0.0:
 		return 0.0
-	var heal := minf(player_hp_max - player_hp, maxf(40.0, player_hp_max * POTION_HEAL_FRACTION))
+	var heal := minf(player_hp_max - player_hp, maxf(34.0, player_hp_max * POTION_HEAL_FRACTION))
 	player_hp = minf(player_hp_max, player_hp + heal)
 	potion_cooldown = POTION_COOLDOWN
 	injury = 0.0

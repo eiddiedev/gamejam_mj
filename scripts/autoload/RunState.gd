@@ -33,7 +33,7 @@ func gain_materials(ember_amount: int, bone_amount: int) -> void:
 
 var embers := 68
 var bone := 38
-const MAX_POTIONS := 4
+const MAX_POTIONS := 3
 var potions := 1
 var oaths: Array[String] = []
 var blueprints: Dictionary = {}

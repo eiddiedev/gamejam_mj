@@ -21,9 +21,12 @@ const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
 	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
-const LATE_HEALTH := {"sandstone":1.15, "watermill":1.24, "root_keep":2.35, "high_bridge":2.75, "obsidian_wall":3.10}
+const LATE_HEALTH := {"charcoal_kilns":1.14, "sandstone":1.32, "watermill":1.52, "root_keep":2.72, "high_bridge":3.25, "obsidian_wall":3.75, "wreck":1.28, "wood_outpost":1.42, "snow_stele":2.85}
+# Progressive damage pressure from Camp 1 (welcoming) through Camp 8 (climactic flow challenge).
+const CAMP_DAMAGE_SCALE := {"fallen_king":1.00, "ossuary_hunt":1.12, "charcoal_kilns":1.20, "sandstone":1.28, "watermill":1.36, "root_keep":1.45, "high_bridge":1.54, "obsidian_wall":1.65, "wreck":1.22, "wood_outpost":1.30, "snow_stele":1.48}
+const CAMP_FIRE_BURN := {"fallen_king":0.85, "ossuary_hunt":1.02, "charcoal_kilns":1.05, "sandstone":1.12, "watermill":1.14, "root_keep":1.20, "high_bridge":1.24, "obsidian_wall":1.30, "wreck":1.08, "wood_outpost":1.12, "snow_stele":1.22}
 # These named bosses have their own base health before the normal biome and cycle scaling.
-const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "obsidian_wall":18000.}
+const LATE_BOSS_BASE_HEALTH := {"root_keep":8600., "obsidian_wall":24500.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -625,6 +628,9 @@ func begin_guard(number: int) -> void:
 		combat.towers[1].cooldown = BOW_READY
 	play_cue("wave")
 
+func camp_damage_scale() -> float:
+	return float(CAMP_DAMAGE_SCALE.get(manifest.id, 1.0))
+
 func teaching_watch() -> bool:
 	return manifest.id == "fallen_king" and run.cycle == 1
 
@@ -726,7 +732,7 @@ func step_guard(delta: float) -> void:
 			lantern_on = oil > 0.
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
-			var burn_rate := 0.85 if manifest.id == "fallen_king" else (1.18 if biome == 3 else 1.05)
+			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10))
 			fire_hp = maxf(0.0, fire_hp - burn_rate * delta)
 			if fire_hp <= 0.0:
 				finish_guard(false)

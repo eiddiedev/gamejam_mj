@@ -65,7 +65,7 @@ func spawn(kind: int, lane: int, lateral := 0.0) -> Enemy:
 	foe.max_health = spec.base_health * inflate
 	foe.health = foe.max_health
 	foe.speed = spec.base_speed * (1.0 + float(battle.run.speed_bonus) + minf(0.38, cycle * 0.06))
-	foe.power = spec.base_power * (1.0 + 0.15 * cycle + (0.13 if foe.elite else 0.0))
+	foe.power = spec.base_power * (1.0 + 0.15 * cycle + (0.13 if foe.elite else 0.0) + float(battle.biome) * 0.08)
 	foe.armor = minf(0.62, spec.base_armor + cycle * 0.035)
 	if cycle > 0:
 		foe.affliction = 1 + (kind * 5 + lane + cycle) % (2 if kind == Enemy.MOTH else 3)
@@ -443,7 +443,11 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 				var damage := 11.0 if foe.kind <= Enemy.SHADE else 19.0
 				if foe.is_boss:
 					damage = 34.0 if foe.kind == Enemy.HERALD else (24.0 if foe.kind == Enemy.SHADE else 28.0)
-				if combat.hurt_player(damage * (1.0 + 0.08 * float(battle.run.cycle - 1)), foe.position):
+				var camp_mult := float(battle.camp_damage_scale()) if battle.has_method("camp_damage_scale") else 1.0
+				var scaled := damage * camp_mult * (1.0 + 0.08 * float(battle.run.cycle - 1))
+				# Anti-oneshot guardrail: keeps late-game tense and fair without cheap instant kills.
+				var hit_cap: float = float(combat.player_hp_max) * (0.38 if foe.is_boss else 0.30)
+				if combat.hurt_player(minf(scaled, hit_cap), foe.position):
 					combat.enemy_contact.emit(origin, foe.facing, heavy)
 		Enemy.TARGET_FIRE:
 			var fire: Vector2 = battle.fire_point

@@ -271,7 +271,7 @@ func _ready() -> void:
 	potion_btn.add_theme_stylebox_override("hover", _potion_btn_style)
 	potion_btn.add_theme_stylebox_override("pressed", _potion_btn_style)
 	potion_btn.pressed.connect(func(): potion_requested.emit())
-	potion_btn.tooltip_text = "疗伤药水（按 Q 随时回血，探索补给可拾取，上限 4 瓶）"
+	potion_btn.tooltip_text = "疗伤药水（按 Q 随时回血，探索补给可拾取，上限 3 瓶）"
 	add_child(potion_btn)
 
 	pack = plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
@@ -764,7 +764,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		_potion_btn_style.fill = Color("#13281fe8") if usable else Color("#181c1acc")
 		_potion_btn_style.accent = Color("#6fcf97") if usable else Color("#535d57")
 		potion_btn.add_theme_color_override("font_color", Color("#c8f5d6") if usable else Color("#8a948e"))
-		potion_btn.tooltip_text = "疗伤药水 ×%d / %d（按 Q 随时恢复约一半生命，探索补给可拾取）" % [pcount, RunState.MAX_POTIONS]
+		potion_btn.tooltip_text = "疗伤药水 ×%d / %d（按 Q 随时恢复约四成生命，冷却 5 秒，探索补给可拾取）" % [pcount, RunState.MAX_POTIONS]
 		potion_btn.queue_redraw()
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
