@@ -210,11 +210,8 @@ func _ready() -> void:
 	watcher = Control.new()
 	watcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(watcher)
-	watcher.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	watcher.offset_left = -218
-	watcher.offset_right = -24
-	watcher.offset_top = -64
-	watcher.offset_bottom = -22
+	watcher.size = Vector2(194, 24)
+	watcher.hide()
 
 	healing = Atlas.label(watcher,"护心坠回血",Rect2(104,-14,88,20),12,Color("#a9e7c6"))
 	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -222,7 +219,6 @@ func _ready() -> void:
 	healing.hide()
 
 	hp_row = Control.new()
-	hp_row.position = Vector2(0, 8)
 	hp_row.size = Vector2(194, 24)
 	hp_row.mouse_filter = Control.MOUSE_FILTER_STOP
 	hp_row.mouse_default_cursor_shape = Control.CURSOR_HELP
@@ -292,10 +288,10 @@ func _ready() -> void:
 	oil_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
 	add_child(oil_ring)
 	oil_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	oil_ring.offset_left = -268
-	oil_ring.offset_right = -230
-	oil_ring.offset_top = -72
-	oil_ring.offset_bottom = -34
+	oil_ring.offset_left = -82
+	oil_ring.offset_right = -44
+	oil_ring.offset_top = -118
+	oil_ring.offset_bottom = -80
 	oil_ring.draw.connect(_draw_oil_ring)
 	oil_ring.mouse_entered.connect(_on_hud_hover.bind("oil", oil_ring, false))
 	oil_ring.mouse_exited.connect(_on_hud_unhover.bind("oil"))
@@ -329,8 +325,8 @@ func _ready() -> void:
 	potion_btn.focus_mode = Control.FOCUS_NONE
 	potion_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	potion_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	potion_btn.offset_left = -390
-	potion_btn.offset_right = -320
+	potion_btn.offset_left = -98
+	potion_btn.offset_right = -28
 	potion_btn.offset_top = -72
 	potion_btn.offset_bottom = -34
 	potion_btn.add_theme_font_override("font", Atlas.HEADER)
@@ -846,7 +842,8 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	var finale: bool = camp.walking_to_stele or camp.finished
 	pack.visible = not finale
 	var combat_hud_on: bool = field.night and not finale
-	watcher.visible = combat_hud_on
+	if not combat_hud_on:
+		watcher.hide()
 	if is_instance_valid(oil_ring):
 		oil_ring.visible = combat_hud_on
 	if is_instance_valid(potion_btn):
@@ -1239,6 +1236,10 @@ func sync_world_chips(cam: Camera3D) -> void:
 		placed.append(Rect2(pos, sz))
 
 func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: bool, has_enemies: bool, chosen_once: bool, enabled: bool) -> void:
+	var head_world := walker_pos + Vector3.UP * 2.28
+	watcher.visible = visible and active_night and is_instance_valid(cam) and not cam.is_position_behind(head_world)
+	if watcher.visible:
+		watcher.position = cam.unproject_position(head_world) - Vector2(watcher.size.x * .5, watcher.size.y + 4.)
 	if not is_instance_valid(auto_attack_head_btn) or not is_instance_valid(auto_attack_follow_btn):
 		return
 	if not visible or not active_night or not is_instance_valid(cam):
@@ -1248,7 +1249,6 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 	var vp := get_viewport_rect().size
 	if not chosen_once and has_enemies:
 		auto_attack_follow_btn.hide()
-		var head_world := walker_pos + Vector3.UP * 2.28
 		if cam.is_position_behind(head_world):
 			auto_attack_head_btn.hide()
 			return
@@ -1256,7 +1256,7 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 		var sz := auto_attack_head_btn.size
 		var pos := Vector2(
 			clampf(sp.x - sz.x * 0.5, 16.0, maxf(16.0, vp.x - sz.x - 16.0)),
-			clampf(sp.y - sz.y - 12.0, 96.0, maxf(96.0, vp.y - sz.y - 24.0))
+			clampf(sp.y - sz.y - watcher.size.y - 14.0 - (healing.size.y if healing.visible else 0.), 96.0, maxf(96.0, vp.y - sz.y - 24.0))
 		)
 		auto_attack_head_btn.position = pos
 		auto_attack_head_btn.text = "开启自动攻击 [V]"
