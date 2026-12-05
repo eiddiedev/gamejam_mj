@@ -692,6 +692,10 @@ func _draw_boss_marker() -> void:
 		draw_colored_polygon(arrow, Color("#ff5247"))
 		arrow.append(arrow[0])
 		draw_polyline(arrow, Color("#ffe082"), 1.6, true)
+		var badge := MID + dir * (RADIUS - 19.0)
+		draw_circle(badge, 7.2, Color("#240d0de8"), true, -1, true)
+		draw_arc(badge, 7.2, 0.0, TAU, 18, Color("#ff5a4a"), 1.8, true)
+		draw_string(font, badge + Vector2(-4.5, 3.5), "首", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#fff2cc"))
 
 func _project_world(point: Vector3) -> Vector2:
 	return MID + (Vector2(point.x,point.z)-coordinates)*pixels_per_meter

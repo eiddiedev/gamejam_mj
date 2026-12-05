@@ -80,6 +80,7 @@ var wave_phases: Array[Dictionary] = []
 var has_tangent_corridor := false
 var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
+var _force_boss_spawn := false
 const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -402,65 +403,67 @@ func _build_tangent_corridor() -> void:
 	corridor_turn = Vector2.ZERO
 	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
 		return
-	var turn_dist := (ASSAULT_APPROACH_END_M + 0.75) * UNITS
 	var best_score := -1.0
 	var best_a := PackedVector2Array()
 	var best_b := PackedVector2Array()
 	var best_turn := Vector2.ZERO
-	# Test 12 orientations around the campfire to find the cleanest straight tangent line beside it.
-	for step_ang in 12:
-		var angle := float(step_ang) * (PI / 12.0)
-		var axis := Vector2(cos(angle), sin(angle))
-		for side_sign: float in [-1.0, 1.0]:
-			# Cliffside camps have surveyed entrances wide enough for a full column.
-			var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
-			if manifest.has("corridor_heading") and heading != manifest.corridor_heading: continue
-			var normal := axis.orthogonal() * side_sign
-			var turn := fire_point + normal * turn_dist
-			if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
-				continue
-			var leg_in := navigation.path(turn, fire_point, 15.0, true)
-			if leg_in.is_empty():
-				continue
-			var pts_a := PackedVector2Array()
-			var pts_b := PackedVector2Array()
-			for dir_sign: float in [-1.0, 1.0]:
-				var far := turn
-				var prev := turn
-				var valid_steps := 0
-				for s in range(1, 16):
-					var cand := turn + axis * (dir_sign * float(s) * UNITS)
-					if not navigation.region.has_point(navigation.cell_at(cand)):
+	# Require corridor line to stay well clear of the campfire (>= 8 player widths ~8.0m+ preferred)
+	# so enemies march along the straight tangent line to the turn point, then turn 90 deg toward the fire.
+	for turn_m: float in [8.8, 8.2, 7.6, 6.8]:
+		var turn_dist := turn_m * UNITS
+		for step_ang in 12:
+			var angle := float(step_ang) * (PI / 12.0)
+			var axis := Vector2(cos(angle), sin(angle))
+			for side_sign: float in [-1.0, 1.0]:
+				var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
+				if manifest.has("corridor_heading") and heading != manifest.corridor_heading: continue
+				var normal := axis.orthogonal() * side_sign
+				var turn := fire_point + normal * turn_dist
+				if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
+					continue
+				var leg_in := navigation.path(turn, fire_point, 15.0, true)
+				if leg_in.is_empty():
+					continue
+				var pts_a := PackedVector2Array()
+				var pts_b := PackedVector2Array()
+				for dir_sign: float in [-1.0, 1.0]:
+					var far := turn
+					var prev := turn
+					var valid_steps := 0
+					for s in range(1, 16):
+						var cand := turn + axis * (dir_sign * float(s) * UNITS)
+						if not navigation.region.has_point(navigation.cell_at(cand)):
+							break
+						if not navigation.walkable(cand, 15.0) or not navigation.clear_segment(prev, cand, 15.0):
+							break
+						far = cand
+						prev = cand
+						valid_steps = s
+					if valid_steps < 5:
 						break
-					if not navigation.walkable(cand, 15.0) or not navigation.clear_segment(prev, cand, 15.0):
+					var leg_out := navigation.path(far, turn, 15.0, true)
+					if leg_out.is_empty():
 						break
-					far = cand
-					prev = cand
-					valid_steps = s
-				if valid_steps < 6:
-					break
-				var leg_out := navigation.path(far, turn, 15.0, true)
-				if leg_out.is_empty():
-					break
-				var built := PackedVector2Array()
-				var seg_steps := maxi(3, valid_steps)
-				for k in range(seg_steps + 1):
-					built.append(far.lerp(turn, float(k) / float(seg_steps)))
-				built.append(fire_point)
-				if dir_sign < 0.0:
-					pts_a = built
-				else:
-					pts_b = built
-			if pts_a.size() >= 3 and pts_b.size() >= 3:
-				var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
-				var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
-				# Prefer open camera-facing corridors (positive Y / south-west open side) with balanced A/B span.
-				var score := span + balance * 0.6
-				if score > best_score:
-					best_score = score
-					best_a = pts_a
-					best_b = pts_b
-					best_turn = turn
+					var built := PackedVector2Array()
+					var seg_steps := maxi(3, valid_steps)
+					for k in range(seg_steps + 1):
+						built.append(far.lerp(turn, float(k) / float(seg_steps)))
+					built.append(fire_point)
+					if dir_sign < 0.0:
+						pts_a = built
+					else:
+						pts_b = built
+				if pts_a.size() >= 3 and pts_b.size() >= 3:
+					var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
+					var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
+					var score := span + balance * 0.6
+					if score > best_score:
+						best_score = score
+						best_a = pts_a
+						best_b = pts_b
+						best_turn = turn
+		if best_score > 0.0:
+			break
 	if best_score > 0.0:
 		has_tangent_corridor = true
 		corridor_turn = best_turn
@@ -499,20 +502,40 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 			nearest = i
 	var result := PackedVector2Array()
 	var at := start
-	for i in range(nearest, road.size() - 1):
-		if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
-			continue
-		if road[i].distance_squared_to(fire_point) >= at.distance_squared_to(fire_point):
-			continue
-		var leg := navigation.path(at, road[i], radius, siege)
-		if leg.is_empty():
-			continue
-		# Roads guide the approach. A road marker behind a wall is not an
-		# objective: let the final route find the open gate or the blocking rail.
-		if navigation.wall_mask != 0 and not is_finite(navigation.pursuit_distance(at, leg, radius)):
-			break
-		result.append_array(leg)
-		at = road[i]
+	if has_tangent_corridor and not (detour_open and lane > 0) and road.size() >= 3:
+		# Strictly follow the straight tangent corridor to the turn point BEFORE turning 90 deg into the campfire.
+		var turn_idx := road.size() - 2
+		var turn_pt: Vector2 = road[turn_idx]
+		var turn_r := turn_pt.distance_to(fire_point)
+		var before_turn := nearest < turn_idx and start.distance_to(turn_pt) > 1.3 * UNITS and start.distance_to(fire_point) > turn_r - 1.3 * UNITS
+		if before_turn:
+			for i in range(nearest, turn_idx + 1):
+				if i < turn_idx and at.distance_to(road[i]) < 2.2 * UNITS:
+					continue
+				var leg := navigation.path(at, road[i], minf(radius, 15.0), siege)
+				if not leg.is_empty():
+					result.append_array(leg)
+					at = road[i]
+			if at.distance_to(turn_pt) > 1.0 * UNITS:
+				var leg_turn := navigation.path(at, turn_pt, minf(radius, 15.0), siege)
+				if not leg_turn.is_empty():
+					result.append_array(leg_turn)
+					at = turn_pt
+	else:
+		for i in range(nearest, road.size() - 1):
+			if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
+				continue
+			if road[i].distance_squared_to(fire_point) >= at.distance_squared_to(fire_point):
+				continue
+			var leg := navigation.path(at, road[i], radius, siege)
+			if leg.is_empty():
+				continue
+			# Roads guide the approach. A road marker behind a wall is not an
+			# objective: let the final route find the open gate or the blocking rail.
+			if navigation.wall_mask != 0 and not is_finite(navigation.pursuit_distance(at, leg, radius)):
+				break
+			result.append_array(leg)
+			at = road[i]
 	var finish := navigation.path(at, fire_point, radius, siege)
 	if finish.is_empty() and radius > 15.0:
 		finish = navigation.path(at, fire_point, 15.0, true)
@@ -522,11 +545,14 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 	return result
 
 func spawn_route_at(at: Vector2, lane: int, radius: float, airborne: bool, siege: bool) -> PackedVector2Array:
-	if not navigation.region.has_point(navigation.cell_at(at)) or not outside_spawn_view(at) or light_manager.strength_at(at) > 0.0:
+	if not navigation.region.has_point(navigation.cell_at(at)):
 		return []
-	if not navigation.walkable(at, radius) or navigation.wall_on_segment(at, at, radius) >= 0:
+	if not _force_boss_spawn and (not outside_spawn_view(at) or light_manager.strength_at(at) > 0.0):
 		return []
-	var route := PackedVector2Array([fire_point]) if airborne else assault_path(at, lane, radius, siege)
+	var check_r := minf(radius, 15.0) if _force_boss_spawn else radius
+	if not navigation.walkable(at, check_r) or (not _force_boss_spawn and navigation.wall_on_segment(at, at, check_r) >= 0):
+		return []
+	var route := PackedVector2Array([fire_point]) if airborne else assault_path(at, lane, check_r, siege)
 	if not route.is_empty():
 		route.insert(0, at)
 	return route
@@ -1153,7 +1179,17 @@ func sign_text() -> String:
 
 func scheduled_spawn(kind: int,lane: int) -> bool:
 	var row: Array = spawner.schedule[spawner.cursor] if spawner.cursor < spawner.schedule.size() else []
+	var is_boss_row: bool = row.size() > 3 and row[3] == true
 	var foe = combat.spawn(kind, lane, row[4] if row.size() > 4 else 0.0)
+	if not foe and is_boss_row:
+		# Never let a Boss fail to enter due to camera angle or brazier light at the entrance.
+		_force_boss_spawn = true
+		var lane_count := maxi(1, corridor_paths.size() if has_tangent_corridor else paths.size())
+		for off in lane_count:
+			foe = combat.spawn(kind, (lane + off) % lane_count, 0.0)
+			if foe:
+				break
+		_force_boss_spawn = false
 	if not foe:
 		return false
 	foe.receipt = str(spawner.cursor)
