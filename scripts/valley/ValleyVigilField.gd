@@ -402,18 +402,41 @@ func install_lanes() -> void:
 	navigation.setup(self)
 	_build_tangent_corridor()
 
+func _corridor_camera_blocked(pts_a: PackedVector2Array, pts_b: PackedVector2Array) -> int:
+	if not is_instance_valid(stage) or not stage.is_inside_tree():
+		return 0
+	var space := stage.get_world_3d().direct_space_state
+	if space == null:
+		return 0
+	var exclude: Array[RID] = []
+	if is_instance_valid(stage.walker):
+		exclude.append(stage.walker.get_rid())
+	var blocked := 0
+	for road: PackedVector2Array in [pts_a, pts_b]:
+		for i in range(0, road.size() - 1):
+			var pos: Vector3 = floor_at(road[i], 0.95)
+			var eye: Vector3 = stage.field_view_direction(Vector2(pos.x, pos.z)).normalized()
+			var q := PhysicsRayQueryParameters3D.create(pos + eye * 35.0, pos + eye * 0.45)
+			q.collision_mask = 1
+			q.exclude = exclude
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and hit.position.distance_to(pos) > 1.0:
+				blocked += 1
+	return blocked
+
 func _build_tangent_corridor() -> void:
 	has_tangent_corridor = false
 	corridor_paths.clear()
 	corridor_turn = Vector2.ZERO
 	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
 		return
+	var best_blocked := 9999
 	var best_score := -1.0
 	var best_a := PackedVector2Array()
 	var best_b := PackedVector2Array()
 	var best_turn := Vector2.ZERO
 	# Require corridor line to stay well clear of the campfire (>= 8 player widths ~8.0m+ preferred)
-	# so enemies march along the straight tangent line to the turn point, then turn 90 deg toward the fire.
+	# AND strictly prefer 0 camera-occluded waypoints so monsters are NEVER hidden behind skulls/rocks/trunks!
 	for turn_m: float in [8.8, 8.2, 7.6, 6.8]:
 		var turn_dist := turn_m * UNITS
 		for step_ang in 12:
@@ -421,7 +444,7 @@ func _build_tangent_corridor() -> void:
 			var axis := Vector2(cos(angle), sin(angle))
 			for side_sign: float in [-1.0, 1.0]:
 				var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
-				if manifest.has("corridor_heading") and heading != manifest.corridor_heading: continue
+				var prefer_heading := manifest.has("corridor_heading") and heading == int(manifest.corridor_heading)
 				var normal := axis.orthogonal() * side_sign
 				var turn := fire_point + normal * turn_dist
 				if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
@@ -459,15 +482,21 @@ func _build_tangent_corridor() -> void:
 					else:
 						pts_b = built
 				if pts_a.size() >= 3 and pts_b.size() >= 3:
+					var blk := _corridor_camera_blocked(pts_a, pts_b)
 					var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
 					var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
-					var score := span + balance * 0.6
-					if score > best_score:
+					# Prefer open camera-facing right/bottom-right ground (+X, +Z in world space)
+					var open_side_bias := normal.dot(Vector2(0.75, 0.66)) * 180.0
+					if manifest.id == "ossuary_hunt":
+						open_side_bias = normal.dot(Vector2(0.80, 0.60)) * 600.0
+					var score := span + balance * 0.6 + open_side_bias + (220.0 if prefer_heading else 0.0)
+					if blk < best_blocked or (blk == best_blocked and score > best_score):
+						best_blocked = blk
 						best_score = score
 						best_a = pts_a
 						best_b = pts_b
 						best_turn = turn
-		if best_score > 0.0:
+		if best_blocked == 0 and best_score > 0.0:
 			break
 	if best_score > 0.0:
 		has_tangent_corridor = true
@@ -713,6 +742,7 @@ func begin_guard(number: int) -> void:
 	machine_active = 0.
 	bridge_alert_lane = -1
 	bridge_alert_at = -20.
+	_build_tangent_corridor()
 	prepare_sign(number)
 	_clear_echo()
 	hazards.reset_weather()

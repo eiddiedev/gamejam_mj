@@ -3759,27 +3759,23 @@ func _refresh_hud() -> void:
 			if not legacy.fresh_start:
 				chronicle.set_world_chip("hearth_save", canopy_anchor, "H  存档", "", -1.0, Vector2.ZERO)
 
-		# Tier 2 Campfire secondary actions (build & fuel) only appear when NOT focusing a fixture/pickup/object.
-		if area_unlocked and not has_world_target and not is_focus_mode() and current.player.length() < HEARTH_REACH:
+		# Tier 2 Campfire secondary actions: build appears when not focusing an object;
+		# I 添火 and O 补油 ALWAYS appear whenever standing near the campfire so players can refuel instantly.
+		if area_unlocked and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
-			if not current.night and not current.ring_slot_indices.is_empty():
+			if not has_world_target and not current.night and not current.ring_slot_indices.is_empty():
 				var rp: Vector2i = current.ring_progress()
 				if rp.x < rp.y:
 					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T  建造"), "", -1.0, Vector2(-18, 0))
-			if ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
+			if current.night or ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
 				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
-				if not can_fuel:
-					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "缺 余烬 ×%d" % (9 - run.embers), "", -1.0, Vector2(0, 16))
+				if not can_fuel and (ceili(current.fire_hp) < 100 or ceili(current.oil) < 100):
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "I 添火 · O 补油（缺 余烬 ×%d）" % (9 - run.embers), "", -1.0, Vector2(0, 16))
 					if tracked_kind != "embers" or tracked_price != Vector2i(9, 0):
 						_track_missing_material("embers", "", Vector2i(9, 0))
 				else:
-					var fuel_parts := PackedStringArray()
-					if ceili(current.fire_hp) < 100:
-						fuel_parts.append("I  添火")
-					if ceili(current.oil) < 100:
-						fuel_parts.append("O  补油")
 					var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
-					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "I  添火   O  补油", fuel_sub, -1.0, Vector2(0, 16))
 	_check_first_tips(discovery, near_giant_relic, near_living_npc)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
