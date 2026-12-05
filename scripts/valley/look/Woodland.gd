@@ -8,6 +8,7 @@ const DISTANT := preload("res://scripts/valley/look/keep/woodland_distance.glb")
 const BranchBark := preload("res://scripts/valley/look/field/woodland_branch.gdshader")
 const Sprays := preload("res://scripts/valley/look/field/crown_sprays.gdshader")
 const Roads := preload("res://scripts/valley/look/RoadSurvey.gd")
+const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const Reeds := preload("res://scripts/valley/look/Reedbed.gd")
 const BEDROCK := preload("res://scripts/valley/look/keep/outcrops.glb")
 const STONE := preload("res://scripts/valley/look/outcrops.gdshader")
@@ -63,6 +64,31 @@ var groups:Dictionary={}
 var assets:Dictionary={}
 var hulls:Dictionary={}
 var blockers:StaticBody3D
+var _watch_sight_points: PackedVector2Array = PackedVector2Array()
+const CAM_XZ := Vector2(-0.601815, 0.798636) # Horizontal projection of FIELD_YAW (-37 deg)
+
+func _build_watch_sight_points() -> void:
+	_watch_sight_points.clear()
+	for camp: Dictionary in Sites.CAMPS:
+		var fire_w: Vector2 = Layout.pixels_to_world(camp.fire)
+		_watch_sight_points.append(fire_w)
+		for entry_px: Vector2 in camp.entries:
+			var entry_w: Vector2 = Layout.pixels_to_world(entry_px)
+			var dist := minf(22.0, fire_w.distance_to(entry_w))
+			var dir := fire_w.direction_to(entry_w)
+			var steps := maxi(1, int(ceilf(dist / 3.2)))
+			for s in range(1, steps + 1):
+				_watch_sight_points.append(fire_w + dir * (dist * float(s) / float(steps)))
+
+func _blocks_watch_sightline(tree_pos: Vector2) -> bool:
+	for s: Vector2 in _watch_sight_points:
+		var rel := tree_pos - s
+		var along := rel.dot(CAM_XZ)
+		if along >= -2.5 and along <= 13.5:
+			var perp := absf(rel.x * CAM_XZ.y - rel.y * CAM_XZ.x)
+			if perp <= 4.2:
+				return true
+	return false
 
 
 func build(parent:Node3D) -> void:
@@ -75,6 +101,7 @@ func build(parent:Node3D) -> void:
 	blockers.collision_layer=1
 	output.add_child(blockers)
 	_load_samples()
+	_build_watch_sight_points()
 	var anchors:=PackedVector2Array()
 	for pixel:Vector2 in FIXED_CANOPY:
 		_plant(Layout.pixels_to_world(pixel),rng.randf_range(.51,.70),false,anchors)
@@ -192,6 +219,8 @@ func _plant(p:Vector2,size:float,bare:bool,trees:PackedVector2Array) -> void:
 	var survey_point := Vector2i(px.round())
 	if CAMP_EDGE_TREES.has(survey_point):
 		tree_pos = Layout.pixels_to_world(CAMP_EDGE_TREES[survey_point])
+	if _blocks_watch_sightline(tree_pos):
+		return
 	var t:=Transform3D(basis,Vector3(tree_pos.x,Relief.height_at(tree_pos)-.16,tree_pos.y))
 	var tone:=Color.from_hsv(rng.randf_range(.17,.28),rng.randf_range(.025,.21),rng.randf_range(.72,.96))
 	_batch("Trunk",t,Color.WHITE)
