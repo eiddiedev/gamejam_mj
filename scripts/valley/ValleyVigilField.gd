@@ -68,7 +68,7 @@ var still := 0.0
 var fire_point := Vector2.ZERO
 var fire_hp := 100.0
 var oil := 100.0
-var lantern_on := true
+var lantern_on := false
 var night := false
 const TRAINING_INTERVAL := 22.0
 var next_training_at := 0.0
@@ -856,6 +856,7 @@ func begin_guard(number: int) -> void:
 	night_age = 0.
 	next_training_at = 0.
 	night = true
+	lantern_on = oil > 0.0
 	ended = false
 	watch_length = float(WATCH_LENGTH[manifest.id])
 	wave_warned = false
@@ -1111,6 +1112,7 @@ func finish_guard(won: bool) -> void:
 		return
 	ended = true
 	night = false
+	lantern_on = false
 	primary = PrimaryArms.new(self)
 	arsenal = Arsenal.new(self)
 	dash_hits.clear()

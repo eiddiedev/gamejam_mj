@@ -208,6 +208,11 @@ func run() -> void:
 	var chest := BoneAttachment3D.new()
 	figure.skeleton.add_child(chest)
 	chest.bone_name = "Chest"
+	present()
+	check(not field.lantern_on and not figure.layer.carrying_lantern and not figure.hand_lantern.visible and not blade.visible, "Daytime starts empty-handed")
+	key(KEY_F)
+	present()
+	check(field.lantern_on and figure.layer.carrying_lantern and figure.hand_lantern.visible, "F equips the lantern for daytime exploration")
 	for fps in [30, 60]:
 		check_keyboard_facing_and_mouse_ignored(fps, false)
 		check_keyboard_facing_and_mouse_ignored(fps, true)
@@ -224,6 +229,9 @@ func run() -> void:
 	check(figure.action_bearing().is_zero_approx() and not figure.sword.visible, "The attack key leaves the daytime sword stowed")
 	campaign.current.combat.towers[0].install("barricade",1,160.)
 	campaign.current.combat.towers[1].install("ballista",1,160.)
+	key(KEY_F)
+	present()
+	check(not field.lantern_on and not figure.layer.carrying_lantern, "F stows the daytime lantern")
 	check(campaign.begin_night(), "Night starts at the hearth")
 	check_sword_lock(field)
 	for fps in [30, 60]:

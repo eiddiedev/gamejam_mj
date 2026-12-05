@@ -202,7 +202,9 @@ func _physics_process(delta: float) -> void:
 		coyote_left = 0.0
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
-	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 4.25
+	var speed := 4.25
+	if allow_sprint and Input.is_key_pressed(KEY_SHIFT):
+		speed = 7.5 if not swimming and not figure.wick.visible else 6.7
 	var swim_boost := 1.24 if swimming else 1.0
 	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth) * swim_boost
 	var at := Vector2(position.x,position.z)
@@ -286,7 +288,7 @@ func _physics_process(delta: float) -> void:
 	var swim_enter := 0.30 if swimming else 0.36
 	swimming = climbing.state == Climbing.State.FREE and not reading_atlas and wading_depth >= swim_enter
 	var swim_speed := Vector2(velocity.x, velocity.z).length()
-	figure.set_swimming(swimming, clampf(swim_speed / 3.2, 0.0, 1.0), figure.in_combat or figure.lantern_focus)
+	figure.set_swimming(swimming, clampf(swim_speed / 3.2, 0.0, 1.0), figure.in_combat or figure.wick.visible)
 	if swimming:
 		if not _was_swimming:
 			footsteps.play_swim(maxf(swim_speed, 1.8), true)

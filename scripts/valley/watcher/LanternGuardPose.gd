@@ -7,14 +7,15 @@ const SWORD_ACTIONS := [&"Guard", &"GuardLit", &"Charge", &"LightAttack1", &"Lig
 
 var settings: MotionSettings = SETTINGS
 var travel_speed := 0.0
+var carrying_lantern := false
 
 
 func _process_modification_with_delta(delta: float) -> void:
 	super(delta)
+	var rig := get_skeleton()
 	var armed := action in SWORD_ACTIONS
 	if not armed and action != &"":
 		return
-	var rig := get_skeleton()
 	if armed:
 		_set_stance(rig)
 		_fit_sword_arm(rig)
@@ -25,7 +26,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			Footwork.set_bone_basis(rig, spine, Basis(Vector3.RIGHT, lean) * rig.get_bone_global_pose(spine).basis)
 		var hand := rig.find_bone("Hand.R")
 		rig.set_bone_pose_rotation(hand, rig.get_bone_rest(hand).basis.get_rotation_quaternion())
-	_carry_lantern(rig, armed)
+	if carrying_lantern:
+		_carry_lantern(rig, armed)
 
 
 func _carry_lantern(rig: Skeleton3D, armed: bool) -> void:

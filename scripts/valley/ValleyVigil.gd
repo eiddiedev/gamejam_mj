@@ -762,7 +762,7 @@ func _arrive() -> void:
 	var first_visit := active not in visited_camps
 	if first_visit:
 		visited_camps.append(active)
-		current.lantern_on = true
+		current.lantern_on = false
 		current.combat.player_hp = current.combat.player_hp_max
 		current.fire_hp = 100.
 		current.oil = 100.
@@ -2783,7 +2783,7 @@ func _reward_night(field: Field) -> void:
 	field.heal_fire(48.)
 	field.oil = minf(100.,field.oil+48.)
 	field.combat.player_hp = field.combat.player_hp_max
-	field.lantern_on = true
+	field.lantern_on = false
 	if not march_on:
 		world.walker.place_at_world(safe_camp_stand(field))
 		field.player = field.field_point(world.walker.global_position)

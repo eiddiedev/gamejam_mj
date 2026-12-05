@@ -23,6 +23,7 @@ var _player: AnimationPlayer
 var skeleton: Skeleton3D
 var cape: Cape
 var sword: MeshInstance3D
+var hand_lantern: MeshInstance3D
 var wick: OmniLight3D
 var _lantern_glass: BaseMaterial3D
 var in_combat := false
@@ -114,6 +115,7 @@ func _ready() -> void:
 		wick.omni_attenuation = .55
 		wick.light_specular = .08
 		wick.position.y = .255 if model_scene == Watcher else .124
+		wick.visible = model_scene != Watcher
 		socket.add_child(wick)
 		if model_scene == Watcher:
 			var body := model.find_child("LanternGuard", true, false) as MeshInstance3D
@@ -124,6 +126,9 @@ func _ready() -> void:
 			_lantern_glass.emission = wick.light_color
 			_lantern_glass.emission_energy_multiplier = 2.4
 			body.set_surface_override_material(0, _lantern_glass)
+			hand_lantern = model.find_child("HandLantern", true, false) as MeshInstance3D
+			hand_lantern.set_surface_override_material(0, _lantern_glass)
+			hand_lantern.hide()
 
 
 func flash_injury() -> void:
@@ -327,6 +332,9 @@ func walking_twist(travel_yaw: float) -> float:
 
 
 func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
+	if layer is GuardPose:
+		layer.carrying_lantern = in_combat or wick.visible
+		hand_lantern.visible = layer.carrying_lantern
 	var previous_action := layer.clip
 	_select_action(delta)
 	pose.transition = _stride_changed or previous_action != layer.clip
