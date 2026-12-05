@@ -1343,7 +1343,7 @@ func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(tip_overlay) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
 const TIP_CATALOG := [
-	["day_prep", "白昼整备", "趁白天沿路搜集「骨材」与「余烬」，按 T 筑环营围栏、长按 E 或 右键 修复工事。\n准备妥当后，回到营火旁按 Enter 点火入夜。"],
+	["day_prep", "白昼整备", "白天搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
 	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（1 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。"],
 	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
