@@ -713,7 +713,7 @@ func _refresh_hud_tooltip(anchor: Control, below: bool) -> void:
 		hud_tooltip.hide()
 		return
 	hud_tooltip_label.text = text
-	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0, 120.0, 320.0)
+	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 30.0, 120.0, 360.0)
 	var h := 32.0
 	var rect := anchor.get_global_rect()
 	var vp := get_viewport_rect().size
@@ -774,7 +774,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 			phase_text.text = "晨光焚敌"
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
-	_last_fire_tip = "%s · 营火火势 %d / 100（归零即守夜失败 · 回营火按 I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
+	_last_fire_tip = "营火 %d/100 · 归零失守 · I 添火" % ceili(field.fire_hp)
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
 	hearth.visible = not marching and not finale
 	hearth.value = field.fire_hp
@@ -795,7 +795,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	_oil_lit = field.lantern_on
 	if is_instance_valid(oil_ring):
 		oil_ring.queue_redraw()
-	_last_oil_tip = "提灯灯油 %d / 100（按 F 开关照出影潜者 · 回营火按 O 补油，灯灭不致失败）" % ceili(oil.value)
+	_last_oil_tip = "灯油 %d/100 · F 开关灯 · O 补油" % ceili(oil.value)
 	ember_count_lbl.text = "%d" % field.run.embers
 	bone_count_lbl.text = "%d" % field.run.bone
 	inventory.text = "余烬 %d  骨材 %d" % [field.run.embers, field.run.bone]
