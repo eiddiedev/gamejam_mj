@@ -21,6 +21,7 @@ var paper := TextureRect.new()
 var lettering := TextureRect.new()
 var ink := ShaderMaterial.new()
 var voice := AudioStreamPlayer.new()
+var page_sound := AudioStreamPlayer.new()
 var aftermath: Panel
 var _resume_button: Button
 var page := -1
@@ -49,6 +50,7 @@ func open(from_journal: bool) -> void:
 	ink.shader = INK
 	lettering.material = ink
 	add_child(voice)
+	add_child(page_sound)
 	voice.finished.connect(func(): page_end = age + READ_AFTER)
 	backdrop.modulate.a = 0.
 	# On arrival the light travels from the lantern to the stele before the paper appears.
@@ -75,6 +77,8 @@ func _turn_page(skipped := false) -> void:
 	lettering.modulate.a = 1.
 	voice.stop()
 	voice.stream = load(nameplate + ".ogg")
+	page_sound.stream = load(ART + "page_%d.ogg" % (page + 1))
+	page_sound.play()
 	page_started.emit(music_offset, skipped)
 	page_end = INF
 
@@ -126,6 +130,7 @@ func _advance(skipped := false) -> void:
 		return
 	readings_finished.emit()
 	voice.stop()
+	page_sound.stop()
 	lettering.hide()
 	paper.modulate.a = 0.0
 	aftermath = Atlas.panel(backdrop, Rect2(0, 0, 630, 366), Atlas.PANEL)
