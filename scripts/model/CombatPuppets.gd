@@ -1,7 +1,7 @@
 extends Node3D
 
+const CharacterArt := preload("res://scripts/model/ValleyCharacterArt.gd")
 const Builder = preload("res://scripts/model/MeshBuilder.gd")
-const Regalia := preload("res://scripts/model/ChampionRegalia.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
 const OCCLUDED_EDGE := preload("res://scripts/model/enemy_occluded_edge.gdshader")
@@ -209,6 +209,12 @@ func _copy_enemy_rig(kind: int) -> Dictionary:
 			rig[key] = parts
 	if rest.has("feet"): rig.feet = [FootPin.new(),FootPin.new()]
 	rig.material = paint
+	if rest.has("skin_material"):
+		var skin: StandardMaterial3D = rest.skin_material.duplicate()
+		rig.skin_material = skin
+		for node: Node3D in nodes:
+			if node is MeshInstance3D and node.material_override == rest.skin_material:
+				nodes[node].material_override = skin
 	rig.kind = kind
 	rig.rest_nodes = nodes
 	add_child(root)
@@ -327,61 +333,9 @@ func _build_boss_aura() -> Node3D:
 	return aura
 
 func _equip_regional_champion(enemy: Enemy, rig: Dictionary) -> void:
-	var paint: StandardMaterial3D = rig.material
-	var hand: Node3D = rig.palms[0]
-	match enemy.kind:
-		Enemy.COLOSSUS:
-			(rig.sword as Node3D).hide()
-			var sword := joint(rig.palms[1],"Broken campaign sword",Vector3.ZERO)
-			rig.sword = sword
-			var blade := Builder.new()
-			blade.block(Vector3.UP*.1,.24,.05,.065,0.,BRASS,.012,0.,false)
-			bone_segment(blade,Vector3.DOWN*.11,Vector3.UP*.1,.035,.03,COAL)
-			blade.quad(Vector3(-.07,.12,.008),Vector3(.07,.12,.008),Vector3(.049,.42,.008),Vector3(-.052,.51,.008),STEEL)
-			part(sword,"Fractured iron",blade,paint)
-			var shield := Builder.new()
-			var corners := PackedVector3Array([Vector3(-.21,.17,.085),Vector3(.12,.22,.085),Vector3(.2,.06,.085),Vector3(.12,-.19,.085),Vector3(-.05,-.32,.085),Vector3(-.21,-.09,.085)])
-			for i in corners.size():
-				var next := corners[(i+1)%corners.size()]
-				shield.triangle(corners[i],next,Vector3(0.,0.,.16),Color("#586765"))
-				shield.tube(PackedVector3Array([corners[i],next]),PackedFloat32Array([.012,.012]),BRASS,5,0.,false)
-			part(hand,"Broken watch shield",shield,paint)
-		Enemy.BELL:
-			var bell := rig.palms[1].get_node_or_null("Cracked march bell") as MeshInstance3D
-			if bell:
-				var bronze := Regalia.bell_hardware()
-				bronze.tube(PackedVector3Array([Vector3.UP*.025, Vector3.DOWN*.018, Vector3.DOWN*.063,
-					Vector3.DOWN*.18, Vector3.DOWN*.265, Vector3.DOWN*.35, Vector3.DOWN*.405]),
-					PackedFloat32Array([.05,.10,.124,.141,.176,.215,.257]),Color("#a5844c"),24,0.)
-				bell.hide()
-				var cast_bell := part(rig.palms[1],"Engraved sand bell",bronze,paint)
-				cast_bell.scale = Vector3.ONE*1.65
-			part(rig.chest, "Split ceremonial robe", Regalia.split_robe(Color("#834738"), BRASS, .40), paint)
-			part(rig.head, "Sun diadem and cheek guards", Regalia.sun_mask(), paint)
-			part(rig.chest, "Ochre ceremonial stole", Regalia.bell_vestments(), paint)
-		Enemy.SHADE:
-			part(rig.head, "Drowned ferry mask", Regalia.tide_mask(), paint)
-			part(rig.chest, "Waterlogged skirt", Regalia.split_robe(Color("#255657"),Color("#6b9386"),.33), paint)
-			part(rig.capes, "Ribbed tidal mantle", Regalia.tide_mantle(), paint)
-			var chain := Regalia.anchor_flukes()
-			for i in 6:
-				var link := PackedVector3Array()
-				for j in 9:
-					var angle := TAU*j/8.
-					var x := sin(angle)*(.034 if i%2 == 0 else .016)
-					link.append(Vector3(x+i*.010,-.057*i+cos(angle)*.049,.03))
-				var gauges := PackedFloat32Array()
-				gauges.resize(link.size())
-				gauges.fill(.008)
-				chain.tube(link,gauges,Color("#74817a"),5,0.,false)
-			part(hand,"Watergate chain",chain,paint)
-		Enemy.HERALD:
-			part(rig.sword, "Winged guard and garnet seal", Regalia.sword_fittings(), paint)
-			part(rig.head, "Split iron diadem", Regalia.herald_crown(), paint)
-			part(rig.chest, "Funeral tabard", Regalia.split_robe(Color("#592d41"),Color("#af8c70"),.40), paint)
-			part(rig.chest, "Funeral cuirass", Regalia.herald_plate(), paint)
-			for i in 2:
-				part(rig.arms[i], "Layered spire pauldron", Regalia.herald_pauldron(-1. if i == 0 else 1.), paint)
+	var role: String = CharacterArt.CHAMPIONS.get(enemy.kind, "")
+	if not role.is_empty():
+		CharacterArt.dress_champion(rig,role)
 
 func puppet_root(label: String, factor: float) -> Dictionary:
 	var root := Node3D.new()
@@ -454,14 +408,13 @@ func make_biped(kind: int) -> Dictionary:
 	var chest := joint(root, "Hips and torso", Vector3(0.0, 0.58, 0.0))
 	var head := joint(chest, "Head swivel", Vector3(0.0, 0.53, 0.0))
 	var capes := joint(chest, "Cloth hinge", Vector3(0.0, 0.31, -0.12))
-	var skeleton := kind in [Enemy.CRAWLER, Enemy.COLOSSUS]
 	var hue := coat_color(kind)
-	part(chest, "Torso shell", make_ribcage(kind, hue) if skeleton else armor(hue, kind), paint)
-	if kind == Enemy.CRAWLER:
-		head.scale = Vector3.ONE * 1.12
-	part(head, "Head and facial structure", skull(kind) if skeleton else hood(kind, hue), paint)
-	if not skeleton or kind == Enemy.COLOSSUS:
+	if kind < 0:
+		part(chest, "Torso shell", armor(hue, kind), paint)
+		part(head, "Head and facial structure", hood(kind, hue), paint)
 		part(capes, "Layered cloth", cloak(hue, kind), paint)
+	elif kind == Enemy.CRAWLER:
+		head.scale = Vector3.ONE * 1.12
 	var arms: Array[Node3D] = []
 	var elbows: Array[Node3D] = []
 	var knees: Array[Node3D] = []
@@ -476,14 +429,15 @@ func make_biped(kind: int) -> Dictionary:
 		var thigh := joint(root, "Hip joint", Vector3(sign_value * 0.118, 0.55, 0.0))
 		var knee := joint(thigh, "Knee", Vector3(0.0, -THIGH_LENGTH, 0.0))
 		var boot := joint(knee, "Ankle", Vector3(0.0, -SHIN_LENGTH, 0.0))
-		part(shoulder, "Upper arm", arm_piece(hue, skeleton, true, kind), paint)
-		part(elbow, "Forearm", arm_piece(hue, skeleton, false, kind), paint)
-		part(palm, "Glove or claw", glove(hue, skeleton, kind), paint)
-		part(thigh, "Upper leg", leg_piece(hue, skeleton, true, kind), paint)
-		part(knee, "Shin", leg_piece(hue, skeleton, false, kind), paint)
-		var foot := Builder.new()
-		foot.block(Vector3(0.009,-0.050,0.046),0.134,0.097,0.219,0.0,WEATHERED if skeleton else COAL,0.024,0.0,false)
-		part(boot, "Grounded shoe", foot, paint)
+		if kind < 0:
+			part(shoulder, "Upper arm", arm_piece(hue, false, true, kind), paint)
+			part(elbow, "Forearm", arm_piece(hue, false, false, kind), paint)
+			part(palm, "Glove or claw", glove(hue, false, kind), paint)
+			part(thigh, "Upper leg", leg_piece(hue, false, true, kind), paint)
+			part(knee, "Shin", leg_piece(hue, false, false, kind), paint)
+			var foot := Builder.new()
+			foot.block(Vector3(0.009,-0.050,0.046),0.134,0.097,0.219,0.0,COAL,0.024,0.0,false)
+			part(boot, "Grounded shoe", foot, paint)
 		arms.append(shoulder)
 		elbows.append(elbow)
 		palms.append(palm)
@@ -506,7 +460,24 @@ func make_biped(kind: int) -> Dictionary:
 		rig["sword"] = add_weapon(palms[1], paint, "herald")
 		rig["rite"] = make_herald_rite(palms[0])
 	elif kind == Enemy.COLOSSUS:
-		rig["sword"] = add_weapon(palms[1], paint, "maul")
+		rig["sword"] = joint(palms[1], "Weapon pivot", Vector3(0,-.04,.028))
+		var handle := Builder.new()
+		bone_segment(handle,Vector3.DOWN*.20,Vector3.UP*.41,.018,.023,Color("#534334"))
+		for j in 5:
+			rings(handle,[[-.09+j*.023,.026,.026],[-.077+j*.023,.026,.026]],Color("#81654a"),8)
+		part(rig.sword,"Leather wrapped haft",handle,paint)
+		for i in 2:
+			var hand := Builder.new()
+			hand.block(Vector3(0,-.022,.014),.078,.074,.045,0.,WEATHERED,.014,0.,false)
+			for j in 4:
+				var knuckle := Vector3((j-1.5)*.021,-.056,.02)
+				var middle := knuckle+Vector3(0,-.025,.026 if i==1 else .012)
+				bone_segment(hand,knuckle,middle,.012,.009,BONE)
+				bone_segment(hand,middle,middle+Vector3(0,.012 if i==1 else -.026,.025),.009,.006,BONE)
+			bone_segment(hand,Vector3(.038,-.019,.007),Vector3(.043,-.049,.047),.015,.011,BONE)
+			part(palms[i],"Carved knuckles",hand,paint)
+	if kind >= 0:
+		CharacterArt.dress(rig,CharacterArt.ENEMIES[kind])
 	return rig
 
 func make_herald_rite(palm: Node3D) -> Node3D:
@@ -559,43 +530,6 @@ func armor(tint: Color, kind: int) -> Builder:
 			Vector3(0.12, 0.284 - shift, 0.157), Vector3(-0.12, 0.275 - shift, 0.158), tint.darkened(0.37))
 	var collar := BRASS if kind < 0 or kind == Enemy.HERALD else tint.darkened(0.33)
 	rings(mesh, [[0.472,0.121,0.116],[0.500,0.129,0.110],[0.541,0.109,0.104]], collar, 7)
-	return mesh
-
-func make_ribcage(kind: int, tint: Color) -> Builder:
-	var mesh := Builder.new()
-	bone_segment(mesh, Vector3(0.0,0.01,-0.040), Vector3(0.0,0.47,-0.050), 0.075, 0.034, WEATHERED)
-	rings(mesh, [[-0.05,0.158,0.124],[0.0,0.145,0.139],[0.04,0.094,0.105]], WEATHERED, 6)
-	for row in range(4):
-		var up := 0.153 + row * 0.077
-		for sign_value in [-1.0, 1.0]:
-			var side: float = sign_value
-			var ribs := PackedVector3Array([Vector3(side*0.022,up,-0.068), Vector3(side*(0.117+row*0.017),up,-0.017),
-				Vector3(side*(0.139+row*0.012),up-0.027,0.073), Vector3(side*0.076,up-0.053,0.136),
-				Vector3(side*0.028,up-0.046,0.134)])
-			mesh.tube(ribs, PackedFloat32Array([0.026,0.025,0.024,0.019,0.012]), BONE, 5, 0.02)
-	bone_segment(mesh, Vector3(-0.20,0.41,0.026), Vector3(0.20,0.43,0.023), 0.055, 0.038, BONE)
-	if kind == Enemy.COLOSSUS:
-		rings(mesh, [[0.31,0.125,0.075,0.16,0.04],[0.44,0.138,0.112,0.16,0.04],[0.51,0.06,0.08,0.16,0.04]], WEATHERED, 7)
-		mesh.block(Vector3(-0.09,0.05,0.095), 0.29, 0.065, 0.12, 0.10, tint.darkened(0.33), 0.03, 0.0, false)
-	return mesh
-
-func skull(kind: int) -> Builder:
-	var mesh := Builder.new()
-	rings(mesh, [[0.025,0.067,0.07,0.0,0.028],[0.075,0.117,0.105,0.0,0.022],
-		[0.19,0.141,0.122],[0.269,0.122,0.099],[0.301,0.054,0.056]], BONE, 9)
-	for side in [-1.0, 1.0]:
-		var x: float = side * 0.073
-		mesh.quad(Vector3(x-0.044,0.141,0.122), Vector3(x+0.042,0.147,0.122),
-			Vector3(x+0.034,0.197,0.127), Vector3(x-0.038,0.191,0.127), COAL)
-		mesh.block(Vector3(x,0.154,0.126), 0.035, 0.017, 0.012, 0.0, EMBER, 0.003, 0.0, false)
-		if kind == Enemy.COLOSSUS:
-			mesh.tube(PackedVector3Array([Vector3(side*0.102,0.193,-0.006), Vector3(side*0.168,0.252,-0.014),
-				Vector3(side*0.205,0.363,0.005)]), PackedFloat32Array([0.056,0.041,0.012]), WEATHERED, 5)
-	mesh.triangle(Vector3(-0.022,0.151,0.132),Vector3(0.021,0.151,0.132),
-		Vector3(0.0,0.108,0.136), COAL)
-	for i in range(5):
-		var x := (i-2)*0.023
-		mesh.block(Vector3(x,0.053,0.106),0.013,0.028,0.02,0.0,COAL,0.003,0.0,false)
 	return mesh
 
 func hood(kind: int, tint: Color) -> Builder:
@@ -724,43 +658,12 @@ func add_lantern(hand: Node3D, paint: StandardMaterial3D) -> Node3D:
 func make_moth() -> Dictionary:
 	var rig := puppet_root("噬火蛾",ENEMY_SCALES[Enemy.MOTH])
 	var body: Node3D = rig.root
-	var paint: StandardMaterial3D = rig.material
-	var chest := Builder.new()
-	chest.tube(PackedVector3Array([Vector3(0.0,0.0,-0.36),Vector3(0.0,0.055,-0.17),Vector3(0.0,0.067,0.13),
-		Vector3(0.0,0.0,0.27)]),PackedFloat32Array([0.034,0.098,0.115,0.061]),Color("#7c533f"),8,0.03)
-	for sign_value in [-1.0,1.0]:
-		var s: float = sign_value
-		bone_segment(chest,Vector3(s*0.04,0.02,0.205),Vector3(s*0.19,0.12,0.392),0.016,0.011,EMBER)
-		chest.block(Vector3(s*0.051,0.029,0.179),0.055,0.047,0.086,0.0,EMBER,0.010,0.0,false)
-	part(body,"Segmented thorax",chest,paint)
 	var wings: Array[Node3D] = []
-	for sign_value in [-1.0,1.0]:
-		var s: float = sign_value
-		var wing := joint(body,"Wing root",Vector3(s*0.07,0.03,0.005))
-		var shape := Builder.new()
-		var hinge := Vector3.ZERO
-		var tip := Vector3(s*0.66,0.020,0.263)
-		var forward := Vector3(s*0.43,0.06,0.30)
-		var fringe := Vector3(s*0.58,-0.053,-0.18)
-		var tail := Vector3(s*0.17,-0.037,-0.289)
-		var fan := Vector3(s*0.31,0.032,0.043)
-		shape.triangle(hinge,forward,fan,Color("#b46756"))
-		shape.triangle(forward,tip,fan,Color("#dc886a"))
-		shape.triangle(tip,fringe,fan,Color("#ab574d"))
-		shape.triangle(fringe,tail,fan,Color("#773f45"))
-		shape.triangle(tail,hinge,fan,Color("#98564c"))
-		var eye := fan + Vector3(s*.085,.027,.02)
-		var front := eye + Vector3(0,.004,.08)
-		var back := eye + Vector3(0,.004,-.08)
-		shape.quad(eye+Vector3(-.105,0,0),front,eye+Vector3(.105,0,0),back,Color("#482f37"))
-		shape.quad(eye+Vector3(-.063,.006,0),eye+Vector3(0,.009,.044),
-			eye+Vector3(.063,.006,0),eye+Vector3(0,.009,-.044),Color("#ffd690"))
-		for point in [tip,fringe,tail]:
-			var vector: Vector3 = point
-			bone_segment(shape,hinge+Vector3(0,0.013,0),vector+Vector3(0,0.010,0),0.022,0.010,Color("#dca474"))
-		part(wing,"Veined moth wing",shape,paint)
-		wings.append(wing)
+	for side: float in [-1.,1.]:
+		wings.append(joint(body,"Wing root",Vector3(side*.07,.03,.005)))
 	rig["wings"] = wings
+	rig["thorax"] = joint(body, "Thorax", Vector3.ZERO)
+	CharacterArt.dress(rig,"ember_moth")
 	return rig
 
 func place(rig: Dictionary, point: Vector2, facing: Vector2, height: float, delta: float) -> float:
@@ -786,7 +689,7 @@ func place(rig: Dictionary, point: Vector2, facing: Vector2, height: float, delt
 		var measured := displacement / maxf(delta,0.008)
 		rig.velocity = velocity.lerp(measured, 1.0 - exp(-delta * 18.0))
 		rig.pace_peak = maxf(minf(measured.length(),4.8),rig.pace_peak * exp(-delta * 18.0))
-	rig.stride = fposmod(rig.stride + displacement.length() * 8.7, TAU)
+	rig.stride = fposmod(rig.stride + displacement.length() * 8.7 / float(rig.get("step_time_scale", 1.0)), TAU)
 	return (rig.velocity as Vector3).length()
 
 
@@ -837,12 +740,19 @@ func pose_ally_sword(rig: Dictionary, sweep: float, gait: float, stride: float) 
 
 
 func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
+	_pose_enemy_joints(enemy,rig,delta)
+	if rig.has("skeleton"):
+		CharacterArt.pose_skeleton(rig)
+	if rig.has("skin_material"):
+		CharacterArt.sync_skin_material(rig)
+
+func _pose_enemy_joints(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var root: Node3D = rig.root
 	if enemy.kind == Enemy.SHADE:
 		var target := 1.0 if enemy.lit else 0.0
 		var reveal := move_toward(float(rig.get("reveal",0.0)),target,delta*(2.8 if enemy.lit else 4.2))
 		var material: StandardMaterial3D = rig.material
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if reveal >= 1.0 else BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 		material.albedo_color.a = smoothstep(0.,1.,reveal)
 		material.next_pass = enemy_edge if enemy.lit and reveal >= .7 else null
 		rig.reveal = reveal
@@ -1081,10 +991,11 @@ func plant_legs(rig: Dictionary, hip_height: float, speed: float, delta: float, 
 		var scale_factor := root.scale.x
 		var measured := maxf(speed, rig.pace_peak * 0.86)
 		var pace := clampf((measured - 0.34) / 2.85,0.0,1.0)
-		var threshold := lerpf(0.145,0.051,pace) * scale_factor
+		var step_scale := float(rig.get("step_time_scale", 1.0))
+		var threshold := lerpf(0.145,0.051,pace) * scale_factor * step_scale
 		if furthest > threshold:
 			var pin: FootPin = feet[pick]
-			pin.duration = lerpf(0.155,0.080,pace)
+			pin.duration = lerpf(0.155,0.080,pace) * step_scale
 			pin.from = pin.anchor
 			pin.goal = wanted[pick] + forward * (measured * pin.duration * 0.93 + pace * 0.13 * scale_factor)
 			pin.age = 0.0

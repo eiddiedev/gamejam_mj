@@ -4,6 +4,7 @@ const Layout = preload("res://scripts/valley/ValleyLayout.gd")
 const Relief = preload("res://scripts/valley/ValleyRelief.gd")
 const Batch = preload("res://scripts/valley/crossings/CrossingMesh.gd")
 const Stone = preload("res://scripts/valley/crossings/cut_stone.gdshader")
+const OathStele := preload("res://scripts/valley/ruins/oath_stele.glb")
 const Effigy = preload("res://scripts/valley/ruins/vigil_effigy.glb")
 
 var _ochre := Batch.new()
@@ -489,13 +490,16 @@ func _stele() -> void:
 				.052,
 				true
 			)
-	_cut_block(_basalt, basis, spot + Vector3.UP * .29, Vector3(2.45, .70, 1.42), .17, true)
-	_cut_block(_basalt, basis, spot + Vector3.UP * 2.21, Vector3(1.39, 3.45, .73), .20, true)
-	_cut_block(_snowstone, basis, spot + Vector3.UP * 3.98, Vector3(1.14, .24, .67), .10)
-	for k in 4:
-		var center := spot + basis * Vector3(0., 1.18 + k * .52, .388)
-		var rune_basis := basis.rotated(basis.z, .58 if k % 2 == 0 else -.62)
-		_cut_block(_snowstone, rune_basis, center, Vector3(.09, .43, .063), .023)
+	var monument := OathStele.instantiate() as Node3D
+	monument.name = "OathStele"
+	monument.transform = Transform3D(basis, spot)
+	add_child(monument)
+	# Use the carved silhouette as the static collision without changing the
+	# ending's approach path or its stopping point on the top step.
+	for mesh: MeshInstance3D in monument.find_children("*", "MeshInstance3D", true, false):
+		var local_transform := global_transform.affine_inverse() * mesh.global_transform
+		for vertex in mesh.mesh.get_faces():
+			_faces.append(local_transform * vertex)
 
 
 # A wayside fire signal. Its low platform and slotted iron basket follow the

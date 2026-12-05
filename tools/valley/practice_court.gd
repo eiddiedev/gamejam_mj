@@ -27,7 +27,11 @@ var campaign := CourtCampaign.new()
 var field := Field.new()
 var field_look := ConstantLight.new()
 var occlusion_view := OpenSightline.new()
-var nearest := 0
+const CharacterArt := preload("res://scripts/model/ValleyCharacterArt.gd")
+const LivingWorld := preload("res://scripts/valley/look/ValleyLivingWorld.gd")
+const Stele := preload("res://scripts/valley/ruins/oath_stele.glb")
+var exhibits: Array[Node3D] = []
+var exhibit_clock := 0.0
 var power_saver := false
 var in_overview := false
 var hud := CanvasLayer.new()
@@ -75,6 +79,7 @@ func _ready() -> void:
 	campaign.lighting.stars = 1.
 	field.start_drill()
 	build_stations()
+	build_exhibits()
 	build_hud()
 	visit_station(0)
 	walker.allow_sprint = false
@@ -111,6 +116,25 @@ func build_stations() -> void:
 		label.position = field.floor_at(field.homes[i],2.35 if i < 6 else 2.9)
 		labels.append(label)
 
+func build_exhibits() -> void:
+	for i in LivingWorld.NPC_SPECS.size() + 1:
+		var model: Node3D
+		var title: String
+		if i < LivingWorld.NPC_SPECS.size():
+			var spec: Dictionary = LivingWorld.NPC_SPECS[i]
+			model = CharacterArt.villager(spec.id)
+			title = spec.title
+		else:
+			model = Stele.instantiate()
+			title = "归魂石碑"
+		add_child(model)
+		model.position = Vector3(-20.0 + i * 8.0, Field.FLOOR_Y, -12.5)
+		exhibits.append(model)
+		var label := labels[0].duplicate() as Label3D
+		label.text = title
+		add_child(label)
+		label.position = model.position + Vector3.UP * (2.5 if model.has_meta("pose_rig") else 5.0)
+
 func build_hud() -> void:
 	var frame := PanelContainer.new()
 	var plate := Atlas.InkPlate.new()
@@ -124,6 +148,8 @@ func build_hud() -> void:
 	toolbar.add_theme_constant_override("separation",8)
 	toolbar.add_child(station_list)
 	for title in field.titles: station_list.add_item(title)
+	for spec in LivingWorld.NPC_SPECS: station_list.add_item(spec.title)
+	station_list.add_item("归魂石碑")
 	station_list.item_selected.connect(visit_station)
 	station_list.tooltip_text = "前往怪物所在的靶位"
 	station_list.focus_mode = Control.FOCUS_ALL
@@ -145,8 +171,19 @@ func make_button(caption: String, callback: Callable) -> Button:
 	return button
 
 func visit_station(index: int) -> void:
-	if is_instance_valid(campaign.training) or index < 0 or index >= field.homes.size(): return
+	if is_instance_valid(campaign.training) or index < 0 or index >= field.homes.size() + exhibits.size(): return
 	campaign.cancel_pointer_charge()
+	if index >= field.homes.size():
+		var exhibit := exhibits[index - field.homes.size()]
+		var feet := exhibit.position + Vector3(0, .02, 2.0)
+		walker.place_at_world(feet)
+		walker.face_point(exhibit.position)
+		field.player = field.field_point(feet)
+		field.aim = Vector2.UP
+		focus = feet
+		station_list.select(index)
+		update_camera(0.)
+		return
 	var center := field.homes[index]
 	var bearing := Vector2.UP if index < 5 else Vector2.DOWN
 	# Start outside aggression distance but with the target visible immediately.
@@ -221,6 +258,10 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if not warmed: return
+	exhibit_clock += delta
+	for model in exhibits:
+		if model.has_meta("pose_rig"):
+			CharacterArt.pose_villager(model, exhibit_clock)
 	update_camera(delta)
 	campaign.lighting.step(0. if is_instance_valid(campaign.training) else delta)
 	for i in labels.size():

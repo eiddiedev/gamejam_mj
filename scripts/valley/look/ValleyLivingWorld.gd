@@ -5,6 +5,8 @@ extends Node3D
 ## - 10 Action Breakables & Parkour Platforms (4 Frost Crystal Clusters, 2 Vine Crates, 4 Reef Climb Platforms)
 ## Uses stylized Western dark-fantasy Blender .glb models from res://assets/maps/valley/living/.
 
+const CharacterArt := preload("res://scripts/model/ValleyCharacterArt.gd")
+
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Water := preload("res://scripts/valley/ValleyWater.gd")
@@ -239,15 +241,6 @@ func _seat_ring(ring: MeshInstance3D, xz: Vector2) -> void:
 	ring.position.y = 0.06
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func _dye_cloak(model: Node3D, color: Color) -> void:
-	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		for i in mesh.mesh.get_surface_count():
-			var source := mesh.get_active_material(i) as StandardMaterial3D
-			if source and source.resource_name == "Wayfarer wool":
-				var dyed := source.duplicate() as StandardMaterial3D
-				dyed.albedo_color = color
-				mesh.set_surface_override_material(i, dyed)
-
 # ---------------------------------------------------------------------------
 # 1) 5 Friendly Quest-Giving NPCs
 # ---------------------------------------------------------------------------
@@ -259,19 +252,8 @@ func _build_npc(spec: Dictionary) -> void:
 	root.position = Vector3(xz.x, y, xz.y)
 	add_child(root)
 
-	var model := _spawn_glb("npc_friendly.glb", Vector3(1.12, 1.12, 1.12))
-	if model != null:
-		_dye_cloak(model, spec.cloak)
-		root.add_child(model)
-	else:
-		var cap := MeshInstance3D.new()
-		var cm := CapsuleMesh.new()
-		cm.radius = 0.34
-		cm.height = 1.65
-		cap.mesh = cm
-		cap.position.y = 0.85
-		root.add_child(cap)
-		model = cap
+	var model := CharacterArt.villager(spec.id)
+	root.add_child(model)
 
 	# The traveller can turn to greet the player while the wayside camp stays put.
 	var ring := _make_ring(1.22, _mat_pink)
@@ -1257,6 +1239,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 		if is_instance_valid(m):
 			var to_p := real_p2 - (npc.xz as Vector2)
 			if to_p.length_squared() < 16.0 * 16.0 and to_p.length_squared() > 0.01:
+				CharacterArt.pose_villager(m,_clock)
 				var desired_yaw := atan2(to_p.x, to_p.y)
 				m.rotation.y = lerp_angle(m.rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
 		if is_night or npc.state == "done":
