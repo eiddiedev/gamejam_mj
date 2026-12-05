@@ -23,6 +23,12 @@ const HEALTH_COLOR := Color("#cf5851")
 const HEAL_COLOR := Color("#87dc9a")
 var healing: Label
 var oil: ProgressBar
+var fire_bar_br: ProgressBar
+var fire_num_lbl: Label
+var fire_row: Control
+var oil_ring: Control
+var _oil_value := 100.0
+var _oil_lit := true
 var hearth: ProgressBar
 var inventory: Label
 var ember_count_lbl: Label
@@ -203,28 +209,53 @@ func _ready() -> void:
 	hp_num_lbl = Atlas.label(hp_row,"100",Rect2(158,2,36,20),14,PAPER,true)
 	outline(hp_num_lbl)
 
-	oil_row = Control.new()
-	oil_row.position = Vector2(0, 44)
-	oil_row.size = Vector2(194, 24)
-	oil_row.mouse_filter = Control.MOUSE_FILTER_STOP
-	oil_row.mouse_default_cursor_shape = Control.CURSOR_HELP
-	oil_row.mouse_entered.connect(_on_hud_hover.bind("oil", oil_row, false))
-	oil_row.mouse_exited.connect(_on_hud_unhover.bind("oil"))
-	watcher.add_child(oil_row)
-	var oil_icon := Control.new()
-	oil_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	oil_icon.position = Vector2(0, 2)
-	oil_icon.size = Vector2(20, 20)
-	oil_icon.draw.connect(func():
+	fire_row = Control.new()
+	fire_row.position = Vector2(0, 44)
+	fire_row.size = Vector2(194, 24)
+	fire_row.mouse_filter = Control.MOUSE_FILTER_STOP
+	fire_row.mouse_default_cursor_shape = Control.CURSOR_HELP
+	fire_row.mouse_entered.connect(_on_hud_hover.bind("fire_br", fire_row, false))
+	fire_row.mouse_exited.connect(_on_hud_unhover.bind("fire_br"))
+	watcher.add_child(fire_row)
+	var fire_icon := Control.new()
+	fire_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fire_icon.position = Vector2(0, 2)
+	fire_icon.size = Vector2(20, 20)
+	fire_icon.draw.connect(func():
 		var c := Vector2(10, 10)
-		var drop := PackedVector2Array([c + Vector2(0, -7.5), c + Vector2(5.5, 1.5), c + Vector2(3.5, 6.5), c + Vector2(-3.5, 6.5), c + Vector2(-5.5, 1.5)])
-		oil_icon.draw_colored_polygon(drop, Color("#8fc5d4"))
-		oil_icon.draw_polyline(drop + PackedVector2Array([drop[0]]), Color("#121d20"), 1.2, true)
-		oil_icon.draw_circle(c + Vector2(0, 2.2), 2.1, Color("#e8f8ff"), true, -1, true))
-	oil_row.add_child(oil_icon)
-	oil = gauge(oil_row,"灯油",Rect2(25,8,128,8),Color("#87b8c6"))
-	oil_num_lbl = Atlas.label(oil_row,"100",Rect2(158,2,36,20),14,PAPER,true)
-	outline(oil_num_lbl)
+		var flame_pts := PackedVector2Array([
+			c + Vector2(0, -7.8), c + Vector2(5.2, -0.5), c + Vector2(6.2, 4.2),
+			c + Vector2(2.6, 7.2), c + Vector2(-2.6, 7.2), c + Vector2(-6.2, 4.2), c + Vector2(-5.2, -0.5)
+		])
+		fire_icon.draw_colored_polygon(flame_pts, Color("#ff9d42"))
+		fire_icon.draw_polyline(flame_pts + PackedVector2Array([flame_pts[0]]), Color("#22120a"), 1.2, true)
+		var core_pts := PackedVector2Array([c + Vector2(0, -2.5), c + Vector2(2.8, 3.2), c + Vector2(0, 5.8), c + Vector2(-2.8, 3.2)])
+		fire_icon.draw_colored_polygon(core_pts, Color("#ffe89c")))
+	fire_row.add_child(fire_icon)
+	fire_bar_br = gauge(fire_row,"营火",Rect2(25,7,128,10),Color("#ffae51"))
+	fire_num_lbl = Atlas.label(fire_row,"100",Rect2(158,2,36,20),14,PAPER,true)
+	outline(fire_num_lbl)
+
+	# Keep hidden legacy ProgressBar ref for compatibility while showing Lantern Oil as a crisp circular ring!
+	oil_row = Control.new()
+	oil_row.hide()
+	watcher.add_child(oil_row)
+	oil = gauge(oil_row,"灯油",Rect2(0,0,10,4),Color("#87b8c6"))
+	oil_num_lbl = Atlas.label(oil_row,"100",Rect2(0,0,10,10),12,PAPER,true)
+
+	oil_ring = Control.new()
+	oil_ring.name = "LanternOilRing"
+	oil_ring.mouse_filter = Control.MOUSE_FILTER_STOP
+	oil_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
+	add_child(oil_ring)
+	oil_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	oil_ring.offset_left = -268
+	oil_ring.offset_right = -230
+	oil_ring.offset_top = -72
+	oil_ring.offset_bottom = -34
+	oil_ring.draw.connect(_draw_oil_ring)
+	oil_ring.mouse_entered.connect(_on_hud_hover.bind("oil", oil_ring, false))
+	oil_ring.mouse_exited.connect(_on_hud_unhover.bind("oil"))
 
 	loot_ring = Control.new()
 	loot_ring.name = "LootProgressRing"
@@ -232,8 +263,8 @@ func _ready() -> void:
 	loot_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
 	add_child(loot_ring)
 	loot_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	loot_ring.offset_left = -268
-	loot_ring.offset_right = -230
+	loot_ring.offset_left = -312
+	loot_ring.offset_right = -274
 	loot_ring.offset_top = -72
 	loot_ring.offset_bottom = -34
 	loot_ring.draw.connect(_draw_loot_ring)
@@ -255,8 +286,8 @@ func _ready() -> void:
 	potion_btn.focus_mode = Control.FOCUS_NONE
 	potion_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	potion_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	potion_btn.offset_left = -346
-	potion_btn.offset_right = -276
+	potion_btn.offset_left = -390
+	potion_btn.offset_right = -320
 	potion_btn.offset_top = -72
 	potion_btn.offset_bottom = -34
 	potion_btn.add_theme_font_override("font", Atlas.HEADER)
@@ -574,6 +605,20 @@ func _refresh_loot_tooltip() -> void:
 	loot_tooltip.offset_left = loot_tooltip.offset_right - span
 	loot_tooltip_label.size = Vector2(span - 20.0, 26.0)
 
+func _draw_oil_ring() -> void:
+	var c := oil_ring.size * 0.5
+	var r := 15.0
+	oil_ring.draw_circle(c, r + 3.0, Color("#101a1de8"), true, -1, true)
+	oil_ring.draw_arc(c, r, 0.0, TAU, 32, Color("#24353c"), 3.6, true)
+	var frac := clampf(_oil_value / 100.0, 0.0, 1.0)
+	if frac > 0.005:
+		var arc_col := Color("#74d8f2") if (_oil_lit and _oil_value > 25.0) else (Color("#ff8a5c") if _oil_value <= 25.0 else Color("#5e8a96"))
+		oil_ring.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * frac, 32, arc_col, 3.6, true)
+	var drop := PackedVector2Array([c + Vector2(0, -6.5), c + Vector2(4.5, 1.2), c + Vector2(2.8, 5.2), c + Vector2(-2.8, 5.2), c + Vector2(-4.5, 1.2)])
+	var drop_col := Color("#9be8ff") if _oil_lit else Color("#6b838c")
+	oil_ring.draw_colored_polygon(drop, drop_col)
+	oil_ring.draw_polyline(drop + PackedVector2Array([drop[0]]), Color("#101b20"), 1.0, true)
+
 func _draw_loot_ring() -> void:
 	var center := loot_ring.size * 0.5
 	var frac := 1.0 if loot_total <= 0 else clampf(float(loot_collected) / float(loot_total), 0.0, 1.0)
@@ -653,7 +698,7 @@ func _on_hud_unhover(key: String) -> void:
 
 func _tip_text_for(key: String) -> String:
 	match key:
-		"fire": return _last_fire_tip
+		"fire", "fire_br": return _last_fire_tip
 		"hp": return _last_hp_tip
 		"oil": return _last_oil_tip
 		"ember": return _last_ember_tip
@@ -729,10 +774,16 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 			phase_text.text = "晨光焚敌"
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
-	_last_fire_tip = "%s · 营火火势 %d / 100（I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
+	_last_fire_tip = "%s · 营火火势 %d / 100（归零即守夜失败 · 回营火按 I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
 	hearth.visible = not marching and not finale
 	hearth.value = field.fire_hp
+	if is_instance_valid(fire_bar_br):
+		fire_bar_br.value = field.fire_hp
+		fire_num_lbl.text = "%d" % ceili(field.fire_hp)
+		var f_fill := fire_bar_br.get_theme_stylebox("fill") as StyleBoxFlat
+		if f_fill:
+			f_fill.bg_color = Color("#ff5b3e") if field.fire_hp <= 25.0 else Color("#ffae51")
 	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
 	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
@@ -740,14 +791,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		danger_edges.modulate.a = 0.77 * clampf(1.0 - fraction / LOW_HEALTH_RATIO, 0.0, 1.0)
 	oil.value = field.oil
 	oil_num_lbl.text = "%d" % ceili(oil.value)
-	_last_oil_tip = "提灯灯油 %d / 100（F 开关 · O 补油）" % ceili(oil.value)
+	_oil_value = field.oil
+	_oil_lit = field.lantern_on
+	if is_instance_valid(oil_ring):
+		oil_ring.queue_redraw()
+	_last_oil_tip = "提灯灯油 %d / 100（按 F 开关照出影潜者 · 回营火按 O 补油，灯灭不致失败）" % ceili(oil.value)
 	ember_count_lbl.text = "%d" % field.run.embers
 	bone_count_lbl.text = "%d" % field.run.bone
 	inventory.text = "余烬 %d  骨材 %d" % [field.run.embers, field.run.bone]
 	_last_ember_tip = "余烬 %d · 用于添火补油与升级图纸" % field.run.embers
 	_last_bone_tip = "骨材 %d · 用于建造围栏与修复工事" % field.run.bone
 	if not _hover_key.is_empty():
-		var a: Control = clock_plate if _hover_key == "fire" else (hp_row if _hover_key == "hp" else (oil_row if _hover_key == "oil" else (ember_slot if _hover_key == "ember" else bone_slot)))
+		var a: Control = clock_plate if _hover_key == "fire" else (fire_row if _hover_key == "fire_br" else (hp_row if _hover_key == "hp" else (oil_ring if _hover_key == "oil" else (ember_slot if _hover_key == "ember" else bone_slot))))
 		_refresh_hud_tooltip(a, _hover_key == "fire")
 	var legacy = field.stage.campaign.legacy
 	rank.text = "经验　%d / %d" % [legacy.xp, legacy.threshold()] if field.night and not legacy.fully_trained() else ""
