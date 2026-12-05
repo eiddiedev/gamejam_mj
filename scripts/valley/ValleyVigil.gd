@@ -3756,7 +3756,7 @@ func _sync_campfire_overhead(delta := 0.0) -> void:
 	var opened: bool = active in visited_camps
 	var in_field: bool = opened and not survey and not world.in_overview and not modal_open() \
 		and not failed and not finished and not walking_to_stele and not next_camp and not current.ended
-	var show_bar: bool = in_field and (current.night or ceili(current.fire_hp) < 100 or current.player.length() <= 18.0 * Field.UNITS)
+	var show_bar: bool = in_field and current.night
 	var fire_world: Vector3 = current.floor_at(Vector2.ZERO, 0.11) + Vector3(0.0, 2.05, 0.0)
 	chronicle.sync_campfire_overhead(world.guide_camera, fire_world, current.fire_hp, show_bar, current.night, delta, current.get_instance_id())
 
