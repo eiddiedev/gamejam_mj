@@ -508,19 +508,120 @@ func _build_creature(spec: Dictionary) -> void:
 		var shrine := Node3D.new()
 		shrine.position = Vector3(sx.x, Relief.height_at(sx), sx.y)
 		add_child(shrine)
-		var pillar := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.top_radius = 0.24
-		pm.bottom_radius = 0.34
-		pm.height = 1.65
-		pillar.mesh = pm
-		pillar.material_override = _mat_stone
-		pillar.position.y = 0.82
-		shrine.add_child(pillar)
-		var sl := Fire.fixture_light(shrine, Vector3.UP * 1.83, Color("#ffcf6e"), 5.2, 2.1)
-		Fire.attach_flame(sl, Vector3.DOWN * .18, Vector2(.62,.72), Fire.flame_material())
+		var ink_mat := StandardMaterial3D.new()
+		ink_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ink_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+		ink_mat.albedo_color = Color("#1e1813")
+		var roof_mat := StandardMaterial3D.new()
+		roof_mat.albedo_color = Color("#4c5754")
+		roof_mat.roughness = 0.85
+		roof_mat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+		var bronze_mat := StandardMaterial3D.new()
+		bronze_mat.albedo_color = Color("#6a5136")
+		bronze_mat.metallic = 0.45
+		bronze_mat.roughness = 0.48
+		# 1. Two-tier octagonal stone plinth base
+		var base1 := MeshInstance3D.new()
+		var b1_m := CylinderMesh.new()
+		b1_m.top_radius = 0.64
+		b1_m.bottom_radius = 0.72
+		b1_m.height = 0.22
+		b1_m.radial_segments = 8
+		base1.mesh = b1_m
+		base1.material_override = _mat_stone
+		base1.position.y = 0.11
+		shrine.add_child(base1)
+		var base2 := MeshInstance3D.new()
+		var b2_m := CylinderMesh.new()
+		b2_m.top_radius = 0.48
+		b2_m.bottom_radius = 0.54
+		b2_m.height = 0.18
+		b2_m.radial_segments = 8
+		base2.mesh = b2_m
+		base2.material_override = roof_mat
+		base2.position.y = 0.31
+		shrine.add_child(base2)
+		# 2. Tapered stone pedestal shaft + broad mid tray
+		var shaft := MeshInstance3D.new()
+		var sh_m := CylinderMesh.new()
+		sh_m.top_radius = 0.22
+		sh_m.bottom_radius = 0.30
+		sh_m.height = 0.86
+		sh_m.radial_segments = 8
+		shaft.mesh = sh_m
+		shaft.material_override = _mat_stone
+		shaft.position.y = 0.82
+		shrine.add_child(shaft)
+		var tray := MeshInstance3D.new()
+		var tr_m := CylinderMesh.new()
+		tr_m.top_radius = 0.56
+		tr_m.bottom_radius = 0.36
+		tr_m.height = 0.18
+		tr_m.radial_segments = 8
+		tray.mesh = tr_m
+		tray.material_override = roof_mat
+		tray.position.y = 1.32
+		shrine.add_child(tray)
+		# 3. Hollow 4-pillar lantern chamber (火袋) + bronze bowl + unlit hint core
+		var col_m := CylinderMesh.new()
+		col_m.top_radius = 0.055
+		col_m.bottom_radius = 0.062
+		col_m.height = 0.56
+		col_m.radial_segments = 6
+		for c_i in 4:
+			var ang := float(c_i) * (PI * 0.5) + PI * 0.25
+			var col := MeshInstance3D.new()
+			col.mesh = col_m
+			col.material_override = _mat_stone
+			col.position = Vector3(cos(ang) * 0.34, 1.69, sin(ang) * 0.34)
+			shrine.add_child(col)
+		var bowl := MeshInstance3D.new()
+		var bw_m := CylinderMesh.new()
+		bw_m.top_radius = 0.22
+		bw_m.bottom_radius = 0.14
+		bw_m.height = 0.12
+		bw_m.radial_segments = 10
+		bowl.mesh = bw_m
+		bowl.material_override = bronze_mat
+		bowl.position.y = 1.47
+		shrine.add_child(bowl)
+		var unlit_core := MeshInstance3D.new()
+		var uc_m := SphereMesh.new()
+		uc_m.radius = 0.11
+		uc_m.height = 0.22
+		unlit_core.mesh = uc_m
+		unlit_core.material_override = _emit_mat(Color("#c4e8ff"), Color("#7ad8ff"), 1.35)
+		unlit_core.position.y = 1.62
+		shrine.add_child(unlit_core)
+		# 4. Flared overhanging stone eave roof (笠盖) + finial orb (宝珠) + ink shell
+		var roof := MeshInstance3D.new()
+		var rf_m := CylinderMesh.new()
+		rf_m.top_radius = 0.22
+		rf_m.bottom_radius = 0.78
+		rf_m.height = 0.38
+		rf_m.radial_segments = 8
+		roof.mesh = rf_m
+		roof.material_override = roof_mat
+		roof.position.y = 2.15
+		shrine.add_child(roof)
+		var roof_ink := MeshInstance3D.new()
+		roof_ink.mesh = rf_m
+		roof_ink.material_override = ink_mat
+		roof_ink.scale = Vector3(1.06, 1.08, 1.06)
+		roof.add_child(roof_ink)
+		var finial := MeshInstance3D.new()
+		var fn_m := SphereMesh.new()
+		fn_m.radius = 0.13
+		fn_m.height = 0.28
+		finial.mesh = fn_m
+		finial.material_override = bronze_mat
+		finial.position.y = 2.44
+		shrine.add_child(finial)
+		var sl := Fire.fixture_light(shrine, Vector3.UP * 1.66, Color("#ffcf6e"), 6.2, 2.4)
+		Fire.attach_flame(sl, Vector3.DOWN * .10, Vector2(.56,.68), Fire.flame_material())
 		sl.hide()
-		var sb := _make_badge("暗灯龛\n【带灯蛾靠近点亮】", Color("#ffe48c"), 2.25)
+		var sb := _make_badge("◆ 暗灯龛\n【带灯蛾靠近点亮】", Color("#ffe48c"), 2.95)
+		sb.visibility_range_end = 26.0
 		shrine.add_child(sb)
 		rec.extra_outline = Mark.mark_prop(shrine,shrine)
 		rec.extra_node = shrine

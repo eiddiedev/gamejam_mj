@@ -569,9 +569,17 @@ func _draw_living_pois() -> void:
 		if kind == "action" and not guide.is_layer_visible("actions"):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		if not guide.point_unlocked(wp): continue
+		if kind != "npc_target" and not guide.point_unlocked(wp): continue
 		var radial := (wp - coordinates) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
+			if kind == "npc_target":
+				var dir := radial.normalized()
+				var tip := MID + dir * (RADIUS - 6.0)
+				var side := Vector2(-dir.y, dir.x)
+				var arrow := PackedVector2Array([tip, tip - dir * 8.5 + side * 4.5, tip - dir * 8.5 - side * 4.5])
+				draw_colored_polygon(arrow, Color("#ffe066"))
+				arrow.append(arrow[0])
+				draw_polyline(arrow, INK, 1.2, true)
 			continue
 		var at := MID + radial
 		if kind == "npc":

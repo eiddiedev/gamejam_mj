@@ -382,13 +382,8 @@ func update_camera(delta: float) -> void:
 		camera.global_position += (rig.x*across.x + rig.y*across.y) * zoom_size / 800.0
 	occlusion_view.follow(camera,feet,true,delta)
 
-func field_view_direction(point: Vector2) -> Vector3:
-	# The snowbank in front of the outpost rises above the usual low field view.
-	var distance := point.distance_to(outpost_center)
-	if distance >= 24.: return FIELD_DIRECTION
-	var blend := 1. - smoothstep(7., 24., distance)
-	var pitch := lerpf(FIELD_PITCH, OUTPOST_PITCH, blend)
-	return Vector3(0.,sin(pitch),cos(pitch)).rotated(Vector3.UP,FIELD_YAW)
+func field_view_direction(_point: Vector2) -> Vector3:
+	return FIELD_DIRECTION
 
 func _play_map_zoom() -> void:
 	if campaign and not campaign.survey:
