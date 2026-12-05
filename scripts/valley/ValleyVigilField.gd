@@ -718,8 +718,14 @@ func step_guard(delta: float) -> void:
 		if manifest.has("echo_origin"):
 			_step_echo(delta)
 		if lantern_on:
-			oil = maxf(0.,oil-.58*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
+			oil = maxf(0.,oil-1.25*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
+		if fire_hp > 0.0 and not ended and not combat.enemy_sys.dawn_light:
+			var burn_rate := 0.85 if manifest.id == "fallen_king" else (1.18 if biome == 3 else 1.05)
+			fire_hp = maxf(0.0, fire_hp - burn_rate * delta)
+			if fire_hp <= 0.0:
+				finish_guard(false)
+				return
 	refresh_lights()
 	combat.tick(delta)
 	if night and combat.enemy_sys.dawn_light and spawner.remaining() == 0 and combat.count_enemies() == 0:

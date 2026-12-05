@@ -392,7 +392,7 @@ func verify_relics() -> void:
 	check(campaign.begin_night() and field.combat.player_hp_max == hp + 20. and field.combat.xp == 6,"Equipped relics applied when entering the watch")
 	var oil: float = field.oil
 	field.step_guard(.5)
-	check(is_equal_approx(field.oil,oil-.58*.5*.7),"Flask reduces lamp use by thirty percent")
+	check(is_equal_approx(field.oil,oil-1.25*.5*.7),"Flask reduces lamp use by thirty percent")
 	field.finish_guard(true)
 	campaign.step(campaign.RETREAT_SECONDS)
 	if campaign.forge: campaign._receive_oath(campaign.forced_oath())

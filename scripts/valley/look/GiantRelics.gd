@@ -65,7 +65,7 @@ const GIANT_POIS := [
 	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,
 	 "action":"E 或右键启封酒桶，备下淬剑烈酒",
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},
-	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(960,214),"yaw":0.30,"embers":0,"bone":0,
+	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(962,236),"yaw":0.30,"embers":0,"bone":0,
 	 "action":"E 或右键搜寻斥候留下的笔记",
 	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"},
 	# --- EXPANSION: 6 NEW TITAN-SCALE GIANT-CLAN ARCHETYPES (10 POIs across all 4 Biomes, bringing Giant POIs >52%) ---

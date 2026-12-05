@@ -28,6 +28,8 @@ var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
 var side_clue_signs: Dictionary = {}
 var auto_attack_head_elapsed := 0.0
+var _low_fire_warn_cd := 0.0
+var _low_oil_warn_cd := 0.0
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -742,6 +744,21 @@ func step(delta: float) -> void:
 		current.step_guard(delta)
 		if current.night and not current.ended:
 			_step_auto_attack(delta)
+			_low_fire_warn_cd = maxf(0.0, _low_fire_warn_cd - delta)
+			_low_oil_warn_cd = maxf(0.0, _low_oil_warn_cd - delta)
+			if current.fire_hp <= 22.0 and _low_fire_warn_cd <= 0.0:
+				_low_fire_warn_cd = 12.0
+				notice("营火即将熄灭！", "火势仅剩 %d/100，立刻回营火按 I 添火 / O 补油！" % ceili(current.fire_hp), "alarm", 4, "low_fire_crit")
+			elif current.fire_hp <= 38.0 and _low_fire_warn_cd <= 0.0:
+				_low_fire_warn_cd = 14.0
+				notice("营火火势偏低", "营火正在衰减（%d/100），请回营火旁按 I 添火或按 O 补油。" % ceili(current.fire_hp), "alarm", 3, "low_fire_warn")
+			elif current.fire_hp > 48.0:
+				_low_fire_warn_cd = 0.0
+			if current.lantern_on and current.oil <= 25.0 and _low_oil_warn_cd <= 0.0:
+				_low_oil_warn_cd = 16.0
+				notice("提灯灯油将尽", "灯油仅剩 %d/100，请回营火旁按 O 补油。" % ceili(current.oil), "", 3, "low_oil_warn")
+			elif current.oil > 38.0:
+				_low_oil_warn_cd = 0.0
 		if is_instance_valid(ghost_companion):
 			sync_ghost_companion(false)
 			if ghost_companion.visible:
