@@ -25,6 +25,7 @@ func run() -> void:
 	check(campaign.encounters.size() == 11 and world.trail_guide.camp_buttons.size() == 11,
 		"Eleven playable sites are present in the same world and atlas")
 	verify_approaches()
+	await verify_watcher_reset()
 	await verify_preparation()
 	await verify_journey()
 	await verify_exploration_and_gifts()
@@ -54,6 +55,82 @@ func verify_approaches() -> void:
 				[field.manifest.id,lane,foe.position.length()/field.UNITS])
 			field.combat.clear_enemies()
 		field.night = false
+
+
+func reset_from_menu() -> void:
+	var escape := InputEventKey.new()
+	escape.physical_keycode = KEY_ESCAPE
+	escape.pressed = true
+	world._unhandled_input(escape)
+	var reset: Button
+	if is_instance_valid(campaign.settings):
+		for button: Button in campaign.settings.find_children("*", "Button", true, false):
+			if button.text == "角色复位":
+				reset = button
+				break
+	check(is_instance_valid(reset), "The Esc menu offers character recovery")
+	if not is_instance_valid(reset):
+		return
+	reset.pressed.emit()
+	await physics_frame
+	await process_frame
+	check(not is_instance_valid(campaign.settings), "Character recovery returns to the field")
+
+
+func verify_watcher_reset() -> void:
+	var walker = world.walker
+	var trapped: Vector3 = walker.global_position
+	var wall := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.5, 3.0, .72)
+	collision.shape = box
+	wall.add_child(collision)
+	world.add_child(wall)
+	wall.global_position = trapped + Vector3.UP
+	walker.climbing.state = walker.Climbing.State.MANTLING
+	walker.plunge_active = true
+	walker.velocity = Vector3.UP
+	await physics_frame
+	await reset_from_menu()
+	var recovered: Vector3 = walker.global_position
+	check(recovered.distance_to(trapped) >= .8 and recovered.distance_to(trapped) <= 5.2
+		and absf(recovered.z - trapped.z) > box.size.z * .5,
+		"Recovery skips the obstructed sample and finds nearby clear ground")
+	check(walker.climbing.state == walker.Climbing.State.FREE and not walker.plunge_active
+		and walker.velocity.is_zero_approx() and world.focus.is_equal_approx(recovered),
+		"Recovery cancels traversal and snaps the camera to the player")
+	walker.input_enabled = false
+	walker.travel = Vector2(recovered.x - trapped.x, recovered.z - trapped.z).normalized()
+	for i in 30: walker._physics_process(1. / 60.)
+	check(walker.is_on_floor() and walker.global_position.distance_to(recovered) > .5,
+		"The watcher can walk after being recovered from a solid model")
+	wall.free()
+	walker.input_enabled = true
+	walker.travel = Vector2.ZERO
+
+	var field = campaign.current
+	var fight = field.combat.player_sys
+	var checkpoint: Dictionary = campaign.legacy.checkpoint.duplicate(true)
+	field.night = true
+	field.night_age = 12.0
+	fight.player_hp = 47.0
+	fight.dash_travel = .1
+	fight.dash_buffer = .2
+	fight.dash_left = .9
+	walker.place_at_world(trapped + Vector3.UP * 35.)
+	await reset_from_menu()
+	check(walker.global_position.distance_to(campaign.safe_camp_stand(field)) < .25,
+		"Recovery falls back to the current camp when there is no nearby floor")
+	check(field.night and field.night_age == 12.0 and fight.player_hp == 47.0
+		and fight.dash_left == .9 and campaign.legacy.checkpoint == checkpoint
+		and fight.dash_travel == 0.0 and fight.dash_buffer == 0.0,
+		"Recovery cancels dash movement without changing the watch, health, cooldown or save")
+	field.night = false
+	field.night_age = 0.0
+	fight.player_hp = fight.player_hp_max
+	fight.dash_left = 0.0
+	campaign.place_at_campaign_spawn()
 
 
 func verify_preparation() -> void:

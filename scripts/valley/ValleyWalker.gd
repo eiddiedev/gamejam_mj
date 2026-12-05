@@ -95,7 +95,7 @@ func _ready() -> void:
 	capsule.height = 1.73
 	var shape := CollisionShape3D.new()
 	shape.shape = capsule
-	shape.position.y = .865
+	shape.position.y = capsule.height * .5
 	add_child(shape)
 	figure.top_level = true
 	figure.name = "TravellingWatcher"
@@ -145,6 +145,53 @@ func place_at_world(feet: Vector3) -> void:
 	figure.global_position = global_position
 	figure.reset_motion()
 	reset_physics_interpolation()
+
+func find_recovery_position(fallback: Vector3) -> Vector3:
+	var space := get_world_3d().direct_space_state
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = capsule
+	clearance.collision_mask = collision_mask
+	clearance.exclude = [get_rid()]
+	clearance.margin = safe_margin
+	var gap := global_position.distance_squared_to(safe_position)
+	if gap >= .75 ** 2 and gap <= 12.0 ** 2:
+		var previous := _recovery_floor(safe_position, space, clearance)
+		if previous.is_finite():
+			return previous
+	var nearby := _recovery_near(global_position, space, clearance)
+	if nearby.is_finite():
+		return nearby
+	var camp := _recovery_floor(fallback, space, clearance)
+	if camp.is_finite():
+		return camp
+	return _recovery_near(fallback, space, clearance)
+
+func _recovery_near(anchor: Vector3, space: PhysicsDirectSpaceState3D, clearance: PhysicsShapeQueryParameters3D) -> Vector3:
+	for radius: float in [.9, 1.8, 3.2, 5.0]:
+		for i in 8:
+			var angle := i * TAU / 8.0
+			var sample := anchor + Vector3(cos(angle), 0.0, sin(angle)) * radius
+			var feet := _recovery_floor(sample, space, clearance)
+			if feet.is_finite():
+				return feet
+	return Vector3.INF
+
+func _recovery_floor(sample: Vector3, space: PhysicsDirectSpaceState3D, clearance: PhysicsShapeQueryParameters3D) -> Vector3:
+	if absf(sample.x) > Climbing.MAP_LIMIT.x - capsule.radius or absf(sample.z) > Climbing.MAP_LIMIT.y - capsule.radius:
+		return Vector3.INF
+	var probe := PhysicsRayQueryParameters3D.create(sample + Vector3.UP * .55, sample - Vector3.UP * 1.8, collision_mask, clearance.exclude)
+	probe.hit_from_inside = true
+	var floor_hit := space.intersect_ray(probe)
+	if floor_hit.is_empty() or floor_hit.normal.y < cos(STRUCTURE_FLOOR_ANGLE):
+		return Vector3.INF
+	var support := floor_hit.collider as Node
+	if support and support.is_in_group(Climbing.VAULTABLE_RAIL):
+		return Vector3.INF
+	if Water.depth_at(floor_hit.position) > Water.WADE_LIMIT:
+		return Vector3.INF
+	var feet: Vector3 = floor_hit.position + Vector3.UP * .11
+	clearance.transform.origin = feet + Vector3.UP * capsule.height * .5
+	return feet if space.intersect_shape(clearance, 1).is_empty() else Vector3.INF
 
 func _input(event: InputEvent) -> void:
 	if not facility_approach.route.is_empty() and event is InputEventKey and event.pressed and not event.echo:

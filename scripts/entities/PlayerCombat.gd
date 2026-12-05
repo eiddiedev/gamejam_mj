@@ -519,13 +519,17 @@ func advance_dash(delta: float) -> void:
 			combat.dash_landed.emit(battle.player, dash_direction)
 
 
-func begin_recovery() -> void:
+func cancel_action_motion() -> void:
 	cancel_charge()
 	strike_clock = -1.0
 	queued_strike = -1
 	dash_travel = 0.0
 	combo = 0
 	combo_left = 0.0
+
+
+func begin_recovery() -> void:
+	cancel_action_motion()
 	recovery_left = RECOVERY_TIME
 
 

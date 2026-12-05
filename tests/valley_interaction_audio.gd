@@ -158,8 +158,9 @@ func run() -> void:
 	check(late.cost("barricade",2,0).x == 0 and late.cost("barricade",3,0).x > 0 and late.cost("barricade",3,0).y > 0,"Only the final chain gate upgrade needs both materials")
 	stand(Vector2(460,792))
 	check(not campaign.chronicle.note.visible,"A hint plate remained away from interactions")
+	check(not field.lantern_on,"The first camp starts with the lantern off")
 	press(KEY_F)
-	check(voice_playing("fuel"),"Toggling the lamp did not play a cue")
+	check(field.lantern_on and voice_playing("burn"),"Lighting the lantern plays its ignition cue")
 	field.fire_hp = 64.
 	field.oil = 42.
 	stand(field.manifest.fire)

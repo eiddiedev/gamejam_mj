@@ -30,6 +30,8 @@ func movement_key(code: Key, down: bool) -> void:
 	Input.flush_buffered_events()
 
 func run() -> void:
+	# Fixed-FPS traversal can finish before the mixer drains its footstep sounds.
+	root.get_node("RunState").sfx_volume = 0.
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
 	if not world.startup_ready: await world.startup_prepared

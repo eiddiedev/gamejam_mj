@@ -83,6 +83,7 @@ var gained_oath := ""
 var retreat_left := 0.0
 const RETREAT_SECONDS := 2.0
 var settings: Control
+var _watcher_reset_requested := false
 var tip_overlay: Control
 var tip_overlay_id := ""
 var _confirm_origin := "saves"
@@ -226,6 +227,9 @@ func _install_land(budget: BuildBudget = null) -> void:
 		_pickup_visibility_passes = 2
 
 func _physics_process(_delta: float) -> void:
+	if _watcher_reset_requested:
+		_watcher_reset_requested = false
+		_reset_watcher()
 	if _pickup_visibility_passes > 1:
 		_pickup_visibility_passes -= 1
 	elif _pickup_visibility_passes == 1:
@@ -1445,10 +1449,13 @@ func _manual_sheet(id: String, title: String) -> Panel:
 		if chosen: button.grab_focus()
 	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
 	var origin := _confirm_origin if id.begins_with("confirm") else id
-	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,484,152,40),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
+	if _can_reset_watcher():
+		var reset_button := Atlas.button(sheet,"角色复位",Rect2(28,478,152,36),_request_watcher_reset,false,15)
+		reset_button.tooltip_text = "卡在模型里时，移到能站稳的位置并继续当前进度"
+	var retry_button := Atlas.button(sheet,"退出本夜" if current.night else "重开本关",Rect2(28,522,152,36),_confirm_restart_camp.bind(origin),id == "confirm_camp",15)
 	retry_button.disabled = not _can_restart_camp()
-	Atlas.button(sheet,"退出游戏",Rect2(28,538,152,40),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
-	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,606,152,40),_close_settings,false,15)
+	Atlas.button(sheet,"退出游戏",Rect2(28,566,152,36),_confirm_quit_game.bind(origin),id == "confirm_quit",15)
+	var resume := Atlas.button(sheet,"继续游戏   Esc",Rect2(28,614,152,36),_close_settings,false,15)
 	if not turning: resume.grab_focus()
 	var panel := Panel.new()
 	panel.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -1640,6 +1647,38 @@ func _confirm_expedition(_next: bool) -> void:
 	Atlas.label(panel,"确认后将清空本局所有局内战力（技能、物资、图纸、誓言、遗物与小灵协同），从锈剑营火零起点重开；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,115,780,78),17)
 	_manual_button(panel,"确认重开新局",213,restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
+
+func _can_reset_watcher() -> bool:
+	return not survey and not restoring and not failed and not finished and not walking_to_stele \
+		and is_instance_valid(current) and not current.ended
+
+func _request_watcher_reset() -> void:
+	if _can_reset_watcher():
+		_watcher_reset_requested = true
+
+func _reset_watcher() -> void:
+	if not _can_reset_watcher() or not is_instance_valid(settings):
+		return
+	_close_settings(false)
+	var watcher = world.walker
+	var destination: Vector3 = watcher.find_recovery_position(safe_camp_stand(current))
+	if not destination.is_finite():
+		current.play_cue("refused")
+		interaction_feedback("未找到安全落脚点")
+		return
+	cancel_pointer_charge()
+	var player_combat = current.combat.player_sys
+	player_combat.cancel_action_motion()
+	player_combat.dash_buffer = 0.0
+	watcher.travel = Vector2.ZERO
+	watcher.place_at_world(destination)
+	current.player = current.field_point(destination)
+	world.focus = destination
+	world.update_camera(1.0)
+	if is_instance_valid(ghost_companion) and legacy.ghost_companion:
+		ghost_companion.snap_to_walker(watcher)
+	current.play_cue("ui_confirm")
+	interaction_feedback("角色已复位")
 
 func _can_restart_camp() -> bool:
 	var save := legacy.checkpoint
