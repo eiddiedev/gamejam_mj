@@ -727,17 +727,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		rank.text += " · 待选 %d" % legacy.pending
 	refresh_skills(legacy.levels, field.night)
 	if is_instance_valid(auto_attack_btn):
-		var chosen_once: bool = camp.guide.seen("used/auto_attack_choice")
-		var on: bool = bool(legacy.get("auto_attack"))
-		auto_attack_btn.visible = field.night and not field.ended and chosen_once
-		if auto_attack_btn.visible:
-			auto_attack_btn.text = "自动攻击：开  [V]" if on else "自动攻击：关  [V]"
-			var st := _auto_attack_btn_style_on if on else _auto_attack_btn_style_off
-			auto_attack_btn.add_theme_stylebox_override("normal", st)
-			auto_attack_btn.add_theme_stylebox_override("hover", st)
-			auto_attack_btn.add_theme_stylebox_override("pressed", st)
-			auto_attack_btn.add_theme_color_override("font_color", Color("#ffeaa8") if on else Color("#8a918b"))
-			auto_attack_btn.modulate = Color(1.0, 1.0, 1.0, 1.0) if on else Color(0.88, 0.88, 0.88, 0.82)
+		auto_attack_btn.hide()
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:
@@ -1028,7 +1018,7 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 			clampf(sp.y - sz.y - 12.0, 96.0, maxf(96.0, vp.y - sz.y - 24.0))
 		)
 		auto_attack_head_btn.position = pos
-		auto_attack_head_btn.text = "按 [V] 关闭自动攻击" if enabled else "按 [V] 开启自动攻击"
+		auto_attack_head_btn.text = "开启自动攻击 [V]"
 		auto_attack_head_btn.show()
 	elif chosen_once:
 		auto_attack_head_btn.hide()

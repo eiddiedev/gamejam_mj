@@ -840,11 +840,10 @@ func present(delta: float) -> void:
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 		var choice_done: bool = _auto_attack_prompt_done()
-		if auto_night and has_foes and not choice_done:
-			auto_attack_head_elapsed += delta
-			if auto_attack_head_elapsed >= 5.0:
-				mark_hint_used("auto_attack_choice")
-				choice_done = true
+		if auto_night and has_foes and not guide.seen("used/auto_attack_shown"):
+			mark_hint_used("auto_attack_shown")
+			if not choice_done and legacy.auto_attack:
+				legacy.auto_attack = false
 		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack)
 		lighting.step(delta)
 	else:
@@ -2104,11 +2103,19 @@ func _sync_lantern_immediately() -> void:
 	_refresh_hud()
 
 func _auto_attack_prompt_done() -> bool:
-	return guide.seen("used/auto_attack_choice") or not cleared_sites.is_empty() or auto_attack_head_elapsed >= 5.0
+	return guide.seen("used/auto_attack_choice")
+
+func _auto_attack_unlocked() -> bool:
+	return guide.seen("used/auto_attack_shown") or guide.seen("used/auto_attack_choice")
 
 func toggle_auto_attack() -> void:
-	legacy.auto_attack = not legacy.auto_attack
-	mark_hint_used("auto_attack_choice")
+	if not _auto_attack_unlocked():
+		return
+	if not guide.seen("used/auto_attack_choice"):
+		legacy.auto_attack = true
+		mark_hint_used("auto_attack_choice")
+	else:
+		legacy.auto_attack = not legacy.auto_attack
 	legacy.save()
 	next_hud_tick = 0.0
 	if is_instance_valid(current):
@@ -2956,7 +2963,7 @@ func _refresh_map_access() -> void:
 	trail.travel_available = not next_camp and not current.night and not current.ended and not failed
 	var open_ground: Array[int] = []
 	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
-	if cleared_sites.has("sandstone") or cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
+	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
 	trail.set_camp_access(open, history, hard, open_ground)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
@@ -4224,6 +4231,29 @@ func _refresh_tracked_markers() -> int:
 			if world.trail_guide.point_unlocked(rxz):
 				var rkind := "embers" if (tracked_kind == "embers" or (tracked_kind == "both" and re > 0)) else "bone"
 				markers.append({"world": rxz, "label": "余烬" if rkind == "embers" else "骨材", "kind": rkind, "bone": rb, "_relic": relic})
+	if tracked_kind != "part" and not markers.is_empty():
+		var anchor_p := Vector2(world.walker.global_position.x, world.walker.global_position.z)
+		var hearth_v3: Vector3 = current.floor_at(Vector2.ZERO, 0.0) if is_instance_valid(current) else world.walker.global_position
+		var anchor_h := Vector2(hearth_v3.x, hearth_v3.z)
+		var scored: Array[Dictionary] = []
+		for m: Dictionary in markers:
+			var wp: Vector2 = m.get("world", Vector2.ZERO)
+			var d := minf(wp.distance_to(anchor_p), wp.distance_to(anchor_h))
+			scored.append({"dist": d, "item": m})
+		scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dist) < float(b.dist))
+		var near_marks: Array[Dictionary] = []
+		for row: Dictionary in scored:
+			if float(row.dist) <= 68.0:
+				near_marks.append(row.item)
+				if near_marks.size() >= 4:
+					break
+		if near_marks.is_empty():
+			for row: Dictionary in scored:
+				if float(row.dist) <= 110.0:
+					near_marks.append(row.item)
+					if near_marks.size() >= 3:
+						break
+		markers = near_marks
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
 		if is_instance_valid(world.minimap.guide):
