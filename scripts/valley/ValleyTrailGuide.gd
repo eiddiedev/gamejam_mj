@@ -46,6 +46,7 @@ var camp_pixels := PackedVector2Array()
 var unlocked: Array[int] = []
 var explored: Array[int] = []
 var challenges: Array[int] = []
+var difficulty_tier := 0 # 0=普通, 1=困难, 2=极困难
 var cleared: Array[int] = []
 var campaign_map := false
 var open_ground: Array[int] = []
@@ -213,12 +214,14 @@ func _build_atlas_sidebar() -> void:
 	zoom_label.text = "100%"
 	zoom_row.add_child(zoom_label)
 	challenge_button = _make_sidebar_btn("", GOLD, func():
+		difficulty_tier = (difficulty_tier + 1) % 3
+		challenge_button.set_pressed_no_signal(difficulty_tier >= 1)
 		_refresh_sidebar_buttons()
 		filters_changed.emit())
 	challenge_button.toggle_mode = true
 	box.add_child(challenge_button)
 	challenge_button.hide()
-	difficulty_hint.text = "守过的营地可以再打。选困难，夜里会来更多敌人。"
+	difficulty_hint.text = "守过的营地可切换 3 档难度：普通 / 困难 / 极困难（极难掉落专属小灵皮肤、强化核与秘录）。"
 	difficulty_hint.add_theme_font_override("font", atlas_font)
 	difficulty_hint.add_theme_font_size_override("font_size", 13)
 	difficulty_hint.add_theme_color_override("font_color", CAMP)
@@ -281,8 +284,14 @@ func _make_sidebar_btn(txt: String, col: Color, cb: Callable) -> Button:
 
 func _refresh_sidebar_buttons() -> void:
 	if challenge_button:
-		challenge_button.text = "守夜难度　" + ("困难" if challenge_button.button_pressed else "普通")
-		challenge_button.tooltip_text = "切换到普通守夜" if challenge_button.button_pressed else "切换到困难守夜"
+		if not challenge_button.button_pressed and difficulty_tier > 0:
+			difficulty_tier = 0
+		elif challenge_button.button_pressed and difficulty_tier == 0:
+			difficulty_tier = 1
+		var mode_txt := "极困难" if difficulty_tier == 2 else ("困难" if difficulty_tier == 1 else "普通")
+		challenge_button.text = "守夜难度　" + mode_txt
+		challenge_button.add_theme_color_override("font_color", Color("#ff8870") if difficulty_tier == 2 else GOLD)
+		challenge_button.tooltip_text = "点击循环切换：普通 → 困难 → 极困难（当前：%s）" % mode_txt
 	for row: Dictionary in FILTER_ROWS:
 		var k := str(row.key)
 		var btn: Button = _sidebar_buttons.get(k)
@@ -304,7 +313,9 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 	challenges.assign(hard)
 	challenge_button.visible = not hard.is_empty()
 	difficulty_hint.visible = challenge_button.visible
-	if hard.is_empty(): challenge_button.button_pressed = false
+	if hard.is_empty():
+		difficulty_tier = 0
+		challenge_button.button_pressed = false
 	_update_access_mask()
 	apply_map_access(atlas_style)
 	_refresh_sidebar_buttons()

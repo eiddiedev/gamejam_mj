@@ -352,7 +352,7 @@ func verify_exploration_slots() -> void:
 		if replay == 0:
 			check(c.load_manual_save() and c.hard_mode and c.run.embers == 70, "High difficulty, its resources and the purchased blueprint restore together")
 	c.restart_run()
-	check(c.run.blueprints.ballista == prior_tier + 1 and c.run.blueprints.barricade == 2 and c.run.embers == 9 and c.run.oaths.is_empty(), "New expedition inherits the earned plans without transferring rewards or active effects")
+	check(c.run.blueprints.is_empty() and c.run.embers == 9 and c.run.oaths.is_empty(), "New expedition clears all in-run blueprints, rewards and active effects")
 
 func verify_builds() -> void:
 	camp("fallen_king")

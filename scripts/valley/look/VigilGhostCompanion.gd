@@ -6,8 +6,8 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 const FOLLOW_HEIGHT := 1.38
 const GHOST_SCALE := 0.66
 const ATTACK_RANGE_M := 15.5
-const ATTACK_COOLDOWN := 1.35
-const BASE_DAMAGE := 18.0
+const ATTACK_COOLDOWN := 1.55
+const BASE_DAMAGE := 14.0
 const BOLT_SPEED_M := 21.0
 
 var rig: Node3D
@@ -774,11 +774,11 @@ func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> v
 			if attack_cooldown <= 0.0:
 				attack_cooldown = ATTACK_COOLDOWN * (0.80 if twin_bolts_unlocked else 1.0)
 				cast_anim = 0.34
-				var bolt_dmg := (BASE_DAMAGE + bonus_damage) * (1.45 if soul_siphon_unlocked else 1.0)
+				var bolt_dmg := (BASE_DAMAGE + bonus_damage) * (1.30 if soul_siphon_unlocked else 1.0)
 				_fire_spirit_bolt(target_foe, field, bolt_dmg)
 				if twin_bolts_unlocked:
 					var second_foe = _find_nearest_enemy(field, target_foe)
-					_fire_spirit_bolt(second_foe if second_foe != null else target_foe, field, bolt_dmg * 0.85)
+					_fire_spirit_bolt(second_foe if second_foe != null else target_foe, field, bolt_dmg * 0.70)
 	elif velocity.length() > 0.45:
 		var vel_flat := Vector3(velocity.x, 0.0, velocity.z)
 		if vel_flat.length_squared() > 0.04:
@@ -880,14 +880,14 @@ func _step_bolts(delta: float, field: Node2D) -> void:
 					field.combat.add_ring(foe.position, 48.0, Color("#8ce0ff"), 0.38)
 					for other in field.combat.enemies:
 						if other != foe and not other.removed and other.position.distance_squared_to(foe.position) <= 48.0 ** 2:
-							field.combat.damage_enemy(other, float(b.damage) * 0.55, true, false, false)
+							field.combat.damage_enemy(other, float(b.damage) * 0.45, true, false, false)
 							field.chill(other, 0.30, 2.2)
 				if soul_siphon_unlocked and was_alive and foe.removed:
 					_siphon_kills += 1
-					if _siphon_kills >= 4:
+					if _siphon_kills >= 5:
 						_siphon_kills = 0
-						field.combat.player_sys.player_hp = minf(field.combat.player_sys.player_hp_max, field.combat.player_sys.player_hp + 4.0)
-						field.oil = minf(100.0, field.oil + 6.0)
+						field.combat.player_sys.player_hp = minf(field.combat.player_sys.player_hp_max, field.combat.player_sys.player_hp + 3.0)
+						field.oil = minf(100.0, field.oil + 5.0)
 						field.combat.add_ring(field.player, 28.0, Color("#ffe08a"), 0.35)
 				field.combat.add_ring(foe.position, 24.0, flame_mat.albedo_color, 0.34)
 				field.combat.add_shot(field.field_point(global_position), foe.position, flame_mat.albedo_color, 0.16)

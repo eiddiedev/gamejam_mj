@@ -75,6 +75,7 @@ var march_save_left := 0.0
 var cleared_sites := {}
 var completed_watches := {}
 var hard_mode := false
+var extreme_mode := false
 var watch_serial := 1
 var gained_oath := ""
 var retreat_left := 0.0
@@ -661,6 +662,7 @@ func travel_to_site(index: int, hard := false) -> bool:
 	if hard and not hard_available(index):
 		return false
 	hard_mode = hard
+	extreme_mode = hard and is_instance_valid(world) and is_instance_valid(world.trail_guide) and world.trail_guide.difficulty_tier == 2
 	world.walker.place_at_world(safe_camp_stand(encounters[index]))
 	world.focus = world.walker.position
 	world.update_camera(1.0)
@@ -677,6 +679,7 @@ func _recognize_nearby_camp() -> void:
 	for index in encounters.size():
 		if index != active and is_site_unlocked(index) and encounters[index].field_point(feet).length_squared() <= HEARTH_REACH ** 2:
 			hard_mode = false
+			extreme_mode = false
 			select_site(index)
 			return
 
@@ -1765,26 +1768,34 @@ func _open_loadout(section := "") -> void:
 				_book_line(list, "烛影小灵　[同行中]　白天常伴肩旁，夜晚自动发射灵火助战（灵火伤害 %d，随换肤变色）。" % ghost_dmg)
 			else:
 				_book_line(list, "烛影小灵　[未结伴]　通关第 3 站「灰炭窑场」后，前往西北角「旧烽火台」守成即可结伴（也可提前到旧烽火台见到它）。")
-			_book_line(list, "换肤材料（点击即时切换营火、旗灯与小灵配色）", true)
+			_book_line(list, "烛影小灵换装图鉴（未解锁展示神秘剪影 · 点击已解锁装扮即时换装）", true)
 			var skin_grid := _collection_grid(list)
-			for skin_id: String in ["default", "azure_flame", "crimson_ember", "frost_gold"]:
+			for skin_id: String in ["default", "sakura_blush", "lavender_mist", "mint_wisp", "honey_pumpkin", "azure_flame", "crimson_ember", "frost_gold", "moonlight_pearl"]:
 				var item: Dictionary = Specials.SKINS[skin_id]
 				var owned: bool = legacy.has_special_material(skin_id)
 				var active_now: bool = legacy.active_skin == skin_id
 				var box := _collection_entry(skin_grid)
-				_book_line(box, "%s　[%s]" % [str(item.name), "使用中" if active_now else ("已解锁" if owned else "未获得")], true)
-				_book_line(box, str(item.desc) if owned else ("获取途径：" + str(item.source)))
+				var top_row := HBoxContainer.new()
+				top_row.add_theme_constant_override("separation", 12)
+				box.add_child(top_row)
+				top_row.add_child(_make_skin_portrait(skin_id, owned))
+				var info_col := VBoxContainer.new()
+				info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				info_col.add_theme_constant_override("separation", 3)
+				top_row.add_child(info_col)
+				_book_line(info_col, "%s　[%s]" % [str(item.name), "使用中" if active_now else ("已解锁" if owned else "未获得 · 剪影")], true)
+				_book_line(info_col, str(item.desc) if owned else ("获取途径：" + str(item.source)))
 				if owned:
-					var btn := Atlas.button(box, "当前使用中" if active_now else "切换此配色", Rect2(), func():
+					var btn := Atlas.button(box, "当前使用中" if active_now else "换上此装扮", Rect2(), func():
 						if legacy.equip_skin(skin_id):
 							apply_active_skin()
-							announce("已切换配色：%s" % str(item.name))
+							announce("已切换装扮：%s" % str(item.name))
 							_open_loadout("特殊材料"), active_now, 14)
 					btn.custom_minimum_size = Vector2(0, 32)
 					btn.disabled = active_now
 			_book_line(list, "永久属性材料（获得后自动生效）", true)
 			var stat_grid := _collection_grid(list)
-			for stat_id: String in ["frost_marrow", "titan_rivet", "whale_wick", "ember_heart"]:
+			for stat_id: String in ["frost_marrow", "titan_rivet", "whale_wick", "ember_heart", "abyss_ember"]:
 				var item: Dictionary = Specials.STATS[stat_id]
 				var owned: bool = legacy.has_special_material(stat_id)
 				var box := _collection_entry(stat_grid)
@@ -1839,6 +1850,78 @@ func _open_loadout(section := "") -> void:
 			if run.blueprints.is_empty(): _book_line(list,"尚未获得设施图纸。")
 			for id: String in run.blueprints:
 				_book_line(list,"%s　%d 阶" % [run.TOWERS.get(id,id),run.blueprints[id]])
+
+func _make_skin_portrait(skin_id: String, owned: bool) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(62, 62)
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var skin: Dictionary = Specials.skin_data(skin_id)
+	c.draw.connect(func():
+		var mid := Vector2(31, 35)
+		var bg := Color("#161d1be6") if owned else Color("#0b0f10f2")
+		var rim := Color(skin.get("ghost_accent", Color("#ffd56b"))) if owned else Color("#6e654f99")
+		c.draw_circle(Vector2(31, 31), 28.0, bg, true, -1, true)
+		c.draw_arc(Vector2(31, 31), 28.0, 0.0, TAU, 32, rim, 1.6, true)
+		var b_col: Color = Color(skin.get("ghost_body", Color("#f7f1e3"))) if owned else Color("#141a1e")
+		var hat_col: Color = Color(skin.get("ghost_cloak", Color("#4a6274"))) if owned else Color("#141a1e")
+		var acc_col: Color = Color(skin.get("ghost_accent", Color("#ffd56b"))) if owned else Color("#4a4538")
+		var outline_col := Color("#1c2420") if owned else Color("#c9b07866")
+		var body_pts := PackedVector2Array([
+			mid + Vector2(-13, 12), mid + Vector2(-14, -4), mid + Vector2(-9, -13),
+			mid + Vector2(0, -16), mid + Vector2(9, -13), mid + Vector2(14, -4),
+			mid + Vector2(13, 12), mid + Vector2(7, 8), mid + Vector2(0, 13), mid + Vector2(-7, 8)
+		])
+		c.draw_colored_polygon(body_pts, b_col)
+		c.draw_polyline(body_pts + PackedVector2Array([body_pts[0]]), outline_col, 1.4, true)
+		match skin_id:
+			"frost_gold":
+				var crown := PackedVector2Array([
+					mid + Vector2(-12, -13), mid + Vector2(-14, -24), mid + Vector2(-6, -18),
+					mid + Vector2(0, -27), mid + Vector2(6, -18), mid + Vector2(14, -24), mid + Vector2(12, -13)
+				])
+				c.draw_colored_polygon(crown, acc_col if owned else hat_col)
+				c.draw_polyline(crown + PackedVector2Array([crown[0]]), outline_col, 1.3, true)
+			"crimson_ember":
+				for sh: float in [-1.0, 1.0]:
+					var horn := PackedVector2Array([mid + Vector2(sh * 5, -14), mid + Vector2(sh * 15, -26), mid + Vector2(sh * 12, -12)])
+					c.draw_colored_polygon(horn, hat_col)
+					c.draw_polyline(horn + PackedVector2Array([horn[0]]), outline_col, 1.3, true)
+			"mint_wisp":
+				var mush := PackedVector2Array([
+					mid + Vector2(-18, -11), mid + Vector2(-14, -22), mid + Vector2(0, -26),
+					mid + Vector2(14, -22), mid + Vector2(18, -11)
+				])
+				c.draw_colored_polygon(mush, hat_col)
+				c.draw_polyline(mush + PackedVector2Array([mush[0]]), outline_col, 1.3, true)
+			"azure_flame":
+				var bam := PackedVector2Array([mid + Vector2(-21, -11), mid + Vector2(0, -25), mid + Vector2(21, -11)])
+				c.draw_colored_polygon(bam, hat_col)
+				c.draw_polyline(bam + PackedVector2Array([bam[0]]), outline_col, 1.3, true)
+			"sakura_blush":
+				c.draw_circle(mid + Vector2(-2, -17), 11.0, hat_col, true, -1, true)
+				c.draw_arc(mid + Vector2(-2, -17), 11.0, 0.0, TAU, 20, outline_col, 1.3, true)
+				c.draw_circle(mid + Vector2(9, -18), 4.5, acc_col, true, -1, true)
+			"moonlight_pearl":
+				c.draw_circle(mid + Vector2(0, -16), 11.0, hat_col, true, -1, true)
+				c.draw_circle(mid + Vector2(0, -26), 4.5, acc_col if owned else hat_col, true, -1, true)
+				c.draw_arc(mid + Vector2(0, -26), 4.5, 0.0, TAU, 14, outline_col, 1.2, true)
+			"honey_pumpkin":
+				var stem := PackedVector2Array([mid + Vector2(-14, -12), mid + Vector2(-2, -25), mid + Vector2(5, -24), mid + Vector2(14, -12)])
+				c.draw_colored_polygon(stem, hat_col)
+				c.draw_polyline(stem + PackedVector2Array([stem[0]]), outline_col, 1.3, true)
+			_:
+				var witch := PackedVector2Array([mid + Vector2(-19, -11), mid + Vector2(-4, -28), mid + Vector2(14, -12)])
+				c.draw_colored_polygon(witch, hat_col)
+				c.draw_polyline(witch + PackedVector2Array([witch[0]]), outline_col, 1.3, true)
+		if owned:
+			c.draw_circle(mid + Vector2(-5, -4), 2.3, Color("#1b1f22"), true, -1, true)
+			c.draw_circle(mid + Vector2(5, -4), 2.3, Color("#1b1f22"), true, -1, true)
+			c.draw_circle(mid + Vector2(-8, 0), 2.2, Color("#ff9ea8aa"), true, -1, true)
+			c.draw_circle(mid + Vector2(8, 0), 2.2, Color("#ff9ea8aa"), true, -1, true)
+		else:
+			c.draw_string(Atlas.HEADER, mid + Vector2(-4.5, 3.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffd97dcc")))
+	return c
 
 func _collection_grid(list: Container) -> GridContainer:
 	var grid := GridContainer.new()
@@ -2657,9 +2740,14 @@ func _reward_night(field: Field) -> void:
 			if legacy.grant_special_material(mat_id):
 				new_specials.append(mat_id)
 	else:
-		var revisit_id := Specials.next_revisit_reward(legacy.special_materials)
-		if not revisit_id.is_empty() and legacy.grant_special_material(revisit_id):
-			new_specials.append(revisit_id)
+		if extreme_mode:
+			var ext_id := Specials.next_extreme_reward(legacy.special_materials)
+			if not ext_id.is_empty() and legacy.grant_special_material(ext_id):
+				new_specials.append(ext_id)
+		if new_specials.is_empty():
+			var revisit_id := Specials.next_revisit_reward(legacy.special_materials)
+			if not revisit_id.is_empty() and legacy.grant_special_material(revisit_id):
+				new_specials.append(revisit_id)
 	if is_instance_valid(ghost_companion):
 		ghost_companion.clear_bolts()
 	sync_ghost_companion(unlocked_ghost)
@@ -2900,6 +2988,7 @@ func reset_land() -> void:
 	watch_serial = 1
 	gained_oath = ""
 	hard_mode = false
+	extreme_mode = false
 	cleared_sites.clear()
 	completed_watches.clear()
 	_clear_tracked_material()
@@ -3567,7 +3656,7 @@ func _refresh_hud() -> void:
 		if area_unlocked and not current.night and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var canopy_anchor: Vector3 = current.floor_at(Vector2.ZERO, .11) + Vector3(0.0, 2.85, 0.0)
 			if first_night_ready():
-				var n_full := "Enter  开始困难守夜" if hard_mode else "Enter  开始守夜"
+				var n_full := "Enter  开始极困难守夜（永夜）" if extreme_mode else ("Enter  开始困难守夜" if hard_mode else "Enter  开始守夜")
 				var n_sub := ""
 				if hard_mode:
 					var reward := Sites.oath_for(active, true)

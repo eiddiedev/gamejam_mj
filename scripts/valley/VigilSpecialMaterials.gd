@@ -5,7 +5,7 @@ const SKINS := {
 		"id": "default",
 		"name": "暖金旧火",
 		"category": "skin",
-		"source": "初始自带",
+		"source": "初始自带（大地图西北「旧烽火台」解救烛影小灵后默认装扮）",
 		"desc": "守夜人世代相传的暖金炉火与古铜灯芒。",
 		"flame_outer": Vector3(1.08, 0.17, 0.016),
 		"flame_mid": Vector3(1.98, 0.59, 0.077),
@@ -23,7 +23,7 @@ const SKINS := {
 		"id": "sakura_blush",
 		"name": "樱粉灯霞",
 		"category": "skin",
-		"source": "结伴 · 烛影小灵",
+		"source": "大地图西北「旧烽火台」支线 · 守成解救铁笼中的烛影小灵即解锁",
 		"desc": "如春樱落灯般柔和的桃粉灵焰，小鬼魂换上樱红小帽与玫瑰金铃铛。",
 		"flame_outer": Vector3(0.95, 0.28, 0.48),
 		"flame_mid": Vector3(1.95, 0.72, 1.05),
@@ -41,7 +41,7 @@ const SKINS := {
 		"id": "lavender_mist",
 		"name": "紫藤星雾",
 		"category": "skin",
-		"source": "结伴 · 烛影小灵",
+		"source": "大地图西北「旧烽火台」支线 · 守成解救铁笼中的烛影小灵即解锁",
 		"desc": "揉入紫藤花雾与星尘的丁香灵焰，小鬼魂戴上深紫星芒小尖帽。",
 		"flame_outer": Vector3(0.45, 0.20, 0.92),
 		"flame_mid": Vector3(1.15, 0.62, 1.95),
@@ -59,7 +59,7 @@ const SKINS := {
 		"id": "mint_wisp",
 		"name": "薄荷萤露",
 		"category": "skin",
-		"source": "结伴 · 烛影小灵",
+		"source": "大地图西北「旧烽火台」支线 · 守成解救铁笼中的烛影小灵即解锁",
 		"desc": "清凉透亮的翡翠萤火，小鬼魂披上青黛小披肩与薄荷星环。",
 		"flame_outer": Vector3(0.08, 0.72, 0.48),
 		"flame_mid": Vector3(0.32, 1.68, 1.15),
@@ -77,7 +77,7 @@ const SKINS := {
 		"id": "honey_pumpkin",
 		"name": "蜜糖南瓜灯",
 		"category": "skin",
-		"source": "结伴 · 烛影小灵",
+		"source": "大地图西北「旧烽火台」支线 · 守成解救铁笼中的烛影小灵即解锁",
 		"desc": "秋夜万圣风味的蜜橘灯火，小鬼魂戴上墨绿叶帽与琥珀小铃铛。",
 		"flame_outer": Vector3(1.12, 0.34, 0.04),
 		"flame_mid": Vector3(2.15, 0.85, 0.14),
@@ -95,7 +95,7 @@ const SKINS := {
 		"id": "azure_flame",
 		"name": "苍青幽焰",
 		"category": "skin",
-		"source": "隐藏支线 · 废渡口",
+		"source": "大地图西南河口「废渡口」支线（第 1 关南岸礁台线索解锁）首通获得",
 		"desc": "搁浅补给船底封存的青磷魂油。营火、旗灯、提灯与小鬼魂头火化作苍青幽焰。",
 		"flame_outer": Vector3(0.08, 0.52, 0.92),
 		"flame_mid": Vector3(0.24, 1.35, 1.65),
@@ -113,7 +113,7 @@ const SKINS := {
 		"id": "crimson_ember",
 		"name": "赤烬朱火",
 		"category": "skin",
-		"source": "任意已通关营火重返/困难守夜 · 累计第 2 次解锁",
+		"source": "大地图任意已通关营火 · 切换「困难」模式累计守成第 2 次解锁",
 		"desc": "灰炭深窑炼出的朱红赤烬。营火烈焰如晚霞燃壁，战旗与灵火染上朱红。",
 		"flame_outer": Vector3(0.95, 0.06, 0.14),
 		"flame_mid": Vector3(1.95, 0.24, 0.34),
@@ -131,7 +131,7 @@ const SKINS := {
 		"id": "frost_gold",
 		"name": "霜金星火",
 		"category": "skin",
-		"source": "任意已通关营火重返/困难守夜 · 累计第 5 次解锁",
+		"source": "【极困难专属】大地图任意已通关营火 · 切换「极困难」模式首胜解锁",
 		"desc": "极北冰晶混以旧王金粉燃起的霜金圣焰，清冷鎏光照澈长夜。",
 		"flame_outer": Vector3(0.62, 0.54, 0.18),
 		"flame_mid": Vector3(1.65, 1.52, 0.65),
@@ -149,7 +149,7 @@ const SKINS := {
 		"id": "moonlight_pearl",
 		"name": "月白珠光",
 		"category": "skin",
-		"source": "任意已通关营火重返/困难守夜 · 累计第 6 次解锁",
+		"source": "【极困难专属】大地图任意已通关营火 · 切换「极困难」模式累计第 3 胜解锁",
 		"desc": "凝结北境月华的冷白珠光，小鬼魂披上靛蓝星夜斗篷与银月光环。",
 		"flame_outer": Vector3(0.22, 0.44, 0.98),
 		"flame_mid": Vector3(0.75, 1.25, 2.15),
@@ -197,10 +197,20 @@ const STATS := {
 		"id": "ember_heart",
 		"name": "古窑烬核",
 		"category": "stat",
-		"source": "任意已通关营火重返/困难守夜 · 累计第 7 次解锁",
+		"source": "大地图任意已通关营火 · 重返/困难模式累计第 5 次解锁",
 		"desc": "永久强化：剑击伤害 +6 · 营火添火回复 +15%。",
 		"blade_damage": 6.0,
 		"fuel_bonus": 0.15,
+	},
+	"abyss_ember": {
+		"id": "abyss_ember",
+		"name": "深渊圣火核",
+		"category": "stat",
+		"source": "【极困难专属】大地图任意已通关营火 · 切换「极困难」模式累计第 2 胜解锁",
+		"desc": "极难专属强化：剑击伤害 +10 · 小灵灵火伤害 +6 · 营火受击减伤 +10%。",
+		"blade_damage": 10.0,
+		"ghost_damage": 6.0,
+		"fire_mitigation": 0.10,
 	},
 }
 
@@ -237,6 +247,14 @@ const LORES := {
 		"summary": "残存于旧烽火台灰堆下的历代守夜人名册。",
 		"body": "「名册最后一页没有写英雄功绩，只记着一串琐碎叮嘱：‘修墙要一圈一起修，留一口热汤给赶路的人，别让小灯灵饿着火光。’每一代守夜人都在为下一代多留一点火种。」",
 	},
+	"eternal_crown_lore": {
+		"id": "eternal_crown_lore",
+		"name": "永夜王冠秘录",
+		"category": "lore",
+		"source": "【极困难专属】大地图任意已通关营火 · 切换「极困难」模式累计第 4 胜解锁",
+		"summary": "在极难长夜中重现的远古铭文，揭示原初陨王与北墙火种的真正起源。",
+		"body": "「陨王并非死于刀剑，而是自愿将断剑钉入河谷，以自身残骸为骨、以王冠余温为种，换取河谷三百年不冻。当你能在极难永夜中独自守住这份火光，你便真正接过了他的王冠。」",
+	},
 }
 
 const GHOST_COMPANION_SKINS := [
@@ -251,9 +269,14 @@ const REVISIT_POOL := [
 	"crimson_ember",
 	"warden_echo_revisit",
 	"whale_wick",
-	"frost_gold",
-	"moonlight_pearl",
 	"ember_heart",
+]
+
+const EXTREME_POOL := [
+	"frost_gold",
+	"abyss_ember",
+	"moonlight_pearl",
+	"eternal_crown_lore",
 ]
 
 static func all_items() -> Dictionary:
@@ -292,6 +315,12 @@ static func side_camp_rewards(camp_id: String) -> Array[String]:
 
 static func next_revisit_reward(owned: Dictionary) -> String:
 	for id: String in REVISIT_POOL:
+		if not owned.has(id):
+			return id
+	return ""
+
+static func next_extreme_reward(owned: Dictionary) -> String:
+	for id: String in EXTREME_POOL:
 		if not owned.has(id):
 			return id
 	return ""
