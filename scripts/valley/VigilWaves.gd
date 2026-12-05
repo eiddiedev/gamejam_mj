@@ -269,12 +269,36 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		row[0] = adjusted
 	result.sort_custom(func(a,b): return a[0] < b[0])
 	if ranked_packs:
+		_cap_wave_density(field, result, hard)
 		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
 	elif REINFORCEMENTS.has(camp):
 		reinforce(field,result,distances,hard)
 	_apply_difficulty_roster(field, result, hard)
 	_unify_phase_lanes(field, result, hard)
 	return result
+
+
+static func _cap_wave_density(field, schedule: Array, hard: bool) -> void:
+	var camp: String = field.manifest.id
+	if camp == "fallen_king":
+		return
+	var max_total: int = int(round(float(field.watch_length) * (0.68 if hard else 0.56)))
+	max_total = clampi(max_total, 54, 96 if hard else 90)
+	if schedule.size() <= max_total:
+		return
+	var keep_ratio: float = float(max_total) / float(schedule.size())
+	var retained: Array = []
+	var seen := 0
+	for row: Array in schedule:
+		var is_boss: bool = row.size() > 3 and row[3] == true
+		var keep_hard_giant: bool = hard and camp == "ossuary_hunt" and int(row[1]) == G
+		if is_boss or keep_hard_giant:
+			retained.append(row)
+			continue
+		seen += 1
+		if floori(float(seen) * keep_ratio) > floori(float(seen - 1) * keep_ratio):
+			retained.append(row)
+	schedule.assign(retained)
 
 
 static func _apply_difficulty_roster(field, schedule: Array, hard: bool) -> void:
@@ -356,7 +380,7 @@ static func _unify_phase_lanes(field, schedule: Array, hard: bool) -> void:
 		var t: float = float(row[0])
 		if t >= cuts[3]:
 			if use_corridor:
-				row[2] = idx % 2
+				row[2] = (idx % 2) if (hard or extreme) else phase_lanes[2]
 			continue
 		var p := 0 if t < cuts[1] else (1 if t < cuts[2] else 2)
 		var main_ln: int = phase_lanes[p]
@@ -448,6 +472,7 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 					continue
 			retained.append(row)
 		schedule.assign(retained)
+	_cap_wave_density(field, schedule, hard)
 	distribute_salvage(schedule,budget)
 
 # Share each watch's materials across the ordinary troops, excluding marked bosses.

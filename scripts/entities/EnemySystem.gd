@@ -208,7 +208,11 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	foe.aggro_player = maxf(0.0, foe.aggro_player - delta)
 	foe.attack_pose = maxf(0.0, foe.attack_pose - motion_delta)
 	foe.acting = false
-	var strength: float = battle.light_manager.strength_at(foe.position)
+	foe.light_check_left -= delta
+	if foe.light_check_left <= 0.0:
+		foe.cached_light = battle.light_manager.strength_at(foe.position)
+		foe.light_check_left = 0.10 + 0.015 * float(foe.get_instance_id() % 5)
+	var strength: float = foe.cached_light
 	var now_lit := strength > 0.0 or foe.revealed_left > 0.
 	foe.revealed_left = maxf(0.,foe.revealed_left-delta)
 	var mark: Dictionary = oath_book.on_enemy_lit(combat.owned_oaths(), foe.lit, now_lit)
@@ -357,6 +361,13 @@ func choose_camp_target(foe: Enemy) -> void:
 	var leash := awareness + (84.0 if chasing else 0.0)
 	var nearby := toward_player <= maxf(64.0, foe.radius * 2.0)
 	var eligible: bool = combat.player_hp > 0.0 and (nearby or not expired) and (foe.kind != Enemy.SHADE or foe.lit) and toward_player <= leash
+	# Keep corridor marchers strictly on the tangent straight line until they reach the turn point
+	# if the player is still standing inside the campfire ring (prevents 360-degree campfire swarming).
+	if eligible and battle.get("has_tangent_corridor") == true and not nearby:
+		var player_at_fire: bool = battle.player.distance_to(battle.fire_point) < 135.0
+		var turn_r: float = battle.corridor_turn.distance_to(battle.fire_point)
+		if player_at_fire and toward_fire > turn_r - 36.0:
+			eligible = false
 	var pursue := false
 	var player_path := PackedVector2Array()
 	if not foe.is_boss:

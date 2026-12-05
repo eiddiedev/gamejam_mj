@@ -21,6 +21,9 @@ const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
 	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
+# Non-boss unit compensation for slimmed elite-squad counts (keeps total threat & time-to-kill tight without lag).
+const SLIM_GRUNT_HP := {"ossuary_hunt":1.38, "charcoal_kilns":1.28, "sandstone":1.28, "watermill":1.28, "root_keep":1.24, "high_bridge":1.22, "obsidian_wall":1.22}
+const SLIM_GRUNT_POWER := {"ossuary_hunt":1.12, "charcoal_kilns":1.10, "sandstone":1.10, "watermill":1.10, "root_keep":1.08, "high_bridge":1.08, "obsidian_wall":1.08}
 const LATE_HEALTH := {"charcoal_kilns":1.14, "sandstone":1.48, "watermill":1.72, "root_keep":3.10, "high_bridge":3.70, "obsidian_wall":4.30, "wreck":1.28, "wood_outpost":1.48, "snow_stele":3.20}
 # Progressive damage pressure from Camp 1 (welcoming) through Camp 8 (climactic flow challenge).
 const CAMP_DAMAGE_SCALE := {"fallen_king":1.00, "ossuary_hunt":1.12, "charcoal_kilns":1.20, "sandstone":1.28, "watermill":1.36, "root_keep":1.45, "high_bridge":1.54, "obsidian_wall":1.65, "wreck":1.22, "wood_outpost":1.30, "snow_stele":1.48}
@@ -81,6 +84,8 @@ var has_tangent_corridor := false
 var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
 var _force_boss_spawn := false
+var _taunt_wait := 0.0
+const MAX_ACTIVE_ENEMIES := 18
 const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -804,9 +809,12 @@ func step_guard(delta: float) -> void:
 				wave_warned = true
 				stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
 			if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
-				refresh_lights()
-				if not spawner.release(night_age, scheduled_spawn):
-					spawn_retry_at = night_age + 1.0
+				var next_row: Array = spawner.schedule[spawner.cursor]
+				var next_is_boss: bool = next_row.size() > 3 and next_row[3] == true
+				if next_is_boss or combat.count_enemies() < MAX_ACTIVE_ENEMIES:
+					refresh_lights()
+					if not spawner.release(night_age, scheduled_spawn):
+						spawn_retry_at = night_age + 1.0
 		step_bone_drops(delta)
 		if horn_dread_left > 0.0:
 			horn_dread_left = maxf(0.0, horn_dread_left - delta)
@@ -836,7 +844,10 @@ func step_guard(delta: float) -> void:
 			oil = maxf(0.,oil-1.25*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
 			if lantern_on:
-				_step_lantern_taunt()
+				_taunt_wait -= delta
+				if _taunt_wait <= 0.0:
+					_taunt_wait = 0.12
+					_step_lantern_taunt()
 		_step_wave_phase_notices()
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
@@ -1070,7 +1081,7 @@ func record_defeat(foe, amount: int) -> void:
 			watch_defeats += 1
 		elif foe.position.distance_to(fire_point) >= OUTER_RING_RADIUS and player.distance_to(fire_point) >= 115.0:
 			earned = roundi(float(earned) * 1.20)
-			oil = minf(100.0, oil + 2.5)
+			oil = minf(100.0, oil + 4.5)
 			combat.add_ring(foe.position, 18.0, Color("#7de2d1"), 0.28)
 		legacy.award(receipt,earned,false)
 		if before == 0 and legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
@@ -1164,8 +1175,12 @@ func _step_wave_phase_notices() -> void:
 
 func _step_lantern_taunt() -> void:
 	var reach := lamp_reach()
+	var player_out := player.distance_to(fire_point) >= 135.0
+	var turn_r := corridor_turn.distance_to(fire_point) if has_tangent_corridor else 0.0
 	for foe in combat.enemies:
 		if foe.removed or foe.is_boss or foe.kind == combat.Enemy.MOTH:
+			continue
+		if has_tangent_corridor and not player_out and foe.position.distance_to(fire_point) > turn_r - 36.0:
 			continue
 		if lamp_reaches(foe.position, reach):
 			var fresh: bool = foe.aggro_player <= 0.2
@@ -1209,6 +1224,10 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			health_scale = float(LATE_BOSS_BASE_HEALTH[manifest.id]) / combat.enemy_sys.get_def(kind).base_health
 		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
 		foe.health = foe.max_health
+	if not boss_entry and SLIM_GRUNT_HP.has(manifest.id):
+		foe.max_health *= float(SLIM_GRUNT_HP[manifest.id])
+		foe.health = foe.max_health
+		foe.power *= float(SLIM_GRUNT_POWER.get(manifest.id, 1.0))
 	if stage.campaign.extreme_mode:
 		foe.max_health *= 1.28
 		foe.health = foe.max_health
