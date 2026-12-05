@@ -590,6 +590,7 @@ func test() -> void:
 	check(c.settings != null and guide.overlay == null,"A separate confirmation returns to the manual")
 	await check_boss_plates()
 	check_restart_watch()
+	check_zcool_glyphs()
 	world.free()
 	var saved := Legacy.new()
 	saved.setup()
@@ -598,3 +599,18 @@ func test() -> void:
 	DirAccess.remove_absolute(profile)
 	print("Field guide failures: ", errors)
 	quit(int(errors>0))
+
+func check_zcool_glyphs() -> void:
+	var font := preload("res://art/ZCOOLXiaoWei-Regular.ttf") as FontFile
+	var ts := TextServerManager.get_primary_interface()
+	var rid: RID = font.find_variation(Dictionary())
+	var hui_idx := ts.font_get_glyph_index(rid, 32, 0x56DE, 0)
+	var hui := ts.font_get_glyph_contours(rid, 32, hui_idx)
+	check(hui_idx > 0 and hui.get("contours", PackedInt32Array()).size() == 4,
+		"ZCOOLXiaoWei retains patched 4-contour 回 glyph")
+	var zhou_idx := ts.font_get_glyph_index(rid, 32, 0x663C, 0)
+	var zhou := ts.font_get_glyph_contours(rid, 32, zhou_idx)
+	check(zhou_idx > 0 and zhou.get("contours", PackedInt32Array()).size() == 5,
+		"ZCOOLXiaoWei retains patched 5-contour 昼 glyph")
+	var zhang_idx := ts.font_get_glyph_index(rid, 32, 0x7AE0, 0)
+	check(zhang_idx > 0, "ZCOOLXiaoWei contains 章 glyph")
