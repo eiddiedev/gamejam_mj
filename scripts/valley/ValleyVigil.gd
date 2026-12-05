@@ -30,6 +30,7 @@ const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.g
 const GhostPortrait := preload("res://scripts/valley/VigilGhostPortrait.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
+var respec_outline: Node3D
 var side_clue_signs: Dictionary = {}
 var auto_attack_head_elapsed := 0.0
 var _low_fire_warn_cd := 0.0
@@ -157,6 +158,10 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	if not survey:
 		discoveries.setup(self)
 		_setup_side_clue_signs()
+		var stele := world.scenery.get_node_or_null("Fortifications/OathStele") as Node3D
+		if stele:
+			respec_outline = preload("res://scripts/valley/look/VigilMark.gd").mark_prop(stele, stele)
+			respec_outline.hide()
 		_ensure_ghost_companion()
 		restoring = false
 		if legacy.checkpoint.is_empty():
@@ -446,7 +451,7 @@ func sync_ghost_companion(snap := false) -> void:
 		var badge_txt := "★ 被困的烛影小灵\n【E 交谈 · 守成此营破笼解救】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 被困的烛影小灵\n【E 交谈 · 过第3站可破笼解救】"
 		ghost_companion.set_perch_badge("" if current and current.night else badge_txt)
 		var perch := _ghost_perch_pos()
-		ghost_companion.set_caged(true, perch)
+		ghost_companion.set_caged(true, perch, _near_perched_ghost() and not is_focus_mode())
 		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
 			ghost_companion.snap_to_perch(perch)
 
@@ -493,7 +498,7 @@ func _sync_focus_markers() -> void:
 	if is_instance_valid(world) and world.giant_relics != null:
 		world.giant_relics.set_focus_filter(focused, _active_relic_poi(), trail)
 	if is_instance_valid(world) and world.living_world != null:
-		world.living_world.set_focus_hidden(focused, trail)
+		world.living_world.set_focus_hidden(focused, trail, is_instance_valid(current) and not current.night)
 
 func _apply_camp_state(index: int) -> void:
 	var opened := survey or index in visited_camps
@@ -3375,7 +3380,7 @@ func _refresh_map_access() -> void:
 	world.minimap.set_open_camps(open)
 	if is_instance_valid(world.living_world):
 		world.living_world.outpost_clue_available = can_discover_side(Sites.index_of("wood_outpost"))
-		world.living_world.sync_region_locks(trail)
+		world.living_world.sync_region_locks(trail, not current.night)
 	if is_instance_valid(world.giant_relics):
 		world.giant_relics.sync_region_locks(trail, current.night)
 		world.giant_relics.step_drums(current.night)
@@ -3445,6 +3450,8 @@ func _refresh_hud() -> void:
 	var side := _near_side() if area_unlocked else -1
 	var discovery := discoveries.nearest()
 	var progress := _active_hud_progress()
+	if is_instance_valid(respec_outline):
+		respec_outline.visible = _at_respec_stele() and not failed and not is_focus_mode()
 	if failed:
 		phase = "失守"
 		action.append("Enter  回到点火前重试")

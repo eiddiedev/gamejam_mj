@@ -28,6 +28,8 @@ func run() -> void:
 	for npc: Dictionary in living.npcs:
 		walker.place_at_world(Vector3(9999., 0., 9999.))
 		campaign.dismiss_tip_card()
+		var outline = npc.outline
+		check(not outline.originals.is_empty() and outline.is_visible_in_tree(), "%s has a visible rim while conversation is available" % npc.id)
 		var before_bone := int(campaign.run.bone)
 		var before_embers := int(campaign.run.embers)
 		living._complete_npc_quest(npc, campaign)
@@ -46,9 +48,16 @@ func run() -> void:
 		poses[signature] = true
 		living.step(1.36, walker.global_position, false, false, false, campaign)
 		check(npc.state == "done" and is_instance_valid(campaign.tip_overlay), "%s opens its completion dialog after the gesture" % npc.id)
+		check(not outline.is_visible_in_tree(), "%s loses its rim after the completed conversation" % npc.id)
 		var saved: Dictionary = living.snapshot()
 		check(saved.npcs[npc.id].state == "done", "%s snapshot converts an interrupted reward safely to done" % npc.id)
 		campaign.dismiss_tip_card()
+	living.reset_all()
+	living.sync_region_locks(world.trail_guide, false)
+	for npc: Dictionary in living.npcs:
+		check(not npc.outline.is_visible_in_tree(), "%s hides its rim during the night watch" % npc.id)
+	for animal: Dictionary in living.creatures:
+		check(not animal.outline.is_visible_in_tree(), "%s hides its rim during the night watch" % animal.id)
 	world.queue_free()
 	print("NPC reward performances: %d failures" % failures)
 	quit(1 if failures else 0)

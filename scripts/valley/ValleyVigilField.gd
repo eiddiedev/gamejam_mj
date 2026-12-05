@@ -1397,7 +1397,8 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 	if kind == combat.Enemy.HERALD:
 		foe.boss_title = "极难终局 · 永夜狂化先驱" if is_ext_boss else ("困难终局 · 永夜先驱" if is_hard_boss else "终局首领 · 永夜先驱")
 		stage_boss_spawned = true
-		announce("%s降临北墙 · 护住火盆并伺机斩杀" % foe.boss_title)
+		combat.enemy_sys.choose_camp_target(foe)
+		announce("%s降临北墙 · 它盯上了你，引它离开营火！" % foe.boss_title)
 	elif not stage_boss_spawned and boss_entry:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true

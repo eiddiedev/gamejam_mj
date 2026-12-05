@@ -138,6 +138,8 @@ func run() -> void:
 					world.walker.place_at_world(npc.model.global_position)
 					# A returning player may already have finished the unrelated crystal quest.
 					npc.state = "done"
+					living.sync_region_locks(world.trail_guide, true)
+					check(npc.outline.visible, "A completed apprentice keeps an interaction rim while the route clue is available")
 					check(living.get_prompt(world.walker.global_position, false, false, false).get("short") == "E  问路", "The apprentice offers directions after his quest")
 					press_camp_key(KEY_E)
 					check(c.is_site_unlocked(side) and is_instance_valid(c.tip_overlay), "Asking the apprentice reveals the camp in dialogue")

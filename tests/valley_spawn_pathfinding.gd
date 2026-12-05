@@ -24,7 +24,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	field = world.campaign.current
 	await physics_frame
-	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_mill_bridge, test_bridge, test_all_camps]:
+	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_mill_bridge, test_bridge, test_all_camps, test_northern_herald]:
 		check(await test.call() == true, "%s finished" % test.get_method())
 	world.queue_free()
 	await process_frame
@@ -470,4 +470,34 @@ func test_all_camps() -> bool:
 				check(camp.outside_spawn_view(foe.position) and camp.light_manager.strength_at(foe.position) <= 0
 					and foe.path[-1].is_equal_approx(camp.fire_point), "%s lane %d enters from darkness with a route to the hearth" % [camp.manifest.id, lane])
 		camp.combat.clear_enemies()
+	return true
+
+func test_northern_herald() -> bool:
+	world.campaign.select_site(7)
+	field = world.campaign.current
+	focus_camera(Vector2.ZERO)
+	for tier in 3:
+		world.campaign.hard_mode = tier >= 1
+		world.campaign.extreme_mode = tier == 2
+		field.begin_guard(1)
+		var rows: Array = field.spawner.schedule
+		field.spawner.cursor = rows.find_custom(func(row): return row[1] == Enemy.HERALD)
+		var row: Array = rows[field.spawner.cursor]
+		field.player = field.fire_point
+		if not field.scheduled_spawn(row[1], row[2]): return false
+		var boss: Enemy = field.combat.enemies.back()
+		check(boss.objective == Enemy.TARGET_PLAYER, "Northern herald hunts the player at spawn on tier %d" % tier)
+		var start := boss.position
+		# The player runs out along the same approach, then changes direction.
+		for offset: Vector2 in [Vector2(120, 0), Vector2(0, 135)]:
+			field.player = start + offset
+			var before := boss.position.distance_to(field.player)
+			for tick in 45:
+				field.combat.enemy_sys.step_camp_walker(boss, boss.speed, 1.0 / 30.0)
+			check(boss.objective == Enemy.TARGET_PLAYER and boss.position.distance_to(field.player) < before - 5, "Herald follows the moving player on tier %d" % tier)
+		field.player = boss.position + Vector2(4, 0)
+		boss.cooldown = 0
+		field.combat.enemy_sys.step_camp_walker(boss, boss.speed, 0.04)
+		check(boss.attack_target == Enemy.TARGET_PLAYER, "Herald directs its melee attack at the player")
+		field.combat.clear_enemies()
 	return true

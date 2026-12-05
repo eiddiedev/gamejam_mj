@@ -263,6 +263,8 @@ func _build_npc(spec: Dictionary) -> void:
 
 	var model := CharacterArt.villager(spec.id)
 	root.add_child(model)
+	# The traveller itself receives the rim when talking is available.
+	var npc_outline := Mark.mark_prop(model, model)
 
 	# The traveller can turn to greet the player while the wayside camp stays put.
 	var ring := _make_ring(1.22, _mat_pink)
@@ -640,6 +642,7 @@ func _build_npc(spec: Dictionary) -> void:
 		"xz": xz,
 		"node": root,
 		"model": model,
+		"outline": npc_outline,
 		"ring": ring,
 		"badge": badge,
 		"state": "idle", # idle -> active -> done
@@ -671,6 +674,7 @@ func _build_creature(spec: Dictionary) -> void:
 		fallback.position.y = 0.7
 		root.add_child(fallback)
 		model = fallback
+	var outline := Mark.mark_prop(model, model)
 
 	# Tier-C compact subtle ring (does not visually compete with Tier-S/A Camps or Tier-B NPCs/Giants)
 	var ring := _make_ring(0.86, _mat_jade, 0.09)
@@ -691,6 +695,7 @@ func _build_creature(spec: Dictionary) -> void:
 		"xz": xz,
 		"node": root,
 		"model": model,
+		"outline": outline,
 		"ring": ring,
 		"badge": badge,
 		"fade_materials": [],
@@ -910,7 +915,7 @@ func _build_action(spec: Dictionary) -> void:
 			cache.mesh = box
 			cache.position.y = 0.22
 			chest_node.add_child(cache)
-		var outline := Mark.mark_prop(chest_node,chest_node)
+		var outline := Mark.mark_prop(root, root)
 		var badge := _make_badge(str(spec.title) + "\n【Space 跳上顶台取匣】", Color("#a2ecff"), 1.45)
 		chest_node.add_child(badge)
 		var top_world := chest_node.global_position
@@ -1356,6 +1361,8 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 			if float(npc.reward_elapsed) >= CharacterArt.THANKS_SECONDS and campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge):
 				npc.state = "done"
 				(npc.badge as Label3D).hide()
+				if npc.has("outline"):
+					(npc.outline as Node3D).hide()
 				_markers_dirty = true
 			continue
 		if is_instance_valid(m):
@@ -1563,6 +1570,11 @@ func _begin_departure(cr: Dictionary, walker) -> void:
 	cr.depart_from = cr.node.global_position
 	cr.ring.hide()
 	cr.badge.hide()
+	# The farewell starts immediately; keep no interaction rim during the cinematic.
+	if cr.has("outline") and is_instance_valid(cr.outline):
+		cr.outline.hide()
+	if cr.has("extra_outline") and is_instance_valid(cr.extra_outline):
+		cr.extra_outline.hide()
 	var offset: Vector3 = cr.depart_from - walker.global_position
 	cr.depart_angle = atan2(offset.z, offset.x)
 	var moths: bool = cr.kind == "wisp"
@@ -1748,6 +1760,7 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	if act.done:
 		return
 	act.done = true
+	act.outline.hide()
 	var vis: Node3D = act.visual
 	if is_instance_valid(vis):
 		vis.hide()
@@ -2150,6 +2163,8 @@ func restore_snapshot(data: Dictionary) -> void:
 		npc.state = saved.state
 		npc.ring.visible = npc.state != "done"
 		npc.badge.visible = npc.state != "done"
+		if npc.has("outline"):
+			npc.outline.visible = npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)
 		if npc.state == "rewarding":
 			npc.badge.text = str(npc.title) + "\n【靠近交谈】"
 		elif npc.state != "done":
@@ -2195,6 +2210,8 @@ func restore_snapshot(data: Dictionary) -> void:
 		animal.node.position = Vector3(animal.xz.x, Relief.height_at(animal.xz), animal.xz.y)
 		animal.node.visible = not animal.done
 		animal.ring.visible = animal.state == "idle"
+		if animal.has("outline"):
+			animal.outline.visible = not animal.done and animal.state not in ["calming", "fading", "farewell", "flying", "landed"]
 		if animal.kind == "raven" and is_instance_valid(animal.extra_node):
 			animal.extra_node.visible = animal.state == "landed"
 			if animal.state == "landed": animal.badge.text = "暗匣已现 · E 拾取"
@@ -2207,29 +2224,43 @@ func restore_snapshot(data: Dictionary) -> void:
 		if saved.is_empty(): continue
 		act.done = saved[0]
 		act.hits = saved[1]
-		act.visual.visible = not act.done
+		act.outline.visible = not act.done
+		act.visual.visible = not act.done or act.kind == "ghost_shrine"
 		if act.has("col") and is_instance_valid(act.col):
 			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true
 
 var _focus_hidden := false
+var _daytime_interactions := true
 
-func set_focus_hidden(hidden: bool, trail = null) -> void:
-	if _focus_hidden == hidden:
+func set_focus_hidden(hidden: bool, trail = null, daytime := true) -> void:
+	if _focus_hidden == hidden and _daytime_interactions == daytime:
 		return
 	_focus_hidden = hidden
-	sync_region_locks(trail)
+	_daytime_interactions = daytime
+	sync_region_locks(trail, daytime)
 
-func sync_region_locks(trail) -> void:
-	var allow := not _focus_hidden
+func sync_region_locks(trail, daytime := true) -> void:
+	_daytime_interactions = daytime
+	var allow := not _focus_hidden and daytime
 	for npc: Dictionary in npcs:
 		var ok: bool = allow and (true if trail == null else trail.point_unlocked(npc.xz))
+		# The apprentice remains a valid conversation target after the reward while
+		# the outpost-route clue is waiting, so its world affordances stay in sync.
+		var guide_available: bool = npc.id == "npc_apprentice" and npc.state == "done" and outpost_clue_available
+		# A locked traveller can still be asked what is ahead, while the task
+		# targets themselves stay hidden until their region opens.
+		var interactable: bool = allow and (guide_available or (npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)))
 		if is_instance_valid(npc.badge):
-			npc.badge.visible = allow and npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)
+			npc.badge.visible = interactable
 			if npc.state == "idle":
 				(npc.badge as Label3D).text = "★ " + str(npc.title) + ("\n【E 交谈接委托】" if ok else "\n【E 交谈】")
+			elif guide_available:
+				(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【E 打听北面的旧路】"
 		if is_instance_valid(npc.ring):
-			npc.ring.visible = allow and npc.state != "done"
+			npc.ring.visible = interactable
+		if npc.has("outline"):
+			npc.outline.visible = interactable
 		for sub: Dictionary in npc.subs:
 			var sub_ok: bool = allow and not sub.done and (true if trail == null else trail.point_unlocked(sub.xz))
 			sub.outline.visible = sub_ok
@@ -2243,6 +2274,8 @@ func sync_region_locks(trail) -> void:
 			animal.badge.visible = ok and not animal.done and animal.state not in ["calming", "fading", "farewell"]
 		if is_instance_valid(animal.ring):
 			animal.ring.visible = ok and animal.state == "idle"
+		if animal.has("outline"):
+			animal.outline.visible = ok and not animal.done and animal.state not in ["calming", "fading", "farewell", "flying", "landed"]
 		if animal.has("shrine_badge") and is_instance_valid(animal.shrine_badge):
 			animal.shrine_badge.visible = ok
 		if animal.has("extra_outline"):

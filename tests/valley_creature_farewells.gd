@@ -41,7 +41,7 @@ func run() -> void:
 	for i in 240:
 		living.step(TICK, walker.position, true, false, false, campaign)
 		if moth.state == "farewell": break
-	check(moth.state == "farewell" and moth.shrine_light.visible and moth.node.visible, "Shrine lights before departure")
+	check(moth.state == "farewell" and moth.shrine_light.visible and moth.node.visible and not moth.outline.visible, "Shrine lights before departure without a stale interaction rim")
 	check("暗灯龛已点亮" in campaign.chronicle.dispatch.text and "领着" not in campaign.chronicle.dispatch.text, "Completion visible alongside alarm")
 	for item in campaign.notice_queue:
 		check("领着" not in item.body, "Queued escort instruction was replaced")
@@ -63,7 +63,7 @@ func run() -> void:
 	check(raven.state == "landed", "Raven reveals cache")
 	walker.place_at_world(raven.extra_node.position)
 	living.try_interact_e(walker.position, campaign, true)
-	check(raven.state == "farewell" and campaign.chronicle.headline.text == "渡鸦暗匣已开启", "Opening cache replaces the raven instruction")
+	check(raven.state == "farewell" and campaign.chronicle.headline.text == "渡鸦暗匣已开启" and not raven.outline.visible, "Opening cache replaces the raven instruction and clears its rim")
 	var takeoff_y: float = raven.node.position.y
 	for i in 120: living.step(TICK, walker.position, true, false, false, campaign)
 	check(raven.done and raven.node.position.y > takeoff_y + 2. and not raven.node.visible, "Raven departs after cache opens")

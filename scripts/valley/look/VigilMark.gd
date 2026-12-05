@@ -22,14 +22,22 @@ class PropOutline extends Node3D:
 			if is_instance_valid(surface):
 				surface.material_overlay = material if is_visible_in_tree() else originals[surface]
 
+static func prop_surfaces(root: Node3D) -> Array[MeshInstance3D]:
+	var meshes: Array[MeshInstance3D] = []
+	if root is MeshInstance3D and root.mesh != null and not root.mesh is QuadMesh:
+		meshes.append(root)
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh != null and not mesh.mesh is QuadMesh:
+			meshes.append(mesh)
+	return meshes
+
 static func mark_prop(target: Node3D, owner_node: Node3D) -> PropOutline:
 	_prepare_materials()
 	var mark := PropOutline.new()
 	mark.name = "InteractableOutline"
 	mark.material = white_rim
-	for mesh: MeshInstance3D in target.find_children("*","MeshInstance3D",true,false):
-		if mesh.mesh != null and not mesh.mesh is QuadMesh:
-			mark.originals[mesh] = mesh.material_overlay
+	for mesh in prop_surfaces(target):
+		mark.originals[mesh] = mesh.material_overlay
 	owner_node.add_child(mark)
 	mark.visibility_changed.connect(mark.sync)
 	mark.sync()
@@ -59,9 +67,7 @@ static func set_field_lighting(feet: Vector3, night: float, mist: float) -> void
 func attach(root: Node3D, height: float, supply := false) -> void:
 	_prepare_materials()
 	outline = white_rim
-	for surface: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
-		if not surface.mesh is QuadMesh:
-			surfaces.append(surface)
+	surfaces = prop_surfaces(root)
 	glyph.name = "SalvageMark" if supply else "RuinMark"
 	glyph.texture = cache_icon if supply else site_icon
 	glyph.pixel_size = .013

@@ -285,7 +285,7 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 	if at_player:
 		# Unprovoked attackers already at a fence keep breaching it; provoked
 		# non-boss enemies (hit or lantern-taunted) can be pulled away to kite.
-		if foe.aggro_player <= 0.0 or foe.is_boss:
+		if foe.kind != Enemy.HERALD and (foe.aggro_player <= 0.0 or foe.is_boss):
 			var toward_hearth := foe.position.move_toward(battle.fire_point, foe.radius + 6.0)
 			var barrier: int = battle.navigation.wall_on_segment(foe.position, toward_hearth, foe.radius)
 			if barrier >= 0:
@@ -361,6 +361,24 @@ func choose_camp_target(foe: Enemy) -> void:
 	battle.navigation.sync_walls()
 	var stale: bool = foe.route_revision != battle.navigation.revision or foe.lane_stall > 0.20 or foe.waypoint >= foe.path.size()
 	var chasing := foe.objective == Enemy.TARGET_PLAYER
+	if foe.kind == Enemy.HERALD and combat.player_hp > 0.0:
+		# The northern champion hunts the watcher even beyond ordinary taunt range.
+		if not chasing or stale or foe.path[-1].distance_to(battle.player) >= 10.0:
+			var radius := minf(foe.radius, 15.0)
+			var route: PackedVector2Array = battle.find_motion_path(foe.position, battle.player, radius)
+			if route.is_empty():
+				# A player can stand closer to scenery than the champion's body allows.
+				var toward: Vector2 = battle.player.direction_to(foe.position)
+				for angle: float in [0.0, PI / 2, -PI / 2, PI]:
+					var contact: Vector2 = battle.player + toward.rotated(angle) * 32.0
+					route = battle.find_motion_path(foe.position, contact, radius)
+					if not route.is_empty(): break
+			foe.path = route
+			foe.waypoint = 0
+		foe.objective = Enemy.TARGET_PLAYER
+		foe.route_revision = battle.navigation.revision
+		foe.lane_stall = 0.0
+		return
 	var siege := foe.siege
 	var alert := 85.0 if siege else 178.0 if foe.kind in [Enemy.CRAWLER, Enemy.SHADE] else 130.0
 	var toward_fire := foe.position.distance_to(battle.fire_point)
@@ -401,7 +419,7 @@ func choose_camp_target(foe: Enemy) -> void:
 			foe.path = battle.assault_path(foe.position, foe.lane, foe.radius, siege)
 			foe.waypoint = 0
 	else:
-		# Bosses always advance relentlessly toward the campfire; they only swing at the player
+		# Other bosses advance toward the campfire; they only swing at the player
 		# when the player intercepts them in melee range (handled in step_camp_walker).
 		if chasing or stale or foe.objective != Enemy.TARGET_FIRE:
 			foe.objective = Enemy.TARGET_FIRE

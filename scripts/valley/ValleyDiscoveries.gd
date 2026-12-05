@@ -4,12 +4,13 @@ const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
+const Mark := preload("res://scripts/valley/look/VigilMark.gd")
 # Each point reuses an existing landmark or cache on the walking map.
 const PLACES := [
 	["巨骨低语", Vector2(406,806), "原初陨王钉入南谷的百米断剑旁，旧弩机刻着初代守夜骑士的誓文。触碰剑痕可立下「孤身赴暗」，但血气会令下一夜来敌移速提高 15%。"],
 	["余烬营地", Vector2(453,899), "搁浅的河城补给驳船里封着防潮干柴与石匠图谱。取走干柴续火，或在船板上重绘一张城防工事蓝图。"],
 	["铸誓祭坛", Vector2(399,134), "旧石塔下的守夜铭碑仍有余温。用灯火改写 ASH，在祭坛前立下「余烬祈愿」。"],
-	["冻僵的逃兵", Vector2(909,229), "北墙粮车后蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；车里另留着一份干粮。"],
+	["冻僵的逃兵", Vector2(986,238), "北墙烽台东侧的空地上蜷着一名掉队的石堡民兵。分他三十点灯油暖身，他愿替你巡守下一夜；随身包里另留着一份干粮。"],
 	["断路铁匠铺", Vector2(420,445), "堡垒铁匠炉里留着当年锻造绊巨铁链的淬火骨钉。花 30 余烬重燃锻炉升级蓝图，或拆走炉架上的骨材。"],
 	["盲眼守灯人", Vector2(1184,617), "水门老守灯人世世代代替归岸驳船点灯，怀里护着守夜遗物与几件刻满代价的双刃古物。他想借一簇暖火，也愿与你共守片刻。"],
 	["无名篝火冢", Vector2(1117,112), "雪碑后的灰堆葬着前代北上的守夜骑士。倾出灯油引燃旧冢可立下「残影信标」，也可收起他们留给后来者的封蜡灯油。"],
@@ -24,6 +25,7 @@ var signs: Array[Label3D] = []
 var deserter := preload("res://scripts/valley/SurveyWatcher.gd").new()
 var overlay: Control
 var pending_wood := false
+var prop_outlines: Dictionary = {}
 
 func setup(owner: Node3D) -> void:
 	campaign = owner
@@ -51,6 +53,8 @@ func setup(owner: Node3D) -> void:
 	deserter.hide()
 	deserter.process_mode = Node.PROCESS_MODE_DISABLED
 	campaign.add_child(deserter)
+	prop_outlines[3] = Mark.mark_prop(deserter, deserter)
+	prop_outlines[3].hide()
 	_build_discovery_props()
 
 func _build_discovery_props() -> void:
@@ -106,6 +110,8 @@ func _build_discovery_props() -> void:
 	lan_light.light_color = Color("#ffba66"); lan_light.light_energy = 1.3; lan_light.omni_range = 4.5
 	lan_light.position = Vector3(-0.22, 1.05, -0.08)
 	ember_root.add_child(lan_light)
+	prop_outlines[1] = Mark.mark_prop(ember_root, ember_root)
+	prop_outlines[1].hide()
 	# PLACES[6]: 无名篝火冢 — charred memorial cairn + warm ember core
 	var cairn_xz := Layout.pixels_to_world(PLACES[6][1])
 	var cairn_root := Node3D.new()
@@ -128,6 +134,8 @@ func _build_discovery_props() -> void:
 	core.mesh = cmesh; core.material_override = glow_mat
 	core.position = Vector3(0.0, 0.22, 0.0)
 	cairn_root.add_child(core)
+	prop_outlines[6] = Mark.mark_prop(cairn_root, cairn_root)
+	prop_outlines[6].hide()
 
 func _home_unlocked(i: int) -> bool:
 	var idx: int = campaign.Sites.index_of(HOME[i])
@@ -163,6 +171,9 @@ func nearest() -> int:
 		var visible_here: bool = base_ok and unlocked_here and distance < 22.
 		var locked_hint_here: bool = base_ok and not unlocked_here and distance < 8.5
 		signs[i].visible = visible_here or locked_hint_here
+		if prop_outlines.has(i):
+			var outline: Node3D = prop_outlines[i]
+			outline.visible = visible_here and distance < 8.0
 		if visible_here:
 			signs[i].modulate = Atlas.GOLD
 			signs[i].text = ("◇  " + str(PLACES[i][0]) + "\n【G / E 调查】") if distance < 8.0 else "◇  " + str(PLACES[i][0])
@@ -177,6 +188,8 @@ func nearest() -> int:
 	if deserter.visible != signs[3].visible:
 		deserter.visible = signs[3].visible
 		deserter.process_mode = Node.PROCESS_MODE_INHERIT if deserter.visible else Node.PROCESS_MODE_DISABLED
+	if prop_outlines.has(3):
+		prop_outlines[3].sync()
 	return result
 
 func close(play_sound := true) -> void:
@@ -344,6 +357,8 @@ func finish(i: int, words: String) -> void:
 	var xz := Layout.pixels_to_world(PLACES[i][1])
 	campaign.world.walker.reach_for(Vector3(xz.x, Relief.height_at(xz) + 0.72, xz.y))
 	signs[i].hide()
+	if prop_outlines.has(i):
+		prop_outlines[i].hide()
 	close(false)
 	campaign.current.play_cue("fuel")
 	campaign.Checkpoint.write(campaign,"day")

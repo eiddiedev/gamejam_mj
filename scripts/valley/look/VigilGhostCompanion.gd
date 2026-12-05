@@ -39,6 +39,7 @@ var costume_root: Node3D
 var orbit_root: Node3D
 var glow_light := OmniLight3D.new()
 var badge: Label3D
+var cage_outline: Node3D
 var cage_root: Node3D
 
 # Dynamic animated costume hooks (rebuilt per skin)
@@ -1349,11 +1350,14 @@ func _build_cage() -> void:
 	lock.material_override = lock_mat
 	lock.position = Vector3(0.0, 0.54, 0.54)
 	cage_root.add_child(lock)
+	cage_outline = preload("res://scripts/valley/look/VigilMark.gd").mark_prop(cage_root, cage_root)
+	cage_outline.hide()
 
-func set_caged(caged: bool, perch_pos := Vector3.ZERO) -> void:
+func set_caged(caged: bool, perch_pos := Vector3.ZERO, interactable := false) -> void:
 	if not is_instance_valid(cage_root):
 		return
 	cage_root.visible = caged and visible
+	cage_outline.visible = caged and interactable
 	if caged and perch_pos != Vector3.ZERO:
 		cage_root.global_position = perch_pos - Vector3.UP * 0.58
 
