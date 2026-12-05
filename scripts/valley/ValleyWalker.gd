@@ -353,18 +353,18 @@ func _physics_process(delta: float) -> void:
 	if swimming:
 		if not _was_swimming:
 			footsteps.play_swim(maxf(swim_speed, 1.8), true)
-			_swim_audio_timer = 0.55
+			_swim_audio_timer = 0.72
 		else:
 			_swim_audio_timer -= delta
 			if swim_speed > 0.35:
-				var cadence := lerpf(0.76, 0.46, clampf(swim_speed / 3.5, 0.0, 1.0))
+				var cadence := lerpf(1.25, 0.92, clampf(swim_speed / 3.5, 0.0, 1.0))
 				_swim_audio_timer = minf(_swim_audio_timer, cadence)
 				if _swim_audio_timer <= 0.0:
 					footsteps.play_swim(swim_speed, false)
 					_swim_audio_timer = cadence
 			elif _swim_audio_timer <= 0.0:
-				footsteps.play_swim(0.2, false)
-				_swim_audio_timer = 1.35
+				footsteps.play_swim(0.0, false)
+				_swim_audio_timer = 2.55
 	else:
 		_swim_audio_timer = 0.0
 	_was_swimming = swimming

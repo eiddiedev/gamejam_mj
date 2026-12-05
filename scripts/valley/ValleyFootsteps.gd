@@ -62,5 +62,6 @@ func play_contact(body: CharacterBody3D, depth: float, speed: float) -> void:
 	_play_surface(surface, lerpf(-22., -17., clampf(speed / 6.7, 0., 1.)), random.randf_range(.985, 1.015))
 
 func play_swim(speed: float, entering := false) -> void:
-	var vol := lerpf(-17.5, -11.5, clampf(speed / 3.5, 0.0, 1.0)) + (1.5 if entering else 0.0)
-	_play_surface(&"swim", vol, random.randf_range(0.93, 1.05))
+	var vol := lerpf(-24.5, -18.0, clampf(speed / 3.5, 0.0, 1.0)) + (2.0 if entering else 0.0)
+	var pitch := random.randf_range(0.88, 0.96) if entering else random.randf_range(0.95, 1.04)
+	_play_surface(&"swim", vol, pitch)
