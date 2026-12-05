@@ -734,6 +734,8 @@ func step_guard(delta: float) -> void:
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
 			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10)) * (1.15 if stage.campaign.extreme_mode else 1.0)
+			if boss_overtime:
+				burn_rate *= 0.40
 			fire_hp = maxf(0.0, fire_hp - burn_rate * delta)
 			if fire_hp <= 0.0:
 				finish_guard(false)
@@ -985,7 +987,7 @@ func watcher_fell() -> void:
 	combat.player_sys.safety_grace = 2.
 	combat.add_ring(player,69.,Color("#ffc17c"),.6)
 	play_cue("rite")
-	announce("营火挽回了你 · 火势 −25，本夜救援已用尽")
+	stage.campaign.notice("营火渡魂救起！", "消耗 25 点火势拉回一命（本夜仅限 1 次，剩余火势 %d/100）" % ceili(fire_hp), "alarm", 4, "fire_revive")
 
 func prepare_sign(number: int) -> void:
 	if manifest.id == "ossuary_hunt":

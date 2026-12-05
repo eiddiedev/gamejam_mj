@@ -2764,10 +2764,13 @@ func _reward_night(field: Field) -> void:
 		world.update_camera(1.)
 	_apply_camp_state(active)
 	_refresh_map_access()
-	var bullets := PackedStringArray(["守成火势 %d" % ceili(surviving_fire)])
+	var fire_grade := "★ 金火守成" if surviving_fire >= 70.0 else ("暖火守成" if surviving_fire >= 40.0 else "残火守成")
+	if surviving_fire >= 70.0:
+		run.gain_materials(8, 0)
+	var bullets := PackedStringArray(["%s · 守成火势 %d" % [fire_grade, ceili(surviving_fire)]])
 	var supplies := Vector2i(run.embers,run.bone) - previous_supplies
 	if supplies != Vector2i.ZERO:
-		bullets.append("余烬 +%d" % supplies.x)
+		bullets.append("余烬 +%d%s" % [supplies.x, "（含金火奖励 +8）" if surviving_fire >= 70.0 else ""])
 		bullets.append("骨材 +%d" % supplies.y)
 	else:
 		bullets.append("守成补给已领取")
