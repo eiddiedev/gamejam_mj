@@ -476,6 +476,17 @@ func _build_tangent_corridor() -> void:
 						valid_steps = s
 					if valid_steps < 5:
 						break
+					# Ensure this arm can still extend past max-zoom camera onto walkable ground.
+					var has_outer_spawn := false
+					for ext in range(0, 18):
+						var spawn_cand := far + axis * (dir_sign * float(ext) * 1.5 * UNITS)
+						if not navigation.region.has_point(navigation.cell_at(spawn_cand)):
+							break
+						if spawn_cand.distance_squared_to(fire_point) >= (24.0 * UNITS) ** 2 and navigation.walkable(spawn_cand, 15.0):
+							has_outer_spawn = true
+							break
+					if not has_outer_spawn:
+						break
 					var leg_out := navigation.path(far, turn, 15.0, true)
 					if leg_out.is_empty():
 						break
@@ -624,6 +635,20 @@ func spawn_route(lane: int, radius: float, airborne: bool, siege := false, later
 			var route := spawn_route_at(center + shoulder * offset, lane, radius, airborne, siege)
 			if not route.is_empty():
 				return route
+	# Fallback to authored road entry if a corridor mouth runs into water/cliffs at max zoom.
+	if has_tangent_corridor and not paths.is_empty():
+		var fallback := paths[posmod(lane, paths.size())]
+		var fb_entry := fallback[0]
+		var fb_out := fallback[1].direction_to(fb_entry)
+		if fb_out.is_zero_approx():
+			fb_out = fire_point.direction_to(fb_entry)
+		var fb_shoulder := fb_out.orthogonal()
+		for step in 25:
+			var center := fb_entry + fb_out * (step * 1.5 * UNITS)
+			for offset in offsets:
+				var route := spawn_route_at(center + fb_shoulder * offset, lane, radius, airborne, siege)
+				if not route.is_empty():
+					return route
 	return []
 
 func motion_against_world(start: Vector2, motion: Vector2, radius: float, airborne := false) -> Vector2:

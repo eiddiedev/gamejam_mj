@@ -322,8 +322,18 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[wall].rail_contact(foe.position), wall)
 		return
 	var moved: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
-	if foe.is_boss and moved.is_equal_approx(foe.position) and foe.radius > 15.0:
-		moved = combat.move_in_world(foe.position, motion, 15.0)
+	if moved.is_equal_approx(foe.position) and not motion.is_zero_approx():
+		if foe.is_boss and foe.radius > 15.0:
+			moved = combat.move_in_world(foe.position, motion, 15.0)
+		if moved.is_equal_approx(foe.position):
+			# Slide smoothly around minor rock/slope grazes without phasing through rails.
+			for turn: float in [0.75, -0.75, 1.35, -1.35]:
+				var sidestep := motion.rotated(turn)
+				if battle.navigation.wall_on_segment(foe.position, foe.position + sidestep, foe.radius) < 0:
+					var cand: Vector2 = combat.move_in_world(foe.position, sidestep, foe.radius)
+					if not cand.is_equal_approx(foe.position):
+						moved = cand
+						break
 	foe.acting = not moved.is_equal_approx(foe.position)
 	if foe.acting:
 		foe.facing = foe.position.direction_to(moved)

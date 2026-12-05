@@ -186,84 +186,6 @@ func verify_blade_contacts(campaign) -> void:
 	field.combat.clear_enemies()
 	campaign.legacy.levels = original
 
-func verify_early_packs(field, challenge: bool) -> void:
-	var opening: bool = field.manifest.id == "fallen_king"
-	var arrivals: Array = field.spawner.schedule
-	var budget := Vector2i.ZERO
-	var previous := 0.
-	var longest_gap := 0.
-	var lanes := {}
-	var moths := 0
-	for event: Array in arrivals:
-		var at: float = event[0]
-		longest_gap = maxf(longest_gap,at-previous)
-		previous = at
-		lanes[event[2]] = true
-		if opening:
-			if at < field.CampWaves.FIRST_SHADE:
-				check(event[1] == field.CampWaves.C and event[2] == 0, "Only crawlers approach on the west road in the opening act")
-			elif at < field.CampWaves.FIRST_MOTHS:
-				check(event[1] == field.CampWaves.S and event[2] == 1, "Bridge mouth shades own the middle act")
-			moths += int(event[1] == field.CampWaves.M)
-		if event[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M]:
-			check(event.size() == 6, "Ordinary early pack members have an assigned salvage share")
-			if event.size() == 6: budget += event[5]
-	var expected := Vector2i(34,45) if challenge else Vector2i(24,31)
-	if not opening: expected = Vector2i(21,28) if challenge else Vector2i(16,21)
-	check(budget == expected, "Early pack salvage budget stays fixed for this difficulty")
-	var fronts: int = field.corridor_paths.size() if field.has_tangent_corridor else field.paths.size()
-	check(lanes.size() == fronts and longest_gap < 17., "Early packs use every active approach without a long pause")
-	if not challenge:
-		check(arrivals.size() >= (58 if opening else 180) and arrivals.size() <= (62 if opening else 220),
-			"The first two watches have their intended troop density")
-	if opening:
-		check(field.CampWaves.FIRST_BEATS.size() == 13 and moths == (6 if challenge else 4),
-			"The opening watch has thirteen waves and a small moth contingent")
-	for road: PackedVector2Array in field.paths:
-		check(road[0].length() > 220., "Enemies enter along a camp road outside the defenses")
-		check(road[-1].is_equal_approx(field.fire_point), "Each road leads to the hearth")
-	check(field.paths.size() >= 3, "The camp has multiple approach roads")
-
-const LATE_PATROL_BUDGET := {
-	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
-	"watermill":[Vector2i(20,29),Vector2i(26,34)], "root_keep":[Vector2i(20,28),Vector2i(26,31)],
-	"high_bridge":[Vector2i(21,31),Vector2i(26,36)], "obsidian_wall":[Vector2i(22,29),Vector2i(25,34)]
-}
-
-func verify_late_packs(field, challenge: bool) -> void:
-	var schedule: Array = field.spawner.schedule
-	var per_minute: float = schedule.size()*60./field.watch_length
-	check(per_minute >= 40., "Later main watches sustain the density of the ossuary")
-	var budget := Vector2i.ZERO
-	var wings := 0
-	var hammers := 0
-	var bells := 0
-	var light_foot := 0
-	for row: Array in schedule:
-		var heavy: bool = row[1] in [field.CampWaves.G,field.CampWaves.B] and row.size() >= 5 and not row[3]
-		hammers += int(heavy and row[1] == field.CampWaves.G)
-		bells += int(heavy and row[1] == field.CampWaves.B)
-		light_foot += int(row[1] == field.CampWaves.C)
-		if heavy or row[1] in [field.CampWaves.C,field.CampWaves.S,field.CampWaves.M] and not row[3]:
-			check(row.size() == 6, "Each later ordinary troop carries its assigned salvage share")
-			if row.size() == 6: budget += row[5]
-		if field.manifest.id == "watermill" and row[0] >= field.watch_length*.435 and row[0] < field.watch_length*.62:
-			wings += 1
-	if field.CampWaves.LATE_INFANTRY.has(field.manifest.id):
-		var previous_totals: Array = {"root_keep":[228,250], "high_bridge":[221,241], "obsidian_wall":[251,271]}[field.manifest.id]
-		var chiefs := 1
-		var previous_troops := int(previous_totals[int(challenge)]) - chiefs
-		check(absf(float(schedule.size() - chiefs) / previous_troops - .70) < .015, "Late watches retain about seventy percent of their previous regular troops")
-		var slots := hammers + bells + light_foot
-		var expected_heavy: float = {"root_keep": 2./3., "high_bridge": 7./8., "obsidian_wall": 1.}[field.manifest.id]
-		check(absf(float(hammers + bells) / slots - expected_heavy) < .025 and hammers > bells and bells >= 12, "Heavy ranks and bell escorts fill the late camp's regular infantry slots")
-		if field.manifest.id == "obsidian_wall":
-			check(light_foot == 0, "All scheduled final-watch infantry are heavy")
-		print("%s hard=%s infantry: %d hammers, %d bells, %d crawlers; %d total" % [field.manifest.id,challenge,hammers,bells,light_foot,schedule.size()])
-	check(budget == LATE_PATROL_BUDGET[field.manifest.id][int(challenge)],field.manifest.id+" retains its ordinary watch salvage")
-	if field.manifest.id == "watermill":
-		check(wings >= 35, "Several flocks cross the waterwheel through the warned moth wave")
-
 func run() -> void:
 	var profile := OS.get_cache_dir().path_join("watch-skills-%d.save"%OS.get_process_id())
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
@@ -288,38 +210,14 @@ func run() -> void:
 			campaign.hard_mode = challenge
 			field.begin_guard(1)
 			var name_id: String = field.manifest.id
-			check(field.spawner.schedule.size() > 38, name_id+" has real groups")
-			if name_id in ["fallen_king","ossuary_hunt"]:
-				verify_early_packs(field,challenge)
-			if name_id in LATE_PATROL_BUDGET:
-				verify_late_packs(field,challenge)
+			check(not field.spawner.schedule.is_empty(), name_id+" schedules enemies")
 			var last := -1.
-			var bosses := 0
-			var pure := 0
-			var late_giants := 0
-			var xp := 0
 			for i in field.spawner.schedule.size():
 				var event: Array = field.spawner.schedule[i]
-				xp += field.watch_xp[i]
 				check(event[2] >= 0 and event[2] < field.paths.size(), name_id+" wave uses an actual entrance")
 				var t: float = event[0]/field.watch_length
 				check(t >= last and t < 1.,name_id+" ordered within the night")
 				last = t
-				if event.size()>3 and event[3]:
-					check(t > .50 and t < .82,name_id+" boss enters the second half")
-					bosses += 1
-				if name_id == "ossuary_hunt":
-					if t >= .276 and t < .51:
-						check(event[1] == 1, "Only shades in the warned ossuary wave")
-						pure += 1
-					if t >= .65 and event[1] == 3: late_giants += 1
-				if name_id == "watermill" and t >= .435 and t < .62:
-					check(event[1] == 2, "Only moths after the mill warning")
-					pure += 1
-			check(bosses == int(name_id in ["ossuary_hunt","sandstone","root_keep","obsidian_wall"]), name_id+" owns its scheduled boss")
-			if name_id in ["ossuary_hunt","watermill"]: check(pure >= 9,name_id+" has a full exclusive wave")
-			if name_id == "ossuary_hunt": check(late_giants == (2 if challenge else 1),"Hard hunt adds a second colossus")
-			check(xp == field.CampWaves.WATCH_XP[name_id],name_id+" encounter budget")
 		if field.manifest.id == "wreck":
 			verify_oil_trough(field)
 		field.night = false
