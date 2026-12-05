@@ -775,7 +775,8 @@ func _arrive() -> void:
 	if marched and not restoring:
 		current.play_cue("burn")
 		notice("营火已点亮", "抵达%s。可以在这里整备，准备好后在营火旁开始守夜。" % current.manifest.title, "", 3)
-		show_catalog_tip("atlas_travel")
+		if not _offer_teleport_tip():
+			show_catalog_tip("atlas_travel")
 	elif not restoring and (active != 0 or not first_visit): announce("已抵达" + str(current.manifest.title))
 	if not restoring and not survey: _offer_supply_run()
 
@@ -1350,7 +1351,7 @@ const TIP_CATALOG := [
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"],
-	["atlas_double_click_teleport", "大地图自由传送", "已守住第三座营火，河谷大片区域已经点亮。\n白天打开大地图后，双击已点亮地图上的任意位置，即可直接光柱传送至该处，无需长途跑图。"],
+	["atlas_double_click_teleport", "自由传送已解锁", "白天点击右上角的小地图打开总图，再双击已点亮区域的目的地，即可传送。"],
 	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
 ]
 
@@ -1363,10 +1364,8 @@ func show_catalog_tip(id: String, body_override := "") -> bool:
 
 func _on_atlas_opened() -> void:
 	if not survey and not failed and not finished:
-		if cleared_sites.has("charcoal_kilns") and not guide.seen("tip/atlas_double_click_teleport"):
-			show_catalog_tip("atlas_double_click_teleport")
-			return
-		show_catalog_tip("atlas_travel")
+		if not _offer_teleport_tip():
+			show_catalog_tip("atlas_travel")
 
 func show_once_tip(id: String, title: String, body: String) -> bool:
 	if survey or id.is_empty() or guide.seen("tip/" + id) or modal_open():
@@ -4626,9 +4625,15 @@ func _onboarding_step() -> String:
 		return world.trail_guide.lesson_title
 	return ""
 
+func _offer_teleport_tip() -> bool:
+	if not cleared_sites.has("charcoal_kilns") or guide.seen("tip/atlas_double_click_teleport") or not _can_choose_camp():
+		return false
+	return show_catalog_tip("atlas_double_click_teleport")
+
 func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished or walking_to_stele or modal_open():
 		return
+	if _offer_teleport_tip(): return
 	if discovery >= 0 and _can_choose_camp() and not tips_shown.has("discovery"):
 		tips_shown["discovery"] = true
 		show_catalog_tip("discovery")
