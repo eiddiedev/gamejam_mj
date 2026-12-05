@@ -980,12 +980,12 @@ func present(delta: float) -> void:
 			mark_hint_used("auto_attack_shown")
 			if not choice_done and legacy.auto_attack:
 				legacy.auto_attack = false
-		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack)
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack, elapsed_day_number() == 1)
 		lighting.step(delta)
 	else:
 		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, 0.0)
 		chronicle.clear_world_chips(true)
-		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack)
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack, false)
 		world.walker.figure.present_pose(delta)
 	chronicle.advance_prompt_fades(delta)
 
@@ -3781,7 +3781,7 @@ func _refresh_hud() -> void:
 	chronicle.sync_world_chips(world.guide_camera)
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
-	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack)
+	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack, elapsed_day_number() == 1)
 
 func _sync_campfire_overhead(delta := 0.0) -> void:
 	if not is_instance_valid(chronicle) or not is_instance_valid(world):

@@ -1235,7 +1235,7 @@ func sync_world_chips(cam: Camera3D) -> void:
 		panel.position = pos
 		placed.append(Rect2(pos, sz))
 
-func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: bool, has_enemies: bool, chosen_once: bool, enabled: bool) -> void:
+func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: bool, has_enemies: bool, chosen_once: bool, enabled: bool, show_follow_badge := true) -> void:
 	var head_world := walker_pos + Vector3.UP * 2.28
 	watcher.visible = visible and active_night and is_instance_valid(cam) and not cam.is_position_behind(head_world)
 	if watcher.visible:
@@ -1261,7 +1261,7 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 		auto_attack_head_btn.position = pos
 		auto_attack_head_btn.text = "开启自动攻击 [V]"
 		auto_attack_head_btn.show()
-	elif chosen_once:
+	elif chosen_once and show_follow_badge:
 		auto_attack_head_btn.hide()
 		var badge_world := walker_pos + Vector3.UP * 0.35
 		if cam.is_position_behind(badge_world):

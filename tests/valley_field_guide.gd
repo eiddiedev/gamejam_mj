@@ -590,6 +590,7 @@ func test() -> void:
 	check(c.settings != null and guide.overlay == null,"A separate confirmation returns to the manual")
 	await check_boss_plates()
 	check_restart_watch()
+	check_auto_attack_badge_first_night_only()
 	check_zcool_glyphs()
 	world.free()
 	var saved := Legacy.new()
@@ -614,3 +615,38 @@ func check_zcool_glyphs() -> void:
 		"ZCOOLXiaoWei retains patched 5-contour 昼 glyph")
 	var zhang_idx := ts.font_get_glyph_index(rid, 32, 0x7AE0, 0)
 	check(zhang_idx > 0, "ZCOOLXiaoWei contains 章 glyph")
+
+func check_auto_attack_badge_first_night_only() -> void:
+	var prev_watches: Dictionary = c.completed_watches.duplicate()
+	var prev_night: bool = c.current.night
+	var prev_ended: bool = c.current.ended
+	var prev_auto: bool = c.legacy.auto_attack
+	var prev_survey: bool = c.survey
+	c.survey = false
+	c.mark_hint_used("auto_attack_shown")
+	c.mark_hint_used("auto_attack_choice")
+	c.current.night = true
+	c.current.ended = false
+	c.failed = false
+	c.finished = false
+	c.next_camp = false
+	world.focus = world.walker.global_position
+	world.update_camera(1.0)
+	c.completed_watches.clear()
+	c.present(0.016)
+	check(c.chronicle.auto_attack_follow_btn.visible and not c.chronicle.auto_attack_head_btn.visible,
+		"First night shows the floating V auto-attack badge once unlocked")
+	c.completed_watches[c.current.manifest.id] = 1
+	c.present(0.016)
+	check(not c.chronicle.auto_attack_follow_btn.visible and not c.chronicle.auto_attack_head_btn.visible,
+		"Later nights hide the floating V auto-attack badge")
+	var toggled_before: bool = c.legacy.auto_attack
+	c.toggle_auto_attack()
+	check(c.legacy.auto_attack != toggled_before,
+		"Toggling auto-attack with V still works on later nights")
+	c.completed_watches = prev_watches
+	c.current.night = prev_night
+	c.current.ended = prev_ended
+	c.legacy.auto_attack = prev_auto
+	c.survey = prev_survey
+	c.present(0.016)
