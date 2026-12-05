@@ -5,6 +5,7 @@ extends Node3D
 ## - 10 Action Breakables & Parkour Platforms (4 Frost Crystal Clusters, 2 Vine Crates, 4 Reef Climb Platforms)
 ## Uses stylized Western dark-fantasy Blender .glb models from res://assets/maps/valley/living/.
 
+const MasonPiling := preload("res://scripts/valley/look/MasonPiling.gd")
 const CharacterArt := preload("res://scripts/model/ValleyCharacterArt.gd")
 
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
@@ -596,16 +597,9 @@ func _build_npc(spec: Dictionary) -> void:
 			var pn := Node3D.new()
 			pn.position = Vector3(px.x, py, px.y)
 			add_child(pn)
-			var post := MeshInstance3D.new()
-			var pm := CylinderMesh.new()
-			pm.top_radius = 0.24
-			pm.bottom_radius = 0.28
-			pm.height = 1.15
-			post.mesh = pm
-			post.material_override = _mat_stone
-			post.position.y = 0.56
-			post.rotation.z = 0.24
+			var post := MasonPiling.new()
 			pn.add_child(post)
+			post.build(k)
 			var outline := Mark.mark_prop(pn,pn)
 			var p_badge := _make_badge("松动石桩\n【按 E 敲紧】", Color("#ffe48c"), 1.65)
 			pn.add_child(p_badge)
@@ -1763,7 +1757,7 @@ func _resolve_npc_strike(npc: Dictionary, sub: Dictionary, campaign: Node) -> vo
 	if qkind == "crystals":
 		(sub.node as Node3D).hide()
 	else:
-		(sub.post as Node3D).rotation.z = 0.0
+		sub.post.set_seated(true, true)
 		(sub.outline as Node3D).hide()
 		(sub.badge as Label3D).text = "石桩已稳"
 	campaign.current.play_cue("hammer")
@@ -1818,13 +1812,17 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 		var qkind := str(npc.quest)
 		if qkind != "crystals" and qkind != "pilings":
 			continue
+		var nearest := {}
+		var best_distance := 3.6 * 3.6
 		for sub: Dictionary in npc.subs:
-			if sub.done:
-				continue
-			if p2.distance_to(sub.xz as Vector2) <= 3.6:
-				if npc.state == "idle":
-					_begin_npc_quest(npc, campaign)
-				return _queue_day_strike(sub.node as Node3D, sub, campaign)
+			var distance := p2.distance_squared_to(sub.xz)
+			if not sub.done and distance <= best_distance:
+				nearest = sub
+				best_distance = distance
+		if not nearest.is_empty():
+			if npc.state == "idle":
+				_begin_npc_quest(npc, campaign)
+			return _queue_day_strike(nearest.node, nearest, campaign)
 
 	# 2) 6 Breakable Obstacles (Frost Crystals & Vine Crates)
 	for act in actions:
@@ -2054,7 +2052,7 @@ func reset_all() -> void:
 				(sub.flame as Node3D).hide()
 				(sub.badge as Label3D).text = "冷石灶\n【开提灯(F)贴近引火】"
 			elif qkind == "pilings":
-				(sub.post as Node3D).rotation.z = 0.24
+				sub.post.set_seated(false)
 				(sub.badge as Label3D).text = "松动石桩\n【按 E 敲紧】"
 	for cr in creatures:
 		_reset_creature_opacity(cr)
@@ -2138,7 +2136,7 @@ func restore_snapshot(data: Dictionary) -> void:
 					sub.outline.hide()
 					sub.badge.text = "石灶已燃"
 				"pilings":
-					sub.post.rotation.z = 0.
+					sub.post.set_seated(true)
 					sub.outline.hide()
 					sub.badge.text = "石桩已稳"
 				_: sub.node.hide()

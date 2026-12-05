@@ -42,6 +42,23 @@ func run() -> void:
 	var crystal: Dictionary = apprentice.subs[0]
 	strike_until_contact(living, campaign, walker, crystal.node, crystal)
 	check(crystal.done and not crystal.node.visible, "Apprentice frost crystal breaks at hammer contact")
+	var mason: Dictionary
+	for npc: Dictionary in living.npcs:
+		if npc.id == "npc_mason": mason = npc
+	var piling: Dictionary = mason.subs[2]
+	walker.place_at_world(piling.node.global_position)
+	var loose_height: float = piling.post.shaft.position.y
+	var loose_pin: float = piling.post.pin.position.y
+	check(living._try_daytime_salvage(walker.global_position, campaign), "Approaching the third piling queues a strike")
+	living.step(.26, walker.global_position, false, false, false, campaign)
+	check(piling.done and not mason.subs[0].done, "Hammer hits the closest loose piling")
+	piling.post.settling.custom_step(.3)
+	check(is_zero_approx(piling.post.shaft.rotation.z) and piling.post.shaft.position.y < loose_height - .3 and piling.post.pin.position.y < loose_pin - .2, "Shaft straightens and both shaft and key sink at impact")
+	var saved: Dictionary = living.snapshot()
+	living.reset_all()
+	check(is_equal_approx(piling.post.shaft.position.y, loose_height), "New run restores loose stone")
+	living.restore_snapshot(saved)
+	check(piling.done and is_zero_approx(piling.post.shaft.rotation.z) and not mason.subs[0].done, "Reload restores each stone independently")
 	var frost: Dictionary
 	var crate: Dictionary
 	for action: Dictionary in living.actions:
