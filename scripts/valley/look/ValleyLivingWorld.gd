@@ -364,8 +364,9 @@ func _build_npc(spec: Dictionary) -> void:
 			cn.add_child(_make_badge("封路寒晶\n【按 E 敲碎】", Color("#9beeff"), 1.65))
 			sub_nodes.append({"node": cn, "outline": outline, "xz": cx, "hits": 0, "done": false})
 	elif qkind == "pilings":
+		var piling_offsets: Array[Vector2] = [Vector2(2.8, 0.4), Vector2(4.8, 1.8), Vector2(3.2, 2.6)]
 		for k in 3:
-			var px := _safe_world_point(xz + Vector2(-3.5 - float(k) * 3.8, -1.8 + float(k % 2) * 3.2), 1.4, 5.0)
+			var px := xz + piling_offsets[k]
 			var py := Relief.height_at(px)
 			var pn := Node3D.new()
 			pn.position = Vector3(px.x, py, px.y)
