@@ -24,7 +24,9 @@ func run() -> void:
 	var campaign = world.campaign
 	var walker = world.walker
 	walker.place_at_world(Vector3(9999.0, 0.0, 9999.0))
+	var poses := {}
 	for npc: Dictionary in living.npcs:
+		walker.place_at_world(Vector3(9999., 0., 9999.))
 		campaign.dismiss_tip_card()
 		var before_bone := int(campaign.run.bone)
 		var before_embers := int(campaign.run.embers)
@@ -33,11 +35,16 @@ func run() -> void:
 		check(int(campaign.run.bone) == before_bone + int(npc.bone) and int(campaign.run.embers) == before_embers + int(npc.embers), "%s reward is granted once at completion" % npc.id)
 		living._complete_npc_quest(npc, campaign)
 		check(int(campaign.run.bone) == before_bone + int(npc.bone), "%s cannot grant a second reward during its gesture" % npc.id)
-		living.step(.54, walker.global_position, false, false, false, campaign)
+		living.step(2.4, walker.global_position, false, false, false, campaign)
+		check(npc.reward_elapsed == 0. and living.snapshot().npcs[npc.id].state == "rewarding", "%s waits for the watcher to see the exchange" % npc.id)
+		walker.place_at_world(npc.node.global_position + Vector3.RIGHT)
+		living.step(.88, walker.global_position, false, false, false, campaign)
 		check(npc.state == "rewarding" and not is_instance_valid(campaign.tip_overlay), "%s has no early completion dialog" % npc.id)
 		var rig: Dictionary = (npc.model as Node3D).get_meta("pose_rig")
-		check(absf((rig.head as Node3D).rotation.x) > .02, "%s nods during the thank-you performance" % npc.id)
-		living.step(.56, walker.global_position, false, false, false, campaign)
+		var signature := str([rig.chest.rotation, rig.arms[0].rotation, rig.arms[1].rotation, rig.elbows[1].rotation])
+		check(not poses.has(signature) and walker.figure._reply_gesture == npc.quest, "%s has its own paired gesture" % npc.id)
+		poses[signature] = true
+		living.step(1.36, walker.global_position, false, false, false, campaign)
 		check(npc.state == "done" and is_instance_valid(campaign.tip_overlay), "%s opens its completion dialog after the gesture" % npc.id)
 		var saved: Dictionary = living.snapshot()
 		check(saved.npcs[npc.id].state == "done", "%s snapshot converts an interrupted reward safely to done" % npc.id)

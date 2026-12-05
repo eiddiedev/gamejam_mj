@@ -18,6 +18,7 @@ const Sites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const LABEL_FONT: Font = preload("res://heading.tres")
 const LIVING_DIR := "res://assets/maps/valley/living/"
 
+const NPC_THANKS_REACH := 2.1
 const NPC_SPECS := [
 	{"id":"npc_ferryman","title":"老渡船匠","pixel":Vector2(554,810),"biome":0,"quest":"bell",
 	 "cloak":Color("#4b7385"),"target_off":Vector2(12.0, 0.0),
@@ -1330,13 +1331,29 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 	for npc in npcs:
 		var m: Node3D = npc.model
 		if npc.state == "rewarding":
-			npc.reward_elapsed = float(npc.get("reward_elapsed", 0.0)) + delta
+			var elapsed := float(npc.reward_elapsed)
+			var distance: float = real_p2.distance_to(npc.xz)
+			if is_night or distance > (NPC_THANKS_REACH if elapsed == 0. else 4.6):
+				if elapsed > 0.:
+					npc.reward_elapsed = 0.
+					CharacterArt.pose_villager_reward(m, CharacterArt.THANKS_SECONDS, str(npc.quest))
+					npc.badge.visible = not _focus_hidden
+					_markers_dirty = true
+				continue
+			if elapsed == 0.:
+				_markers_dirty = true
+				(npc.badge as Label3D).hide()
+			npc.reward_elapsed += delta
+			if elapsed < .48 and npc.reward_elapsed >= .48:
+				var watcher = campaign.world.walker
+				watcher.face_point(m.global_position)
+				watcher.figure.watch_departure(m, Vector3.UP * 1.18, CharacterArt.THANKS_SECONDS - .48, str(npc.quest))
 			if is_instance_valid(m):
 				CharacterArt.pose_villager_reward(m, float(npc.reward_elapsed), str(npc.quest))
 				var toward := real_p2 - (npc.xz as Vector2)
 				if toward.length_squared() > 0.01:
 					m.rotation.y = lerp_angle(m.rotation.y, atan2(toward.x, toward.y), clampf(delta * 4.5, 0.0, 1.0))
-			if float(npc.reward_elapsed) >= 1.08 and campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge):
+			if float(npc.reward_elapsed) >= CharacterArt.THANKS_SECONDS and campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge):
 				npc.state = "done"
 				(npc.badge as Label3D).hide()
 				_markers_dirty = true
@@ -1697,7 +1714,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	npc.state = "rewarding"
 	npc.reward_elapsed = 0.0
 	(npc.ring as Node3D).hide()
-	(npc.badge as Label3D).text = str(npc.title) + "\n正在答谢"
+	(npc.badge as Label3D).text = str(npc.title) + "\n【靠近交谈】"
 	campaign.run.gain_materials(int(npc.embers), int(npc.bone))
 	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
 	var qkind := str(npc.quest)
@@ -1709,7 +1726,11 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
 	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
-	campaign.quest_notice(str(npc.id), "%s · 委托完成" % str(npc.title), "骨材 +%d、余烬 +%d、经验 +%d" % [int(npc.bone), int(npc.embers), int(npc.xp)], true)
+	var receipt := "骨材 +%d、余烬 +%d、经验 +%d" % [int(npc.bone), int(npc.embers), int(npc.xp)]
+	var feet: Vector3 = campaign.world.walker.global_position
+	if Vector2(feet.x, feet.z).distance_to(npc.xz) > NPC_THANKS_REACH:
+		receipt += " · 回到%s身旁交谈" % npc.title
+	campaign.quest_notice(str(npc.id), "%s · 委托完成" % npc.title, receipt, true)
 	_markers_dirty = true
 
 func _begin_npc_quest(npc: Dictionary, campaign: Node) -> void:
@@ -2019,7 +2040,7 @@ func consume_dirty() -> bool:
 func map_markers() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for npc in npcs:
-		if npc.state == "idle" or (npc.state == "done" and npc.id == "npc_apprentice" and outpost_clue_available):
+		if npc.state == "idle" or (npc.state == "rewarding" and float(npc.reward_elapsed) == 0.) or (npc.state == "done" and npc.id == "npc_apprentice" and outpost_clue_available):
 			out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
 		if npc.state == "active":
 			for sub: Dictionary in npc.subs:
@@ -2106,9 +2127,8 @@ func snapshot() -> Dictionary:
 	var result := {"npcs":{}, "creatures":{}, "actions":{}}
 	for npc in npcs:
 		var parts: Array = npc.subs.map(func(part): return part.done)
-		# Rewards are granted as the NPC starts their thank-you gesture. A load
-		# during that brief presentation therefore resumes safely as completed.
-		var state: String = "done" if npc.state == "rewarding" else npc.state
+		# Preserve a pending meeting. A gesture already seen may finish on load.
+		var state: String = "done" if npc.state == "rewarding" and float(npc.reward_elapsed) > 0. else npc.state
 		result.npcs[npc.id] = {"state":state, "parts":parts}
 	for animal in creatures:
 		# An interrupted touch can be retried. The fade begins after the reward.
@@ -2130,7 +2150,9 @@ func restore_snapshot(data: Dictionary) -> void:
 		npc.state = saved.state
 		npc.ring.visible = npc.state != "done"
 		npc.badge.visible = npc.state != "done"
-		if npc.state != "done":
+		if npc.state == "rewarding":
+			npc.badge.text = str(npc.title) + "\n【靠近交谈】"
+		elif npc.state != "done":
 			npc.badge.text = str(npc.title) + " · 委托进行中"
 		for i in mini(npc.subs.size(), saved.parts.size()):
 			var sub: Dictionary = npc.subs[i]
@@ -2203,7 +2225,7 @@ func sync_region_locks(trail) -> void:
 	for npc: Dictionary in npcs:
 		var ok: bool = allow and (true if trail == null else trail.point_unlocked(npc.xz))
 		if is_instance_valid(npc.badge):
-			npc.badge.visible = allow
+			npc.badge.visible = allow and npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)
 			if npc.state == "idle":
 				(npc.badge as Label3D).text = "★ " + str(npc.title) + ("\n【E 交谈接委托】" if ok else "\n【E 交谈】")
 		if is_instance_valid(npc.ring):

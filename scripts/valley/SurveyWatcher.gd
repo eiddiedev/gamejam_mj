@@ -62,6 +62,7 @@ var _cycle_distance := 0.0
 var _stag_touch_target := Vector3.ZERO
 var _stag_touch_weight := 0.0
 var _departure_subject: Node3D
+var _reply_gesture := ""
 var _departure_focus := Vector3.ZERO
 var _departure_remaining := 0.0
 var _departure_duration := 0.0
@@ -280,7 +281,7 @@ func set_stag_touch(target_world: Vector3, weight: float) -> void:
 
 ## Track a departing creature, then wave with the hand free of the lantern.
 ## The focus is stored in subject-local space so it follows flying creatures.
-func watch_departure(subject: Node3D, local_focus: Vector3, duration: float) -> void:
+func watch_departure(subject: Node3D, local_focus: Vector3, duration: float, reply_gesture := "") -> void:
 	if not is_instance_valid(subject) or duration <= 0.0:
 		_clear_departure()
 		return
@@ -288,6 +289,7 @@ func watch_departure(subject: Node3D, local_focus: Vector3, duration: float) -> 
 		_departure_subject = subject
 		_departure_duration = duration
 		_departure_remaining = duration
+	_reply_gesture = reply_gesture
 	_departure_focus = local_focus
 
 
@@ -295,6 +297,7 @@ func _clear_departure() -> void:
 	if not _departure_hand.is_empty():
 		set_limb_target(_departure_hand, Transform3D.IDENTITY, 0.0)
 	_departure_hand = &""
+	_reply_gesture = ""
 	_departure_subject = null
 	_departure_remaining = 0.0
 	_departure_duration = 0.0
@@ -487,6 +490,17 @@ func _present_departure(delta: float) -> void:
 	var side := -1.0 if _departure_hand == &"Hand.R" else 1.0
 	var waggle := sin(progress * TAU * 3.0)
 	var target := shoulder + rig_basis.x.normalized() * side * (.20 + .06 * waggle) + Vector3.UP * (.30 + .10 * waggle) + rig_basis.z.normalized() * .15
+	var across := rig_basis.x * side
+	var forward := rig_basis.z
+	match _reply_gesture:
+		"bell": # Reach forward to pass the bell.
+			target = shoulder + forward * .44 - Vector3.UP * .16
+		"hearth": # Accept the bowl, then bring it up for a sip.
+			target = shoulder + forward * lerpf(.43, .18, progress) - across * .15 + Vector3.UP * lerpf(-.30, .15, progress)
+		"pilings":
+			target = shoulder + forward * .48 - Vector3.UP * .10
+		"mud_tags": # Answer the veteran with a salute at the brow.
+			target = shoulder - across * .12 + forward * .16 + Vector3.UP * .27
 	set_limb_target(_departure_hand, Transform3D(Basis.IDENTITY, target), wave_weight)
 
 

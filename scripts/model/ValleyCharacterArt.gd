@@ -188,6 +188,10 @@ static func villager(id: String) -> Node3D:
 
 static func pose_villager(model: Node3D, seconds: float) -> void:
 	var rig: Dictionary = model.get_meta("pose_rig")
+	_villager_idle_joints(rig, seconds)
+	pose_skeleton(rig)
+
+static func _villager_idle_joints(rig: Dictionary, seconds: float) -> void:
 	var beat := sin(seconds*2.1)
 	var breathe := sin(seconds*1.7)
 	var arms: Array = rig.arms
@@ -224,33 +228,42 @@ static func pose_villager(model: Node3D, seconds: float) -> void:
 			elbows[TOOL_ARM].rotation.x = -.12
 			elbows[FREE_ARM].rotation.x = -.48-.32*beat
 			rig.head.rotation.x = .08+.058*beat
-	if rig.has("skeleton"):
-		pose_skeleton(rig)
+
+const THANKS_SECONDS := 2.2
 
 static func pose_villager_reward(model: Node3D, seconds: float, quest: String) -> void:
+	var t := clampf(seconds / THANKS_SECONDS, 0., 1.)
+	var offer := smoothstep(.04, .36, t) * (1. - smoothstep(.70, .98, t))
+	var reply := sin(PI * clampf((t - .28) / .69, 0., 1.))
 	var rig: Dictionary = model.get_meta("pose_rig")
-	var arms: Array = rig.arms
-	var elbows: Array = rig.elbows
-	var nod := sin(clampf(seconds / 1.08, 0.0, 1.0) * PI)
-	rig.chest.rotation = Vector3(.03 + .10 * nod, 0.0, 0.0)
-	rig.head.rotation = Vector3(.20 * nod, 0.0, 0.0)
-	# Each profession answers with its free hand. The motion is intentionally
-	# broad enough to read at the field camera, then returns to rest for dialogue.
+	for joint: Node3D in [rig.chest, rig.head, rig.arms[0], rig.arms[1], rig.elbows[0], rig.elbows[1]]:
+		joint.rotation = Vector3.ZERO
+	_villager_idle_joints(rig, seconds)
 	match quest:
-		"bell":
-			arms[1].rotation = Vector3(-.78 * nod, 0.0, .22)
-			elbows[1].rotation.x = -.72 * nod
-		"hearth":
-			arms[0].rotation = Vector3(-.46 * nod, .18, .16)
-			elbows[0].rotation.x = -.62 * nod
-		"crystals":
-			arms[1].rotation = Vector3(-.68 * nod, 0.0, .25)
-			elbows[1].rotation.x = -.78 * nod
-		"pilings":
-			arms[1].rotation = Vector3(-.54 * nod, 0.0, .18)
-			elbows[1].rotation.x = -.66 * nod
-		"mud_tags":
-			arms[1].rotation = Vector3(-.50 * nod, 0.0, .24)
-			elbows[1].rotation.x = -.57 * nod
-	if rig.has("skeleton"):
-		pose_skeleton(rig)
+		"bell": # Weigh the recovered bell, then point the way across the river.
+			rig.elbows[0].rotation.x -= .80 * offer
+			rig.head.rotation.y += .50 * reply
+			rig.chest.rotation.y += .30 * reply
+			rig.arms[1].rotation += Vector3(-1.10, .30, .60) * reply
+		"hearth": # Scoop at the stove, then present the soup with both hands.
+			rig.chest.rotation.x += .30 * offer
+			rig.arms[0].rotation.y += sin(t * TAU) * .60 * offer
+			rig.arms[0].rotation.x -= .76 * reply
+			rig.arms[1].rotation.x -= .90 * reply
+			rig.elbows[1].rotation.x += .42 * reply
+		"crystals": # A deep bow followed by an enthusiastic overhead wave.
+			rig.chest.rotation.x += .57 * sin(PI * clampf(t / .52, 0., 1.))
+			rig.head.rotation.x += .23 * offer
+			rig.arms[1].rotation += Vector3(-1.78, .04, .58) * reply
+			rig.elbows[1].rotation.z += sin(t * TAU * 3.) * .42 * reply
+		"pilings": # Hoist the hammer, then offer the free fist to the watcher.
+			rig.arms[0].rotation.x -= .95 * offer
+			rig.chest.rotation.z -= .17 * offer
+			rig.arms[1].rotation.x -= 1.18 * reply
+			rig.elbows[1].rotation.x += .54 * reply
+		"mud_tags": # Draw the recovered tags to the chest and bow in remembrance.
+			rig.head.rotation.x += .37 * offer
+			rig.elbows[1].rotation.x -= 1.04 * offer
+			rig.arms[1].rotation.z -= .66 * offer
+			rig.chest.rotation.x += .19 * reply
+	pose_skeleton(rig)
