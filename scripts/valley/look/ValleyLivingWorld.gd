@@ -17,9 +17,9 @@ const LIVING_DIR := "res://assets/maps/valley/living/"
 
 const NPC_SPECS := [
 	{"id":"npc_ferryman","title":"老渡船匠","pixel":Vector2(554,810),"biome":0,"quest":"bell",
-	 "cloak":Color("#4b7385"),"target_off":Vector2(18.0, 6.0),
-	 "intro":"老渡船匠朝你挥手：「帮我把前面礁石上的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！对了，听说守完第 3 站灰炭窑场后，去西北角旧烽火台能遇到认得你父亲提灯的小鬼魂。」",
-	 "hint":"去前方金色菱形标记的河岸礁石捞取沉水铜钟（靠近按 E）",
+	 "cloak":Color("#4b7385"),"target_off":Vector2(12.0, 0.0),
+	 "intro":"老渡船匠朝你挥手：「帮我把东侧浅水河滩里的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！对了，听说守完第 3 站灰炭窑场后，去西北角旧烽火台能遇到认得你父亲提灯的小鬼魂。」",
+	 "hint":"去东侧金色菱形标记的浅水河滩捞取沉水铜钟（靠近按 E）",
 	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。西北角旧烽火台那只小灯灵还等着你呢。」（+10 骨材 / +6 余烬）",
 	 "locked_line":"老渡船匠朝西边扬了扬下巴：「河面风浪还没稳，等你守住前面的营火再来帮我捞钟吧。对了，守完第 1 站就能去南岸「废渡口」拿围栏图纸，守完第 3 站「灰炭窑场」还能去西北角找小鬼魂『烛影小灵』！」",
 	 "bone":10,"embers":6,"xp":8},
@@ -55,7 +55,7 @@ const NPC_SPECS := [
 
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
-	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(19.0, -12.0)},
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(23.5, -12.0)},
 	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(493,251),"biome":1,"flight_off":Vector2(20.0, 12.0)},
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
 	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
@@ -307,21 +307,93 @@ func _build_npc(spec: Dictionary) -> void:
 	var qkind := str(spec.quest)
 	var base_off: Vector2 = spec.target_off
 	if qkind == "bell":
-		var bx := _safe_world_point(xz + base_off, 1.0, 5.0)
+		# Place directly in ankle-deep shallow river water (do NOT push onto dry bank via _safe_world_point).
+		var bx := xz + base_off
 		var by := Relief.height_at(bx)
+		var water_y := Water.surface_at(bx)
 		var bn := Node3D.new()
 		bn.position = Vector3(bx.x, by, bx.y)
 		add_child(bn)
-		var bell_m := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.18
-		cyl.bottom_radius = 0.38
-		cyl.height = 0.52
-		bell_m.mesh = cyl
-		bell_m.material_override = _mat_gold
-		bell_m.position.y = 0.34
-		bn.add_child(bell_m)
-		var outline := Mark.mark_prop(bn,bn)
+		# High-detail ancient sunken bronze bell tilted half-submerged in river water
+		var mat_bronze := StandardMaterial3D.new()
+		mat_bronze.albedo_color = Color("#8f6f3b")
+		mat_bronze.metallic = 0.72
+		mat_bronze.roughness = 0.42
+		var mat_verdigris := StandardMaterial3D.new()
+		mat_verdigris.albedo_color = Color("#467568")
+		mat_verdigris.metallic = 0.35
+		mat_verdigris.roughness = 0.68
+		var mat_dark_bronze := StandardMaterial3D.new()
+		mat_dark_bronze.albedo_color = Color("#4b3a22")
+		mat_dark_bronze.metallic = 0.65
+		mat_dark_bronze.roughness = 0.55
+		var bell_pivot := Node3D.new()
+		bell_pivot.position = Vector3(0.0, 0.24, 0.0)
+		bell_pivot.rotation = Vector3(0.32, 0.55, -0.22)
+		bn.add_child(bell_pivot)
+		# Upper waist
+		var waist := MeshInstance3D.new()
+		var waist_m := CylinderMesh.new()
+		waist_m.top_radius = 0.16; waist_m.bottom_radius = 0.27; waist_m.height = 0.36; waist_m.radial_segments = 16
+		waist.mesh = waist_m; waist.material_override = mat_bronze; waist.position.y = 0.24
+		bell_pivot.add_child(waist)
+		# Flared lower skirt
+		var skirt := MeshInstance3D.new()
+		var skirt_m := CylinderMesh.new()
+		skirt_m.top_radius = 0.27; skirt_m.bottom_radius = 0.40; skirt_m.height = 0.24; skirt_m.radial_segments = 16
+		skirt.mesh = skirt_m; skirt.material_override = mat_bronze; skirt.position.y = -0.04
+		bell_pivot.add_child(skirt)
+		# Thickened sound bow lip + decorative relief rings
+		for ring_cfg in [[0.40, 0.036, -0.15, mat_verdigris], [0.29, 0.022, 0.07, mat_dark_bronze], [0.22, 0.020, 0.28, mat_verdigris]]:
+			var r_mesh := MeshInstance3D.new()
+			var tor := TorusMesh.new()
+			tor.outer_radius = float(ring_cfg[0]) + float(ring_cfg[1])
+			tor.inner_radius = float(ring_cfg[0]) - float(ring_cfg[1])
+			tor.rings = 16; tor.ring_segments = 8
+			r_mesh.mesh = tor; r_mesh.material_override = ring_cfg[3]
+			r_mesh.position.y = float(ring_cfg[2])
+			bell_pivot.add_child(r_mesh)
+		# Bell crown & twin hanging loops
+		var cap := MeshInstance3D.new()
+		var cap_m := SphereMesh.new()
+		cap_m.radius = 0.17; cap_m.height = 0.14; cap_m.radial_segments = 12; cap_m.rings = 6
+		cap.mesh = cap_m; cap.material_override = mat_dark_bronze; cap.position.y = 0.43
+		bell_pivot.add_child(cap)
+		for l_ang in [0.0, PI * 0.5]:
+			var loop := MeshInstance3D.new()
+			var loop_m := TorusMesh.new()
+			loop_m.outer_radius = 0.11; loop_m.inner_radius = 0.065; loop_m.rings = 12; loop_m.ring_segments = 6
+			loop.mesh = loop_m; loop.material_override = mat_bronze
+			loop.rotation = Vector3(PI * 0.5, l_ang, 0.0); loop.position.y = 0.52
+			bell_pivot.add_child(loop)
+		# Inner bronze clapper peeking out
+		var clapper := MeshInstance3D.new()
+		var clap_m := SphereMesh.new()
+		clap_m.radius = 0.085; clap_m.height = 0.17
+		clapper.mesh = clap_m; clapper.material_override = mat_dark_bronze
+		clapper.position = Vector3(0.06, -0.18, 0.04)
+		bell_pivot.add_child(clapper)
+		# Concentric shallow-water ripple rings on river surface
+		var ripple_y := (water_y - by + 0.025) if is_finite(water_y) else 0.14
+		var mat_ripple := StandardMaterial3D.new()
+		mat_ripple.albedo_color = Color("#b8e6f088")
+		mat_ripple.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat_ripple.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for rr in [0.56, 0.88]:
+			var rip := MeshInstance3D.new()
+			var rip_m := TorusMesh.new()
+			rip_m.outer_radius = rr + 0.025; rip_m.inner_radius = rr - 0.025; rip_m.rings = 24; rip_m.ring_segments = 6
+			rip.mesh = rip_m; rip.material_override = mat_ripple
+			rip.position.y = ripple_y
+			bn.add_child(rip)
+		# Soft warm bronze shimmer light so player spots it clearly in the river
+		var bell_glow := OmniLight3D.new()
+		bell_glow.light_color = Color("#ffd98a")
+		bell_glow.light_energy = 1.15
+		bell_glow.omni_range = 4.2
+		bell_glow.position = Vector3(0.0, 0.65, 0.0)
+		bn.add_child(bell_glow)
+		var outline := Mark.mark_prop(bn, bell_pivot)
 		bn.add_child(_make_badge("沉水铜钟\n【靠近按 E 捞取】", Color("#ffe48c"), 1.35))
 		bn.hide()
 		sub_nodes.append({"node": bn, "outline": outline, "xz": bx, "done": false})
@@ -1465,7 +1537,7 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		return
 	npc.state = "done"
 	(npc.ring as Node3D).hide()
-	(npc.badge as Label3D).text = "✓ " + str(npc.title)
+	(npc.badge as Label3D).hide()
 	campaign.run.gain_materials(int(npc.embers), int(npc.bone))
 	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
 	var qkind := str(npc.quest)
@@ -1558,6 +1630,8 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	var trail = campaign.world.trail_guide if is_instance_valid(campaign.world) else null
 	for npc in npcs:
+		if npc.state == "done":
+			continue
 		if p2.distance_to(npc.xz as Vector2) > 4.6:
 			continue
 		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
@@ -1659,6 +1733,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 	if near_outpost_guide(p2):
 		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
+		if npc.state == "done":
+			continue
 		if area_unlocked and npc.state == "active":
 			var qkind := str(npc.quest)
 			for sub: Dictionary in npc.subs:
@@ -1831,7 +1907,9 @@ func restore_snapshot(data: Dictionary) -> void:
 		if saved.is_empty() or saved.state == "idle": continue
 		npc.state = saved.state
 		npc.ring.visible = npc.state != "done"
-		npc.badge.text = ("✓ " + str(npc.title)) if npc.state == "done" else str(npc.title) + " · 委托进行中"
+		npc.badge.visible = npc.state != "done"
+		if npc.state != "done":
+			npc.badge.text = str(npc.title) + " · 委托进行中"
 		for i in mini(npc.subs.size(), saved.parts.size()):
 			var sub: Dictionary = npc.subs[i]
 			sub.done = saved.parts[i]

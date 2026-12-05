@@ -1508,10 +1508,34 @@ func _open_tips_archive() -> void:
 
 func _open_settings() -> void:
 	var panel := _manual_sheet("preferences","设置")
+	# Prominent top bar: 3-tier Watch Difficulty selector (Normal / Hard / Extreme)
+	var diff_bar := Atlas.panel(panel, Rect2(30, 62, 820, 62), Color("#171410e8"), Atlas.GOLD)
+	Atlas.label(diff_bar, "守夜难度", Rect2(16, 8, 96, 26), 17, Atlas.GOLD, true, true)
+	var cur_tier: int = world.trail_guide.difficulty_tier if is_instance_valid(world) and is_instance_valid(world.trail_guide) else 0
+	var tier_specs := [
+		[0, "普通", "标准敌潮与原版节奏"],
+		[1, "困难", "精英兵种混编 + 困难专属首领 · 经验与战利品提升"],
+		[2, "极困难", "永夜词缀编队 + 全关狂化首领 · 解锁极难专属皮肤与秘录"],
+	]
+	var desc_lbl := Atlas.label(diff_bar, str(tier_specs[cur_tier][2]), Rect2(16, 36, 788, 22), 13, Atlas.CREAM)
+	for ti in tier_specs.size():
+		var t_id: int = int(tier_specs[ti][0])
+		var t_name: String = str(tier_specs[ti][1])
+		var active_t := (t_id == cur_tier)
+		var btn := Atlas.button(diff_bar, ("★ " if active_t else "") + t_name, Rect2(118 + ti * 116, 6, 106, 28), func():
+			if is_instance_valid(world) and is_instance_valid(world.trail_guide):
+				world.trail_guide.set_difficulty_tier(t_id)
+			hard_mode = (t_id >= 1)
+			extreme_mode = (t_id == 2)
+			current.play_cue("ui_confirm")
+			announce("守夜难度已切换为【%s】" % t_name)
+			_open_settings(), active_t, 14)
+		if t_id == 2 and active_t:
+			btn.add_theme_color_override("font_color", Color("#ff8a70"))
 	var channels := [["背景音乐","music",legacy.music_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
 	for i in channels.size():
 		var channel: Array = channels[i]
-		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,70))
+		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,136))
 		if channel[1] == "music":
 			slider.name = "BackgroundMusic"
 			var initial := legacy.music_volume
@@ -1524,7 +1548,7 @@ func _open_settings() -> void:
 	var saver := CheckButton.new()
 	saver.text = "省电模式（限制为 30 帧）"
 	saver.button_pressed = world.power_saver
-	saver.position = Vector2(28,132)
+	saver.position = Vector2(28,194)
 	saver.add_theme_font_override("font",Atlas.BODY)
 	panel.add_child(saver)
 	saver.toggled.connect(func(on: bool):
@@ -1535,7 +1559,7 @@ func _open_settings() -> void:
 	var auto_btn := CheckButton.new()
 	auto_btn.text = "夜间自动攻击（快捷键 V）"
 	auto_btn.button_pressed = legacy.auto_attack
-	auto_btn.position = Vector2(340, 132)
+	auto_btn.position = Vector2(340, 194)
 	auto_btn.add_theme_font_override("font", Atlas.BODY)
 	panel.add_child(auto_btn)
 	auto_btn.toggled.connect(func(on: bool):
@@ -1545,10 +1569,10 @@ func _open_settings() -> void:
 			legacy.save()
 			current.play_cue("ui_confirm")
 			next_hud_tick = 0.0)
-	Atlas.fill(panel,Rect2(30,178,820,1),Atlas.EDGE.darkened(.4))
+	Atlas.fill(panel,Rect2(30,234,820,1),Atlas.EDGE.darkened(.4))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation",32)
-	_manual_list(panel,191).add_child(columns)
+	_manual_list(panel,244).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
 		[["W","A","S","D"],"移动与转向"], [["Space"],"智能跨越：按地形自动翻越/翻上/攀爬或跳跃，空中遇墙自动攀附"],
@@ -2621,6 +2645,9 @@ func begin_night(_from_trial := false) -> bool:
 	if current.player.length() > HEARTH_REACH or not first_night_ready():
 		return false
 	_set_build_mode(false, true)
+	if is_instance_valid(world.trail_guide) and world.trail_guide.difficulty_tier > 0:
+		hard_mode = true
+		extreme_mode = world.trail_guide.difficulty_tier == 2
 	mark_hint_used("hearth_night")
 	_clear_announcements()
 	gained_oath = ""
@@ -4184,7 +4211,7 @@ func _sync_live_loot_markers() -> void:
 				minimap.queue_redraw()
 	if is_instance_valid(world.giant_relics) and is_instance_valid(minimap):
 		var live_giants: Array[Dictionary] = world.giant_relics.poi_markers()
-		if live_giants.size() != minimap.giant_pois.size():
+		if live_giants != minimap.giant_pois:
 			minimap.set_giant_pois(live_giants)
 			trail.set_giant_pois(live_giants)
 	if is_instance_valid(world.living_world) and world.living_world.consume_dirty() and is_instance_valid(minimap):

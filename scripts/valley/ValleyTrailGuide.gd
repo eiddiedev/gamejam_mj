@@ -310,11 +310,9 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 	unlocked.assign(open)
 	explored.assign(history)
 	challenges.assign(hard)
-	challenge_button.visible = not hard.is_empty()
-	difficulty_hint.visible = challenge_button.visible
-	if hard.is_empty():
-		difficulty_tier = 0
-		challenge_button.set_pressed_no_signal(false)
+	# Difficulty selector now lives prominently inside Esc Settings (hidden in map sidebar).
+	challenge_button.visible = false
+	difficulty_hint.visible = false
 	_update_access_mask()
 	apply_map_access(atlas_style)
 	_refresh_sidebar_buttons()

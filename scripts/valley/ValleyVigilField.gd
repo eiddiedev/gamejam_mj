@@ -1020,15 +1020,19 @@ func record_defeat(foe, amount: int) -> void:
 		herald_slain = true
 		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
 	elif not foe.boss_title.is_empty():
-		run.gain_materials(16, 10)
+		var is_ext: bool = is_instance_valid(stage) and stage.campaign.extreme_mode
+		var is_hrd: bool = is_instance_valid(stage) and stage.campaign.get("hard_mode") == true
+		var b_emb := 32 if is_ext else (22 if is_hrd else 16)
+		var b_bon := 20 if is_ext else (14 if is_hrd else 10)
+		run.gain_materials(b_emb, b_bon)
 		play_cue("dawn")
-		var echo := "斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title
+		var echo := "斩杀%s · 夺回余烬 +%d、骨材 +%d！" % [foe.boss_title, b_emb, b_bon]
 		if "断剑骸将" in foe.boss_title:
-			echo = "断剑骸将轰然跪倒（+16 余烬 / +10 骨材）：「重链已断……族人快退回北谷……」"
+			echo = "断剑骸将轰然跪倒（+%d 余烬 / +%d 骨材）：「重链已断……族人快退回北谷……」" % [b_emb, b_bon]
 		elif "鸣钟沙主" in foe.boss_title:
-			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
+			echo = "鸣钟沙主铜钟碎裂（+%d 余烬 / +%d 骨材）：「雾散了……听见归乡的钟声了吗……」" % [b_emb, b_bon]
 		elif "渡潮影魁" in foe.boss_title:
-			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
+			echo = "渡潮影魁沉归河底（+%d 余烬 / +%d 骨材）：「水门开了……别再困在黑水里了……」" % [b_emb, b_bon]
 		announce(echo)
 	if foe.receipt != "":
 		var legacy = stage.campaign.legacy
@@ -1170,38 +1174,68 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
 		foe.health = foe.max_health
 	if stage.campaign.extreme_mode:
-		foe.max_health *= 1.38
+		foe.max_health *= 1.28
 		foe.health = foe.max_health
-		foe.speed *= 1.14
-		foe.power *= 1.20
+		foe.speed *= 1.12
+		foe.power *= 1.18
+		if foe.affliction == 0 and (boss_entry or spawner.cursor % 3 == 0):
+			foe.affliction = 1 + (spawner.cursor % 3)
+			if foe.affliction == 2:
+				foe.armor = minf(0.68, foe.armor + 0.12)
+			elif foe.affliction == 3:
+				foe.power *= 1.22
+	var is_ext_boss: bool = stage.campaign.extreme_mode
+	var is_hard_boss: bool = stage.campaign.get("hard_mode") == true
 	if kind == combat.Enemy.HERALD:
-		foe.boss_title = "终局首领 · 永夜先驱"
+		foe.boss_title = "极难终局 · 永夜狂化先驱" if is_ext_boss else ("困难终局 · 永夜先驱" if is_hard_boss else "终局首领 · 永夜先驱")
 		stage_boss_spawned = true
-		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
+		announce("%s降临北墙 · 护住火盆并伺机斩杀" % foe.boss_title)
 	elif not stage_boss_spawned and boss_entry:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true
-			foe.boss_title = "第一境首领 · 断剑骸将"
-			foe.max_health *= 5.8
+			foe.boss_title = "极难首领 · 狂化断剑骸将" if is_ext_boss else ("困难首领 · 断剑骸将" if is_hard_boss else "第一境首领 · 断剑骸将")
+			foe.max_health *= (6.4 if is_ext_boss else 5.8)
 			foe.health = foe.max_health
 			foe.power *= 1.45
 			foe.elite = true
-			announce("首领「断剑骸将」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。")
+			announce("首领「%s」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。" % foe.boss_title)
 		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
 			stage_boss_spawned = true
-			foe.boss_title = "第二境首领 · 鸣钟沙主"
-			foe.max_health *= 2.8
+			foe.boss_title = "极难首领 · 狂化鸣钟沙主" if is_ext_boss else ("困难首领 · 鸣钟沙主" if is_hard_boss else "第二境首领 · 鸣钟沙主")
+			foe.max_health *= (3.2 if is_ext_boss else 2.8)
 			foe.health = foe.max_health
 			foe.power *= 1.45
 			foe.elite = true
-			announce("第二境首领「鸣钟沙主」现身沙暴 · 留意钟声催动的兵群")
+			announce("首领「%s」现身沙暴 · 留意钟声催动的兵群" % foe.boss_title)
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
-			foe.boss_title = "第三境首领 · 渡潮影魁"
-			foe.armor = 0.12
+			foe.boss_title = "极难首领 · 狂化渡潮影魁" if is_ext_boss else ("困难首领 · 渡潮影魁" if is_hard_boss else "第三境首领 · 渡潮影魁")
+			foe.armor = 0.18 if is_ext_boss else 0.12
 			foe.power *= 1.55
 			foe.elite = true
-			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
+			announce("首领「%s」潜入水门 · 点亮火盆或开闸泄水逼出真身" % foe.boss_title)
+		elif is_hard_boss:
+			stage_boss_spawned = true
+			var hard_titles := {
+				"fallen_king": "锈甲巡夜将",
+				"charcoal_kilns": "焦油炭炉魔",
+				"watermill": "断桨河魁",
+				"high_bridge": "双像铁卫",
+				"wreck": "沉船骸督",
+				"wood_outpost": "林下焚咒首",
+				"snow_stele": "雪碑影主",
+			}
+			var base_name: String = str(hard_titles.get(manifest.id, "永夜镇守者"))
+			foe.boss_title = ("极难首领 · 狂化" if is_ext_boss else "困难首领 · ") + base_name
+			var hp_mult := 4.4 if kind == combat.Enemy.COLOSSUS else 5.2
+			if is_ext_boss:
+				hp_mult *= 1.25
+			foe.max_health *= hp_mult
+			foe.health = foe.max_health
+			foe.power *= 1.40
+			foe.armor = maxf(foe.armor, 0.16 if is_ext_boss else 0.10)
+			foe.elite = true
+			announce("【%s】压阵登场！击溃首领方可迎来破晓！" % foe.boss_title)
 
 	return true
 
