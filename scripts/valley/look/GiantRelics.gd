@@ -56,10 +56,10 @@ const GIANT_POIS := [
 	 "action":"E 或右键拆下桨木，留作营火柴薪",
 	 "lore":"这支巨桨被历代守夜人斜搭在护城河泥湾充当便桥——昔日渡河攻城的船桨，终成今日守护万家灯火的津梁。"},
 	# --- BIOME 3: 黑曜长墙（极北终局） ---
-	{"id":"north_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(1058,342),"yaw":-0.45,"embers":0,"bone":0,
+	{"id":"north_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(1052,348),"yaw":-0.45,"embers":0,"bone":0,
 	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"号身上的铭文记载着三百年前迷雾之夜的真相——原初陨王倒下前吹响此号，只为呼唤走散的巨裔子民撤回北山。"},
-	{"id":"north_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(1002,298),"yaw":-0.55,"embers":0,"bone":0,
+	{"id":"north_millstone","kind":"millstone","cat":"life","title":"磨剑石","pixel":Vector2(978,282),"yaw":-0.55,"embers":0,"bone":0,
 	 "action":"E 或右键磨剑，增强本次远征的剑击",
 	 "lore":"父亲北上查探长墙途中曾借这面巨裔石磨砥砺长剑，石沿刻着他常念的守夜箴言：「HOLD UNTIL DAWN」。"},
 	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,

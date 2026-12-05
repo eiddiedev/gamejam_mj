@@ -10,7 +10,7 @@ const LANDMARKS := [
 	[2, Vector2(289,680), Vector2(298,677)],
 	[-2, Vector2(785,589), Vector2(797,592)],
 	[-2, Vector2(294,823), Vector2(285,820), Vector2(266,806)],
-	[2, Vector2(303,791), Vector2(296,786), Vector2(294,826)],
+	[2, Vector2(311,791), Vector2(296,786), Vector2(294,826)],
 	[1, Vector2(291,882), Vector2(266,883), Vector2(294,874)],
 	[-3, Vector2(398,888), Vector2(400,886), Vector2(397,880)],
 	[2, Vector2(468,889), Vector2(475,887)],

@@ -55,16 +55,16 @@ const NPC_SPECS := [
 
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
-	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(265,908),"biome":0,"flight_off":Vector2(22.0, -10.0)},
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(22.0, -10.0)},
 	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(493,251),"biome":1,"flight_off":Vector2(20.0, 12.0)},
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
 	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
 	# 3 Pale Valley Stags (Turn Lantern OFF + Walk slowly -> bows & sheds antler bone!)
 	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(601,772),"biome":0},
 	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(331,419),"biome":1},
-	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(417,349),"biome":1},
+	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(425,349),"biome":1},
 	# 3 Lantern Wisp Swarms (Turn Lantern ON -> follow player 15m to light unlit roadside shrine!)
-	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(559,296),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
+	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(567,296),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
 	{"id":"wisp_loopc","kind":"wisp","title":"林间灯蛾群","pixel":Vector2(415,231),"biome":1,"shrine_off":Vector2(3.0, -15.0)},
 	{"id":"wisp_east","kind":"wisp","title":"河岸灯蛾群","pixel":Vector2(1019,658),"biome":2,"shrine_off":Vector2(15.0, -5.0)}
 ]
@@ -524,7 +524,7 @@ func _build_npc(spec: Dictionary) -> void:
 			cn.add_child(_make_badge("封路寒晶\n【按 E 敲碎】", Color("#9beeff"), 1.65))
 			sub_nodes.append({"node": cn, "outline": outline, "xz": cx, "hits": 0, "done": false})
 	elif qkind == "pilings":
-		var piling_offsets: Array[Vector2] = [Vector2(2.8, 0.4), Vector2(4.8, 1.8), Vector2(3.2, 2.6)]
+		var piling_offsets: Array[Vector2] = [Vector2(2.8, 0.4), Vector2(4.4, 1.4), Vector2(4.2, -0.8)]
 		for k in 3:
 			var px := xz + piling_offsets[k]
 			var py := Relief.height_at(px)
