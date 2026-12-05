@@ -279,16 +279,17 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 			and foe.position.distance_squared_to(battle.player) <= player_reach * player_reach \
 			and combat.move_in_world(foe.position, battle.player - foe.position, 1.5).is_equal_approx(battle.player)
 	if at_player:
-		# A defender standing beside an attacker cannot distract it from the
-		# fence it has already reached on the way into camp.
-		var toward_hearth := foe.position.move_toward(battle.fire_point, foe.radius + 6.0)
-		var barrier: int = battle.navigation.wall_on_segment(foe.position, toward_hearth, foe.radius)
-		if barrier >= 0:
-			var contact := tower_sys.towers[barrier].rail_contact(foe.position)
-			if (contact - foe.position).dot(toward_hearth - foe.position) > 0.0:
-				if foe.cooldown <= 0.0:
-					prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
-				return
+		# Unprovoked attackers already at a fence keep breaching it; provoked
+		# non-boss enemies (hit or lantern-taunted) can be pulled away to kite.
+		if foe.aggro_player <= 0.0 or foe.is_boss:
+			var toward_hearth := foe.position.move_toward(battle.fire_point, foe.radius + 6.0)
+			var barrier: int = battle.navigation.wall_on_segment(foe.position, toward_hearth, foe.radius)
+			if barrier >= 0:
+				var contact := tower_sys.towers[barrier].rail_contact(foe.position)
+				if (contact - foe.position).dot(toward_hearth - foe.position) > 0.0:
+					if foe.cooldown <= 0.0:
+						prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
+					return
 		foe.objective = Enemy.TARGET_PLAYER
 		foe.path = PackedVector2Array([battle.player])
 		foe.waypoint = 0
@@ -352,8 +353,8 @@ func choose_camp_target(foe: Enemy) -> void:
 	var toward_player := foe.position.distance_to(battle.player)
 	var angry := foe.aggro_player > 0.0
 	var expired := chasing and foe.pursued_anger and not angry
-	var awareness := alert + (96.0 if angry else 0.0)
-	var leash := awareness + (64.0 if chasing else 0.0)
+	var awareness := alert + (185.0 if angry else 0.0)
+	var leash := awareness + (84.0 if chasing else 0.0)
 	var nearby := toward_player <= maxf(64.0, foe.radius * 2.0)
 	var eligible: bool = combat.player_hp > 0.0 and (nearby or not expired) and (foe.kind != Enemy.SHADE or foe.lit) and toward_player <= leash
 	var pursue := false
@@ -365,9 +366,9 @@ func choose_camp_target(foe: Enemy) -> void:
 		if eligible and (nearby or chasing or foe.target_lock <= 0.0):
 			player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, foe.radius)
 			var length: float = battle.navigation.pursuit_distance(foe.position, player_path, foe.radius)
-			var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45)
-			var player_score := awareness - length + (48.0 if chasing else 0.0)
-			pursue = not player_path.is_empty() and length <= leash * 1.35 and (nearby or player_score >= fire_score or (chasing and foe.target_lock > 0.0))
+			var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45) * (0.25 if angry else 1.0)
+			var player_score := awareness - length + (64.0 if chasing else 0.0)
+			pursue = not player_path.is_empty() and length <= leash * 1.40 and (nearby or angry or player_score >= fire_score or (chasing and foe.target_lock > 0.0))
 		if pursue != chasing:
 			foe.objective = Enemy.TARGET_PLAYER if pursue else Enemy.TARGET_FIRE
 			foe.target_lock = 1.1

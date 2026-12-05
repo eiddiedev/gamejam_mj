@@ -249,7 +249,82 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
 	elif REINFORCEMENTS.has(camp):
 		reinforce(field,result,distances,hard)
+	_unify_phase_lanes(field, result, hard)
 	return result
+
+
+static func _unify_phase_lanes(field, schedule: Array, _hard: bool) -> void:
+	var lane_count: int = field.paths.size()
+	var wl: float = float(field.watch_length)
+	var phases: Array[Dictionary] = []
+	if lane_count <= 1:
+		phases.append({"at": 0.0, "lane": 0, "warned": false})
+		field.wave_phases = phases
+		return
+	var camp: String = field.manifest.id
+	if camp == "fallen_king":
+		phases = [
+			{"at": 0.0, "lane": 0, "warned": false},
+			{"at": FIRST_SHADE, "lane": 1, "warned": false},
+			{"at": FIRST_MOTHS, "lane": 2, "warned": false},
+		]
+		field.wave_phases = phases
+		return
+	var cuts: Array[float] = [0.0, wl * 0.34, wl * 0.66, wl * 0.88]
+	var phase_lanes: Array[int] = [0, 1 % lane_count, 2 % lane_count]
+	for p in range(3):
+		var start_t: float = cuts[p]
+		var end_t: float = cuts[p + 1]
+		var votes: Dictionary[int, int] = {}
+		for row: Array in schedule:
+			var t: float = float(row[0])
+			if t >= start_t and t < end_t and not (row.size() > 3 and row[3]):
+				var ln: int = posmod(int(row[2]), lane_count)
+				votes[ln] = int(votes.get(ln, 0)) + 1
+		var best_lane := p % lane_count
+		var best_count := -1
+		for ln in range(lane_count):
+			var c: int = int(votes.get(ln, 0))
+			if p > 0 and ln == phase_lanes[p - 1] and lane_count >= 2:
+				c -= 999
+			if c > best_count:
+				best_count = c
+				best_lane = ln
+		if camp == "ossuary_hunt" and p == 1 and lane_count > 1:
+			best_lane = 1
+		elif camp == "watermill" and p == 1 and lane_count > 2:
+			best_lane = 2
+		phase_lanes[p] = best_lane
+	var extreme: bool = is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var idx := 0
+	for row: Array in schedule:
+		idx += 1
+		if row.size() > 3 and row[3]:
+			continue
+		var t: float = float(row[0])
+		if t >= cuts[3]:
+			continue
+		var p := 0 if t < cuts[1] else (1 if t < cuts[2] else 2)
+		var main_ln: int = phase_lanes[p]
+		# Keep watermill moth wave on its authored bridge lane; unify all other non-boss squads onto the active front.
+		if not (camp == "watermill" and int(row[1]) == M):
+			if extreme and (idx % 4 == 0):
+				row[2] = (main_ln + 1) % lane_count
+			else:
+				row[2] = main_ln
+		# Create a clean ~5.5s breather before each phase front-shift so players can reposition/kite.
+		if p > 0:
+			var boundary: float = cuts[p]
+			if t >= boundary - 4.0 and t < boundary + 1.5:
+				row[0] = boundary + 1.5 + fmod(t, 0.7)
+	schedule.sort_custom(func(a, b): return a[0] < b[0])
+	phases = [
+		{"at": cuts[0], "lane": phase_lanes[0], "warned": false},
+		{"at": cuts[1], "lane": phase_lanes[1], "warned": false},
+		{"at": cuts[2], "lane": phase_lanes[2], "warned": false},
+		{"at": cuts[3], "lane": -1, "warned": false},
+	]
+	field.wave_phases = phases
 
 static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: float) -> Array:
 	var rank_start := j - j % 3

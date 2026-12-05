@@ -76,6 +76,8 @@ var ended := false
 var watch_xp := PackedInt32Array()
 var watch_defeats := 0
 var wave_warned := false
+var wave_phases: Array[Dictionary] = []
+const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
 var rescued := false
@@ -731,6 +733,9 @@ func step_guard(delta: float) -> void:
 		if lantern_on:
 			oil = maxf(0.,oil-1.25*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
+			if lantern_on:
+				_step_lantern_taunt()
+		_step_wave_phase_notices()
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
 			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10)) * (1.15 if stage.campaign.extreme_mode else 1.0)
@@ -957,6 +962,10 @@ func record_defeat(foe, amount: int) -> void:
 		if manifest.id == "fallen_king" and foe.has_meta("vigil_xp") and not legacy.claims.has(receipt) and watch_defeats < watch_xp.size():
 			earned = watch_xp[watch_defeats]
 			watch_defeats += 1
+		elif foe.position.distance_to(fire_point) >= OUTER_RING_RADIUS and player.distance_to(fire_point) >= 115.0:
+			earned = roundi(float(earned) * 1.20)
+			oil = minf(100.0, oil + 2.5)
+			combat.add_ring(foe.position, 18.0, Color("#7de2d1"), 0.28)
 		legacy.award(receipt,earned,false)
 		if before == 0 and legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
 			stage.campaign.lesson_beat_left = .12
@@ -1011,9 +1020,49 @@ func prepare_sign(number: int) -> void:
 	main_lane = print_on_trail.x
 	threat = print_on_trail.y
 
+func lane_bearing(lane: int) -> String:
+	if paths.is_empty():
+		return "前"
+	var offset: Vector2 = paths[posmod(lane, paths.size())][0]
+	return ("东" if offset.x > 0.0 else "西") if absf(offset.x) > absf(offset.y) else ("南" if offset.y > 0.0 else "北")
+
+func _step_wave_phase_notices() -> void:
+	if wave_phases.is_empty() or combat.enemy_sys.dawn_light:
+		return
+	for i in wave_phases.size():
+		var phase: Dictionary = wave_phases[i]
+		if phase.get("warned", false):
+			continue
+		var lead := 0.2 if i == 0 else 4.0
+		if night_age >= maxf(0.0, float(phase.at) - lead):
+			phase["warned"] = true
+			var ln: int = int(phase.lane)
+			if ln < 0:
+				stage.campaign.notice("总攻将至", "夜色最深处，各路余孽即将合围营火！", "wave", 3, "phase_climax")
+			else:
+				var bearing := lane_bearing(ln)
+				var road := enemy_path(ln)
+				if not road.is_empty():
+					var marker := road[mini(road.size() - 1, maxi(0, road.size() / 3))]
+					combat.add_ring(marker, 46.0, Color("#ff6b4a"), 1.2)
+				if i == 0:
+					announce("第一波主攻来自【%s侧】· 可主动迎前举灯引怪。" % bearing)
+				else:
+					stage.campaign.notice("敌潮转向 · %s侧来袭" % bearing, "下一波主攻将从【%s侧】压境，可提前布防或迎前引怪。" % bearing, "wave", 3, "phase_%d" % i)
+
+func _step_lantern_taunt() -> void:
+	var reach := lamp_reach()
+	for foe in combat.enemies:
+		if foe.removed or foe.is_boss or foe.kind == combat.Enemy.MOTH:
+			continue
+		if lamp_reaches(foe.position, reach):
+			var fresh: bool = foe.aggro_player <= 0.2
+			foe.provoke(6.0)
+			if fresh:
+				combat.add_ring(foe.position, 22.0, Color("#ffd166"), 0.30)
+
 func sign_text() -> String:
-	var offset: Vector2 = paths[main_lane][0]
-	var bearing := ("东" if offset.x>0. else "西") if absf(offset.x)>absf(offset.y) else ("南" if offset.y>0. else "北")
+	var bearing := lane_bearing(main_lane)
 	return ["地面敌人将从%s侧进攻。","噬火蛾将从%s侧飞向营火。","影潜者将从%s侧进攻，举灯可让它们显形。"][threat] % bearing
 
 func scheduled_spawn(kind: int,lane: int) -> bool:
