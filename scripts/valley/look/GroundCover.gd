@@ -39,6 +39,22 @@ static func populate(parent: Node3D, relief: Node3D) -> void:
 			col += PATCH_STEP
 		row += PATCH_STEP
 	Wayside.new().populate(groups,CELL)
+	_add_chunks(cover, library, groups)
+
+
+static func populate_roadside_grass(parent: Node3D) -> ShaderMaterial:
+	# Add the interactive verge over the baked ground dressing.
+	var cover := Node3D.new()
+	cover.name = "TallRoadsideGrass"
+	parent.add_child(cover)
+	var library := Herbarium.catalog()
+	var groups := {}
+	Wayside.new().populate(groups, CELL, true)
+	_add_chunks(cover, library, groups, .85)
+	return library[9].material
+
+
+static func _add_chunks(cover: Node3D, library: Dictionary, groups: Dictionary, cull_margin := 0.0) -> void:
 	for key: Vector3i in groups:
 		var entry: Dictionary = library[key.z]
 		var transforms: Array = groups[key]
@@ -57,6 +73,7 @@ static func populate(parent: Node3D, relief: Node3D) -> void:
 		chunk.position = anchor
 		chunk.multimesh = batch
 		chunk.material_override = entry.material
+		chunk.extra_cull_margin = cull_margin
 		chunk.visibility_range_end = (64.0 if key.z < 9 else 49.0) if entry.foliage else 82.0
 		chunk.visibility_range_end_margin = 7.0
 		if entry.foliage or key.z < 3:

@@ -8,14 +8,17 @@ const OAT := 12
 const HEATHER := 13
 const COTTON := 14
 const ROOT_SPACING := .41
+const TALL_GRASS_SPACING := .34
 var rng := RandomNumberGenerator.new()
 var occupation := {}
 var camp_axes := PackedVector2Array()
 var junctions := PackedVector2Array()
+var tall_grass := false
 
 
-func populate(groups: Dictionary, cell_m: float) -> void:
-	rng.seed = 141976
+func populate(groups: Dictionary, cell_m: float, long_verges := false) -> void:
+	tall_grass = long_verges
+	rng.seed = 268413 if tall_grass else 141976
 	var paths: Array[Curve2D] = []
 	var lines: Array[PackedVector2Array] = Layout.routes().duplicate()
 	lines.append(Layout.keep_approach())
@@ -95,6 +98,9 @@ func _follow(groups: Dictionary, cell_m: float, path: Curve2D, route: int) -> vo
 			var count := rng.randi_range(6,9) if main else rng.randi_range(4,7)
 			if outside or fork:
 				count += 3
+			if tall_grass:
+				step_m *= .70
+				count += 2
 			if Roads.verge_distance(at)<-.30 and not _near(camp_axes,at,2.75):
 				var edge := _shoulder(at,side)
 				if edge.is_finite():
@@ -128,6 +134,10 @@ func _drift(groups: Dictionary, cell_m: float, edge: Vector2, along: Vector2, si
 		var belly := sin(t*PI)
 		var root := edge+along*((t-.5)*spread*2.)
 		root += side*(.08+belly*rng.randf_range(.16,.87)+rng.randf_range(-.12,.19))
+		if tall_grass:
+			var height_scale := rng.randf_range(4.7, 7.2) * (.77 if sand or frost else 1.)
+			_plant(groups, cell_m, root - side * .23, along, 9 + j % 3, height_scale)
+			continue
 		var kind: int
 		var scale_m: float
 		if j==count/2 or ((outside or fork) and j==count/2+2):
@@ -157,6 +167,8 @@ func _plant(groups: Dictionary, cell_m: float, at: Vector2, along: Vector2, kind
 				kind=family+variant
 				break
 	var radius := size_m*(.56 if kind<9 else (.34 if kind>=OAT else .18))
+	if tall_grass:
+		radius = .08
 	var clearance := Roads.verge_distance(at)
 	if clearance<radius+.095 or clearance>2.95 or _near(camp_axes,at,2.75):
 		return
@@ -169,19 +181,21 @@ func _plant(groups: Dictionary, cell_m: float, at: Vector2, along: Vector2, kind
 	var crag := normal.y<.68
 	if crag and (kind<9 or kind in [OAT,COTTON]):
 		return
-	var patch := Vector2i((at/ROOT_SPACING).floor())
+	var spacing := TALL_GRASS_SPACING if tall_grass else ROOT_SPACING
+	var patch := Vector2i((at/spacing).floor())
 	if occupation.has(patch):
 		return
 	for x in range(-1,2):
 		for y in range(-1,2):
 			var neighbour := patch+Vector2i(x,y)
-			if occupation.has(neighbour) and at.distance_squared_to(occupation[neighbour])<ROOT_SPACING*ROOT_SPACING:
+			if occupation.has(neighbour) and at.distance_squared_to(occupation[neighbour])<spacing*spacing:
 				return
 	occupation[patch]=at
 	var bank_axis := atan2(along.x,along.y)+rng.randf_range(-1.06,1.06)
 	var tilt := Basis(Quaternion(Vector3.UP,Vector3.UP.lerp(normal,.52 if crag else .21).normalized()))
 	var upright := size_m*rng.randf_range(.78,1.0) if crag else size_m*rng.randf_range(.84,1.10)
-	var basis := (tilt*Basis(Vector3.UP,bank_axis)).scaled_local(Vector3(size_m,upright,size_m))
+	var width := size_m * .48 if tall_grass else size_m
+	var basis := (tilt*Basis(Vector3.UP,bank_axis)).scaled_local(Vector3(width,upright,width))
 	var key := Vector3i(cell.x,cell.y,kind)
 	if not groups.has(key):
 		groups[key]=[]

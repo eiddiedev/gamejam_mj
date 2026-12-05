@@ -13,6 +13,9 @@ varying float stand;
 varying float floodplain;
 uniform vec4 dry_margin : source_color = vec4(.62,.50,.32,1.);
 uniform vec4 wet_patina : source_color = vec4(.20,.39,.33,1.);
+uniform bool responsive_verge = false;
+uniform vec3 walker_feet;
+uniform vec3 walker_trail;
 
 void vertex() {
 	lifted_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
@@ -29,6 +32,24 @@ void vertex() {
 	float lean = mix(.060,.021,COLOR.r)*UV.y*UV.y;
 	VERTEX.xz += vec2(cos(wind_angle),sin(wind_angle))*lean;
 	VERTEX.y *= mix(.89,1.11,stand);
+	if (responsive_verge) {
+		vec2 track = walker_feet.xz - walker_trail.xz;
+		float along = clamp(dot(seed - walker_trail.xz, track) / max(dot(track, track), .001), 0., 1.);
+		vec3 contact = mix(walker_trail, walker_feet, along);
+		vec2 away = seed - contact.xz;
+		float distance_to_track = length(away);
+		float pressed = (1. - smoothstep(.16, .91, distance_to_track))
+			* (1. - smoothstep(.26, .84, abs(contact.y - MODEL_MATRIX[3].y)))
+			* mix(.5, 1., along);
+		vec2 push = away / max(distance_to_track, .08);
+		// Keep crowns anchored while the flexible upper blade parts and lowers.
+		vec3 bend = vec3(push.x * .48, -.32, push.y * .48) * pressed * UV.y * UV.y;
+		vec3 axis_x = MODEL_MATRIX[0].xyz;
+		vec3 axis_y = MODEL_MATRIX[1].xyz;
+		vec3 axis_z = MODEL_MATRIX[2].xyz;
+		VERTEX += vec3(dot(bend, axis_x) / dot(axis_x, axis_x),
+			dot(bend, axis_y) / dot(axis_y, axis_y), dot(bend, axis_z) / dot(axis_z, axis_z));
+	}
 }
 
 void fragment() {

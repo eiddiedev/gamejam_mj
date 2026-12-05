@@ -13,6 +13,7 @@ const Landmarks = preload("res://scripts/valley/look/SurveyLandmarks.gd")
 const GiantRelics = preload("res://scripts/valley/look/GiantRelics.gd")
 const ValleyGuidance = preload("res://scripts/valley/look/ValleyGuidance.gd")
 const LivingWorld = preload("res://scripts/valley/look/ValleyLivingWorld.gd")
+const GroundCover = preload("res://scripts/valley/look/GroundCover.gd")
 const CAMPS = preload("res://scripts/valley/ValleyCamps.gd")
 const VigilSites := preload("res://scripts/valley/ValleyVigilSites.gd")
 const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vector2(925,232)]
@@ -53,6 +54,8 @@ var minimap := Minimap.new()
 var giant_relics: Node3D
 var guidance: Node3D
 var living_world: Node3D
+var roadside_grass: ShaderMaterial
+var grass_trail := Vector3.INF
 @export var campaign_mode := false
 @export var campaign_script: Script
 var campaign: Node3D
@@ -97,6 +100,8 @@ func _ready() -> void:
 	walker.water.bind_to($RiverAndCrossings)
 	if budget: await budget.checkpoint()
 	add_child(walker)
+	roadside_grass = GroundCover.populate_roadside_grass(scenery)
+	roadside_grass.set_shader_parameter("responsive_verge", true)
 	camera.name = "FieldCamera"
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.near = .65
@@ -315,6 +320,12 @@ func _process(delta: float) -> void:
 	else:
 		walker.figure.present_pose(delta)
 	var feet := walker.global_position
+	var rendered_feet := walker.render_feet()
+	if grass_trail.distance_squared_to(rendered_feet) > 9.0:
+		grass_trail = rendered_feet
+	grass_trail = grass_trail.lerp(rendered_feet, 1.0 - exp(-9.0 * delta))
+	roadside_grass.set_shader_parameter("walker_feet", rendered_feet)
+	roadside_grass.set_shader_parameter("walker_trail", grass_trail)
 	var pos2 := Vector2(feet.x, feet.z)
 	var p := Layout.world_to_pixels(pos2)
 	var which := 0
