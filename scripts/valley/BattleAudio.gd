@@ -4,9 +4,9 @@ extends Node
 const POOL_SIZE := 6
 const PITCH_CYCLE := [1.0, 0.96, 1.04, 0.98, 1.03, 0.95]
 const CUE_GAIN_DB := {
-	"map_zoom": -17., "pickup": -12.,
+	"map_zoom": -12.5, "pickup": -12.,
 	"skip_hint": -13.0,
-	"map_open": -13., "map_close": -14., "map_filter": -17., "map_travel": -12.,
+	"map_open": -13., "map_close": -14., "map_filter": -17., "map_travel": -12., "map_reveal": -9.0,
 	"page_turn": -15., "ui_back": -17., "ui_confirm": -14.,
 	"jaw_strike": -3., "jar_burst": -6., "simmer": -12.,
 	"dash": -8.5,
@@ -45,11 +45,11 @@ const CUE_COOLDOWN_MS := 45
 const VOICE_PRIORITY := {
 	"hearth_hit": 5,
 	"player_hurt": 6,
-	"jaw_strike": 5, "jar_burst": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,
+	"jaw_strike": 5, "jar_burst": 4, "map_reveal": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,
 	"kill": 4, "charge_ready": 4, "dash": 4, "swish": 3, "shear": 3,
 	"iron": 3, "bone": 3, "thud": 3, "hammer": 2, "rite": 2,
 }
-const CROWD_REPEAT_MS := {"ring_contact": 85, "kill": 85, "elite_kill": 100, "bowstring": 75, "moth": 75}
+const CROWD_REPEAT_MS := {"ring_contact": 85, "kill": 85, "elite_kill": 100, "bowstring": 75, "moth": 75, "map_zoom": 36, "map_reveal": 250}
 
 var ambience: AudioStreamPlayer
 var cue: AudioStreamPlayer
@@ -86,11 +86,11 @@ func setup() -> void:
 		add_child(voice)
 		cue_pool.append(voice)
 	cue = cue_pool[0]
-	for clip in ["charge_ready", "ring_contact", "dash", "dash_alt", "skill_confirm", "kill", "elite_kill"]:
+	for clip in ["charge_ready", "ring_contact", "dash", "dash_alt", "skill_confirm", "kill", "elite_kill", "map_reveal"]:
 		resolve_stream(clip)
 
 
-func play_cue(cue_name: String) -> void:
+func play_cue(cue_name: String, pitch_override := -1.0) -> void:
 	var now_ms := Time.get_ticks_msec()
 	if cue_pool.is_empty() or RunState.sfx_volume <= 0.001:
 		return
@@ -113,7 +113,9 @@ func play_cue(cue_name: String) -> void:
 	voice.set_meta("priority", priority)
 	voice.stream = stream
 	voice.volume_db = float(CUE_GAIN_DB.get(cue_name, -16.0)) + RunState.sfx_gain_db()
-	if cue_name == "refused":
+	if pitch_override > 0.0:
+		voice.pitch_scale = pitch_override
+	elif cue_name == "refused":
 		voice.pitch_scale = .67
 	elif cue_name in PITCHED_CUES:
 		voice.pitch_scale = float(PITCH_CYCLE[pitch_cursor % PITCH_CYCLE.size()])

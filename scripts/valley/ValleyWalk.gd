@@ -384,8 +384,14 @@ func field_view_direction(_point: Vector2) -> Vector3:
 	return FIELD_DIRECTION
 
 func _play_map_zoom() -> void:
-	if campaign and not campaign.survey:
-		campaign.current.play_cue("map_zoom")
+	if campaign and not campaign.survey and is_instance_valid(campaign.current):
+		var norm := clampf(log(trail_guide.atlas_zoom) / log(8.0), 0.0, 1.0) if in_overview else clampf(1.0 - log(minimap.view_meters / minimap.NEAREST_METERS) / log(minimap.FARTHEST_METERS / minimap.NEAREST_METERS), 0.0, 1.0)
+		campaign.current.play_cue("map_zoom", lerpf(0.86, 1.42, norm))
+
+func _on_map_region_revealed() -> void:
+	minimap.trigger_reveal_glow()
+	if campaign and not campaign.survey and not campaign.restoring and is_instance_valid(campaign.current):
+		campaign.current.play_cue("map_reveal")
 
 func _input(event: InputEvent) -> void:
 	if in_overview and event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_ESCAPE or event.keycode == KEY_ESCAPE):
@@ -399,9 +405,31 @@ func _unhandled_input(event: InputEvent) -> void:
 	if campaign and not campaign.survey and campaign.handle(event):
 		get_viewport().set_input_as_handled()
 		return
+	if in_overview and (event is InputEventMagnifyGesture or event is InputEventPanGesture):
+		if trail_guide.handle_map_gesture(event):
+			get_viewport().set_input_as_handled()
+			return
 	if in_overview and event is InputEventKey and event.pressed:
 		if trail_guide.handle_map_key(event.physical_keycode):
 			get_viewport().set_input_as_handled()
+			return
+	if not in_overview and (event is InputEventMagnifyGesture or event is InputEventPanGesture) and not (campaign and campaign.modal_open()):
+		if minimap.visible:
+			var mini_at: Vector2 = minimap.get_global_transform_with_canvas().affine_inverse() * event.position
+			if minimap.handle_gesture(event, mini_at):
+				get_viewport().set_input_as_handled()
+				return
+		if event is InputEventMagnifyGesture:
+			var factor := clampf(event.factor, 0.25, 4.0)
+			if not is_equal_approx(factor, 1.0):
+				target_zoom = clampf(target_zoom / factor, MIN_ZOOM, MAX_ZOOM)
+				get_viewport().set_input_as_handled()
+			return
+		if event is InputEventPanGesture:
+			var dy := clampf(event.delta.y, -6.0, 6.0)
+			if absf(dy) > 0.001:
+				target_zoom = clampf(target_zoom * pow(0.88, -dy * 0.25), MIN_ZOOM, MAX_ZOOM)
+				get_viewport().set_input_as_handled()
 			return
 	if event is InputEventMouseButton:
 		if not in_overview and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -478,6 +506,7 @@ func make_hud(fires: Node3D) -> void:
 	trail_guide.setup(guide_camera,starts,font,titles)
 	trail_guide.close_requested.connect(set_atlas_open.bind(false))
 	trail_guide.zoom_changed.connect(_play_map_zoom)
+	trail_guide.region_revealed.connect(_on_map_region_revealed)
 	minimap.zoom_changed.connect(_play_map_zoom)
 	minimap.help_requested.connect(func():
 		if campaign and not campaign.survey and not campaign.modal_open():

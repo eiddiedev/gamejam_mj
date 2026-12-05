@@ -823,9 +823,9 @@ func toggle_crossing() -> bool:
 func announce(words: String) -> void:
 	report.emit(words)
 
-func play_cue(cue_name: String) -> void:
+func play_cue(cue_name: String, pitch_override := -1.0) -> void:
 	if is_instance_valid(audio_sys):
-		audio_sys.play_cue(cue_name)
+		audio_sys.play_cue(cue_name, pitch_override)
 
 
 func begin_guard(number: int) -> void:

@@ -530,7 +530,7 @@ func unlock_side_clue(index: int) -> bool:
 	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
 		return false
 	_record_side_clue(index)
-	notice("发现营火", Sites.SIDE_CLUES[index][3], "wave")
+	notice("发现营火", Sites.SIDE_CLUES[index][3], "")
 	return true
 
 func ask_outpost_guide() -> bool:
@@ -890,7 +890,7 @@ func step(delta: float) -> void:
 				var walk_reg: int = world.trail_guide.region_at(Vector2(world.walker.global_position.x, world.walker.global_position.z))
 				if walk_reg >= Sites.MAIN_COUNT and can_discover_side(walk_reg) and walk_reg not in world.trail_guide.open_ground:
 					_record_side_clue(walk_reg)
-					notice("发现营火", Sites.SIDE_CLUES[walk_reg][3], "wave")
+					notice("发现营火", Sites.SIDE_CLUES[walk_reg][3], "")
 			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
 			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
 				_locked_tip_cd = 4.5
@@ -2804,7 +2804,8 @@ func _reward_night(field: Field) -> void:
 	for index: int in Sites.SIDE_CLUES:
 		if first_clear and Sites.SIDE_CLUES[index][0] == active:
 			result += "%s有支线线索。" % Sites.SIDE_CLUES[index][2]
-	notice("黎明 · " + str(field.manifest.title),result,"dawn",4,"camp_settlement")
+	var unlocks_region := march_on or (first_clear and id in ["sandstone", "obsidian_wall"])
+	notice("黎明 · " + str(field.manifest.title), result, "" if unlocks_region else "dawn", 4, "camp_settlement")
 	if unlocked_ghost:
 		show_once_tip("ghost_companion_unlock", "新同伴结伴 · 烛影小灵", "一团暖融融的小灯灵从旧圆塔飞了出来，认出了父亲的提灯！\n白天它会一直浮在你肩旁同行，夜晚会自动向附近来敌发射灵火助战。\n\n可在「守夜手册 → 随身行囊 → 特殊材料」更换配色。")
 	else:
@@ -3264,7 +3265,7 @@ func _refresh_map_access() -> void:
 	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
 	var tp_ready: bool = cleared_sites.has("charcoal_kilns")
 	trail.set_teleport_unlocked(tp_ready)
-	trail.set_camp_access(open, history, hard, open_ground)
+	trail.set_camp_access(open, history, hard, open_ground, not restoring)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
 	world.minimap.set_teleport_unlocked(tp_ready)

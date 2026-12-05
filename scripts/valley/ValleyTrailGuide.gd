@@ -5,6 +5,7 @@ signal close_requested
 signal filters_changed
 signal travel_requested(index: int, hard: bool)
 signal teleport_requested(world_pos: Vector2)
+signal region_revealed
 
 ## Field bearings and the atlas ink follow the same surveyed, walkable roads.
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
@@ -57,6 +58,15 @@ var region_owners := PackedInt32Array()
 var region_grid := PackedByteArray()
 var access_mask: ImageTexture
 const REGION_GRID := Vector2i(96,72)
+const PAN_ZOOM_SCALE := 0.25
+const REVEAL_DURATION := 2.6
+var _committed_open := PackedByteArray()
+var _target_open := PackedByteArray()
+var _bound_map_materials: Array[ShaderMaterial] = []
+var _revealing := false
+var _reveal_elapsed := 0.0
+var reveal_progress := 1.0
+var _last_reveal_emit_ms := -999
 var local_markers: Array[Dictionary] = []
 var lesson_stops := PackedVector3Array()
 var atlas_zoom := 1.0
@@ -151,6 +161,7 @@ func setup(field_camera: Camera3D, starts: Array, font: Font, titles: Array = []
 	add_child(close_button)
 	close_button.hide()
 	_build_atlas_sidebar()
+	set_process(false)
 
 func _build_atlas_sidebar() -> void:
 	atlas_sidebar = Panel.new()
@@ -311,8 +322,9 @@ func _refresh_sidebar_buttons() -> void:
 		_position_button(i)
 	update_camp_preview(preview_index)
 
-func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], terrain: Array[int]) -> void:
+func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], terrain: Array[int], animate := true) -> void:
 	if campaign_map and open == unlocked and history == explored and hard == challenges and open_ground == terrain: return
+	var was_campaign := campaign_map
 	open_ground.assign(terrain)
 	campaign_map = true
 	unlocked.assign(open)
@@ -321,7 +333,7 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 	# Difficulty selector now lives prominently inside Esc Settings (hidden in map sidebar).
 	challenge_button.visible = false
 	difficulty_hint.visible = false
-	_update_access_mask()
+	_update_access_mask(animate and was_campaign)
 	apply_map_access(atlas_style)
 	_refresh_sidebar_buttons()
 	route_revision += 1
@@ -362,17 +374,202 @@ func _owner_at_pixel(px: Vector2) -> int:
 	return region_owners[nearest] if nearest >= 0 else 0
 
 func apply_map_access(material: ShaderMaterial) -> void:
-	material.set_shader_parameter("has_regions",campaign_map)
-	if campaign_map: material.set_shader_parameter("access_mask",access_mask)
+	if material != null and material not in _bound_map_materials:
+		_bound_map_materials.append(material)
+	material.set_shader_parameter("has_regions", campaign_map)
+	if campaign_map:
+		material.set_shader_parameter("access_mask", access_mask)
+	material.set_shader_parameter("reveal_progress", reveal_progress)
 
-func _update_access_mask() -> void:
-	if region_grid.is_empty(): _bake_regions()
+func _sync_reveal_uniform() -> void:
+	var kept: Array[ShaderMaterial] = []
+	for mat: ShaderMaterial in _bound_map_materials:
+		if is_instance_valid(mat):
+			mat.set_shader_parameter("reveal_progress", reveal_progress)
+			kept.append(mat)
+	_bound_map_materials = kept
+
+func _write_steady_access_mask(mask_open: PackedByteArray) -> void:
 	var data := PackedByteArray()
-	data.resize(region_grid.size())
-	for i in region_grid.size(): data[i] = 255 if _region_open(region_grid[i]) else 0
-	var image := Image.create_from_data(REGION_GRID.x,REGION_GRID.y,false,Image.FORMAT_R8,data)
-	if access_mask == null: access_mask = ImageTexture.create_from_image(image)
-	else: access_mask.update(image)
+	data.resize(mask_open.size() * 3)
+	for i in mask_open.size():
+		var v := 255 if mask_open[i] == 1 else 0
+		var o := i * 3
+		data[o] = v
+		data[o + 1] = v
+		data[o + 2] = 0
+	var image := Image.create_from_data(REGION_GRID.x, REGION_GRID.y, false, Image.FORMAT_RGB8, data)
+	if access_mask == null:
+		access_mask = ImageTexture.create_from_image(image)
+	else:
+		access_mask.update(image)
+
+func _update_access_mask(animate := false) -> void:
+	if region_grid.is_empty():
+		_bake_regions()
+	var w := REGION_GRID.x
+	var h := REGION_GRID.y
+	var total := region_grid.size()
+	var target := PackedByteArray()
+	target.resize(total)
+	for i in total:
+		target[i] = 1 if _region_open(region_grid[i]) else 0
+	var is_newly := PackedByteArray()
+	is_newly.resize(total)
+	var newly_count := 0
+	if animate and _committed_open.size() == total:
+		for i in total:
+			if target[i] == 1 and _committed_open[i] == 0:
+				is_newly[i] = 1
+				newly_count += 1
+	if not animate or _committed_open.size() != total or newly_count == 0:
+		_committed_open = target.duplicate()
+		_target_open = target.duplicate()
+		_revealing = false
+		_reveal_elapsed = 0.0
+		reveal_progress = 1.0
+		set_process(false)
+		_write_steady_access_mask(_committed_open)
+		_sync_reveal_uniform()
+		return
+	_target_open = target.duplicate()
+	var dist := PackedInt32Array()
+	dist.resize(total)
+	dist.fill(-1)
+	var queue := PackedInt32Array()
+	var seeded_owners := {}
+	var newly_owners := {}
+	for y in h:
+		for x in w:
+			var idx := y * w + x
+			if is_newly[idx] == 0:
+				continue
+			newly_owners[int(region_grid[idx])] = true
+			var adj_open := (x > 0 and _committed_open[idx - 1] == 1) \
+				or (x + 1 < w and _committed_open[idx + 1] == 1) \
+				or (y > 0 and _committed_open[idx - w] == 1) \
+				or (y + 1 < h and _committed_open[idx + w] == 1)
+			if adj_open:
+				dist[idx] = 0
+				queue.append(idx)
+				seeded_owners[int(region_grid[idx])] = true
+	for owner_id: int in newly_owners.keys():
+		if seeded_owners.has(owner_id):
+			continue
+		var best_idx := -1
+		if owner_id >= 0 and owner_id < camp_pixels.size():
+			var g := (camp_pixels[owner_id] / Layout.MAP_SIZE) * Vector2(w, h)
+			var gx := clampi(int(floor(g.x)), 0, w - 1)
+			var gy := clampi(int(floor(g.y)), 0, h - 1)
+			var c_idx := gy * w + gx
+			if is_newly[c_idx] == 1:
+				best_idx = c_idx
+			else:
+				var best_d := INF
+				var target_cell := Vector2(float(gx), float(gy))
+				for i in total:
+					if is_newly[i] == 1 and int(region_grid[i]) == owner_id:
+						var d := Vector2(float(i % w), float(i / w)).distance_squared_to(target_cell)
+						if d < best_d:
+							best_d = d
+							best_idx = i
+		if best_idx < 0:
+			for i in total:
+				if is_newly[i] == 1 and int(region_grid[i]) == owner_id:
+					best_idx = i
+					break
+		if best_idx >= 0 and dist[best_idx] < 0:
+			dist[best_idx] = 0
+			queue.append(best_idx)
+	var head := 0
+	while head < queue.size():
+		var cur := queue[head]
+		head += 1
+		var cx := cur % w
+		var cy := cur / w
+		var next_d := dist[cur] + 1
+		for ni: int in [cur - 1 if cx > 0 else -1, cur + 1 if cx + 1 < w else -1, cur - w if cy > 0 else -1, cur + w if cy + 1 < h else -1]:
+			if ni >= 0 and is_newly[ni] == 1 and dist[ni] < 0:
+				dist[ni] = next_d
+				queue.append(ni)
+	var player_cell := (Layout.world_to_pixels(Vector2(feet.x, feet.z)) / Layout.MAP_SIZE) * Vector2(w, h)
+	var scores := PackedFloat32Array()
+	scores.resize(total)
+	var min_score := INF
+	var max_score := -INF
+	for i in total:
+		if is_newly[i] == 0:
+			continue
+		var hop := float(maxi(0, dist[i]))
+		var cell := Vector2(float(i % w) + 0.5, float(i / w) + 0.5)
+		var sc := hop + 0.35 * cell.distance_to(player_cell)
+		scores[i] = sc
+		min_score = minf(min_score, sc)
+		max_score = maxf(max_score, sc)
+	var span := maxf(0.001, max_score - min_score)
+	var arrivals := PackedByteArray()
+	arrivals.resize(total)
+	arrivals.fill(255)
+	for i in total:
+		if is_newly[i] == 1:
+			var norm := clampf((scores[i] - min_score) / span, 0.0, 1.0)
+			arrivals[i] = clampi(roundi(norm * 245.0), 0, 245)
+	var data := PackedByteArray()
+	data.resize(total * 3)
+	for y in h:
+		for x in w:
+			var i := y * w + x
+			var o := i * 3
+			if _committed_open[i] == 1:
+				data[o] = 255
+				data[o + 1] = 255
+				data[o + 2] = 0
+			elif is_newly[i] == 1:
+				data[o] = 0
+				data[o + 1] = 255
+				data[o + 2] = arrivals[i]
+			else:
+				var locked_b := 255
+				if x > 0 and is_newly[i - 1] == 1: locked_b = mini(locked_b, int(arrivals[i - 1]))
+				if x + 1 < w and is_newly[i + 1] == 1: locked_b = mini(locked_b, int(arrivals[i + 1]))
+				if y > 0 and is_newly[i - w] == 1: locked_b = mini(locked_b, int(arrivals[i - w]))
+				if y + 1 < h and is_newly[i + w] == 1: locked_b = mini(locked_b, int(arrivals[i + w]))
+				data[o] = 0
+				data[o + 1] = 0
+				data[o + 2] = locked_b
+	var image := Image.create_from_data(w, h, false, Image.FORMAT_RGB8, data)
+	if access_mask == null:
+		access_mask = ImageTexture.create_from_image(image)
+	else:
+		access_mask.update(image)
+	if not _revealing:
+		_reveal_elapsed = 0.0
+		reveal_progress = 0.0
+		_revealing = true
+		set_process(true)
+	else:
+		_reveal_elapsed = minf(_reveal_elapsed, 0.08)
+	_sync_reveal_uniform()
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _last_reveal_emit_ms >= 250:
+		_last_reveal_emit_ms = now_ms
+		region_revealed.emit()
+
+func _process(delta: float) -> void:
+	if not _revealing:
+		set_process(false)
+		return
+	_reveal_elapsed += delta
+	var t := clampf(_reveal_elapsed / REVEAL_DURATION, 0.0, 1.0)
+	reveal_progress = 1.0 - pow(1.0 - t, 1.85)
+	_sync_reveal_uniform()
+	if t >= 1.0:
+		_committed_open = _target_open.duplicate()
+		_revealing = false
+		reveal_progress = 1.0
+		set_process(false)
+		_write_steady_access_mask(_committed_open)
+		_sync_reveal_uniform()
 
 func region_at(at: Vector2) -> int:
 	return _owner_at_pixel(Layout.world_to_pixels(at))
@@ -453,8 +650,37 @@ func _atlas_screen_to_world(at: Vector2) -> Vector2:
 	var uv := atlas_center + (at - frame.get_center()) / (frame.size * atlas_zoom)
 	return Layout.pixels_to_world(uv * Layout.MAP_SIZE)
 
+func _apply_atlas_zoom_gesture(event: InputEvent, at: Vector2) -> bool:
+	if event is InputEventMagnifyGesture:
+		var factor := clampf(event.factor, 0.25, 4.0)
+		if not is_equal_approx(factor, 1.0):
+			zoom_at(at, factor)
+			return true
+	elif event is InputEventPanGesture:
+		var dy := clampf(event.delta.y, -6.0, 6.0)
+		if absf(dy) > 0.001:
+			zoom_at(at, pow(1.35, -dy * PAN_ZOOM_SCALE))
+			return true
+	return false
+
+func handle_map_gesture(event: InputEvent) -> bool:
+	if not map_open:
+		return false
+	if not (event is InputEventMagnifyGesture or event is InputEventPanGesture):
+		return false
+	if is_instance_valid(atlas_sidebar) and atlas_sidebar.visible and atlas_sidebar.get_global_rect().has_point(event.position):
+		return false
+	var frame := atlas_rect()
+	var local_pos: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
+	local_pos = local_pos.clamp(frame.position, frame.end)
+	return _apply_atlas_zoom_gesture(event, local_pos)
+
 func _atlas_input(event: InputEvent) -> void:
 	var frame := atlas_rect()
+	if event is InputEventMagnifyGesture or event is InputEventPanGesture:
+		if _apply_atlas_zoom_gesture(event, frame.position + event.position):
+			atlas_ink.accept_event()
+		return
 	if event is InputEventMouseButton:
 		var at: Vector2 = frame.position + event.position
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:

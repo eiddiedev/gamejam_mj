@@ -15,6 +15,7 @@ const VIEW_METERS := 106.0
 const NEAREST_METERS := 24.0
 const FARTHEST_METERS := 240.0
 const ZOOM_STEP := 1.22
+const PAN_ZOOM_SCALE := 0.25
 const FRAME := 9.0
 const MID := Vector2.ONE * (DIAMETER * .5)
 const RADIUS := DIAMETER*.5 - FRAME
@@ -46,6 +47,8 @@ var _track_badge: Panel
 var _track_badge_lbl: Label
 var _tp_note: Label
 var teleport_unlocked := false
+var _rim: Node2D
+var _reveal_glow := 0.0
 
 func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	name = "ValleyMinimap"
@@ -61,7 +64,7 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	pivot_offset = Vector2(DIAMETER, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "点击打开总图 · 滚轮调整范围"
+	tooltip_text = "点击打开总图 · 滚轮/触控板调整范围"
 
 	var map_face := ColorRect.new()
 	map_face.position = Vector2.ONE*FRAME
@@ -78,8 +81,10 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	player_arrow.draw.connect(_draw_player)
 	add_child(player_arrow)
 	var rim := Node2D.new()
+	_rim = rim
 	rim.draw.connect(_draw_rim.bind(rim))
 	add_child(rim)
+	set_process(false)
 	_build_minimap_controls()
 	_tp_note = Label.new()
 	_tp_note.text = "点开总图 · 查看河谷路线"
@@ -385,7 +390,7 @@ func set_teleport_unlocked(unlocked: bool) -> void:
 	teleport_unlocked = unlocked
 	if is_instance_valid(_tp_note):
 		_tp_note.text = "点开总图 · 已解锁区双击传送" if unlocked else "点开总图 · 查看河谷路线"
-	tooltip_text = "点击打开总图（已解锁区域双击某处可传送）· 滚轮调整范围" if unlocked else "点击打开总图 · 滚轮调整范围"
+	tooltip_text = "点击打开总图（已解锁区域双击某处可传送）· 滚轮/触控板调整范围" if unlocked else "点击打开总图 · 滚轮/触控板调整范围"
 
 func set_open_camps(indices: Array[int]) -> void:
 	open_camps.assign(indices)
@@ -422,8 +427,46 @@ func zoom_by(wheel_step: float) -> void:
 	illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
 	queue_redraw()
 
+func zoom_by_factor(scale_factor: float) -> void:
+	var factor := clampf(scale_factor, 0.25, 4.0)
+	if is_equal_approx(factor, 1.0):
+		return
+	zoom_by(-log(factor) / log(ZOOM_STEP))
+
+func trigger_reveal_glow() -> void:
+	_reveal_glow = 1.0
+	set_process(true)
+	if is_instance_valid(_rim):
+		_rim.queue_redraw()
+
+func _process(delta: float) -> void:
+	if _reveal_glow <= 0.0:
+		set_process(false)
+		return
+	_reveal_glow = maxf(0.0, _reveal_glow - delta / 1.8)
+	if is_instance_valid(_rim):
+		_rim.queue_redraw()
+	if _reveal_glow <= 0.0:
+		set_process(false)
+
+func handle_gesture(event: InputEvent, at: Vector2) -> bool:
+	if at.distance_to(MID) >= RADIUS:
+		return false
+	if event is InputEventMagnifyGesture:
+		zoom_by_factor(event.factor)
+		return true
+	if event is InputEventPanGesture:
+		var dy := clampf(event.delta.y, -6.0, 6.0)
+		if absf(dy) > 0.001:
+			zoom_by(dy * PAN_ZOOM_SCALE)
+		return true
+	return false
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.position.distance_to(MID) < RADIUS:
+	if event is InputEventMagnifyGesture or event is InputEventPanGesture:
+		if handle_gesture(event, event.position):
+			accept_event()
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.position.distance_to(MID) < RADIUS:
 		var wheel_step: float = event.factor if event.factor > 0.0 else 1.0
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			wheel_step = -wheel_step
@@ -508,6 +551,8 @@ func _draw_player() -> void:
 	player_arrow.draw_polyline(mark, INK, 1.3, true)
 
 func _draw_rim(rim: Node2D) -> void:
+	if _reveal_glow > 0.0:
+		rim.draw_arc(MID, RADIUS + 3.0, 0.0, TAU, 128, Color(FIRE.r, FIRE.g, FIRE.b, 0.55 * sin(_reveal_glow * PI)), 5.5, true)
 	rim.draw_arc(MID,RADIUS+4.,0.,TAU,128,Color("#101914cc"),8.0,true)
 	rim.draw_arc(MID,RADIUS+2.,0.,TAU,128,BRASS,1.5,true)
 	rim.draw_arc(MID,RADIUS+7.,0.,TAU,128,Color("#c2aa7666"),1.,true)

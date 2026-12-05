@@ -63,6 +63,18 @@ func check_map_input() -> void:
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,true)
 	mouse_button(wheel_at,MOUSE_BUTTON_WHEEL_UP,false)
 	check(mini.view_meters < mini.VIEW_METERS and is_equal_approx(world.target_zoom,camera_zoom),"Minimap wheel changes only its own view")
+	var after_wheel: float = mini.view_meters
+	var pinch_mini := InputEventMagnifyGesture.new()
+	pinch_mini.position = wheel_at
+	pinch_mini.factor = 1.4
+	root.push_input(pinch_mini,true)
+	check(mini.view_meters < after_wheel and is_equal_approx(world.target_zoom,camera_zoom),"Minimap trackpad pinch zooms in without changing camera zoom")
+	var after_pinch: float = mini.view_meters
+	var pan_mini := InputEventPanGesture.new()
+	pan_mini.position = wheel_at
+	pan_mini.delta = Vector2(0.,2.0)
+	root.push_input(pan_mini,true)
+	check(mini.view_meters > after_pinch and is_equal_approx(world.target_zoom,camera_zoom),"Minimap trackpad scroll zooms out without changing camera zoom")
 	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,true)
 	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,false)
 	check(world.in_overview,"Clicking the minimap opens the atlas")
@@ -86,11 +98,52 @@ func check_map_input() -> void:
 	mouse_button(move.position,MOUSE_BUTTON_LEFT,false)
 	check(trail.atlas_center.distance_to(old) > .001,"Dragging pans the zoomed atlas")
 	trail.zoom_at(trail.atlas_rect().get_center(),.01)
+	var pinch_atlas := InputEventMagnifyGesture.new()
+	pinch_atlas.position = center
+	pinch_atlas.factor = 1.6
+	root.push_input(pinch_atlas,true)
+	check(trail.atlas_zoom > 1.05 and is_equal_approx(world.target_zoom,camera_zoom),"Atlas trackpad pinch magnifies the atlas")
+	var zoomed_atlas: float = trail.atlas_zoom
+	var pan_atlas := InputEventPanGesture.new()
+	pan_atlas.position = center
+	pan_atlas.delta = Vector2(0.,2.0)
+	root.push_input(pan_atlas,true)
+	check(trail.atlas_zoom < zoomed_atlas and is_equal_approx(world.target_zoom,camera_zoom),"Atlas trackpad scroll zooms out the atlas")
+	var zoom_before_btn: float = trail.atlas_zoom
+	var pinch_btn := InputEventMagnifyGesture.new()
+	pinch_btn.position = trail.camp_buttons[0].get_global_transform_with_canvas() * (trail.camp_buttons[0].size * .5)
+	pinch_btn.factor = 1.5
+	root.push_input(pinch_btn,true)
+	check(trail.atlas_zoom > zoom_before_btn and is_equal_approx(world.target_zoom,camera_zoom),"Trackpad pinch over a camp pin still zooms the atlas")
+	var zoom_before_sidebar: float = trail.atlas_zoom
+	var pan_sidebar := InputEventPanGesture.new()
+	pan_sidebar.position = trail.atlas_sidebar.get_global_transform_with_canvas() * (trail.atlas_sidebar.size * .5)
+	pan_sidebar.delta = Vector2(0.,-3.0)
+	root.push_input(pan_sidebar,true)
+	check(is_equal_approx(trail.atlas_zoom,zoom_before_sidebar),"Trackpad scroll over atlas sidebar does not zoom the map")
+	trail.zoom_at(trail.atlas_rect().get_center(),.01)
 	click(trail.camp_buttons[1])
 	check(world.in_overview and c.active==0,"Clicking a locked destination cannot travel")
 	click(trail.camp_buttons[0])
 	var arrived_dist: float = c.current.field_point(world.walker.global_position).length()
 	check(not world.in_overview and arrived_dist >= c.FIRE_EXCLUDE_RADIUS_M * c.Field.UNITS and arrived_dist <= c.HEARTH_REACH and not c.current.night,"A real click on an unlocked node arrives beside its fire in daylight")
+	var saved_open: Array[int] = trail.unlocked.duplicate()
+	var saved_hist: Array[int] = trail.explored.duplicate()
+	var saved_hard: Array[int] = trail.challenges.duplicate()
+	var saved_ground: Array[int] = trail.open_ground.duplicate()
+	var revealed := [0]
+	var on_rev := func(): revealed[0] += 1
+	trail.region_revealed.connect(on_rev)
+	var next_open: Array[int] = [0, 1]
+	trail.set_camp_access(next_open, saved_hist, saved_hard, saved_ground, true)
+	check(trail.reveal_progress < 0.05 and is_equal_approx(float(mini.illustration.get_shader_parameter("reveal_progress")), trail.reveal_progress) and is_equal_approx(float(trail.atlas_style.get_shader_parameter("reveal_progress")), trail.reveal_progress),"Unlocking a new region starts a watercolor bloom reveal on both maps")
+	check(revealed[0] == 1 and c.audio.resolve_stream("map_reveal") != null,"Unlocking a new region emits region_revealed and resolves map_reveal audio")
+	trail.region_revealed.disconnect(on_rev)
+	trail._process(1.0)
+	check(trail.reveal_progress > 0.2 and trail.reveal_progress < 0.99,"Region bloom progresses smoothly over time")
+	trail._process(2.0)
+	check(is_equal_approx(trail.reveal_progress, 1.0) and is_equal_approx(float(mini.illustration.get_shader_parameter("reveal_progress")), 1.0) and trail.atlas_style.get_shader_parameter("access_mask") == mini.illustration.get_shader_parameter("access_mask"),"Region bloom finishes cleanly and commits shared access mask")
+	trail.set_camp_access(saved_open, saved_hist, saved_hard, saved_ground, false)
 
 func open_manual_tab(title: String) -> void:
 	for button: Button in c.settings.find_children("*","Button",true,false):

@@ -252,6 +252,15 @@ func run() -> void:
 	field.refresh_lights()
 	check(field.combat.tower_sys.fire_ballista(tower,field.combat.enemies) and voice_playing("bowstring"),"A real ballista shot should release its string")
 	await check_sword_and_mix(field, mix)
+	var trail = world.trail_guide
+	var saved_open: Array[int] = trail.unlocked.duplicate()
+	var saved_hist: Array[int] = trail.explored.duplicate()
+	var saved_hard: Array[int] = trail.challenges.duplicate()
+	var saved_ground: Array[int] = trail.open_ground.duplicate()
+	var next_open: Array[int] = [0, 1]
+	trail.set_camp_access(next_open, saved_hist, saved_hard, saved_ground, true)
+	check(voice_playing("map_reveal"), "Unlocking a new map region starts the map_reveal audio voice")
+	trail.set_camp_access(saved_open, saved_hist, saved_hard, saved_ground, false)
 	AudioServer.remove_bus_effect(0,effect_index)
 	print("Interaction checks: ",errors," errors; audio driver ",AudioServer.get_driver_name(),", pickup peak ",linear_to_db(peak)," dBFS")
 	campaign.audio.stop_all()

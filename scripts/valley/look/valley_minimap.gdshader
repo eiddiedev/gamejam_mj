@@ -5,6 +5,7 @@ uniform vec2 map_center = vec2(.5);
 uniform vec2 map_span = vec2(1.);
 uniform bool has_regions = false;
 uniform sampler2D access_mask : filter_linear, repeat_disable;
+uniform float reveal_progress : hint_range(0.0, 1.0) = 1.0;
 uniform bool circular = false;
 uniform bool map_ready = false;
 uniform vec4 outside_ink : source_color = vec4(.105,.159,.145,1.);
@@ -17,6 +18,25 @@ float grain(vec2 cell) {
 	vec3 p = fract(vec3(cell.xyx) * .1031);
 	p += dot(p,p.yzx + 33.33);
 	return fract((p.x + p.y) * p.z);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = grain(i);
+	float b = grain(i + vec2(1.0, 0.0));
+	float c = grain(i + vec2(0.0, 1.0));
+	float d = grain(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float watercolor_fbm(vec2 p) {
+	float v = 0.0;
+	v += 0.56 * value_noise(p);
+	v += 0.29 * value_noise(p * 2.07 + vec2(13.1, 7.7));
+	v += 0.15 * value_noise(p * 4.19 + vec2(29.3, 19.7));
+	return v;
 }
 
 void fragment() {
@@ -52,8 +72,31 @@ void fragment() {
 		float fibers = grain(floor(at * vec2(textureSize(atlas,0)) * 1.6)) - .5;
 		paper += fibers * .034;
 		if (has_regions) {
-			float light = smoothstep(0.,1.,texture(access_mask,at).r);
-			paper = mix(vec3(value(paper)*.79+.035),paper,light);
+			vec3 m = texture(access_mask, at).rgb;
+			float target_light = smoothstep(0.0, 1.0, m.g);
+			if (reveal_progress >= 0.999) {
+				paper = mix(vec3(value(paper) * .79 + .035), paper, target_light);
+			} else {
+				float base_light = smoothstep(0.0, 1.0, m.r);
+				float added = max(0.0, target_light - base_light);
+				float light = base_light;
+				float rim_dark = 0.0;
+				float wash_warm = 0.0;
+				float n = 0.5;
+				if (added > 0.001) {
+					n = watercolor_fbm(at * 42.0);
+					float front = m.b * 0.72 + n * 0.28;
+					float head = mix(-0.22, 1.24, reveal_progress);
+					float spread = smoothstep(front - 0.16, front + 0.05, head);
+					light = clamp(base_light + added * spread, 0.0, 1.0);
+					float env = smoothstep(0.0, 0.08, reveal_progress) * smoothstep(1.0, 0.84, reveal_progress);
+					rim_dark = added * env * smoothstep(front - 0.20, front - 0.05, head) * (1.0 - smoothstep(front - 0.04, front + 0.08, head));
+					wash_warm = added * env * smoothstep(front - 0.14, front + 0.02, head) * (1.0 - smoothstep(front + 0.03, front + 0.22, head));
+				}
+				paper = mix(vec3(value(paper) * .79 + .035), paper, light);
+				paper = mix(paper, vec3(0.14, 0.21, 0.20), rim_dark * (0.32 + 0.18 * n));
+				paper = mix(paper, vec3(0.95, 0.75, 0.41), wash_warm * (0.42 + 0.22 * n));
+			}
 		}
 		paper = mix(outside_ink.rgb,paper,smoothstep(0.,.004,map_edge));
 	}
