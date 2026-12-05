@@ -297,7 +297,11 @@ func verify_ending() -> void:
 		film.voice.finished.emit()
 		film._process(film.READ_AFTER + .01)
 	check(c.ending_score.player == null, "The final cadence closes before choosing how to continue")
-	check(film.page == 3 and film.aftermath.visible and root.gui_get_focus_owner().text == "继续探索", "The four readings lead to the postgame choice with exploration focused")
+	check(film.page == 3 and film.paper.modulate.a <= 0.01 and not film.aftermath.visible, "The final card fades to a 2-second black hold before showing the aftermath panel")
+	film._process(film.BLACK_HOLD + .01)
+	check(film.aftermath.visible and film.aftermath.modulate.a < 0.2, "The aftermath panel fades in smoothly after the 2-second black hold")
+	film._process(film.AFTERMATH_FADE + .01)
+	check(is_equal_approx(film.aftermath.modulate.a, 1.0) and root.gui_get_focus_owner().text == "继续探索", "The four readings lead to the postgame choice with exploration focused")
 	var enter := InputEventKey.new()
 	enter.keycode = KEY_ENTER
 	enter.pressed = true

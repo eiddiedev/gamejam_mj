@@ -21,6 +21,8 @@ var travel := Vector2.ZERO
 var water: Water
 var wading_depth := 0.0
 var swimming := false
+var _was_swimming := false
+var _swim_audio_timer := 0.0
 var input_enabled := true
 var reading_atlas := false
 var speed_multiplier := 1.0
@@ -129,6 +131,8 @@ func place_at_world(feet: Vector3) -> void:
 	velocity = Vector3.ZERO
 	wading_depth = 0.0
 	swimming = false
+	_was_swimming = false
+	_swim_audio_timer = 0.0
 	figure.set_swimming(false, 0.0, false)
 	if water:
 		water.reset_contact()
@@ -181,6 +185,8 @@ func _physics_process(delta: float) -> void:
 		taking_step = false
 		if swimming:
 			swimming = false
+			_was_swimming = false
+			_swim_audio_timer = 0.0
 			figure.set_swimming(false, 0.0, false)
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
 		if climb_now and climbing.state == Climbing.State.WALL:
@@ -279,7 +285,26 @@ func _physics_process(delta: float) -> void:
 			_ledge_on_approach = false
 	var swim_enter := 0.30 if swimming else 0.36
 	swimming = climbing.state == Climbing.State.FREE and not reading_atlas and wading_depth >= swim_enter
-	figure.set_swimming(swimming, clampf(Vector2(velocity.x, velocity.z).length() / 3.2, 0.0, 1.0), figure.in_combat or figure.lantern_focus)
+	var swim_speed := Vector2(velocity.x, velocity.z).length()
+	figure.set_swimming(swimming, clampf(swim_speed / 3.2, 0.0, 1.0), figure.in_combat or figure.lantern_focus)
+	if swimming:
+		if not _was_swimming:
+			footsteps.play_swim(maxf(swim_speed, 1.8), true)
+			_swim_audio_timer = 0.55
+		else:
+			_swim_audio_timer -= delta
+			if swim_speed > 0.35:
+				var cadence := lerpf(0.76, 0.46, clampf(swim_speed / 3.5, 0.0, 1.0))
+				_swim_audio_timer = minf(_swim_audio_timer, cadence)
+				if _swim_audio_timer <= 0.0:
+					footsteps.play_swim(swim_speed, false)
+					_swim_audio_timer = cadence
+			elif _swim_audio_timer <= 0.0:
+				footsteps.play_swim(0.2, false)
+				_swim_audio_timer = 1.35
+	else:
+		_swim_audio_timer = 0.0
+	_was_swimming = swimming
 	if plunge_active and is_on_floor():
 		plunge_active = false
 		plunge_landed.emit(global_position)

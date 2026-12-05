@@ -40,9 +40,8 @@ func surface_at(body: CharacterBody3D, depth: float) -> StringName:
 	if Roads.verge_distance(xz) < 0.: return &"earth"
 	return &"grass"
 
-func play_contact(body: CharacterBody3D, depth: float, speed: float) -> void:
+func _play_surface(surface: StringName, volume_db: float, pitch_scale: float) -> void:
 	if run.sfx_volume <= .001: return
-	var surface := surface_at(body, depth)
 	if not takes.has(surface):
 		var clips: Array[AudioStream] = []
 		for i in range(1, 4):
@@ -53,6 +52,15 @@ func play_contact(body: CharacterBody3D, depth: float, speed: float) -> void:
 	var voice := voices[next_voice]
 	next_voice = (next_voice + 1) % voices.size()
 	voice.stream = takes[surface][index]
-	voice.volume_db = lerpf(-22., -17., clampf(speed / 6.7, 0., 1.)) + run.sfx_gain_db()
-	voice.pitch_scale = random.randf_range(.985, 1.015)
+	voice.volume_db = volume_db + run.sfx_gain_db()
+	voice.pitch_scale = pitch_scale
 	voice.play()
+
+func play_contact(body: CharacterBody3D, depth: float, speed: float) -> void:
+	if run.sfx_volume <= .001: return
+	var surface := surface_at(body, depth)
+	_play_surface(surface, lerpf(-22., -17., clampf(speed / 6.7, 0., 1.)), random.randf_range(.985, 1.015))
+
+func play_swim(speed: float, entering := false) -> void:
+	var vol := lerpf(-17.5, -11.5, clampf(speed / 3.5, 0.0, 1.0)) + (1.5 if entering else 0.0)
+	_play_surface(&"swim", vol, random.randf_range(0.93, 1.05))

@@ -154,6 +154,18 @@ func check_map_input() -> void:
 	trail._process(2.0)
 	check(is_equal_approx(trail.reveal_progress, 1.0) and is_equal_approx(float(mini.illustration.get_shader_parameter("reveal_progress")), 1.0) and trail.atlas_style.get_shader_parameter("access_mask") == mini.illustration.get_shader_parameter("access_mask"),"Region bloom finishes cleanly and commits shared access mask")
 	trail.set_camp_access(saved_open, saved_hist, saved_hard, saved_ground, false)
+	var saved_view_meters: float = mini.view_meters
+	var north_edge: Vector2 = c.Layout.pixels_to_world(Vector2(1123, 114))
+	mini.update_view(Vector3(north_edge.x, 0.0, north_edge.y), 0.0)
+	mini.zoom_by(20.0)
+	var mc: Vector2 = mini.illustration.get_shader_parameter("map_center")
+	var ms: Vector2 = mini.illustration.get_shader_parameter("map_span")
+	check(mc.x - ms.x * 0.5 >= 0.004 and mc.x + ms.x * 0.5 <= 0.996 and mc.y - ms.y * 0.5 >= 0.004 and mc.y + ms.y * 0.5 <= 0.996,"Minimap viewport stays strictly inside painted map bounds near edges")
+	check(mini.player_arrow.position.y < mini.MID.y and mini.player_arrow.position.distance_to(mini.MID) <= mini.RADIUS,"Player arrow shifts toward the northern rim when minimap center clamps")
+	mini.view_meters = saved_view_meters
+	mini.pixels_per_meter = mini.RADIUS * 2.0 / saved_view_meters
+	mini.illustration.set_shader_parameter("map_span", Vector2.ONE * (saved_view_meters / c.Layout.METERS_PER_PIXEL) / c.Layout.MAP_SIZE)
+	mini.update_view(world.walker.render_feet(), world.walker.heading)
 
 func open_manual_tab(title: String) -> void:
 	for button: Button in c.settings.find_children("*","Button",true,false):

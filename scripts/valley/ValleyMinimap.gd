@@ -33,6 +33,7 @@ var living_pois: Array[Dictionary] = []
 var boss_world := Vector2.INF
 var show_progress := false
 var coordinates := Vector2.ZERO
+var view_center := Vector2.ZERO
 var heading := 0.
 var player_arrow := Node2D.new()
 var illustration := ShaderMaterial.new()
@@ -418,6 +419,20 @@ func set_boss_world(pos: Vector2) -> void:
 func focus_filter() -> void:
 	_filter_btn.grab_focus()
 
+func _clamp_view_center(world_pos: Vector2) -> Vector2:
+	var map_half := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.5
+	var edge_inset := Layout.MAP_SIZE * Layout.METERS_PER_PIXEL * 0.005
+	var limit := (map_half - edge_inset - Vector2.ONE * (view_meters * 0.5)).max(Vector2.ZERO)
+	return world_pos.clamp(-limit, limit)
+
+func _sync_view_center() -> void:
+	view_center = _clamp_view_center(coordinates)
+	illustration.set_shader_parameter("map_center", Layout.world_to_pixels(view_center) / Layout.MAP_SIZE)
+	var player_offset := (coordinates - view_center) * pixels_per_meter
+	if player_offset.length() > RADIUS - 8.0:
+		player_offset = player_offset.limit_length(RADIUS - 8.0)
+	player_arrow.position = MID + player_offset
+
 func zoom_by(wheel_step: float) -> void:
 	var previous := view_meters
 	view_meters = clampf(view_meters * pow(ZOOM_STEP, wheel_step), NEAREST_METERS, FARTHEST_METERS)
@@ -425,6 +440,7 @@ func zoom_by(wheel_step: float) -> void:
 		zoom_changed.emit()
 	pixels_per_meter = RADIUS*2./view_meters
 	illustration.set_shader_parameter("map_span",Vector2.ONE*(view_meters/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
+	_sync_view_center()
 	queue_redraw()
 
 func zoom_by_factor(scale_factor: float) -> void:
@@ -488,7 +504,7 @@ func update_view(feet: Vector3, facing: float) -> void:
 		return
 	if moved or last_route_revision < 0:
 		coordinates = next
-		illustration.set_shader_parameter("map_center",Layout.world_to_pixels(coordinates)/Layout.MAP_SIZE)
+		_sync_view_center()
 	heading = facing
 	player_arrow.rotation = PI - heading
 	last_route_revision = guide.route_revision
@@ -507,16 +523,16 @@ func _draw() -> void:
 		if not TrailGuide.loot_marker_alive(item): continue
 		if loot_focus and item.layer in ["supplies", "parts"]: continue
 		if not guide.is_layer_visible(item.layer): continue
-		var pos := MID+(Vector2(item.world)-coordinates)*pixels_per_meter
+		var pos := MID+(Vector2(item.world)-view_center)*pixels_per_meter
 		if pos.distance_to(MID) < RADIUS-6.: guide.draw_local_marker(self,pos,item.layer)
 	if guide.lesson_target.is_finite() and guide.is_layer_visible("guide"):
-		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-coordinates)*pixels_per_meter
+		var goal := (Vector2(guide.lesson_target.x,guide.lesson_target.z)-view_center)*pixels_per_meter
 		if goal.length() < RADIUS-5.:
 			draw_circle(MID+goal,4.5,PAPER,true,-1,true)
 			draw_circle(MID+goal,2.,INK,true,-1,true)
 	if guide.is_layer_visible("camps"):
 		for i in campfires.size():
-			var radial := (campfires[i]-coordinates)*pixels_per_meter
+			var radial := (campfires[i]-view_center)*pixels_per_meter
 			if radial.length_squared() < (RADIUS-10.)**2:
 				var at := MID+radial
 				if guide.campaign_map and i >= campfires.size()-3 and i not in guide.unlocked and i not in guide.explored: continue
@@ -574,9 +590,9 @@ func _draw_route() -> void:
 		return
 	steps.clear()
 	var limit := RADIUS-3.
-	var previous := Vector2.ZERO
+	var previous := (coordinates - view_center) * pixels_per_meter
 	for point: Vector3 in guide.itinerary:
-		var next := (Vector2(point.x,point.z)-coordinates)*pixels_per_meter
+		var next := (Vector2(point.x,point.z)-view_center)*pixels_per_meter
 		var delta := next-previous
 		var a := delta.length_squared()
 		if a < .001:
@@ -618,7 +634,7 @@ func _draw_giant_pois() -> void:
 		if bool(item.get("visited", false)):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (wp - coordinates) * pixels_per_meter
+		var radial := (wp - view_center) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2 or not guide.point_unlocked(wp):
 			continue
 		var at := MID + radial
@@ -650,7 +666,7 @@ func _draw_living_pois() -> void:
 		if kind == "action" and not guide.is_layer_visible("actions"):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (wp - coordinates) * pixels_per_meter
+		var radial := (wp - view_center) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			if kind == "npc_target":
 				var dir := radial.normalized()
@@ -690,7 +706,7 @@ func _draw_tracked_materials() -> void:
 	for item: Dictionary in tracked_materials:
 		if not guide.marker_visible(item): continue
 		var world_pt: Vector2 = item.get("world", Vector2.ZERO)
-		var radial := (world_pt - coordinates) * pixels_per_meter
+		var radial := (world_pt - view_center) * pixels_per_meter
 		var st := TrailGuide.tracked_style(str(item.get("kind", "guide")))
 		var beacon: Color = st.color
 		var halo: Color = st.halo
@@ -729,7 +745,7 @@ func _draw_tracked_materials() -> void:
 func _draw_boss_marker() -> void:
 	if not boss_world.is_finite():
 		return
-	var radial := (boss_world - coordinates) * pixels_per_meter
+	var radial := (boss_world - view_center) * pixels_per_meter
 	var lim := RADIUS - 9.0
 	if radial.length_squared() <= lim * lim:
 		var at := MID + radial
@@ -752,4 +768,4 @@ func _draw_boss_marker() -> void:
 		draw_string(font, badge + Vector2(-4.5, 3.5), "首", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#fff2cc"))
 
 func _project_world(point: Vector3) -> Vector2:
-	return MID + (Vector2(point.x,point.z)-coordinates)*pixels_per_meter
+	return MID + (Vector2(point.x,point.z)-view_center)*pixels_per_meter

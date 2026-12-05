@@ -49,6 +49,11 @@ func run() -> void:
 		check(voice.playing and voice.stream.resource_path.contains(surface + "_"), "Wrong footstep clip for " + surface)
 		check(voice.volume_db < -18., "Walking contact stays behind foreground sounds")
 
+	walker.footsteps.play_swim(2.8, false)
+	var swim_voices: Array = walker.footsteps.voices
+	var swim_voice: AudioStreamPlayer = swim_voices[(walker.footsteps.next_voice + swim_voices.size() - 1) % swim_voices.size()]
+	check(swim_voice.playing and swim_voice.stream.resource_path.contains("swim_") and swim_voice.bus != &"Music", "Swimming plays a dedicated swim clip on SFX bus")
+
 	walker.figure.boot_planted.connect(func(_speed): contacts += 1)
 	var counts := []
 	for speed: float in [0., 1.25, 4.25, 6.7]:
