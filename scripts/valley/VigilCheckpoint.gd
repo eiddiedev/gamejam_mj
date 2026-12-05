@@ -17,7 +17,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 			"iron":f.combat.iron_heart_equipped,"hollow":f.combat.hollow_bone_equipped,"hp_max":f.combat.player_hp_max,"crystals":f.crystals,"detour":f.detour_open,
 			"lantern":f.lantern_on,"kills":f.combat.kills,"cache":c.works[i].caches.map(func(item): return item.available)}
 	var state := {}
-	for key in ["cycle","embers","bone","blueprints","relics","oaths","ally","speed_bonus"]:
+	for key in ["cycle","embers","bone","potions","blueprints","relics","oaths","ally","speed_bonus"]:
 		state[key] = c.run.get(key)
 	var buffs := {}
 	for key: String in BUFF_KEYS: buffs[key] = c.get(key)

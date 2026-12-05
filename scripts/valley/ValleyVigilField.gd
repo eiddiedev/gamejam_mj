@@ -23,7 +23,7 @@ const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":1
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
 const LATE_HEALTH := {"sandstone":1.15, "watermill":1.24, "root_keep":2.35, "high_bridge":2.75, "obsidian_wall":3.10}
 # These named bosses have their own base health before the normal biome and cycle scaling.
-const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "high_bridge":10500., "obsidian_wall":18000.}
+const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "obsidian_wall":18000.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -421,6 +421,8 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 	for i in range(nearest, road.size() - 1):
 		if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
 			continue
+		if road[i].distance_squared_to(fire_point) >= at.distance_squared_to(fire_point):
+			continue
 		var leg := navigation.path(at, road[i], radius, siege)
 		if leg.is_empty():
 			continue
@@ -431,6 +433,8 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 		result.append_array(leg)
 		at = road[i]
 	var finish := navigation.path(at, fire_point, radius, siege)
+	if finish.is_empty() and radius > 15.0:
+		finish = navigation.path(at, fire_point, 15.0, true)
 	if finish.is_empty():
 		return []
 	result.append_array(finish)
@@ -720,7 +724,8 @@ func step_guard(delta: float) -> void:
 		if lantern_on:
 			oil = maxf(0.,oil-1.25*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
-		if fire_hp > 0.0 and not ended and not combat.enemy_sys.dawn_light:
+		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
+		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
 			var burn_rate := 0.85 if manifest.id == "fallen_king" else (1.18 if biome == 3 else 1.05)
 			fire_hp = maxf(0.0, fire_hp - burn_rate * delta)
 			if fire_hp <= 0.0:
@@ -728,6 +733,9 @@ func step_guard(delta: float) -> void:
 				return
 	refresh_lights()
 	combat.tick(delta)
+	if night and not ended and fire_hp <= 0.0:
+		finish_guard(false)
+		return
 	if night and combat.enemy_sys.dawn_light and spawner.remaining() == 0 and combat.count_enemies() == 0:
 		finish_guard(true)
 		return
@@ -922,8 +930,6 @@ func record_defeat(foe, amount: int) -> void:
 			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
 		elif "渡潮影魁" in foe.boss_title:
 			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
-		elif "双像断桥铁卫" in foe.boss_title:
-			echo = "双像断桥铁卫轰然崩裂（+16 余烬 / +10 骨材）：「北桥通行……去点亮最后的长墙吧……」"
 		announce(echo)
 	if foe.receipt != "":
 		var legacy = stage.campaign.legacy
@@ -1039,12 +1045,6 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			foe.armor = 0.12
 			foe.elite = true
 			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
-		elif manifest.id == "high_bridge" and kind == combat.Enemy.COLOSSUS:
-			stage_boss_spawned = true
-			foe.boss_title = "高桥守关首领 · 双像断桥铁卫"
-			foe.armor = 0.28
-			foe.elite = true
-			announce("高桥首领「双像断桥铁卫」踏桥逼近 · 重甲极厚，用破甲长剑/重弩或链闸拦截！")
 
 	return true
 

@@ -262,7 +262,7 @@ func verify_watch_deadline(field) -> void:
 	field.combat.clear_enemies()
 	var schedule: Array = field.spawner.schedule
 	var boss_index := schedule.find_custom(func(row): return row[3])
-	var expects_boss: bool = field.manifest.id in ["ossuary_hunt", "sandstone", "root_keep", "high_bridge", "obsidian_wall"]
+	var expects_boss: bool = field.manifest.id in ["ossuary_hunt", "sandstone", "root_keep", "obsidian_wall"]
 	check((boss_index >= 0) == expects_boss, "%s boss schedule" % field.manifest.id)
 	field.spawner.cursor = schedule.size()
 	field.step_guard(1./60.)

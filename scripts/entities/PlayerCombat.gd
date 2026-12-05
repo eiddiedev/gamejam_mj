@@ -21,7 +21,10 @@ const FIELD_TARGET_LIMITS: Array[Vector3i] = [
 	Vector3i(1, 2, 3), Vector3i(1, 2, 3), Vector3i(3, 4, 4),
 	Vector3i(4, 5, 5), Vector3i(4, 5, 6),
 ]
-const DASH_TIME := 0.134
+const DASH_TIME := 0.16
+const DASH_IFRAME_TAIL := 0.14
+const POTION_HEAL_FRACTION := 0.48
+const POTION_COOLDOWN := 3.5
 const RECOVERY_TIME := 0.72
 const INJURY_TIME := 1.85
 const CAMP_HEAL_RADIUS := 145.0
@@ -35,6 +38,8 @@ var watcher: Watcher
 var ally: Watcher
 var slash_left := 0.0
 var dash_left := 0.0
+var dash_invuln := 0.0
+var potion_cooldown := 0.0
 var player_hp_max := 100.0
 var player_hp := 100.0
 var vitality_rank := 0
@@ -77,6 +82,8 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	hit_pause = maxf(0.0, hit_pause - delta)
 	slash_left = maxf(0.0, slash_left - weighted)
 	dash_left = maxf(0.0, dash_left - delta)
+	dash_invuln = maxf(0.0, dash_invuln - delta)
+	potion_cooldown = maxf(0.0, potion_cooldown - delta)
 	injury = maxf(0.0, injury - delta)
 	recovery_left = maxf(0.0, recovery_left - delta)
 	safety_grace = maxf(0.0, safety_grace - delta)
@@ -164,6 +171,20 @@ func _tick_vitality(delta: float) -> void:
 func reset_cooldowns() -> void:
 	slash_left = 0.0
 	dash_left = 0.0
+	dash_invuln = 0.0
+	potion_cooldown = 0.0
+
+
+func drink_potion() -> float:
+	if player_hp <= 0.0 or player_hp >= player_hp_max or potion_cooldown > 0.0:
+		return 0.0
+	var heal := minf(player_hp_max - player_hp, maxf(40.0, player_hp_max * POTION_HEAL_FRACTION))
+	player_hp = minf(player_hp_max, player_hp + heal)
+	potion_cooldown = POTION_COOLDOWN
+	injury = 0.0
+	combat.add_ring(battle.player, 34.0, Color("#78d99a"), 0.45)
+	battle.play_cue("fuel")
+	return heal
 
 
 func start_charge() -> void:
@@ -407,7 +428,7 @@ func dash(enemies: Array[Enemy]) -> bool:
 	var start: Vector2 = battle.player
 	var direction: Vector2 = battle.aim.normalized()
 	var boot_rank: int = battle.skill("step")
-	var distance := 144. if boot_rank >= 2 else 112.
+	var distance := 180. if boot_rank >= 2 else 148.
 	var destination: Vector2 = battle.preview_watcher_motion(start, direction * distance, 12.0)
 	if destination.distance_squared_to(start) < 8.0 ** 2:
 		return false
@@ -421,6 +442,7 @@ func dash(enemies: Array[Enemy]) -> bool:
 		battle.arsenal.start_dash()
 	dash_direction = direction
 	dash_travel = DASH_TIME
+	dash_invuln = DASH_TIME + DASH_IFRAME_TAIL
 	dash_left = 1.5 if boot_rank > 0 else 1.9
 	battle.play_cue("dash")
 	var first_use: bool = battle.consume_skill_debut("step")
@@ -467,7 +489,9 @@ func begin_recovery() -> void:
 
 
 func hurt_player(amount: float, attacker: Vector2) -> bool:
-	if not battle.night or safety_grace > 0.0 or amount <= 0.0 or player_hp <= 0.0:
+	if not battle.night or safety_grace > 0.0 or dash_travel > 0.0 or dash_invuln > 0.0 or amount <= 0.0 or player_hp <= 0.0:
+		if battle.night and amount > 0.0 and player_hp > 0.0 and (dash_travel > 0.0 or dash_invuln > 0.0):
+			combat.add_ring(battle.player, 28.0, Color("#8ce0ff"), 0.24)
 		return false
 	clear_vitality_recovery()
 	vitality_hp_before_hit = player_hp

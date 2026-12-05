@@ -1,6 +1,7 @@
 extends Control
 
 signal auto_attack_toggled
+signal potion_requested
 
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
@@ -48,6 +49,8 @@ var skills: HBoxContainer
 var auto_attack_btn: Button
 var auto_attack_head_btn: Button
 var auto_attack_follow_btn: Button
+var potion_btn: Button
+var _potion_btn_style: Atlas.InkPlate
 var _auto_attack_head_style: Atlas.InkPlate
 var _auto_attack_follow_style: Atlas.InkPlate
 var _auto_attack_btn_style_on: Atlas.InkPlate
@@ -245,6 +248,31 @@ func _ready() -> void:
 	loot_tooltip_label = Atlas.label(loot_tooltip, "", Rect2(10, 4, 216, 26), 14, PAPER, true)
 	loot_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	loot_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	potion_btn = Button.new()
+	potion_btn.name = "PotionQuickButton"
+	potion_btn.text = "Q ×1"
+	potion_btn.focus_mode = Control.FOCUS_NONE
+	potion_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	potion_btn.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	potion_btn.offset_left = -346
+	potion_btn.offset_right = -276
+	potion_btn.offset_top = -72
+	potion_btn.offset_bottom = -34
+	potion_btn.add_theme_font_override("font", Atlas.HEADER)
+	potion_btn.add_theme_font_size_override("font_size", 14)
+	potion_btn.add_theme_color_override("font_color", Color("#c8f5d6"))
+	potion_btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	_potion_btn_style = Atlas.InkPlate.new()
+	_potion_btn_style.fill = Color("#13281fe8")
+	_potion_btn_style.accent = Color("#6fcf97")
+	_potion_btn_style.chamfer = 6.0
+	potion_btn.add_theme_stylebox_override("normal", _potion_btn_style)
+	potion_btn.add_theme_stylebox_override("hover", _potion_btn_style)
+	potion_btn.add_theme_stylebox_override("pressed", _potion_btn_style)
+	potion_btn.pressed.connect(func(): potion_requested.emit())
+	potion_btn.tooltip_text = "疗伤药水（按 Q 随时回血，探索补给可拾取，上限 4 瓶）"
+	add_child(potion_btn)
 
 	pack = plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
 	inventory = Atlas.label(pack,"",Rect2(10,5,124,24),14,PAPER,true)
@@ -728,6 +756,16 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	refresh_skills(legacy.levels, field.night)
 	if is_instance_valid(auto_attack_btn):
 		auto_attack_btn.hide()
+	if is_instance_valid(potion_btn):
+		var pcount: int = int(field.run.potions)
+		var pcd: float = float(field.combat.player_sys.potion_cooldown)
+		potion_btn.text = "Q ×%d" % pcount if pcd <= 0.05 else "Q %.0fs" % ceilf(pcd)
+		var usable: bool = pcount > 0 and pcd <= 0.05
+		_potion_btn_style.fill = Color("#13281fe8") if usable else Color("#181c1acc")
+		_potion_btn_style.accent = Color("#6fcf97") if usable else Color("#535d57")
+		potion_btn.add_theme_color_override("font_color", Color("#c8f5d6") if usable else Color("#8a948e"))
+		potion_btn.tooltip_text = "疗伤药水 ×%d / %d（按 Q 随时恢复约一半生命，探索补给可拾取）" % [pcount, RunState.MAX_POTIONS]
+		potion_btn.queue_redraw()
 	guide_label.text = guide_text
 	guide_plate.visible = not guide_text.is_empty() and not bulletin.visible
 	if guide_plate.visible:

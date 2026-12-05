@@ -33,6 +33,8 @@ func gain_materials(ember_amount: int, bone_amount: int) -> void:
 
 var embers := 68
 var bone := 38
+const MAX_POTIONS := 4
+var potions := 1
 var oaths: Array[String] = []
 var blueprints: Dictionary = {}
 var relics: Array[String] = []
@@ -80,6 +82,7 @@ func start_new() -> void:
 	cycle = 1
 	embers = 68
 	bone = 38
+	potions = 1
 	oaths.clear()
 	blueprints.clear()
 	relics.clear()
@@ -89,6 +92,7 @@ func start_valley_expedition(number: int, learned_plans: Dictionary = {}) -> voi
 	cycle = maxi(1, number)
 	embers = 9
 	bone = 7
+	potions = 1
 	oaths.clear()
 	relics.clear()
 	blueprints = learned_plans.duplicate()
@@ -98,6 +102,7 @@ func start_next_cycle() -> void:
 	cycle += 1
 	embers = maxi(embers, 68)
 	bone = maxi(bone, 38)
+	potions = maxi(potions, 1)
 	_reset_route()
 
 func _reset_route() -> void:

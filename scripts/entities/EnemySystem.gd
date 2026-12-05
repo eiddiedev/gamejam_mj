@@ -28,7 +28,7 @@ func _init() -> void:
 		EnemyDef.create(Enemy.MOTH, "噬火蛾", 24.0, 96.0, 15.0, 0.0, Vector2i(3, 1), 5, "噬火蛾正在寻找最近的光源"),
 		EnemyDef.create(Enemy.COLOSSUS, "掘骨巨尸", 168.0, 31.0, 11.0, 0.29, Vector2i(12, 8), 14, "掘骨巨尸擅长撞毁路障"),
 		EnemyDef.create(Enemy.HEXER, "灰烬咒术师", 51.0, 48.0, 8.0, 0.0, Vector2i(8, 4), 12, "灰烬咒术师可遮蔽塔的视野"),
-		EnemyDef.create(Enemy.HERALD, "永夜先驱", 360.0, 34.0, 14.0, 0.13, Vector2i(28, 16), 28, "永夜先驱会熄灭火盆并召来爬尸"),
+		EnemyDef.create(Enemy.HERALD, "永夜先驱", 360.0, 38.0, 14.0, 0.13, Vector2i(28, 16), 28, "永夜先驱会熄灭火盆并召来爬尸"),
 		EnemyDef.create(Enemy.BELL,"负钟者",230.,37.,10.,.16,Vector2i(16,10),19,"负钟者举钟时可以挥剑打断"),
 	]
 
@@ -302,7 +302,8 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	var chase := foe.objective == Enemy.TARGET_PLAYER
 	var focus: Vector2 = battle.player if chase else battle.fire_point
-	if not chase and foe.position.distance_squared_to(focus) <= 24.0 ** 2 and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
+	var fire_reach := maxf(24.0, foe.radius + 12.0) if foe.is_boss else 24.0
+	if not chase and foe.position.distance_squared_to(focus) <= fire_reach * fire_reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, foe.objective, focus)
 		return
@@ -316,6 +317,8 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 			prepare_enemy_attack(foe, Enemy.TARGET_WALL, tower_sys.towers[wall].rail_contact(foe.position), wall)
 		return
 	var moved: Vector2 = combat.move_in_world(foe.position, motion, foe.radius)
+	if foe.is_boss and moved.is_equal_approx(foe.position) and foe.radius > 15.0:
+		moved = combat.move_in_world(foe.position, motion, 15.0)
 	foe.acting = not moved.is_equal_approx(foe.position)
 	if foe.acting:
 		foe.facing = foe.position.direction_to(moved)
@@ -323,6 +326,12 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		foe.lane_stall = 0.0
 	else:
 		foe.lane_stall += delta
+		if foe.is_boss and foe.lane_stall > 1.25:
+			var nudge := foe.position.move_toward(next, speed * delta)
+			foe.facing = foe.position.direction_to(nudge)
+			foe.position = nudge
+			foe.acting = true
+			foe.lane_stall = 0.0
 	if moved.distance_squared_to(next) < 0.25:
 		foe.waypoint += 1
 	elif foe.waypoint + 1 < foe.path.size() and moved.distance_squared_to(next) <= (foe.radius + 4.0) ** 2:
@@ -349,25 +358,39 @@ func choose_camp_target(foe: Enemy) -> void:
 	var eligible: bool = combat.player_hp > 0.0 and (nearby or not expired) and (foe.kind != Enemy.SHADE or foe.lit) and toward_player <= leash
 	var pursue := false
 	var player_path := PackedVector2Array()
-	var same_path := chasing and not stale and foe.path[-1].distance_to(battle.player) < 12.0
-	if same_path and not foe.path[-1].is_equal_approx(battle.player):
-		same_path = battle.navigation.walkable(battle.player, foe.radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, foe.radius)
-	if eligible and (nearby or chasing or foe.target_lock <= 0.0):
-		player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, foe.radius)
-		var length: float = battle.navigation.pursuit_distance(foe.position, player_path, foe.radius)
-		var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45)
-		var player_score := awareness - length + (48.0 if chasing else 0.0)
-		pursue = not player_path.is_empty() and length <= leash * 1.35 and (nearby or player_score >= fire_score or (chasing and foe.target_lock > 0.0))
-	if pursue != chasing:
-		foe.objective = Enemy.TARGET_PLAYER if pursue else Enemy.TARGET_FIRE
-		foe.target_lock = 1.1
-	foe.pursued_anger = pursue and angry
-	if pursue and not same_path:
-		foe.path = player_path
-		foe.waypoint = 0
-	elif not pursue and (chasing or stale):
-		foe.path = battle.assault_path(foe.position, foe.lane, foe.radius, siege)
-		foe.waypoint = 0
+	if not foe.is_boss:
+		var same_path := chasing and not stale and foe.path[-1].distance_to(battle.player) < 12.0
+		if same_path and not foe.path[-1].is_equal_approx(battle.player):
+			same_path = battle.navigation.walkable(battle.player, foe.radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, foe.radius)
+		if eligible and (nearby or chasing or foe.target_lock <= 0.0):
+			player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, foe.radius)
+			var length: float = battle.navigation.pursuit_distance(foe.position, player_path, foe.radius)
+			var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45)
+			var player_score := awareness - length + (48.0 if chasing else 0.0)
+			pursue = not player_path.is_empty() and length <= leash * 1.35 and (nearby or player_score >= fire_score or (chasing and foe.target_lock > 0.0))
+		if pursue != chasing:
+			foe.objective = Enemy.TARGET_PLAYER if pursue else Enemy.TARGET_FIRE
+			foe.target_lock = 1.1
+		foe.pursued_anger = pursue and angry
+		if pursue and not same_path:
+			foe.path = player_path
+			foe.waypoint = 0
+		elif not pursue and (chasing or stale):
+			foe.path = battle.assault_path(foe.position, foe.lane, foe.radius, siege)
+			foe.waypoint = 0
+	else:
+		# Bosses always advance relentlessly toward the campfire; they only swing at the player
+		# when the player intercepts them in melee range (handled in step_camp_walker).
+		if chasing or stale or foe.objective != Enemy.TARGET_FIRE:
+			foe.objective = Enemy.TARGET_FIRE
+			foe.pursued_anger = false
+			var boss_path: PackedVector2Array = battle.navigation.path(foe.position, battle.fire_point, minf(foe.radius, 15.0), true)
+			if boss_path.is_empty():
+				boss_path = battle.assault_path(foe.position, foe.lane, minf(foe.radius, 15.0), true)
+			if boss_path.is_empty():
+				boss_path = PackedVector2Array([battle.fire_point])
+			foe.path = boss_path
+			foe.waypoint = 0
 	foe.route_revision = battle.navigation.revision
 	foe.lane_stall = 0.0
 
@@ -422,7 +445,8 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 					combat.enemy_contact.emit(origin, foe.facing, heavy)
 		Enemy.TARGET_FIRE:
 			var fire: Vector2 = battle.fire_point
-			if attack_reaches(foe, fire, 24.0):
+			var fire_hit_reach := maxf(24.0, foe.radius + 14.0) if foe.is_boss else 24.0
+			if attack_reaches(foe, fire, fire_hit_reach):
 				battle.hurt_fire(foe.power, true)
 				combat.add_ring(fire, 23.0, Color("#fb8b62"), 0.27)
 				combat.enemy_contact.emit(fire, foe.facing, heavy)

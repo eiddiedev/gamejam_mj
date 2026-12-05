@@ -29,6 +29,7 @@ var ghost_companion: Node3D = null
 var side_clue_signs: Dictionary = {}
 var auto_attack_head_elapsed := 0.0
 var _low_fire_warn_cd := 0.0
+var _wild_potion_counter := 0
 var _low_oil_warn_cd := 0.0
 var _last_fixture_sig := ""
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
@@ -132,6 +133,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world.hud.add_child(chronicle)
 	chronicle.gain_sound_requested.connect(audio.play_cue.bind("pickup"))
 	chronicle.auto_attack_toggled.connect(toggle_auto_attack)
+	chronicle.potion_requested.connect(_use_potion)
 	if is_instance_valid(world) and is_instance_valid(world.trail_guide):
 		if not world.trail_guide.teleport_requested.is_connected(_teleport_to_world_point):
 			world.trail_guide.teleport_requested.connect(_teleport_to_world_point)
@@ -980,6 +982,18 @@ func collect(index: int) -> bool:
 		receipt.append("骨材 +%d" % bones)
 	if embers > 0:
 		receipt.append("余烬 +%d" % embers)
+	var gained_potion := false
+	if not pickup.loose:
+		if run.potions < RunState.MAX_POTIONS:
+			run.potions += 1
+			gained_potion = true
+	else:
+		_wild_potion_counter += 1
+		if _wild_potion_counter % 2 == 0 and run.potions < RunState.MAX_POTIONS:
+			run.potions += 1
+			gained_potion = true
+	if gained_potion:
+		receipt.append("疗伤药 +1（%d/%d，按 Q 回血）" % [run.potions, RunState.MAX_POTIONS])
 	if first_fence and run.bone >= fence_price and (pickup.loose or bone_before < fence_price):
 		receipt.append("按 T 进入建造，用方向键选择西侧围栏，Enter 放置")
 	guide.update_route()
@@ -1508,8 +1522,8 @@ func _open_settings() -> void:
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
 		[["W","A","S","D"],"移动与转向"], [["Space"],"智能跨越：按地形自动翻越/翻上/攀爬或跳跃，空中遇墙自动攀附"],
-		[["Shift"],"白天奔跑，夜间冲刺"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
-		[["V"],"开关夜间自动攻击"], [["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
+		[["Shift"],"白天奔跑，夜间冲刺闪避"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
+		[["Q"],"饮用疗伤药水（随时回血）"], [["V"],"开关夜间自动攻击"], [["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
 		[["M"],"打开地图，Esc 返回"], [["滚轮"],"调整视角或地图缩放"]])
 	var right := _controls_column(columns)
@@ -2190,7 +2204,32 @@ func handle(event: InputEvent) -> bool:
 			if not failed and not finished:
 				toggle_auto_attack()
 			return true
+		KEY_Q:
+			if not failed and not finished and not next_camp:
+				_use_potion()
+			return true
 	return false
+
+func _use_potion() -> bool:
+	if failed or finished or next_camp or current == null or current.ended:
+		return false
+	if run.potions <= 0:
+		current.play_cue("refused")
+		announce("没有疗伤药水了 · 探索营地补给堆或野外物资可拾取")
+		return false
+	if current.combat.player_hp >= current.combat.player_hp_max - 0.1:
+		announce("生命已满，无需饮用药水")
+		return false
+	if current.combat.player_sys.potion_cooldown > 0.0:
+		announce("疗伤药冷却中（%.1f 秒）" % current.combat.player_sys.potion_cooldown)
+		return false
+	var healed: float = current.combat.player_sys.drink_potion()
+	if healed <= 0.0:
+		return false
+	run.potions = maxi(0, run.potions - 1)
+	next_hud_tick = 0.0
+	announce("饮下疗伤药 · 生命 +%d（剩余 %d 瓶）" % [ceili(healed), run.potions])
+	return true
 
 func _sync_lantern_immediately() -> void:
 	if not is_instance_valid(world) or not is_instance_valid(current):

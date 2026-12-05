@@ -315,7 +315,7 @@ func run() -> void:
 				if name_id == "watermill" and t >= .435 and t < .62:
 					check(event[1] == 2, "Only moths after the mill warning")
 					pure += 1
-			check(bosses == int(name_id in ["ossuary_hunt","sandstone","root_keep","high_bridge","obsidian_wall"]), name_id+" owns its scheduled boss")
+			check(bosses == int(name_id in ["ossuary_hunt","sandstone","root_keep","obsidian_wall"]), name_id+" owns its scheduled boss")
 			if name_id in ["ossuary_hunt","watermill"]: check(pure >= 9,name_id+" has a full exclusive wave")
 			if name_id == "ossuary_hunt": check(late_giants == (2 if challenge else 1),"Hard hunt adds a second colossus")
 			check(xp == field.CampWaves.WATCH_XP[name_id],name_id+" encounter budget")

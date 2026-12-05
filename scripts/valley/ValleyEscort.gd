@@ -17,6 +17,9 @@ var ring_center := Vector2.ZERO
 var ring_radius := 0.0
 var ring_exit_dir := Vector2.ZERO
 var ring_escape_time := 0.0
+var avoid_center := Vector2.INF
+var avoid_radius := 0.0
+var consecutive_stalls := 0
 
 func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int, origin_center := Vector2.INF, origin_ring_radius := 0.0) -> void:
 	previous_input = walker.input_enabled
@@ -25,29 +28,57 @@ func start(walker: CharacterBody3D, guide: Control, hearth: Vector3, index: int,
 	walker.allow_sprint = false
 	walker.speed_multiplier = 1.65
 	destination = hearth
-	stall_anchor = walker.global_position
-	stalled_for = 0.
 	ring_center = Vector2.ZERO
 	ring_radius = 0.0
 	ring_exit_dir = Vector2.ZERO
 	ring_escape_time = 0.0
+	avoid_center = Vector2.INF
+	avoid_radius = 0.0
+	consecutive_stalls = 0
+	# If the watcher starts perched on top of a fence/railing, step them down onto clear ground first.
+	var initial_feet := Vector2(walker.global_position.x, walker.global_position.z)
+	var rough_dir := (Vector2(hearth.x, hearth.z) - initial_feet).normalized()
+	if origin_center.is_finite() and origin_ring_radius > 0.5 and initial_feet.distance_to(origin_center) >= origin_ring_radius - 0.35:
+		avoid_center = origin_center
+		avoid_radius = origin_ring_radius + 0.45
+		var out_dir := (initial_feet - origin_center).normalized()
+		if not out_dir.is_zero_approx():
+			rough_dir = (rough_dir + out_dir).normalized()
+	_rescue_if_perched(walker, rough_dir, false)
+	stall_anchor = walker.global_position
+	stalled_for = 0.
 	var graph: AStar3D = guide.network
+	var feet := Vector2(walker.global_position.x, walker.global_position.z)
+	var outside_origin := origin_center.is_finite() and origin_ring_radius > 0.5 and feet.distance_to(origin_center) >= origin_ring_radius - 0.15
 	var entry := graph.get_closest_point(walker.global_position)
-	if guide.crosses_deep_water(walker.global_position,graph.get_point_position(entry)):
+	var entry_p := graph.get_point_position(entry)
+	var entry_in_origin := outside_origin and Vector2(entry_p.x, entry_p.z).distance_to(origin_center) < origin_ring_radius + 0.75
+	if guide.crosses_deep_water(walker.global_position, entry_p) or entry_in_origin:
 		var shortest := INF
 		for id in graph.get_point_ids():
 			var p := graph.get_point_position(id)
+			if outside_origin and Vector2(p.x, p.z).distance_to(origin_center) < origin_ring_radius + 0.75:
+				continue
 			var gap := walker.global_position.distance_squared_to(p)
-			if gap < shortest and not guide.crosses_deep_water(walker.global_position,p):
+			if gap < shortest and not guide.crosses_deep_water(walker.global_position, p):
 				entry = id
 				shortest = gap
-	path = graph.get_point_path(entry,guide.camp_ids[index])
+	path = graph.get_point_path(entry, guide.camp_ids[index])
 	path.append(hearth)
+	if outside_origin:
+		avoid_center = origin_center
+		avoid_radius = origin_ring_radius + 0.45
+		var clean := PackedVector3Array()
+		for pt: Vector3 in path:
+			if Vector2(pt.x, pt.z).distance_to(origin_center) >= origin_ring_radius + 0.65:
+				clean.append(pt)
+		if clean.is_empty():
+			clean.append(hearth)
+		path = clean
 	cursor = 0
 	# If the watcher finished the night inside a fenced campfire ring, guide them cleanly
 	# around the hearth to a fence face so they vault out smoothly before marching along the road.
-	if origin_center.is_finite() and origin_ring_radius > 0.5:
-		var feet := Vector2(walker.global_position.x, walker.global_position.z)
+	if origin_center.is_finite() and origin_ring_radius > 0.5 and not outside_origin:
 		if feet.distance_to(origin_center) < origin_ring_radius:
 			ring_center = origin_center
 			ring_radius = origin_ring_radius
@@ -113,8 +144,12 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 	walker.travel = feet.direction_to(Vector2(target.x,target.z))
 	if ring_radius > 0.5:
 		if feet.distance_to(ring_center) >= ring_radius + 0.35:
+			avoid_center = ring_center
+			avoid_radius = ring_radius + 0.45
 			ring_radius = 0.0
 			ring_escape_time = 0.0
+			while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(avoid_center) < avoid_radius:
+				cursor += 1
 		else:
 			ring_escape_time += delta
 			var outward := (feet - ring_center).normalized()
@@ -136,6 +171,8 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 				walker.place_at_world(Vector3(out_xz.x, Relief.height_at(out_xz) + 0.11, out_xz.y))
 				while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(ring_center) < ring_radius + 0.4:
 					cursor += 1
+				avoid_center = ring_center
+				avoid_radius = ring_radius + 0.45
 				ring_radius = 0.0
 				ring_escape_time = 0.0
 				progress_time = 0.0
@@ -147,7 +184,9 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 			if not is_instance_valid(obstacle) or not obstacle.is_in_group(walker.Climbing.VAULTABLE_RAIL): continue
 			var face := hit.get_normal()
 			var inward := -Vector3(face.x,0.,face.z).normalized()
-			if walker.travel.dot(Vector2(inward.x,inward.z)) < .15: continue
+			var in2 := Vector2(inward.x, inward.z)
+			if walker.travel.dot(in2) < .15: continue
+			if _vault_enters_avoid_ring(feet, in2): continue
 			if walker.climbing.try_grab(inward, true):
 				# A road waypoint can fall on the crest itself. Resume beyond it.
 				while cursor < path.size()-1 and Vector2(path[cursor].x,path[cursor].z).distance_to(feet) < 1.35:
@@ -157,18 +196,78 @@ func advance(walker: CharacterBody3D, delta: float) -> bool:
 	progress_time += delta
 	if progress_time >= .65:
 		if feet.distance_squared_to(last_progress) < .28 ** 2:
-			if not _try_vault_any_rail(walker, feet):
-				_detour(walker,feet)
+			consecutive_stalls += 1
+			var toward: Vector2 = walker.travel if walker.travel.length_squared() > 0.01 else Vector2.RIGHT
+			if _rescue_if_perched(walker, toward, false):
+				consecutive_stalls = 0
+				_detour(walker, Vector2(walker.global_position.x, walker.global_position.z))
+			elif not _try_vault_any_rail(walker, feet):
+				_detour(walker, feet)
+		else:
+			consecutive_stalls = 0
 		progress_time = 0.
-		last_progress = feet
+		last_progress = Vector2(walker.global_position.x, walker.global_position.z)
+	return false
+
+func _vault_enters_avoid_ring(feet: Vector2, dir: Vector2) -> bool:
+	if not avoid_center.is_finite() or avoid_radius <= 0.5:
+		return false
+	var landing := feet + dir.normalized() * 1.4
+	return landing.distance_to(avoid_center) < avoid_radius
+
+func _rescue_if_perched(walker: CharacterBody3D, prefer_dir: Vector2, force_unstick: bool) -> bool:
+	var here := walker.global_position
+	var feet := Vector2(here.x, here.z)
+	var space := walker.get_world_3d().direct_space_state
+	var perched := force_unstick
+	if not perched:
+		var down_ray := PhysicsRayQueryParameters3D.create(here + Vector3.UP * 0.45, here - Vector3.UP * 0.85, walker.collision_mask, [walker.get_rid()])
+		var down_hit := space.intersect_ray(down_ray)
+		if not down_hit.is_empty():
+			var col := down_hit.collider as Node
+			if is_instance_valid(col) and col.is_in_group(walker.Climbing.VAULTABLE_RAIL):
+				perched = true
+	if not perched:
+		return false
+	var base := prefer_dir.normalized() if prefer_dir.length_squared() > 0.01 else Vector2.RIGHT
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.37
+	capsule.height = 1.4
+	var clearance := PhysicsShapeQueryParameters3D.new()
+	clearance.shape = capsule
+	clearance.collision_mask = walker.collision_mask
+	clearance.exclude = [walker.get_rid()]
+	for radius: float in [1.35, 2.1, 2.9]:
+		for deg: float in [0.0, 35.0, -35.0, 75.0, -75.0, 120.0, -120.0, 180.0]:
+			var candidate := feet + base.rotated(deg_to_rad(deg)) * radius
+			if avoid_center.is_finite() and avoid_radius > 0.5 and candidate.distance_to(avoid_center) < avoid_radius + 0.35:
+				continue
+			if not walker.can_wade_to(candidate):
+				continue
+			var ground := Relief.height_at(candidate)
+			var ray := PhysicsRayQueryParameters3D.create(Vector3(candidate.x, ground + 1.2, candidate.y), Vector3(candidate.x, ground - 1.2, candidate.y), walker.collision_mask, [walker.get_rid()])
+			var hit := space.intersect_ray(ray)
+			if hit.is_empty() or hit.normal.y < cos(walker.floor_max_angle):
+				continue
+			var col := hit.collider as Node
+			if is_instance_valid(col) and col.is_in_group(walker.Climbing.VAULTABLE_RAIL):
+				continue
+			clearance.transform.origin = hit.position + Vector3.UP * 1.08
+			if not space.intersect_shape(clearance, 1).is_empty():
+				continue
+			walker.velocity = Vector3.ZERO
+			walker.place_at_world(hit.position + Vector3.UP * 0.08)
+			return true
 	return false
 
 func _try_vault_any_rail(walker: CharacterBody3D, feet: Vector2) -> bool:
 	if not walker.is_on_floor() or path.is_empty():
 		return false
 	var base_dir: Vector2 = walker.travel if walker.travel.length_squared() > 0.01 else Vector2.RIGHT
-	for deg: float in [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0, 150.0, -150.0, 180.0]:
+	for deg: float in [0.0, 28.0, -28.0, 55.0, -55.0]:
 		var d: Vector2 = base_dir.rotated(deg_to_rad(deg))
+		if _vault_enters_avoid_ring(feet, d):
+			continue
 		if walker.climbing.try_grab(Vector3(d.x, 0.0, d.y), true):
 			while cursor < path.size() - 1 and Vector2(path[cursor].x, path[cursor].z).distance_to(feet) < 1.35:
 				cursor += 1

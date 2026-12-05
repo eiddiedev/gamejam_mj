@@ -46,7 +46,7 @@ func run() -> void:
 	foe.attack_target = fight.Enemy.TARGET_PLAYER
 	fight.dash_landed.connect(func(at: Vector2,_dir: Vector2): landings.append(at))
 	var hp: float = actor.player_hp
-	var dash_destination: Vector2 = f.preview_watcher_motion(f.player,direction*112.,12.)
+	var dash_destination: Vector2 = f.preview_watcher_motion(f.player,direction*148.,12.)
 	var shift := InputEventKey.new()
 	shift.physical_keycode = KEY_SHIFT
 	shift.pressed = true
@@ -65,15 +65,17 @@ func run() -> void:
 	check(is_equal_approx(foe.cooldown, 1.02), "A missed blow finishes with its normal recovery")
 	f.step_guard(.032)
 	check(is_equal_approx(foe.cooldown, 1.02 - .032) and is_equal_approx(initial_clock + .080, f.night_age), "Enemy and watch advance in real time during a sprint")
-	check(fight.hurt_player(9.0, foe.position) and actor.player_hp == hp - 9.0, "A hit that does connect still deals damage during the sprint")
+	check(not fight.hurt_player(9.0, foe.position) and actor.player_hp == hp, "Dash i-frames negate incoming damage during the sprint")
 	for i in 14: f.step_guard(.016)
 	check(landings.size() == 1 and landings.front().distance_to(dash_destination) < 2., "Sprint ends once at its actual collision destination")
 	actor.dash_left = 0.0
 	actor.safety_grace = 0.0
+	actor.dash_invuln = 0.0
 	f.aim = -direction
 	check(fight.dash(), "Sprint can start after cooldown")
-	check(fight.hurt_player(9.0, foe.position), "Starting a sprint grants no damage immunity")
+	check(not fight.hurt_player(9.0, foe.position), "Starting a sprint grants dodge i-frames")
 	actor.dash_travel = 0.0
+	actor.dash_invuln = 0.0
 	fight.clear_enemies()
 	c.legacy.levels = {"ring":2}
 	c.skill_debuts["ring"] = "ring"
