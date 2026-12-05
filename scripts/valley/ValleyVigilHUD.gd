@@ -13,6 +13,13 @@ const LOW_HEALTH_RATIO := 0.30
 const CAMPFIRE_LOW_HP := 38.0
 const CAMPFIRE_CRIT_HP := 22.0
 var danger_edges: ColorRect
+var fire_danger_edges: ColorRect
+var fire_emergency_banner: Panel
+var _fire_banner_style: Atlas.InkPlate
+var _fire_banner_glow: Control
+var _fire_banner_glow_col := Color.TRANSPARENT
+var fire_emergency_label: Label
+var _fire_warn_phase := 0.0
 var phase_text: Label
 var chapter: Label
 var emblem: Control
@@ -174,6 +181,16 @@ func _ready() -> void:
 	add_child(danger_edges)
 	danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	danger_edges.hide()
+	fire_danger_edges = ColorRect.new()
+	fire_danger_edges.name = "FireDangerEdges"
+	fire_danger_edges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fire_danger_edges.color = Color("#ff2410")
+	var fire_edge_mat := ShaderMaterial.new()
+	fire_edge_mat.shader = preload("res://scripts/valley/low_health_edges.gdshader")
+	fire_danger_edges.material = fire_edge_mat
+	add_child(fire_danger_edges)
+	fire_danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fire_danger_edges.hide()
 	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,58))
 	clock_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	clock_plate.mouse_default_cursor_shape = Control.CURSOR_HELP
@@ -481,6 +498,37 @@ func _ready() -> void:
 	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_bar = gauge(boss_plate,"",Rect2(18,32,404,7),Color("#d9574a"))
+	fire_emergency_banner = Panel.new()
+	fire_emergency_banner.name = "FireEmergencyBanner"
+	fire_emergency_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fire_emergency_banner.z_index = 22
+	_fire_banner_style = Atlas.InkPlate.new()
+	_fire_banner_style.fill = Color("#4f0d0ef5")
+	_fire_banner_style.accent = Color("#ff5030")
+	_fire_banner_style.chamfer = 8.0
+	fire_emergency_banner.add_theme_stylebox_override("panel", _fire_banner_style)
+	add_child(fire_emergency_banner)
+	fire_emergency_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	fire_emergency_banner.offset_left = -248
+	fire_emergency_banner.offset_right = 248
+	fire_emergency_banner.offset_top = 74
+	fire_emergency_banner.offset_bottom = 116
+	_fire_banner_glow = Control.new()
+	_fire_banner_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fire_banner_glow.show_behind_parent = true
+	_fire_banner_glow.position = Vector2(-7, -7)
+	_fire_banner_glow.size = Vector2(510, 56)
+	_fire_banner_glow.draw.connect(func():
+		if _fire_banner_glow_col.a <= 0.01: return
+		var r := Rect2(Vector2.ZERO, _fire_banner_glow.size)
+		_fire_banner_glow.draw_rect(r, Color(_fire_banner_glow_col, _fire_banner_glow_col.a * 0.34), true)
+		_fire_banner_glow.draw_rect(r.grow(-1.5), _fire_banner_glow_col, false, 3.0))
+	fire_emergency_banner.add_child(_fire_banner_glow)
+	fire_emergency_label = Atlas.label(fire_emergency_banner, "", Rect2(14, 6, 468, 30), 19, Color("#fff5c2"), true, true)
+	fire_emergency_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fire_emergency_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	outline(fire_emergency_label)
+	fire_emergency_banner.hide()
 	local_callout = Panel.new()
 	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	local_callout.size = Vector2(280, 34)
@@ -811,12 +859,53 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
 	hearth.visible = false
 	hearth.value = field.fire_hp
+	var fire_low_active: bool = combat_hud_on and not bool(camp.failed) and float(field.fire_hp) > 0.0 and float(field.fire_hp) <= CAMPFIRE_LOW_HP
+	var fire_crit_active: bool = fire_low_active and float(field.fire_hp) <= CAMPFIRE_CRIT_HP
+	if fire_low_active:
+		var dt_est := get_process_delta_time()
+		_fire_warn_phase = fmod(_fire_warn_phase + dt_est * (15.0 if fire_crit_active else 7.0), TAU)
+	else:
+		_fire_warn_phase = 0.0
+	var f_wave := (0.5 + 0.5 * sin(_fire_warn_phase)) if fire_low_active else 0.0
+	if is_instance_valid(fire_danger_edges):
+		fire_danger_edges.visible = fire_low_active
+		if fire_low_active:
+			if fire_crit_active:
+				fire_danger_edges.color = Color("#ff1810").lerp(Color("#ff621c"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.62, 0.98, f_wave)
+			else:
+				fire_danger_edges.color = Color("#e83814").lerp(Color("#ff7b24"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.28, 0.58, f_wave)
+	if is_instance_valid(fire_emergency_banner):
+		fire_emergency_banner.visible = fire_low_active
+		if fire_low_active:
+			var pct := ceili(field.fire_hp)
+			if fire_crit_active:
+				fire_emergency_label.text = "⚠ 营火即将熄灭（仅剩 %d%%）！立刻回营按 I 添火！" % pct
+				_fire_banner_style.fill = Color("#5a0b0cf8").lerp(Color("#a81c14fc"), f_wave)
+				_fire_banner_style.accent = Color("#ff3824").lerp(Color("#fff28c"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffcf8a").lerp(Color("#ffffff"), f_wave))
+				_fire_banner_glow_col = Color("#ff3020", lerpf(0.45, 0.98, f_wave))
+			else:
+				fire_emergency_label.text = "⚠ 营火火势危急（仅剩 %d%%）· 请回营火旁按 I 添火" % pct
+				_fire_banner_style.fill = Color("#3d160ef2").lerp(Color("#6b2612f6"), f_wave)
+				_fire_banner_style.accent = Color("#e8662c").lerp(Color("#ffe07d"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffd699").lerp(Color("#fff8d6"), f_wave))
+				_fire_banner_glow_col = Color("#ff7828", lerpf(0.22, 0.68, f_wave))
+			fire_emergency_banner.queue_redraw()
+			_fire_banner_glow.queue_redraw()
 	if is_instance_valid(fire_bar_br):
 		fire_bar_br.value = field.fire_hp
 		fire_num_lbl.text = "%d" % ceili(field.fire_hp)
 		var f_fill := fire_bar_br.get_theme_stylebox("fill") as StyleBoxFlat
 		if f_fill:
-			f_fill.bg_color = Color("#ff5b3e") if field.fire_hp <= 25.0 else Color("#ffae51")
+			if fire_crit_active:
+				f_fill.bg_color = Color("#ff241c").lerp(Color("#fff09c"), f_wave)
+			elif fire_low_active:
+				f_fill.bg_color = Color("#ff5b2e").lerp(Color("#ffd26b"), f_wave)
+			else:
+				f_fill.bg_color = Color("#ffae51")
+		fire_num_lbl.add_theme_color_override("font_color", Color("#ff6854").lerp(Color("#ffffff"), f_wave) if fire_crit_active else (Color("#ffbe78") if fire_low_active else PAPER))
 	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
 	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
@@ -863,15 +952,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		guide_plate.offset_top = 102.
 		guide_plate.offset_bottom = 140.
 		guide_label.size = Vector2(span-32.,28.)
+	var top_stack_y := 124.0 if (is_instance_valid(fire_emergency_banner) and fire_emergency_banner.visible) else 103.0
 	if active_boss != null:
 		boss_plate.show()
+		boss_plate.offset_top = top_stack_y
+		boss_plate.offset_bottom = top_stack_y + 46.0
 		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]
 		boss_bar.max_value = active_boss.max_health
 		boss_bar.value = active_boss.health
 		guide_plate.hide()
 	else:
 		boss_plate.hide()
-	bulletin.position.y = boss_plate.offset_bottom + 6. if boss_plate.visible else 103.
+	bulletin.position.y = (boss_plate.offset_bottom + 6.0) if boss_plate.visible else top_stack_y
 	if camp.failed:
 		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本轮升级 %d 次" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]

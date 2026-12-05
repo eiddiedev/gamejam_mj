@@ -21,9 +21,9 @@ const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
 	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
-# Non-boss unit compensation for slimmed elite-squad counts (keeps total threat & time-to-kill tight without lag).
-const SLIM_GRUNT_HP := {"ossuary_hunt":1.38, "charcoal_kilns":1.28, "sandstone":1.28, "watermill":1.28, "root_keep":1.24, "high_bridge":1.22, "obsidian_wall":1.22}
-const SLIM_GRUNT_POWER := {"ossuary_hunt":1.12, "charcoal_kilns":1.10, "sandstone":1.10, "watermill":1.10, "root_keep":1.08, "high_bridge":1.08, "obsidian_wall":1.08}
+# Non-boss unit compensation balanced in lockstep with lifted wave density (keeps fights brisk & thrilling).
+const SLIM_GRUNT_HP := {"ossuary_hunt":1.20, "charcoal_kilns":1.14, "sandstone":1.14, "watermill":1.14, "root_keep":1.12, "high_bridge":1.10, "obsidian_wall":1.10}
+const SLIM_GRUNT_POWER := {"ossuary_hunt":1.06, "charcoal_kilns":1.05, "sandstone":1.05, "watermill":1.05, "root_keep":1.04, "high_bridge":1.04, "obsidian_wall":1.04}
 const LATE_HEALTH := {"charcoal_kilns":1.14, "sandstone":1.48, "watermill":1.72, "root_keep":3.10, "high_bridge":3.70, "obsidian_wall":4.30, "wreck":1.28, "wood_outpost":1.48, "snow_stele":3.20}
 # Progressive damage pressure from Camp 1 (welcoming) through Camp 8 (climactic flow challenge).
 const CAMP_DAMAGE_SCALE := {"fallen_king":1.00, "ossuary_hunt":1.12, "charcoal_kilns":1.20, "sandstone":1.28, "watermill":1.36, "root_keep":1.45, "high_bridge":1.54, "obsidian_wall":1.65, "wreck":1.22, "wood_outpost":1.30, "snow_stele":1.48}
@@ -85,7 +85,9 @@ var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
 var _force_boss_spawn := false
 var _taunt_wait := 0.0
-const MAX_ACTIVE_ENEMIES := 18
+const MAX_ACTIVE_ENEMIES := 22
+const MAX_ACTIVE_ENEMIES_HARD := 26
+const MAX_ACTIVE_ENEMIES_EXTREME := 32
 const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -409,6 +411,20 @@ func install_lanes() -> void:
 	navigation.setup(self)
 	_build_tangent_corridor()
 
+func _corridor_sample_points(pts_a: PackedVector2Array, pts_b: PackedVector2Array) -> PackedVector2Array:
+	var samples := PackedVector2Array()
+	for road: PackedVector2Array in [pts_a, pts_b]:
+		for i in range(0, road.size() - 1):
+			samples.append(road[i])
+		if road.size() >= 2:
+			var back_dir := (road[0] - road[1]).normalized()
+			if not back_dir.is_zero_approx():
+				for ext in range(1, 7):
+					var p := road[0] + back_dir * (float(ext) * 2.0 * UNITS)
+					if navigation.region.has_point(navigation.cell_at(p)):
+						samples.append(p)
+	return samples
+
 func _corridor_camera_blocked(pts_a: PackedVector2Array, pts_b: PackedVector2Array) -> int:
 	if not is_instance_valid(stage) or not stage.is_inside_tree():
 		return 0
@@ -419,17 +435,46 @@ func _corridor_camera_blocked(pts_a: PackedVector2Array, pts_b: PackedVector2Arr
 	if is_instance_valid(stage.walker):
 		exclude.append(stage.walker.get_rid())
 	var blocked := 0
-	for road: PackedVector2Array in [pts_a, pts_b]:
-		for i in range(0, road.size() - 1):
-			var pos: Vector3 = floor_at(road[i], 0.95)
+	var samples := _corridor_sample_points(pts_a, pts_b)
+	for pt: Vector2 in samples:
+		for h: float in [0.95, 1.65]:
+			var pos: Vector3 = floor_at(pt, h)
 			var eye: Vector3 = stage.field_view_direction(Vector2(pos.x, pos.z)).normalized()
-			var q := PhysicsRayQueryParameters3D.create(pos + eye * 35.0, pos + eye * 0.45)
-			q.collision_mask = 1
+			var q := PhysicsRayQueryParameters3D.create(pos + eye * 36.0, pos + eye * 0.45)
+			q.collision_mask = 0xFFFFFFFF
 			q.exclude = exclude
 			var hit := space.intersect_ray(q)
 			if not hit.is_empty() and hit.position.distance_to(pos) > 1.0:
 				blocked += 1
+				break
 	return blocked
+
+func _corridor_visual_blocked(pts_a: PackedVector2Array, pts_b: PackedVector2Array) -> int:
+	if not is_instance_valid(stage) or not stage.is_inside_tree():
+		return 0
+	if not is_instance_valid(stage.occlusion_view) or stage.occlusion_view.picker == null:
+		return 0
+	if not is_instance_valid(stage.camera):
+		return 0
+	var picker = stage.occlusion_view.picker
+	var saved_xf: Transform3D = stage.camera.global_transform
+	var penalty := 0
+	var samples := _corridor_sample_points(pts_a, pts_b)
+	for i in range(0, samples.size(), 2):
+		var feet: Vector3 = floor_at(samples[i], 0.0)
+		var eye: Vector3 = stage.field_view_direction(Vector2(feet.x, feet.z)).normalized()
+		stage.camera.look_at_from_position(feet + eye * 26.0, feet + Vector3.UP * 0.9, Vector3.UP)
+		var picked: Dictionary = picker.pick(stage, stage.camera, feet, stage.walker, 0)
+		if not picked.is_empty():
+			var solid := false
+			for k in picked:
+				var nm := str(k.name) if (k is Node and is_instance_valid(k)) else str(k)
+				if not nm.begins_with("Foliage_") and not nm.begins_with("Branch_"):
+					solid = true
+					break
+			penalty += 10 if solid else 2
+	stage.camera.global_transform = saved_xf
+	return penalty
 
 func _build_tangent_corridor() -> void:
 	has_tangent_corridor = false
@@ -437,13 +482,9 @@ func _build_tangent_corridor() -> void:
 	corridor_turn = Vector2.ZERO
 	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
 		return
-	var best_blocked := 9999
-	var best_score := -1.0
-	var best_a := PackedVector2Array()
-	var best_b := PackedVector2Array()
-	var best_turn := Vector2.ZERO
+	var candidates: Array[Dictionary] = []
 	# Require corridor line to stay well clear of the campfire (>= 8 player widths ~8.0m+ preferred)
-	# AND strictly prefer 0 camera-occluded waypoints so monsters are NEVER hidden behind skulls/rocks/trunks!
+	# AND strictly prefer 0 camera-occluded waypoints across ALL physics layers + outer 12m spawn entry + rendered triangles!
 	for turn_m: float in [8.8, 8.2, 7.6, 6.8]:
 		var turn_dist := turn_m * UNITS
 		for step_ang in 12:
@@ -507,19 +548,37 @@ func _build_tangent_corridor() -> void:
 					var open_side_bias := normal.dot(Vector2(0.75, 0.66)) * 180.0
 					if manifest.id == "ossuary_hunt":
 						open_side_bias = normal.dot(Vector2(0.80, 0.60)) * 600.0
-					var score := span + balance * 0.6 + open_side_bias + (220.0 if prefer_heading else 0.0)
-					if blk < best_blocked or (blk == best_blocked and score > best_score):
-						best_blocked = blk
-						best_score = score
-						best_a = pts_a
-						best_b = pts_b
-						best_turn = turn
-		if best_blocked == 0 and best_score > 0.0:
-			break
-	if best_score > 0.0:
-		has_tangent_corridor = true
-		corridor_turn = best_turn
-		corridor_paths = [best_a, best_b]
+					elif manifest.id == "obsidian_wall":
+						# Keep North Wall corridors strictly on the open South/Southwest courtyard, never behind the Great Wall or East Gatehouse!
+						open_side_bias = normal.dot(Vector2(-0.20, 0.98)) * 750.0
+					var score := span + balance * 0.6 + open_side_bias + (220.0 if prefer_heading else 0.0) + turn_m * 15.0
+					candidates.append({
+						"phys_blk": blk,
+						"score": score,
+						"a": pts_a,
+						"b": pts_b,
+						"turn": turn,
+					})
+	if candidates.is_empty():
+		return
+	candidates.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+		if int(x.phys_blk) != int(y.phys_blk):
+			return int(x.phys_blk) < int(y.phys_blk)
+		return float(x.score) > float(y.score)
+	)
+	var best: Dictionary = candidates[0]
+	var best_total := 999999
+	var top_k := mini(10, candidates.size())
+	for ci in top_k:
+		var cand: Dictionary = candidates[ci]
+		var vis_pen := _corridor_visual_blocked(cand.a, cand.b)
+		var total_pen := int(cand.phys_blk) * 10 + vis_pen
+		if total_pen < best_total or (total_pen == best_total and float(cand.score) > float(best.score)):
+			best_total = total_pen
+			best = cand
+	has_tangent_corridor = true
+	corridor_turn = best.turn
+	corridor_paths = [best.a, best.b]
 
 func machine_channel(lane: int) -> PackedVector2Array:
 	return paths[lane] if mill_channel.is_empty() else mill_channel
@@ -895,7 +954,13 @@ func step_guard(delta: float) -> void:
 			if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
 				var next_row: Array = spawner.schedule[spawner.cursor]
 				var next_is_boss: bool = next_row.size() > 3 and next_row[3] == true
-				if next_is_boss or combat.count_enemies() < MAX_ACTIVE_ENEMIES:
+				var active_cap := MAX_ACTIVE_ENEMIES
+				if is_instance_valid(stage) and stage.campaign != null:
+					if stage.campaign.extreme_mode:
+						active_cap = MAX_ACTIVE_ENEMIES_EXTREME
+					elif stage.campaign.hard_mode:
+						active_cap = MAX_ACTIVE_ENEMIES_HARD
+				if next_is_boss or combat.count_enemies() < active_cap:
 					refresh_lights()
 					if not spawner.release(night_age, scheduled_spawn):
 						spawn_retry_at = night_age + 1.0

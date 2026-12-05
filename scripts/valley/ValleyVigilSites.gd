@@ -101,7 +101,7 @@ const CAMPS := [
 	 "cache":[[Vector2(1100,442),"旧链轴",12,6],[Vector2(1158,394),"桥栏弃置骨材",14,4],[Vector2(1096,385),"信号油布",0,22,"upper_deck"]]},
 	{"id":"obsidian_wall","salvage_piles":2,"title":"北墙烽台","biome":3,"nights":1,"fire":Vector2(909,219),
 	 "flag_posts":[Vector2(2.420, 1.081), Vector2(0.274, 2.636), Vector2(-2.146, 1.555), Vector2(-2.420, -1.081), Vector2(-0.274, -2.636), Vector2(2.146, -1.555)],
-	 "entries":[Vector2(931,250),Vector2(955,168),Vector2(925,202)],
+	 "entries":[Vector2(931,250),Vector2(886,250),Vector2(936,244)],
 	 "story":"山脊上的北墙烽台一片漆黑，三百年前的寒潮残怨化作永夜先驱盘踞于此。扛柴重燃北墙主烽火并守到黎明，让西路再度看见北墙的亮灯回应！",
 	 "uses":{"snow_kiln":"守夜时在这里取柴，带回营火添火。"},
 	 "sites":[

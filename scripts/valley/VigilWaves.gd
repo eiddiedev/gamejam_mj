@@ -282,8 +282,11 @@ static func _cap_wave_density(field, schedule: Array, hard: bool) -> void:
 	var camp: String = field.manifest.id
 	if camp == "fallen_king":
 		return
-	var max_total: int = int(round(float(field.watch_length) * (0.68 if hard else 0.56)))
-	max_total = clampi(max_total, 54, 96 if hard else 90)
+	var extreme: bool = hard and is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var per_sec := 1.05 if extreme else (0.86 if hard else 0.72)
+	var min_cap := 92 if extreme else (78 if hard else 68)
+	var max_cap := 176 if extreme else (142 if hard else 118)
+	var max_total: int = clampi(int(round(float(field.watch_length) * per_sec)), min_cap, max_cap)
 	if schedule.size() <= max_total:
 		return
 	var keep_ratio: float = float(max_total) / float(schedule.size())
@@ -321,6 +324,15 @@ static func _apply_difficulty_roster(field, schedule: Array, hard: bool) -> void
 			slot += 1
 			if slot % stride == 0:
 				row[1] = pool[(slot / stride) % pool.size()]
+	# Ensure Hard & especially Extreme mode late camps (e.g. obsidian_wall) have thrilling extra wave density!
+	var target_total: int = clampi(int(round(float(field.watch_length) * (0.98 if extreme else 0.78))), 86 if extreme else 70, 172 if extreme else 136)
+	if camp != "fallen_king" and schedule.size() < target_total:
+		var extra_need := mini(target_total - schedule.size(), 52 if extreme else 24)
+		var wl := float(field.watch_length)
+		for ei in extra_need:
+			var t := lerpf(wl * 0.08, wl * 0.86, float(ei) / float(maxi(1, extra_need - 1)))
+			var k: int = pool[ei % pool.size()] if (ei % 3 == 0) else C
+			schedule.append([t, k, ei % 2, false])
 	if HARD_EXCLUSIVE_BOSS.has(camp):
 		var boss_kind: int = int(HARD_EXCLUSIVE_BOSS[camp])
 		var boss_time: float = float(field.watch_length) * (0.62 if extreme else 0.66)
