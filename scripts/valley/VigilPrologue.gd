@@ -124,9 +124,9 @@ func _setup_skip_hint() -> void:
 	skip_hint.text = "长按 Enter 跳过" if skippable else "首次观看开场动画 · 下次启动可随时跳过"
 	skip_hint.add_theme_font_override("font", preload("res://heading.tres"))
 	skip_hint.add_theme_font_size_override("font_size", 17)
-	skip_hint.add_theme_color_override("font_color", Color("#e8cfa0"))
-	skip_hint.add_theme_color_override("font_outline_color", Color("#171310dd"))
-	skip_hint.add_theme_constant_override("outline_size", 3)
+	skip_hint.add_theme_color_override("font_color", Color.BLACK)
+	skip_hint.add_theme_color_override("font_outline_color", Color("#f5efdfcf"))
+	skip_hint.add_theme_constant_override("outline_size", 2)
 	if persistent_skip_hint:
 		skip_hint.show()
 		skip_hint.modulate.a = 0.82
