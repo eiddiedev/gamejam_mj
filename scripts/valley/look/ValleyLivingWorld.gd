@@ -327,22 +327,182 @@ func _build_npc(spec: Dictionary) -> void:
 		var hn := Node3D.new()
 		hn.position = Vector3(hx.x, hy, hx.y)
 		add_child(hn)
-		var stove := MeshInstance3D.new()
-		var sm := CylinderMesh.new()
-		sm.top_radius = 0.56
-		sm.bottom_radius = 0.72
-		sm.height = 0.65
-		stove.mesh = sm
-		stove.material_override = _mat_stone
-		stove.position.y = 0.32
-		hn.add_child(stove)
-		var flame := MeshInstance3D.new()
-		var fm := SphereMesh.new()
-		fm.radius = 0.32
-		fm.height = 0.55
-		flame.mesh = fm
-		flame.material_override = _mat_gold
-		flame.position.y = 0.82
+		# Hand-crafted rustic stone hearth & soup stove (冷石灶)
+		var mat_slate := StandardMaterial3D.new()
+		mat_slate.albedo_color = Color("#5b5e5a")
+		mat_slate.roughness = 0.94
+		var mat_stone_warm := StandardMaterial3D.new()
+		mat_stone_warm.albedo_color = Color("#7c7465")
+		mat_stone_warm.roughness = 0.92
+		var mat_ash := StandardMaterial3D.new()
+		mat_ash.albedo_color = Color("#24211f")
+		mat_ash.roughness = 0.98
+		var mat_iron := StandardMaterial3D.new()
+		mat_iron.albedo_color = Color("#2b2e33")
+		mat_iron.roughness = 0.58
+		mat_iron.metallic = 0.52
+		var mat_wood := StandardMaterial3D.new()
+		mat_wood.albedo_color = Color("#5c3d28")
+		mat_wood.roughness = 0.90
+		# 1. Octagonal flagstone plinth
+		var plinth := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.80
+		pm.bottom_radius = 0.88
+		pm.height = 0.12
+		pm.radial_segments = 8
+		plinth.mesh = pm
+		plinth.material_override = mat_slate
+		plinth.position.y = 0.06
+		hn.add_child(plinth)
+		# 2. Recessed charred ash bed
+		var ash := MeshInstance3D.new()
+		var am := CylinderMesh.new()
+		am.top_radius = 0.52
+		am.bottom_radius = 0.56
+		am.height = 0.10
+		am.radial_segments = 10
+		ash.mesh = am
+		ash.material_override = mat_ash
+		ash.position.y = 0.14
+		hn.add_child(ash)
+		# 3. Two staggered tiers of fieldstone blocks (with front firebox opening at +Z)
+		for tier in 2:
+			var count := 9
+			var y_c := 0.24 + float(tier) * 0.21
+			var ring_r := 0.58 - float(tier) * 0.03
+			for si in count:
+				var ang := TAU * float(si) / float(count) + float(tier) * 0.34
+				if tier == 0 and absf(sin(ang) - 1.0) < 0.16 and cos(ang) > -0.45 and cos(ang) < 0.45:
+					continue # Leave front draft/firebox opening
+				var blk := MeshInstance3D.new()
+				var bm := BoxMesh.new()
+				bm.size = Vector3(0.36 + float((si + tier) % 3) * 0.03, 0.20 + float(si % 2) * 0.03, 0.22)
+				blk.mesh = bm
+				blk.material_override = mat_stone_warm if (si + tier) % 2 == 0 else mat_slate
+				blk.position = Vector3(cos(ang) * ring_r, y_c, sin(ang) * ring_r)
+				blk.rotation = Vector3(0.04 * float((si % 3) - 1), -ang + PI * 0.5, 0.03 * float((tier % 2) * 2 - 1))
+				hn.add_child(blk)
+		# 4. Short stone back chimney flue (-Z)
+		var flue := MeshInstance3D.new()
+		var flm := BoxMesh.new()
+		flm.size = Vector3(0.36, 0.72, 0.28)
+		flue.mesh = flm
+		flue.material_override = mat_slate
+		flue.position = Vector3(0.0, 0.48, -0.58)
+		hn.add_child(flue)
+		var cap := MeshInstance3D.new()
+		var capm := BoxMesh.new()
+		capm.size = Vector3(0.46, 0.08, 0.36)
+		cap.mesh = capm
+		cap.material_override = mat_stone_warm
+		cap.position = Vector3(0.0, 0.86, -0.58)
+		hn.add_child(cap)
+		# 5. Crossed firewood logs inside firebox
+		for li in 3:
+			var log_m := MeshInstance3D.new()
+			var lm := CylinderMesh.new()
+			lm.top_radius = 0.048
+			lm.bottom_radius = 0.056
+			lm.height = 0.56
+			lm.radial_segments = 7
+			log_m.mesh = lm
+			log_m.material_override = mat_wood
+			var la := float(li) * 1.05 + 0.3
+			log_m.position = Vector3(cos(la) * 0.06, 0.23 + float(li) * 0.03, sin(la) * 0.06)
+			log_m.rotation = Vector3(PI * 0.5 - 0.16, la, 0.0)
+			hn.add_child(log_m)
+		# 6. Wrought-iron tripod & hanging cast-iron soup kettle
+		for leg_i in 3:
+			var la2 := TAU * float(leg_i) / 3.0 + 0.5
+			var leg := MeshInstance3D.new()
+			var legm := CylinderMesh.new()
+			legm.top_radius = 0.022
+			legm.bottom_radius = 0.028
+			legm.height = 0.56
+			legm.radial_segments = 6
+			leg.mesh = legm
+			leg.material_override = mat_iron
+			leg.position = Vector3(cos(la2) * 0.36, 0.52, sin(la2) * 0.36)
+			leg.rotation = Vector3(sin(la2) * 0.22, 0.0, -cos(la2) * 0.22)
+			hn.add_child(leg)
+		var pot := MeshInstance3D.new()
+		var potm := SphereMesh.new()
+		potm.radius = 0.27
+		potm.height = 0.38
+		potm.radial_segments = 12
+		potm.rings = 6
+		pot.mesh = potm
+		pot.material_override = mat_iron
+		pot.position = Vector3(0.0, 0.66, 0.0)
+		hn.add_child(pot)
+		var pot_rim := MeshInstance3D.new()
+		var rimm := CylinderMesh.new()
+		rimm.top_radius = 0.24
+		rimm.bottom_radius = 0.21
+		rimm.height = 0.07
+		rimm.radial_segments = 12
+		pot_rim.mesh = rimm
+		pot_rim.material_override = mat_iron
+		pot_rim.position = Vector3(0.0, 0.82, 0.0)
+		hn.add_child(pot_rim)
+		var ladle := MeshInstance3D.new()
+		var ladm := CylinderMesh.new()
+		ladm.top_radius = 0.016
+		ladm.bottom_radius = 0.018
+		ladm.height = 0.44
+		ladm.radial_segments = 6
+		ladle.mesh = ladm
+		ladle.material_override = mat_wood
+		ladle.position = Vector3(0.14, 0.94, 0.08)
+		ladle.rotation = Vector3(0.32, 0.0, -0.45)
+		hn.add_child(ladle)
+		# 7. Layered flame cluster + glowing coals + warm firelight (shown when lit)
+		var flame := Node3D.new()
+		flame.name = "HearthFlame"
+		var mat_flame_outer := StandardMaterial3D.new()
+		mat_flame_outer.albedo_color = Color("#ff6a26")
+		mat_flame_outer.emission_enabled = true
+		mat_flame_outer.emission = Color("#ff5b1a")
+		mat_flame_outer.emission_energy_multiplier = 2.4
+		mat_flame_outer.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var mat_flame_core := StandardMaterial3D.new()
+		mat_flame_core.albedo_color = Color("#ffe58a")
+		mat_flame_core.emission_enabled = true
+		mat_flame_core.emission = Color("#ffcf66")
+		mat_flame_core.emission_energy_multiplier = 2.8
+		mat_flame_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		for fi in 4:
+			var fa := TAU * float(fi) / 4.0 + 0.35
+			var tongue := MeshInstance3D.new()
+			var tm := CylinderMesh.new()
+			tm.top_radius = 0.01
+			tm.bottom_radius = 0.11 if fi == 0 else 0.085
+			tm.height = 0.34 if fi == 0 else 0.25
+			tm.radial_segments = 7
+			tongue.mesh = tm
+			tongue.material_override = mat_flame_core if fi == 0 else mat_flame_outer
+			var fr := 0.0 if fi == 0 else 0.11
+			tongue.position = Vector3(cos(fa) * fr, 0.36 + (0.04 if fi == 0 else 0.0), sin(fa) * fr)
+			tongue.rotation = Vector3(sin(fa) * 0.18, 0.0, -cos(fa) * 0.18)
+			flame.add_child(tongue)
+		for ci in 5:
+			var ca := TAU * float(ci) / 5.0
+			var coal := MeshInstance3D.new()
+			var cm2 := BoxMesh.new()
+			cm2.size = Vector3(0.08, 0.05, 0.07)
+			coal.mesh = cm2
+			coal.material_override = mat_flame_outer
+			coal.position = Vector3(cos(ca) * 0.18, 0.20, sin(ca) * 0.18)
+			coal.rotation = Vector3(0.2, ca, 0.15)
+			flame.add_child(coal)
+		var f_light := OmniLight3D.new()
+		f_light.light_color = Color("#ff9c42")
+		f_light.light_energy = 1.65
+		f_light.omni_range = 5.4
+		f_light.shadow_enabled = false
+		f_light.position = Vector3(0.0, 0.55, 0.0)
+		flame.add_child(f_light)
 		flame.hide()
 		hn.add_child(flame)
 		var outline := Mark.mark_prop(hn,hn)
