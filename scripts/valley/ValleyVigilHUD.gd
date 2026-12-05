@@ -174,19 +174,20 @@ func _ready() -> void:
 	add_child(danger_edges)
 	danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	danger_edges.hide()
-	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,72))
+	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,58))
 	clock_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	clock_plate.mouse_default_cursor_shape = Control.CURSOR_HELP
 	clock_plate.mouse_entered.connect(_on_hud_hover.bind("fire", clock_plate, true))
 	clock_plate.mouse_exited.connect(_on_hud_unhover.bind("fire"))
 	emblem = Control.new()
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	emblem.position = Vector2(38,34)
+	emblem.position = Vector2(38,29)
 	clock_plate.add_child(emblem)
 	emblem.draw.connect(draw_emblem)
-	phase_text = Atlas.label(clock_plate,"",Rect2(68,7,182,32),21,PAPER,true,true)
-	chapter = Atlas.label(clock_plate,"",Rect2(72,38,176,22),13,Atlas.MUTED)
-	hearth = gauge(clock_plate,"营火",Rect2(20,61,218,4),Color("#ffae51"))
+	phase_text = Atlas.label(clock_plate,"",Rect2(68,4,182,30),21,PAPER,true,true)
+	chapter = Atlas.label(clock_plate,"",Rect2(72,33,176,20),13,Atlas.MUTED)
+	hearth = gauge(clock_plate,"营火",Rect2(20,52,218,4),Color("#ffae51"))
+	hearth.hide()
 	watcher = Control.new()
 	watcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(watcher)
@@ -285,8 +286,8 @@ func _ready() -> void:
 	loot_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
 	add_child(loot_ring)
 	loot_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	loot_ring.offset_left = -312
-	loot_ring.offset_right = -274
+	loot_ring.offset_left = -66
+	loot_ring.offset_right = -28
 	loot_ring.offset_top = -72
 	loot_ring.offset_bottom = -34
 	loot_ring.draw.connect(_draw_loot_ring)
@@ -601,7 +602,7 @@ func set_loot_progress(collected: int, total: int) -> void:
 	loot_collected = maxi(0, collected)
 	loot_total = maxi(0, total)
 	if is_instance_valid(loot_ring):
-		loot_ring.visible = loot_total > 0
+		loot_ring.visible = (not moonlit) and loot_total > 0
 		if changed:
 			loot_ring.queue_redraw()
 	if loot_hovered:
@@ -736,7 +737,7 @@ func _refresh_hud_tooltip(anchor: Control, below: bool) -> void:
 		hud_tooltip.hide()
 		return
 	hud_tooltip_label.text = text
-	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0, 120.0, 320.0)
+	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 30.0, 120.0, 360.0)
 	var h := 32.0
 	var rect := anchor.get_global_rect()
 	var vp := get_viewport_rect().size
@@ -779,9 +780,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	var camp = field.stage.campaign
 	var finale: bool = camp.walking_to_stele or camp.finished
 	pack.visible = not finale
-	watcher.visible = not finale
+	var combat_hud_on: bool = field.night and not finale
+	watcher.visible = combat_hud_on
+	if is_instance_valid(oil_ring):
+		oil_ring.visible = combat_hud_on
+	if is_instance_valid(potion_btn):
+		potion_btn.visible = combat_hud_on
 	clock_plate.visible = not camp.finished
-	loot_ring.visible = loot_total > 0 and not finale
+	loot_ring.visible = (not field.night) and loot_total > 0 and not finale
+	if not loot_ring.visible and is_instance_valid(loot_tooltip):
+		loot_tooltip.hide()
+	if not combat_hud_on and _hover_key in ["hp", "fire_br", "oil"] and is_instance_valid(hud_tooltip):
+		hud_tooltip.hide()
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
@@ -797,9 +807,9 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 			phase_text.text = "晨光焚敌"
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
-	_last_fire_tip = "%s · 营火火势 %d / 100（归零即守夜失败 · 回营火按 I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
+	_last_fire_tip = "营火 %d/100 · 归零失守 · I 添火" % ceili(field.fire_hp)
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
-	hearth.visible = not marching and not finale
+	hearth.visible = false
 	hearth.value = field.fire_hp
 	if is_instance_valid(fire_bar_br):
 		fire_bar_br.value = field.fire_hp
@@ -818,7 +828,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	_oil_lit = field.lantern_on
 	if is_instance_valid(oil_ring):
 		oil_ring.queue_redraw()
-	_last_oil_tip = "提灯灯油 %d / 100（按 F 开关照出影潜者 · 回营火按 O 补油，灯灭不致失败）" % ceili(oil.value)
+	_last_oil_tip = "灯油 %d/100 · F 开关灯 · O 补油" % ceili(oil.value)
 	ember_count_lbl.text = "%d" % field.run.embers
 	bone_count_lbl.text = "%d" % field.run.bone
 	inventory.text = "余烬 %d  骨材 %d" % [field.run.embers, field.run.bone]

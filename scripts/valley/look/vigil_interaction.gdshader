@@ -23,5 +23,5 @@ void fragment() {
 	float fade_end_m = mix(8.0, 5.0, clamp(field_lighting.w, 0.0, 1.0));
 	float fade = clamp(field_lighting.z, 0.0, 1.0) * smoothstep(2.5, fade_end_m, distance_m);
 	ALBEDO = ink.rgb;
-	ALPHA = mix(0.92, 0.07, fade);
+	ALPHA = ink.a * mix(0.92, 0.07, fade);
 }

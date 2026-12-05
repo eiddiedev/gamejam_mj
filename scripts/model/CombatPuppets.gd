@@ -255,6 +255,8 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	_equip_regional_champion(enemy,rig)
 	var root: Node3D = rig.root
 	var boost := 2.25 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else (1.85 if enemy.kind == Enemy.BELL else 1.72))
+	if "狂化" in enemy.boss_title:
+		boost *= 1.12
 	root.scale *= boost
 	if not boss_aura_template:
 		boss_aura_template = _build_boss_aura()

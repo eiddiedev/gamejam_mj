@@ -21,6 +21,9 @@ const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
 	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
+# Non-boss unit compensation for slimmed elite-squad counts (keeps total threat & time-to-kill tight without lag).
+const SLIM_GRUNT_HP := {"ossuary_hunt":1.38, "charcoal_kilns":1.28, "sandstone":1.28, "watermill":1.28, "root_keep":1.24, "high_bridge":1.22, "obsidian_wall":1.22}
+const SLIM_GRUNT_POWER := {"ossuary_hunt":1.12, "charcoal_kilns":1.10, "sandstone":1.10, "watermill":1.10, "root_keep":1.08, "high_bridge":1.08, "obsidian_wall":1.08}
 const LATE_HEALTH := {"charcoal_kilns":1.14, "sandstone":1.48, "watermill":1.72, "root_keep":3.10, "high_bridge":3.70, "obsidian_wall":4.30, "wreck":1.28, "wood_outpost":1.48, "snow_stele":3.20}
 # Progressive damage pressure from Camp 1 (welcoming) through Camp 8 (climactic flow challenge).
 const CAMP_DAMAGE_SCALE := {"fallen_king":1.00, "ossuary_hunt":1.12, "charcoal_kilns":1.20, "sandstone":1.28, "watermill":1.36, "root_keep":1.45, "high_bridge":1.54, "obsidian_wall":1.65, "wreck":1.22, "wood_outpost":1.30, "snow_stele":1.48}
@@ -80,6 +83,9 @@ var wave_phases: Array[Dictionary] = []
 var has_tangent_corridor := false
 var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
+var _force_boss_spawn := false
+var _taunt_wait := 0.0
+const MAX_ACTIVE_ENEMIES := 18
 const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -403,71 +409,102 @@ func install_lanes() -> void:
 	navigation.setup(self)
 	_build_tangent_corridor()
 
+func _corridor_camera_blocked(pts_a: PackedVector2Array, pts_b: PackedVector2Array) -> int:
+	if not is_instance_valid(stage) or not stage.is_inside_tree():
+		return 0
+	var space := stage.get_world_3d().direct_space_state
+	if space == null:
+		return 0
+	var exclude: Array[RID] = []
+	if is_instance_valid(stage.walker):
+		exclude.append(stage.walker.get_rid())
+	var blocked := 0
+	for road: PackedVector2Array in [pts_a, pts_b]:
+		for i in range(0, road.size() - 1):
+			var pos: Vector3 = floor_at(road[i], 0.95)
+			var eye: Vector3 = stage.field_view_direction(Vector2(pos.x, pos.z)).normalized()
+			var q := PhysicsRayQueryParameters3D.create(pos + eye * 35.0, pos + eye * 0.45)
+			q.collision_mask = 1
+			q.exclude = exclude
+			var hit := space.intersect_ray(q)
+			if not hit.is_empty() and hit.position.distance_to(pos) > 1.0:
+				blocked += 1
+	return blocked
+
 func _build_tangent_corridor() -> void:
 	has_tangent_corridor = false
 	corridor_paths.clear()
 	corridor_turn = Vector2.ZERO
 	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
 		return
-	var turn_dist := (ASSAULT_APPROACH_END_M + 0.75) * UNITS
+	var best_blocked := 9999
 	var best_score := -1.0
 	var best_a := PackedVector2Array()
 	var best_b := PackedVector2Array()
 	var best_turn := Vector2.ZERO
-	# Test 12 orientations around the campfire to find the cleanest straight tangent line beside it.
-	for step_ang in 12:
-		var angle := float(step_ang) * (PI / 12.0)
-		var axis := Vector2(cos(angle), sin(angle))
-		for side_sign: float in [-1.0, 1.0]:
-			# Cliffside camps have surveyed entrances wide enough for a full column.
-			var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
-			if manifest.has("corridor_heading") and heading != manifest.corridor_heading: continue
-			var normal := axis.orthogonal() * side_sign
-			var turn := fire_point + normal * turn_dist
-			if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
-				continue
-			var leg_in := navigation.path(turn, fire_point, 15.0, true)
-			if leg_in.is_empty():
-				continue
-			var pts_a := PackedVector2Array()
-			var pts_b := PackedVector2Array()
-			for dir_sign: float in [-1.0, 1.0]:
-				var far := turn
-				var prev := turn
-				var valid_steps := 0
-				for s in range(1, 16):
-					var cand := turn + axis * (dir_sign * float(s) * UNITS)
-					if not navigation.region.has_point(navigation.cell_at(cand)):
+	# Require corridor line to stay well clear of the campfire (>= 8 player widths ~8.0m+ preferred)
+	# AND strictly prefer 0 camera-occluded waypoints so monsters are NEVER hidden behind skulls/rocks/trunks!
+	for turn_m: float in [8.8, 8.2, 7.6, 6.8]:
+		var turn_dist := turn_m * UNITS
+		for step_ang in 12:
+			var angle := float(step_ang) * (PI / 12.0)
+			var axis := Vector2(cos(angle), sin(angle))
+			for side_sign: float in [-1.0, 1.0]:
+				var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
+				var prefer_heading := manifest.has("corridor_heading") and heading == int(manifest.corridor_heading)
+				var normal := axis.orthogonal() * side_sign
+				var turn := fire_point + normal * turn_dist
+				if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
+					continue
+				var leg_in := navigation.path(turn, fire_point, 15.0, true)
+				if leg_in.is_empty():
+					continue
+				var pts_a := PackedVector2Array()
+				var pts_b := PackedVector2Array()
+				for dir_sign: float in [-1.0, 1.0]:
+					var far := turn
+					var prev := turn
+					var valid_steps := 0
+					for s in range(1, 16):
+						var cand := turn + axis * (dir_sign * float(s) * UNITS)
+						if not navigation.region.has_point(navigation.cell_at(cand)):
+							break
+						if not navigation.walkable(cand, 15.0) or not navigation.clear_segment(prev, cand, 15.0):
+							break
+						far = cand
+						prev = cand
+						valid_steps = s
+					if valid_steps < 5:
 						break
-					if not navigation.walkable(cand, 15.0) or not navigation.clear_segment(prev, cand, 15.0):
+					var leg_out := navigation.path(far, turn, 15.0, true)
+					if leg_out.is_empty():
 						break
-					far = cand
-					prev = cand
-					valid_steps = s
-				if valid_steps < 6:
-					break
-				var leg_out := navigation.path(far, turn, 15.0, true)
-				if leg_out.is_empty():
-					break
-				var built := PackedVector2Array()
-				var seg_steps := maxi(3, valid_steps)
-				for k in range(seg_steps + 1):
-					built.append(far.lerp(turn, float(k) / float(seg_steps)))
-				built.append(fire_point)
-				if dir_sign < 0.0:
-					pts_a = built
-				else:
-					pts_b = built
-			if pts_a.size() >= 3 and pts_b.size() >= 3:
-				var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
-				var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
-				# Prefer open camera-facing corridors (positive Y / south-west open side) with balanced A/B span.
-				var score := span + balance * 0.6
-				if score > best_score:
-					best_score = score
-					best_a = pts_a
-					best_b = pts_b
-					best_turn = turn
+					var built := PackedVector2Array()
+					var seg_steps := maxi(3, valid_steps)
+					for k in range(seg_steps + 1):
+						built.append(far.lerp(turn, float(k) / float(seg_steps)))
+					built.append(fire_point)
+					if dir_sign < 0.0:
+						pts_a = built
+					else:
+						pts_b = built
+				if pts_a.size() >= 3 and pts_b.size() >= 3:
+					var blk := _corridor_camera_blocked(pts_a, pts_b)
+					var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
+					var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
+					# Prefer open camera-facing right/bottom-right ground (+X, +Z in world space)
+					var open_side_bias := normal.dot(Vector2(0.75, 0.66)) * 180.0
+					if manifest.id == "ossuary_hunt":
+						open_side_bias = normal.dot(Vector2(0.80, 0.60)) * 600.0
+					var score := span + balance * 0.6 + open_side_bias + (220.0 if prefer_heading else 0.0)
+					if blk < best_blocked or (blk == best_blocked and score > best_score):
+						best_blocked = blk
+						best_score = score
+						best_a = pts_a
+						best_b = pts_b
+						best_turn = turn
+		if best_blocked == 0 and best_score > 0.0:
+			break
 	if best_score > 0.0:
 		has_tangent_corridor = true
 		corridor_turn = best_turn
@@ -506,20 +543,40 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 			nearest = i
 	var result := PackedVector2Array()
 	var at := start
-	for i in range(nearest, road.size() - 1):
-		if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
-			continue
-		if road[i].distance_squared_to(fire_point) >= at.distance_squared_to(fire_point):
-			continue
-		var leg := navigation.path(at, road[i], radius, siege)
-		if leg.is_empty():
-			continue
-		# Roads guide the approach. A road marker behind a wall is not an
-		# objective: let the final route find the open gate or the blocking rail.
-		if navigation.wall_mask != 0 and not is_finite(navigation.pursuit_distance(at, leg, radius)):
-			break
-		result.append_array(leg)
-		at = road[i]
+	if has_tangent_corridor and not (detour_open and lane > 0) and road.size() >= 3:
+		# Strictly follow the straight tangent corridor to the turn point BEFORE turning 90 deg into the campfire.
+		var turn_idx := road.size() - 2
+		var turn_pt: Vector2 = road[turn_idx]
+		var turn_r := turn_pt.distance_to(fire_point)
+		var before_turn := nearest < turn_idx and start.distance_to(turn_pt) > 1.3 * UNITS and start.distance_to(fire_point) > turn_r - 1.3 * UNITS
+		if before_turn:
+			for i in range(nearest, turn_idx + 1):
+				if i < turn_idx and at.distance_to(road[i]) < 2.2 * UNITS:
+					continue
+				var leg := navigation.path(at, road[i], minf(radius, 15.0), siege)
+				if not leg.is_empty():
+					result.append_array(leg)
+					at = road[i]
+			if at.distance_to(turn_pt) > 1.0 * UNITS:
+				var leg_turn := navigation.path(at, turn_pt, minf(radius, 15.0), siege)
+				if not leg_turn.is_empty():
+					result.append_array(leg_turn)
+					at = turn_pt
+	else:
+		for i in range(nearest, road.size() - 1):
+			if road[i].distance_to(fire_point) < ASSAULT_APPROACH_END_M * UNITS or at.distance_to(road[i]) < 3.0 * UNITS:
+				continue
+			if road[i].distance_squared_to(fire_point) >= at.distance_squared_to(fire_point):
+				continue
+			var leg := navigation.path(at, road[i], radius, siege)
+			if leg.is_empty():
+				continue
+			# Roads guide the approach. A road marker behind a wall is not an
+			# objective: let the final route find the open gate or the blocking rail.
+			if navigation.wall_mask != 0 and not is_finite(navigation.pursuit_distance(at, leg, radius)):
+				break
+			result.append_array(leg)
+			at = road[i]
 	var finish := navigation.path(at, fire_point, radius, siege)
 	if finish.is_empty() and radius > 15.0:
 		finish = navigation.path(at, fire_point, 15.0, true)
@@ -529,11 +586,14 @@ func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> P
 	return result
 
 func spawn_route_at(at: Vector2, lane: int, radius: float, airborne: bool, siege: bool) -> PackedVector2Array:
-	if not navigation.region.has_point(navigation.cell_at(at)) or not outside_spawn_view(at) or light_manager.strength_at(at) > 0.0:
+	if not navigation.region.has_point(navigation.cell_at(at)):
 		return []
-	if not navigation.walkable(at, radius) or navigation.wall_on_segment(at, at, radius) >= 0:
+	if not _force_boss_spawn and (not outside_spawn_view(at) or light_manager.strength_at(at) > 0.0):
 		return []
-	var route := PackedVector2Array([fire_point]) if airborne else assault_path(at, lane, radius, siege)
+	var check_r := minf(radius, 15.0) if _force_boss_spawn else radius
+	if not navigation.walkable(at, check_r) or (not _force_boss_spawn and navigation.wall_on_segment(at, at, check_r) >= 0):
+		return []
+	var route := PackedVector2Array([fire_point]) if airborne else assault_path(at, lane, check_r, siege)
 	if not route.is_empty():
 		route.insert(0, at)
 	return route
@@ -703,6 +763,7 @@ func begin_guard(number: int) -> void:
 	machine_active = 0.
 	bridge_alert_lane = -1
 	bridge_alert_at = -20.
+	_build_tangent_corridor()
 	prepare_sign(number)
 	_clear_echo()
 	hazards.reset_weather()
@@ -733,6 +794,14 @@ func camp_damage_scale() -> float:
 
 func teaching_watch() -> bool:
 	return manifest.id == "fallen_king" and run.cycle == 1
+
+func forgiveness_tier() -> int:
+	# Early camps give wider dodge/hit windows so players learn combat rhythm smoothly before late-game precision.
+	if manifest.id in ["fallen_king", "ossuary_hunt", "wreck"]:
+		return 2
+	if manifest.id in ["charcoal_kilns", "sandstone", "watermill", "wood_outpost"]:
+		return 1
+	return 0
 
 func mist_strength() -> float:
 	if biome != 0:
@@ -799,9 +868,12 @@ func step_guard(delta: float) -> void:
 				wave_warned = true
 				stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
 			if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
-				refresh_lights()
-				if not spawner.release(night_age, scheduled_spawn):
-					spawn_retry_at = night_age + 1.0
+				var next_row: Array = spawner.schedule[spawner.cursor]
+				var next_is_boss: bool = next_row.size() > 3 and next_row[3] == true
+				if next_is_boss or combat.count_enemies() < MAX_ACTIVE_ENEMIES:
+					refresh_lights()
+					if not spawner.release(night_age, scheduled_spawn):
+						spawn_retry_at = night_age + 1.0
 		step_bone_drops(delta)
 		if horn_dread_left > 0.0:
 			horn_dread_left = maxf(0.0, horn_dread_left - delta)
@@ -831,7 +903,10 @@ func step_guard(delta: float) -> void:
 			oil = maxf(0.,oil-1.25*delta*(1.55 if skill("lamp")>=3 else 1.)*(.85 if "北墙誓物" in run.relics else 1.)*(.70 if "灯油石瓶" in run.relics else 1.)*(1.35 if "焦油灯罩" in run.relics else 1.))
 			lantern_on = oil > 0.
 			if lantern_on:
-				_step_lantern_taunt()
+				_taunt_wait -= delta
+				if _taunt_wait <= 0.0:
+					_taunt_wait = 0.12
+					_step_lantern_taunt()
 		_step_wave_phase_notices()
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
@@ -1043,15 +1118,19 @@ func record_defeat(foe, amount: int) -> void:
 		herald_slain = true
 		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
 	elif not foe.boss_title.is_empty():
-		run.gain_materials(16, 10)
+		var is_ext: bool = is_instance_valid(stage) and stage.campaign.extreme_mode
+		var is_hrd: bool = is_instance_valid(stage) and stage.campaign.get("hard_mode") == true
+		var b_emb := 32 if is_ext else (22 if is_hrd else 16)
+		var b_bon := 20 if is_ext else (14 if is_hrd else 10)
+		run.gain_materials(b_emb, b_bon)
 		play_cue("dawn")
-		var echo := "斩杀%s · 夺回余烬 +16、骨材 +10！" % foe.boss_title
+		var echo := "斩杀%s · 夺回余烬 +%d、骨材 +%d！" % [foe.boss_title, b_emb, b_bon]
 		if "断剑骸将" in foe.boss_title:
-			echo = "断剑骸将轰然跪倒（+16 余烬 / +10 骨材）：「重链已断……族人快退回北谷……」"
+			echo = "断剑骸将轰然跪倒（+%d 余烬 / +%d 骨材）：「重链已断……族人快退回北谷……」" % [b_emb, b_bon]
 		elif "鸣钟沙主" in foe.boss_title:
-			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
+			echo = "鸣钟沙主铜钟碎裂（+%d 余烬 / +%d 骨材）：「雾散了……听见归乡的钟声了吗……」" % [b_emb, b_bon]
 		elif "渡潮影魁" in foe.boss_title:
-			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
+			echo = "渡潮影魁沉归河底（+%d 余烬 / +%d 骨材）：「水门开了……别再困在黑水里了……」" % [b_emb, b_bon]
 		announce(echo)
 	if foe.receipt != "":
 		var legacy = stage.campaign.legacy
@@ -1063,7 +1142,7 @@ func record_defeat(foe, amount: int) -> void:
 			watch_defeats += 1
 		elif foe.position.distance_to(fire_point) >= OUTER_RING_RADIUS and player.distance_to(fire_point) >= 115.0:
 			earned = roundi(float(earned) * 1.20)
-			oil = minf(100.0, oil + 2.5)
+			oil = minf(100.0, oil + 4.5)
 			combat.add_ring(foe.position, 18.0, Color("#7de2d1"), 0.28)
 		legacy.award(receipt,earned,false)
 		if before == 0 and legacy.pending > 0 and not Engine.get_meta("vigil_original_feedback", false):
@@ -1157,8 +1236,12 @@ func _step_wave_phase_notices() -> void:
 
 func _step_lantern_taunt() -> void:
 	var reach := lamp_reach()
+	var player_out := player.distance_to(fire_point) >= 135.0
+	var turn_r := corridor_turn.distance_to(fire_point) if has_tangent_corridor else 0.0
 	for foe in combat.enemies:
 		if foe.removed or foe.is_boss or foe.kind == combat.Enemy.MOTH:
+			continue
+		if has_tangent_corridor and not player_out and foe.position.distance_to(fire_point) > turn_r - 36.0:
 			continue
 		if lamp_reaches(foe.position, reach):
 			var fresh: bool = foe.aggro_player <= 0.2
@@ -1172,7 +1255,17 @@ func sign_text() -> String:
 
 func scheduled_spawn(kind: int,lane: int) -> bool:
 	var row: Array = spawner.schedule[spawner.cursor] if spawner.cursor < spawner.schedule.size() else []
+	var is_boss_row: bool = row.size() > 3 and row[3] == true
 	var foe = combat.spawn(kind, lane, row[4] if row.size() > 4 else 0.0)
+	if not foe and is_boss_row:
+		# Never let a Boss fail to enter due to camera angle or brazier light at the entrance.
+		_force_boss_spawn = true
+		var lane_count := maxi(1, corridor_paths.size() if has_tangent_corridor else paths.size())
+		for off in lane_count:
+			foe = combat.spawn(kind, (lane + off) % lane_count, 0.0)
+			if foe:
+				break
+		_force_boss_spawn = false
 	if not foe:
 		return false
 	foe.receipt = str(spawner.cursor)
@@ -1192,39 +1285,73 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			health_scale = float(LATE_BOSS_BASE_HEALTH[manifest.id]) / combat.enemy_sys.get_def(kind).base_health
 		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
 		foe.health = foe.max_health
-	if stage.campaign.extreme_mode:
-		foe.max_health *= 1.38
+	if not boss_entry and SLIM_GRUNT_HP.has(manifest.id):
+		foe.max_health *= float(SLIM_GRUNT_HP[manifest.id])
 		foe.health = foe.max_health
-		foe.speed *= 1.14
-		foe.power *= 1.20
+		foe.power *= float(SLIM_GRUNT_POWER.get(manifest.id, 1.0))
+	if stage.campaign.extreme_mode:
+		foe.max_health *= 1.28
+		foe.health = foe.max_health
+		foe.speed *= 1.12
+		foe.power *= 1.18
+		if foe.affliction == 0 and (boss_entry or spawner.cursor % 3 == 0):
+			foe.affliction = 1 + (spawner.cursor % 3)
+			if foe.affliction == 2:
+				foe.armor = minf(0.68, foe.armor + 0.12)
+			elif foe.affliction == 3:
+				foe.power *= 1.22
+	var is_ext_boss: bool = stage.campaign.extreme_mode
+	var is_hard_boss: bool = stage.campaign.get("hard_mode") == true
 	if kind == combat.Enemy.HERALD:
-		foe.boss_title = "终局首领 · 永夜先驱"
+		foe.boss_title = "极难终局 · 永夜狂化先驱" if is_ext_boss else ("困难终局 · 永夜先驱" if is_hard_boss else "终局首领 · 永夜先驱")
 		stage_boss_spawned = true
-		announce("终局首领「永夜先驱」降临北墙 · 护住火盆并伺机斩杀")
+		announce("%s降临北墙 · 护住火盆并伺机斩杀" % foe.boss_title)
 	elif not stage_boss_spawned and boss_entry:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true
-			foe.boss_title = "第一境首领 · 断剑骸将"
-			foe.max_health *= 5.8
+			foe.boss_title = "极难首领 · 狂化断剑骸将" if is_ext_boss else ("困难首领 · 断剑骸将" if is_hard_boss else "第一境首领 · 断剑骸将")
+			foe.max_health *= (6.4 if is_ext_boss else 5.8)
 			foe.health = foe.max_health
 			foe.power *= 1.45
 			foe.elite = true
-			announce("首领「断剑骸将」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。")
+			announce("首领「%s」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。" % foe.boss_title)
 		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
 			stage_boss_spawned = true
-			foe.boss_title = "第二境首领 · 鸣钟沙主"
-			foe.max_health *= 2.8
+			foe.boss_title = "极难首领 · 狂化鸣钟沙主" if is_ext_boss else ("困难首领 · 鸣钟沙主" if is_hard_boss else "第二境首领 · 鸣钟沙主")
+			foe.max_health *= (3.2 if is_ext_boss else 2.8)
 			foe.health = foe.max_health
 			foe.power *= 1.45
 			foe.elite = true
-			announce("第二境首领「鸣钟沙主」现身沙暴 · 留意钟声催动的兵群")
+			announce("首领「%s」现身沙暴 · 留意钟声催动的兵群" % foe.boss_title)
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
-			foe.boss_title = "第三境首领 · 渡潮影魁"
-			foe.armor = 0.12
+			foe.boss_title = "极难首领 · 狂化渡潮影魁" if is_ext_boss else ("困难首领 · 渡潮影魁" if is_hard_boss else "第三境首领 · 渡潮影魁")
+			foe.armor = 0.18 if is_ext_boss else 0.12
 			foe.power *= 1.55
 			foe.elite = true
-			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
+			announce("首领「%s」潜入水门 · 点亮火盆或开闸泄水逼出真身" % foe.boss_title)
+		elif is_hard_boss:
+			stage_boss_spawned = true
+			var hard_titles := {
+				"fallen_king": "锈甲巡夜将",
+				"charcoal_kilns": "焦油炭炉魔",
+				"watermill": "断桨河魁",
+				"high_bridge": "双像铁卫",
+				"wreck": "沉船骸督",
+				"wood_outpost": "林下焚咒首",
+				"snow_stele": "雪碑影主",
+			}
+			var base_name: String = str(hard_titles.get(manifest.id, "永夜镇守者"))
+			foe.boss_title = ("极难首领 · 狂化" if is_ext_boss else "困难首领 · ") + base_name
+			var hp_mult := 4.4 if kind == combat.Enemy.COLOSSUS else 5.2
+			if is_ext_boss:
+				hp_mult *= 1.25
+			foe.max_health *= hp_mult
+			foe.health = foe.max_health
+			foe.power *= 1.40
+			foe.armor = maxf(foe.armor, 0.16 if is_ext_boss else 0.10)
+			foe.elite = true
+			announce("【%s】压阵登场！击溃首领方可迎来破晓！" % foe.boss_title)
 
 	return true
 
