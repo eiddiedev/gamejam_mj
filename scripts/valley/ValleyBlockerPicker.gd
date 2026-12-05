@@ -121,7 +121,7 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 			continue
 		if (_terrain and _terrain.is_ancestor_of(geom)) or geom.name == &"River":
 			continue
-		if geom.has_meta("occlusion_opaque"):
+		if _keeps_occlusion_opaque(geom):
 			continue
 		var world_xf := geom.global_transform
 		var index: StaticBatch = _static_batches.get(id)
@@ -196,6 +196,15 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 			selected[geom] = hits
 	return selected
 
+func _keeps_occlusion_opaque(visual: GeometryInstance3D) -> bool:
+	# An entire enemy rig, including attachments added later, stays in the rear plate.
+	var node: Node = visual
+	while node is Node3D:
+		if node.has_meta(&"occlusion_opaque"):
+			return true
+		node = node.get_parent()
+	return false
+
 func _can_stand_under(mesh: Mesh, bounds: AABB, xf: Transform3D, inv: Transform3D, feet: Vector3) -> bool:
 	var from := feet+Vector3.UP*.06
 	var to := Vector3(feet.x,bounds.end.y+.02,feet.z)
@@ -216,7 +225,7 @@ func prepare(stage: Node3D, budget: BuildBudget = null) -> void:
 		for geom: GeometryInstance3D in root.find_children("*","GeometryInstance3D",true,false):
 			# Several large meshes can each exhaust the startup frame budget.
 			if budget: await budget.checkpoint()
-			if geom.has_meta("occlusion_opaque") or geom.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			if _keeps_occlusion_opaque(geom) or geom.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				continue
 			var mesh: Mesh
 			if geom is MeshInstance3D: mesh = geom.mesh

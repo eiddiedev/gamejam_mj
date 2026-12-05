@@ -28,6 +28,7 @@ func run() -> void:
 	game.walker.input_enabled = false
 	game.walker.figure.get_node("FieldWatcher/AnimationPlayer").pause()
 	game.hud.hide()
+	await check_opaque_enemies()
 	await check_site("leaf canopy",Vector2(345,587),"ValleyLandmarks/ValleyEcology")
 	await check_site("stone arch",Vector2(1214,590.5),"ValleyLandmarks/RootKeep")
 	await check_site("elevated bridge",Vector2(1088.5,356.8),"RiverAndCrossings")
@@ -44,6 +45,43 @@ func run() -> void:
 	if not failed:
 		print("PASS: fine foreground dots behind real blockers; separate props, bridge footing and open scenery stay visible.")
 	quit(1 if failed else 0)
+
+func check_opaque_enemies() -> void:
+	const Puppets := preload("res://scripts/model/CombatPuppets.gd")
+	const Enemy := preload("res://scripts/entities/EnemyController.gd")
+	await check_site("enemy test crossroads",Vector2(401,502))
+	var figures := Puppets.new()
+	game.add_child(figures)
+	var chest: Vector3 = game.walker.position + Vector3.UP*.96
+	var eye: Vector3 = game.camera.global_basis.z
+	var center := Rect2i(89,89,14,14)
+	for kind in [Enemy.BELL, Enemy.HERALD]:
+		var enemy := Enemy.new()
+		enemy.kind = kind
+		var rig := figures._copy_enemy_rig(kind)
+		figures._crown_boss_rig(enemy,rig)
+		var enemy_root: Node3D = rig.root
+		enemy_root.global_position = game.walker.position + eye*3.
+		# Model a solid piece of equipment added after the rig was created.
+		var armor := make_panel("EnemyArmor",Vector2(.72,1.2),chest+eye*5.)
+		armor.reparent(enemy_root)
+		set_reveal(false)
+		var opaque := await snapshot()
+		set_reveal(true)
+		var visible := await snapshot()
+		var view = game.occlusion_view
+		for mesh: GeometryInstance3D in enemy_root.find_children("*","GeometryInstance3D",true,false):
+			check(not view.wanted.has(mesh.get_instance_id()),"Enemy body and attachments must not be picked")
+		check(mean_color_change(opaque,visible,center) < .01,"Enemy armor must stay opaque over the walker")
+		var scenery := make_panel("SceneryBehindEnemy",Vector2(2.5,2.5),chest+eye*2.)
+		var with_scenery := await snapshot()
+		check(view.wanted.has(scenery.get_instance_id()),"Scenery beside the enemy remains eligible for reveal")
+		check(mean_color_change(opaque,with_scenery,center) < .01,"Revealing nearby scenery must not punch holes in enemy armor")
+		scenery.free()
+		enemy_root.free()
+		enemy.free()
+	figures.free()
+	print("Enemy occlusion: Bell and Herald remain solid in front of the walker.")
 
 func check_solid_bone_contact() -> void:
 	# Approach the west upper arm from the far side, where the angled camera

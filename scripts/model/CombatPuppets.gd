@@ -198,6 +198,7 @@ func _copy_enemy_rig(kind: int) -> Dictionary:
 		spare_rigs[kind] = []
 	var rest: Dictionary = enemy_templates[kind]
 	var root: Node3D = rest.root.duplicate(0)
+	root.set_meta(&"occlusion_opaque", true)
 	var paint: StandardMaterial3D = rest.material.duplicate()
 	var nodes := {}
 	_bind_rig_copy(rest.root,root,rest.material,paint,nodes)
