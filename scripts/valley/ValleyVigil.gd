@@ -10,6 +10,7 @@ const Field := preload("res://scripts/valley/ValleyVigilField.gd")
 const Works := preload("res://scripts/valley/look/VigilWorks.gd")
 const Look := preload("res://scripts/valley/ValleyVigilLook.gd")
 const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
+const DialogueBubble := preload("res://scripts/valley/VigilDialogueBubble.gd")
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const Audio := preload("res://scripts/valley/BattleAudio.gd")
@@ -412,13 +413,13 @@ func _talk_perched_ghost() -> bool:
 	if not _near_perched_ghost():
 		return false
 	if is_site_unlocked(9):
-		return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂正被锁在暗铁小笼里，隔着铁栅栏朝你的提灯轻轻招手！\n\n它现在还出不来——在旁边的「旧烽火台」营火按 Enter 守过一夜，破开铁笼解救它后，它就会永远随你同行，夜晚自动发射追踪灵火助战。")
+		return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂正被锁在暗铁小笼里，隔着铁栅栏朝你的提灯轻轻招手！\n\n它现在还出不来——在旁边的「旧烽火台」营火按 Enter 守过一夜，破开铁笼解救它后，它就会永远随你同行，夜晚自动发射追踪灵火助战。", ghost_companion, 2.25)
 	if can_discover_side(9):
-		if not show_npc_dialog("被困的烛影小灵", "铁笼里的小鬼魂欢快地晃着头顶火苗，隔着栅栏替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜破笼解救后，它就能永远浮在你肩旁协同作战。"):
+		if not show_npc_dialog("被困的烛影小灵", "铁笼里的小鬼魂欢快地晃着头顶火苗，隔着栅栏替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜破笼解救后，它就能永远浮在你肩旁协同作战。", ghost_companion, 2.25):
 			return false
 		_record_side_clue(9)
 		return true
-	return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂被困在暗雾铁笼里，透过铁栅栏好奇地打量着你的提灯。\n\n旧烽火台还沉睡在寒雾里——先守过第 3 站「灰炭窑场」（按 B 可快速归营），再回来守成此营破笼解救它，就能带它结伴同行！")
+	return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂被困在暗雾铁笼里，透过铁栅栏好奇地打量着你的提灯。\n\n旧烽火台还沉睡在寒雾里——先守过第 3 站「灰炭窑场」（按 B 可快速归营），再回来守成此营破笼解救它，就能带它结伴同行！", ghost_companion, 2.25)
 
 func sync_ghost_companion(snap := false) -> void:
 	_ensure_ghost_companion()
@@ -541,9 +542,8 @@ func ask_outpost_guide() -> bool:
 	if not can_discover_side(index) or current.night or current.ended or failed:
 		return false
 	var feet: Vector3 = world.walker.global_position
-	if not world.living_world.near_outpost_guide(Vector2(feet.x, feet.z)):
-		return false
-	if not show_npc_dialog("受困守夜学徒", "「顺着驿营北边的旧路走，看见林子里的圆塔了吗？我师父守的就是那座烽火台。」学徒在你的地图上标出了旧烽火台。"):
+	var speaker: Node3D = world.living_world.outpost_guide_anchor(Vector2(feet.x, feet.z))
+	if not show_npc_dialog("受困守夜学徒", "「顺着驿营北边的旧路走，看见林子里的圆塔了吗？我师父守的就是那座烽火台。」学徒在你的地图上标出了旧烽火台。", speaker):
 		return false
 	_record_side_clue(index)
 	return true
@@ -1373,10 +1373,21 @@ func show_once_tip(id: String, title: String, body: String) -> bool:
 		return false
 	return _open_text_card(id, title, body)
 
-func show_npc_dialog(title: String, body: String) -> bool:
-	if modal_open():
+func show_npc_dialog(title: String, body: String, speaker: Node3D, head_height := .25) -> bool:
+	if modal_open() or not is_instance_valid(speaker):
 		return false
-	return _open_text_card("", title, body)
+	cancel_pointer_charge()
+	var bubble := DialogueBubble.new()
+	tip_overlay = bubble
+	world.hud.add_child(bubble)
+	bubble.begin(world.camera, speaker, head_height, title, body,
+		audio.play_cue.bind("dialogue_type"), _advance_npc_dialogue)
+	return true
+
+func _advance_npc_dialogue() -> void:
+	var bubble := tip_overlay as DialogueBubble
+	if is_instance_valid(bubble) and not bubble.reveal_all():
+		dismiss_tip_card()
 
 func _open_text_card(id: String, title: String, body: String) -> bool:
 	cancel_pointer_charge()
@@ -1397,9 +1408,8 @@ func _open_text_card(id: String, title: String, body: String) -> bool:
 	hint_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	hint_body.position = Vector2(30, 74)
 	hint_body.set_hint(body, extent.x - 60)
-	var footer := "E / Enter　继续" if id.is_empty() else "忘键可随时点右上角「?」或按 Esc 查阅"
-	Atlas.label(panel, footer, Rect2(30, extent.y - 52, extent.x - 178, 28), 13, Atlas.MUTED)
-	var ok_btn := Atlas.button(panel, "继续" if id.is_empty() else "OK", Rect2(extent.x - 134, extent.y - 60, 104, 38), dismiss_tip_card, true, 16)
+	Atlas.label(panel, "忘键可随时点右上角「?」或按 Esc 查阅", Rect2(30, extent.y - 52, extent.x - 178, 28), 13, Atlas.MUTED)
+	var ok_btn := Atlas.button(panel, "OK", Rect2(extent.x - 134, extent.y - 60, 104, 38), dismiss_tip_card, true, 16)
 	ok_btn.grab_focus()
 	if is_instance_valid(current):
 		current.play_cue("page_turn")
@@ -2162,7 +2172,9 @@ func handle(event: InputEvent) -> bool:
 	if is_instance_valid(tip_overlay):
 		if event is InputEventKey and event.pressed and not event.echo:
 			var tcode: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
-			if tcode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE] or (tip_overlay_id.is_empty() and tcode == KEY_E):
+			if tip_overlay is DialogueBubble and tcode in [KEY_E, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				_advance_npc_dialogue()
+			elif tcode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
 				dismiss_tip_card()
 		return true
 	if modal_open():

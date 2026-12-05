@@ -8,6 +8,7 @@ const CUE_GAIN_DB := {
 	"skip_hint": -13.0,
 	"map_open": -13., "map_close": -14., "map_filter": -17., "map_travel": -12., "map_reveal": -9.0,
 	"page_turn": -15., "ui_back": -17., "ui_confirm": -14.,
+	"dialogue_type": -16.,
 	"jaw_strike": -3., "jar_burst": -6., "simmer": -12.,
 	"dash": -8.5,
 	"charge_ready": -11.5,

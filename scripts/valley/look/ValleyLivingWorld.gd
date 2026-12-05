@@ -1336,7 +1336,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				var toward := real_p2 - (npc.xz as Vector2)
 				if toward.length_squared() > 0.01:
 					m.rotation.y = lerp_angle(m.rotation.y, atan2(toward.x, toward.y), clampf(delta * 4.5, 0.0, 1.0))
-			if float(npc.reward_elapsed) >= 1.08 and campaign.show_npc_dialog(str(npc.title), str(npc.done_text)):
+			if float(npc.reward_elapsed) >= 1.08 and campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge):
 				npc.state = "done"
 				(npc.badge as Label3D).hide()
 				_markers_dirty = true
@@ -1353,7 +1353,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 		if not npc_open:
 			continue
 		var d_npc := p2.distance_to(npc.xz as Vector2)
-		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
+		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro), npc.badge):
 			_begin_npc_quest(npc, campaign)
 		elif npc.state == "active":
 			var qkind := str(npc.quest)
@@ -1844,15 +1844,15 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 			continue
 		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
 		if not npc_open:
-			return campaign.show_npc_dialog(str(npc.title), str(npc.get("locked_line", npc.intro)))
+			return campaign.show_npc_dialog(str(npc.title), str(npc.get("locked_line", npc.intro)), npc.badge)
 		if npc.state == "idle":
-			if campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
+			if campaign.show_npc_dialog(str(npc.title), str(npc.intro), npc.badge):
 				_begin_npc_quest(npc, campaign)
 				return true
 			return false
 		if npc.state == "active":
-			return campaign.show_npc_dialog(str(npc.title), str(npc.hint))
-		return campaign.show_npc_dialog(str(npc.title), str(npc.done_text))
+			return campaign.show_npc_dialog(str(npc.title), str(npc.hint), npc.badge)
+		return campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge)
 	return false
 
 # ---------------------------------------------------------------------------
@@ -1923,11 +1923,15 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 # Contextual HUD Prompt Helper
 # ---------------------------------------------------------------------------
 func near_outpost_guide(pos: Vector2) -> bool:
+	return is_instance_valid(outpost_guide_anchor(pos))
+
+
+func outpost_guide_anchor(pos: Vector2) -> Node3D:
 	if outpost_clue_available:
 		for npc in npcs:
-			if npc.id == "npc_apprentice":
-				return pos.distance_to(npc.xz) <= 4.4
-	return false
+			if npc.id == "npc_apprentice" and pos.distance_to(npc.xz) <= 4.4:
+				return npc.badge
+	return null
 
 func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlocked := true) -> Dictionary:
 	if is_night:
