@@ -11,7 +11,7 @@ static func draw(look) -> void:
 		var tip: Vector3 = look.screen_floor(hook.at,.68)
 		var axis := (tip-anchor).normalized()
 		var side := axis.cross(Vector3.UP)
-		var links := clampi(ceili(anchor.distance_to(tip)/.45),1,8 if look.valley.power_saver else 13)
+		var links := clampi(ceili(anchor.distance_to(tip)/.45),1,13)
 		for i in links:
 			var u := float(i)/links
 			var v := float(i+1)/links

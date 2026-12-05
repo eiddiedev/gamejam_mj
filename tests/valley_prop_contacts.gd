@@ -42,7 +42,7 @@ func run() -> void:
 		await start_on_ground(base + Vector3(-3.9, 0, 0))
 		for step: Vector3 in [Vector3(-1.65, 0.64, 0), Vector3(0, 1.25, -0.13), Vector3(1.72, 1.86, 0)]:
 			var top := base + step * 1.15
-			check(await walk_to(top, true), "%s step at %s is unreachable" % [action.id, top])
+			check(await walk_to(top, false), "%s step at %s is unreachable by walking" % [action.id, top])
 			await stand_still()
 			check(walker.is_on_floor() and absf(walker.position.y - top.y) < 0.02,
 				"%s capsule feet missed the visible tread" % action.id)

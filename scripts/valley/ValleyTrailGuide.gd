@@ -50,7 +50,7 @@ var difficulty_tier := 0 # 0=普通, 1=困难, 2=极困难
 var cleared: Array[int] = []
 var campaign_map := false
 var open_ground: Array[int] = []
-var region_samples := PackedVector2Array()
+var region_samples := AStar2D.new()
 var region_owners := PackedInt32Array()
 var region_grid := PackedByteArray()
 var access_mask: ImageTexture
@@ -324,14 +324,11 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 func _bake_regions() -> void:
 	var sites: Array = preload("res://scripts/valley/ValleyVigilSites.gd").CAMPS
 	for i in sites.size():
-		region_samples.append(sites[i].fire)
-		region_owners.append(i)
+		_add_region_sample(sites[i].fire, i)
 		for row: Array in sites[i].sites:
-			region_samples.append(row[1])
-			region_owners.append(i)
+			_add_region_sample(row[1], i)
 		for row: Array in sites[i].cache:
-			region_samples.append(row[0])
-			region_owners.append(i)
+			_add_region_sample(row[0], i)
 	# Ensure optional side-camp exploration corridors (and their nearby living-world POIs)
 	# cleanly light up with their own side camp without swallowing neighbouring main-camp NPCs.
 	const REGION_ANCHORS := {
@@ -343,22 +340,20 @@ func _bake_regions() -> void:
 	for owner_idx: int in REGION_ANCHORS:
 		if owner_idx < sites.size():
 			for px: Vector2 in REGION_ANCHORS[owner_idx]:
-				region_samples.append(px)
-				region_owners.append(owner_idx)
+				_add_region_sample(px, owner_idx)
 	for y in REGION_GRID.y:
 		for x in REGION_GRID.x:
 			var at := (Vector2(x,y)+Vector2(.5,.5))/Vector2(REGION_GRID)*Layout.MAP_SIZE
 			region_grid.append(_owner_at_pixel(at))
 
+func _add_region_sample(px: Vector2, region: int) -> void:
+	# get_closest_point breaks distance ties by lowest ID, matching authored order.
+	region_samples.add_point(region_owners.size(), px)
+	region_owners.append(region)
+
 func _owner_at_pixel(px: Vector2) -> int:
-	var nearest := 0
-	var best := INF
-	for i in region_samples.size():
-		var dist := px.distance_squared_to(region_samples[i])
-		if dist < best:
-			best = dist
-			nearest = region_owners[i]
-	return nearest
+	var nearest := region_samples.get_closest_point(px)
+	return region_owners[nearest] if nearest >= 0 else 0
 
 func apply_map_access(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("has_regions",campaign_map)

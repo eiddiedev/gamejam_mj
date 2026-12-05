@@ -133,8 +133,7 @@ func contact(at: Vector2,tangent: Vector2,target: Vector2,snared: bool) -> void:
 		var elapsed: float = field.night_age - mark.born
 		if mark.style == style and elapsed >= 0. and elapsed < .13 and at.distance_squared_to(mark.at) < 30.0 ** 2:
 			return
-	var budget := 8 if look.valley.power_saver else MAX_IMPRINTS
-	if imprints.size() >= budget:
+	if imprints.size() >= MAX_IMPRINTS:
 		imprints.pop_front()
 	var origin: Vector3 = look.screen_floor(at,.72)
 	var direction := tangent if not tangent.is_zero_approx() else at.direction_to(target)
@@ -199,7 +198,6 @@ func draw(delta: float) -> void:
 		prop.rotation = Vector3(.42, -age*5.7 + PI*i,.22)
 		var releasing: bool = field.spoke_phase(age) >= 0.
 		var samples := TAIL_SAMPLES if releasing else 5
-		if look.valley.power_saver: samples = maxi(2,samples/2)
 		var history: Array = histories[i]
 		if age >= next_sample[i]:
 			next_sample[i] = age + .026

@@ -125,7 +125,7 @@ func draw_actor(look, foe, rig: Dictionary) -> void:
 		if rig.has("arms"):
 			var arm: Node3D = rig.arms[0]
 			flame(arm.global_position,.38*size,height*.69,phase+2.4,heat*reveal,trail)
-		if not look.valley.power_saver and rig.has("knees"):
+		if rig.has("knees"):
 			flame(rig.knees[1].global_position,.39*size,height*.74,phase+4.2,heat*reveal,trail)
 	var thaw: float = 1.-clampf(foe.thaw_left/.28,0.,1.) if foe.thaw_left>0. else 0.
 	var frost: float = 1. if foe.frozen_left>0. or foe.thaw_left>0. else clampf(.22+foe.frost_exposure*.59,0.,.92) if foe.lamp_frost_left>0. else 0.
@@ -145,7 +145,7 @@ func draw_actor(look, foe, rig: Dictionary) -> void:
 func draw_shatter(look, mark: Dictionary) -> void:
 	var t := clampf(1.-float(mark.left)/mark.duration,0.,1.)
 	var start: Vector3 = look.screen_floor(mark.a,.77)
-	for i in (7 if look.valley.power_saver else 12):
+	for i in 12:
 		var angle: float = i*2.4+mark.a.x*.013
 		var ray := Vector3(cos(angle),0.,sin(angle))
 		var velocity := (.72+.25*(i%4))*t

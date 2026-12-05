@@ -157,7 +157,7 @@ func populate(budget: BuildBudget = null) -> void:
 			_rail(gb, 1, rail_size.x, true)
 			gb.block(Vector3(0.0, 0.04, 0.0), rail_size.x + .16, 0.06, 0.56, 0.0, BONE, 0.0, 0.0, false)
 			ghost = MeshInstance3D.new()
-			ghost.mesh = _solid_mesh(gb)
+			ghost.mesh = gb.build(true)
 			ghost.material_override = ghost_mat
 			ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ghost_tag = Label3D.new()
@@ -189,6 +189,7 @@ func populate(budget: BuildBudget = null) -> void:
 		elif spec[2] == "oil":
 			fire_base = equipment.position + Vector3.UP * .08
 		var light := Fire.fixture_light(station, fire_base + Vector3.UP * .32, Color("#ffac62"), 4.5, 3.1)
+		light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 		light.shadow_opacity = .66
 		light.light_size = .14
 		light.hide()
@@ -613,7 +614,7 @@ func _refresh_ring_ghosts() -> void:
 			tag.text = "%s%s · %s" % [seg_prefix, action, field.combat.tower_sys.price_text(price)]
 			tag.modulate = Color("#fff3bd") if build_hover_affordable else Color("#ff9d82")
 
-func sync(shadowed_lamps := true) -> void:
+func sync() -> void:
 	industry.update(field)
 	for i in sites.size():
 		var placement: Dictionary = sites[i]
@@ -643,7 +644,7 @@ func sync(shadowed_lamps := true) -> void:
 						"brazier": Fittings.brazier(mesh,rank)
 						"barricade": _rail(mesh,rank,placement.rail_span,placement.ring)
 						"oil": Fittings.oil_bed(mesh,rank)
-			placement.equipment.mesh = _solid_mesh(mesh)
+			placement.equipment.mesh = mesh.build(true)
 			if placement.collider:
 				placement.collider.collision_layer = 1 if working else 0
 		var lit: bool = working and ((slot.kind=="brazier" and slot.lit and slot.site_trait!="alarm") or slot.burn>0. or slot.signal_glow>0.)
@@ -652,7 +653,7 @@ func sync(shadowed_lamps := true) -> void:
 		if lit:
 			placement.lamp.omni_range = field.combat.tower_sys.brazier_radius(slot.level) / field.UNITS
 			placement.lamp.light_energy = 3.1 + .14*sin(field.clock*7.1+i) + .06*sin(field.clock*11.3+i)
-			placement.lamp.shadow_enabled = shadowed_lamps and field.night and field.player.distance_squared_to(slot.position) < 438. ** 2
+			placement.lamp.shadow_enabled = field.night and field.player.distance_squared_to(slot.position) < 438. ** 2
 		if working and slot.kind=="ballista":
 			var angle: float = atan2(slot.look.x,slot.look.y)-placement.anchor.rotation.y
 			placement.equipment.rotation.y = lerp_angle(placement.equipment.rotation.y,angle,.21)
@@ -944,25 +945,9 @@ func _crate(brush: RefCounted,at: Vector3) -> void:
 	for x in [-.24,.22]:
 		brush.block(at+Vector3(x,.286,0),.046,.075,.51,.08,HEMP,.016,.034,false)
 
-func _solid_mesh(brush: RefCounted) -> ArrayMesh:
-	var source: ArrayMesh = brush.build()
-	if source.get_surface_count() == 0:
-		return source
-	var arrays := source.surface_get_arrays(0)
-	var indices := PackedInt32Array()
-	indices.resize(brush.vertices.size())
-	for i in range(0,indices.size(),3):
-		indices[i] = i
-		indices[i+1] = i+2
-		indices[i+2] = i+1
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	return result
-
 func _mesh(parent: Node3D,brush: RefCounted,material: Material) -> MeshInstance3D:
 	var mesh := MeshInstance3D.new()
-	mesh.mesh = _solid_mesh(brush)
+	mesh.mesh = brush.build(true)
 	mesh.material_override = material
 	mesh.set_meta("occlusion_opaque",true)
 	parent.add_child(mesh)

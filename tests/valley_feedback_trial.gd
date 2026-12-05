@@ -156,8 +156,16 @@ func check_northern_horde() -> void:
 	check(paused and field.night and field.combat.count_enemies() == 48, "Northern trial waits with all 48 enemies staged")
 	check(field.ring_count() == 6 and field.primary.spark_count() == 4, "Showcase has six rings and four shoulder flints")
 	var first: Vector2 = field.combat.enemies[0].position
-	trial.engage()
-	check(not paused, "Engage releases the encounter")
+	var staged := snapshot(trial)
+	for i in 10: await physics_frame
+	check(field.staged_pursuits.size() == 48, "The paused formation prepares a route for every foe")
+	check(field.night_age == 0. and snapshot(trial) == staged, "Preparing the formation preserves the clock, health, routes and positions")
+	var foe = field.combat.enemies[0]
+	var goal: Vector2 = field.player
+	for target: Vector2 in [goal, goal + Vector2(30., 0.)]:
+		check(field.find_motion_path(first, target, foe.radius) == field.navigation.path(first, target, foe.radius), "Prepared and live pursuit paths agree")
+	sample_key(KEY_ENTER)
+	check(not paused, "Enter releases the prepared encounter")
 	for i in 15: field.combat.enemies[i].removed = true
 	trial.world.set_foreground(true)
 	trial._physics_process(4.)
@@ -208,7 +216,7 @@ func run() -> void:
 	await play_reward_case(trial)
 	trial.free()
 	check(OS.get_environment("NIGHTWATCH_PROFILE") == previous and not FileAccess.file_exists(path), "Exit restores the previous profile and removes the trial save")
-	check_northern_horde()
+	await check_northern_horde()
 	# The dummy mixer runs on wall time even when --fixed-fps simulates minutes in seconds.
 	var mixer_settled_at := Time.get_ticks_msec() + 300
 	while Time.get_ticks_msec() < mixer_settled_at:

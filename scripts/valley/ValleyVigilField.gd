@@ -134,6 +134,9 @@ var optional := false
 var decks := PackedVector3Array()
 var ring_slot_indices: Array[int] = []
 var navigation := preload("res://scripts/valley/VigilNavigation.gd").new()
+var sight_ray := PhysicsRayQueryParameters3D.new()
+var sight_excludes: Array[RID] = []
+var staged_pursuits := {}
 const SPAWN_MARGIN := 72.0
 var spawn_retry_at := 0.0
 const ASSAULT_APPROACH_END_M := 4.45
@@ -217,6 +220,10 @@ func ring_segment_cost() -> int:
 func _ready() -> void:
 	hide()
 	run = get_node("/root/RunState")
+	sight_excludes.append(stage.walker.get_rid())
+	sight_ray.exclude = sight_excludes
+	sight_ray.collision_mask = 1
+	sight_ray.hit_from_inside = true
 	for fixture: Array in manifest.sites:
 		slot_points.append(to_field(fixture[1]))
 		support_kind.append(fixture[2])
@@ -602,20 +609,22 @@ func sword_reaches(origin: Vector2, target: Vector2) -> bool:
 	return not rail_transparent_ray_blocked(floor_at(origin,.37),end + Vector3.UP*.37)
 
 func rail_transparent_ray_blocked(start: Vector3, end: Vector3) -> bool:
-	var exclude: Array[RID] = [stage.walker.get_rid()]
-	var ray := PhysicsRayQueryParameters3D.create(start,end,1,exclude)
-	ray.hit_from_inside = true
+	sight_ray.from = start
+	sight_ray.to = end
 	var space := stage.get_world_3d().direct_space_state
-	var hit := space.intersect_ray(ray)
+	var hit := space.intersect_ray(sight_ray)
 	while not hit.is_empty():
 		var obstacle := hit.collider as Node
 		if not obstacle or not obstacle.is_in_group(SWORD_THROUGH_RAIL):
-			return true
+			break
 		# Cast the full segment again so solid cover immediately beyond the rail still counts.
-		exclude.append(hit.rid)
-		ray.exclude = exclude
-		hit = space.intersect_ray(ray)
-	return false
+		sight_excludes.append(hit.rid)
+		sight_ray.exclude = sight_excludes
+		hit = space.intersect_ray(sight_ray)
+	if sight_excludes.size() > 1:
+		sight_excludes.resize(1)
+		sight_ray.exclude = sight_excludes
+	return not hit.is_empty()
 
 func preview_watcher_motion(start: Vector2, motion: Vector2, _radius: float) -> Vector2:
 	var walker = stage.walker
@@ -633,8 +642,20 @@ func move_watcher_in_world(start: Vector2,motion: Vector2,_radius: float) -> Vec
 	return field_point(stage.walker.apply_combat_motion(Vector3(motion.x,0,motion.y)/UNITS))
 
 
+func prepare_pursuit(from: Vector2, radius: float) -> void:
+	var path := navigation.path(from, player, radius)
+	# Reuse only the exact opening query. A dash or a changed barricade
+	# takes the ordinary path, and the first combat tick discards the batch.
+	staged_pursuits[[from, player, radius, navigation.revision]] = path
+
 func find_motion_path(from: Vector2, to: Vector2, radius: float, airborne := false) -> PackedVector2Array:
-	return PackedVector2Array([to]) if airborne else navigation.path(from, to, radius)
+	if airborne: return PackedVector2Array([to])
+	if not staged_pursuits.is_empty():
+		navigation.sync_walls()
+		var key := [from, to, radius, navigation.revision]
+		if staged_pursuits.has(key):
+			return staged_pursuits[key]
+	return navigation.path(from, to, radius)
 
 func pace_factor(at: Vector2) -> float:
 	for patch: Array in manifest.get("mud",[]):
@@ -823,6 +844,8 @@ func step_guard(delta: float) -> void:
 				return
 	refresh_lights()
 	combat.tick(delta)
+	if not staged_pursuits.is_empty():
+		staged_pursuits.clear()
 	if night and not ended and fire_hp <= 0.0:
 		finish_guard(false)
 		return

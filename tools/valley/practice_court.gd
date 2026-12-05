@@ -28,7 +28,6 @@ var field := Field.new()
 var field_look := ConstantLight.new()
 var occlusion_view := OpenSightline.new()
 var nearest := 0
-var power_saver := false
 var in_overview := false
 var hud := CanvasLayer.new()
 var toolbar := HBoxContainer.new()

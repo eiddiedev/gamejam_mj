@@ -195,6 +195,9 @@ func _append_light(state: Array, light: Light3D) -> void:
 func _setup_plate(slot: int, lighting: Environment) -> void:
 	var viewport := views[slot]
 	viewport.size = Vector2i(2*WALK_PIXELS,WALK_PIXELS)
+	# The largest reveal is only 256 pixels across. Each live plate owns its
+	# own local-light shadows, including both plates during a crossfade.
+	viewport.positional_shadow_atlas_size = 2 * FULL_PIXELS
 	viewport.world_3d = stage.get_world_3d()
 	viewport.use_hdr_2d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED

@@ -12,6 +12,15 @@ var batch_limit := 2
 func begin_renderer_setup() -> void:
 	# Discover render features before attaching thousands of real surfaces:
 	# Forward+ rebuilds every registered surface when a new attachment appears.
+	_setup_lens()
+	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
+	msaa_3d = Viewport.MSAA_DISABLED if forward else get_window().msaa_3d
+	use_taa = forward
+	await _draw_batch()
+	# The startup script resolves campaign scripts while the renderer prepares the filter.
+	filter_requested = ResourceLoader.load_threaded_request(MapTexture.FILTER_PATH,"Shader") == OK
+
+func _setup_lens() -> void:
 	size = Vector2i(96,64)
 	gui_disable_input = true
 	lens.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -19,12 +28,6 @@ func begin_renderer_setup() -> void:
 	lens.position.z = 4.
 	add_child(lens)
 	lens.make_current()
-	var forward := RenderingServer.get_current_rendering_method() == "forward_plus"
-	msaa_3d = Viewport.MSAA_DISABLED if forward else get_window().msaa_3d
-	use_taa = forward
-	await _draw_batch()
-	# The startup script resolves campaign scripts while the renderer prepares the filter.
-	filter_requested = ResourceLoader.load_threaded_request(MapTexture.FILTER_PATH,"Shader") == OK
 
 func finish_renderer_setup() -> void:
 	var path := MapTexture.FILTER_PATH
@@ -36,7 +39,12 @@ func finish_renderer_setup() -> void:
 	var patch := ImageTexture.create_from_image(Image.create_empty(2,2,false,Image.FORMAT_RGBA8))
 	MapTexture.snapshot(patch,Vector2i(2,2))
 
-func prepare(stage: Node3D) -> void:
+func prepare_encounter(stage: Node3D) -> void:
+	_setup_lens()
+	await prepare(stage, true)
+	queue_free()
+
+func prepare(stage: Node3D, combat_only := false) -> void:
 	await RenderingServer.frame_post_draw
 	var main: Viewport = stage.get_viewport()
 	# FSR2 writes a fixed mip of its luminance pyramid. Even at the field's
@@ -72,6 +80,10 @@ func prepare(stage: Node3D) -> void:
 	sheet.cast_shadow = post.cast_shadow
 	sheet.global_position = lens.global_position - lens.global_basis.z * 2.
 	sheet.ignore_occlusion_culling = true
+	if combat_only:
+		for light in night_lights: light.show()
+		await _combat_samples(stage,look)
+		return
 	var ids := RenderingServer.instances_cull_convex(field.get_frustum(),stage.get_world_3d().scenario)
 	var batch_size := 0
 	var start := Time.get_ticks_usec()
@@ -143,6 +155,20 @@ func _include_source(source: GeometryInstance3D) -> bool:
 	return true
 
 func _combat_samples(stage: Node3D, look: Node3D) -> void:
+	var at: Vector3 = stage.walker.global_position + Vector3.UP
+	for source: MultiMesh in [look.marks.elements.flames,look.marks.elements.plates]:
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_custom_data = true
+		batch.mesh = source.mesh
+		batch.instance_count = 1
+		batch.set_instance_transform(0,Transform3D.IDENTITY)
+		batch.set_instance_custom_data(0,Color(.5,.75,.5,.75))
+		var sample := MultiMeshInstance3D.new()
+		sample.multimesh = batch
+		sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sample)
+		sample.global_position = at
 	var figures = look.figures
 	for kind in 4:
 		figures.prepare_enemy_kind(kind)
@@ -162,12 +188,13 @@ func _combat_samples(stage: Node3D, look: Node3D) -> void:
 	await _draw_batch()
 	for style: Array in [[Mesh.PRIMITIVE_TRIANGLES,look.traces],[Mesh.PRIMITIVE_TRIANGLE_STRIP,impact.ribbon_view.material_override]]:
 		var stroke := ImmediateMesh.new()
-		stroke.surface_begin(style[0])
+		stroke.surface_begin(style[0],look.traces if style[0] == Mesh.PRIMITIVE_TRIANGLES else null)
 		for point in [Vector3.LEFT,Vector3.UP,Vector3.RIGHT]:
 			stroke.surface_set_color(Color.WHITE)
 			stroke.surface_add_vertex(point)
 		stroke.surface_end()
 		var trail := _sample(stroke,style[1])
+		trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		trail.global_position = stage.walker.global_position + Vector3.UP
 	await _draw_batch()
 

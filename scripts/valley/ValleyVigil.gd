@@ -33,7 +33,6 @@ var auto_attack_head_elapsed := 0.0
 var _low_fire_warn_cd := 0.0
 var _wild_potion_counter := 0
 var _low_oil_warn_cd := 0.0
-var _last_fixture_sig := ""
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -226,11 +225,16 @@ func _install_land(budget: BuildBudget = null) -> void:
 		_pickup_visibility_passes = 2
 
 func _physics_process(_delta: float) -> void:
-	if _pickup_visibility_passes > 0:
+	if _pickup_visibility_passes > 1:
 		_pickup_visibility_passes -= 1
-		if _pickup_visibility_passes == 0 and not survey and is_instance_valid(world) and not works.is_empty():
-			if _ensure_all_pickups_visible():
-				_refresh_map_access()
+	elif _pickup_visibility_passes == 1:
+		finish_pickup_placement()
+
+func finish_pickup_placement() -> void:
+	if _pickup_visibility_passes == 0: return
+	_pickup_visibility_passes = 0
+	if not survey and is_instance_valid(world) and not works.is_empty() and _ensure_all_pickups_visible():
+		_refresh_map_access()
 
 func _pickup_spot_clear(space: PhysicsDirectSpaceState3D, base_pos: Vector3, relief: Script, water: Script) -> bool:
 	var xz := Vector2(base_pos.x, base_pos.z)
@@ -923,7 +927,7 @@ func step(delta: float) -> void:
 		var near_site := current.closest_slot(2.5*Field.UNITS)
 		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
 			if near_site >= 0 and not next_camp else Vector3.INF)
-		works[active].sync(not world.power_saver)
+		works[active].sync()
 		_apply_camp_state(active)
 		for i in range(Sites.MAIN_COUNT,works.size()):
 			works[i].side_mark.show_at(false, false)
@@ -963,6 +967,7 @@ func present(delta: float) -> void:
 				world.minimap.set_boss_world(Vector2(bp.x, bp.z))
 			else:
 				world.minimap.set_boss_world(Vector2.INF)
+		_sync_campfire_overhead(delta)
 		chronicle.sync_world_chips(world.guide_camera)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
@@ -974,6 +979,7 @@ func present(delta: float) -> void:
 		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack)
 		lighting.step(delta)
 	else:
+		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, 0.0)
 		chronicle.clear_world_chips(true)
 		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack)
 		world.walker.figure.present_pose(delta)
@@ -1293,13 +1299,15 @@ func _supply_ready(pickup: Dictionary) -> bool:
 		and (pickup.has("camp") or _pos_unlocked(pickup.node.global_position)))
 
 func _near_supply() -> int:
+	if survey or failed or finished or current.ended or current.night:
+		return -1
 	var best := (HAND_REACH/Field.UNITS)**2
 	var index := -1
 	for i in field_supplies.size():
 		var supply := _supply_at(i)
-		if not _supply_ready(supply): continue
+		if not supply.available: continue
 		var range_sq := _pickup_distance_sq(supply)
-		if range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
+		if range_sq < best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8 and _supply_ready(supply):
 			best = range_sq
 			index = i
 	return index
@@ -1517,21 +1525,10 @@ func _open_settings() -> void:
 		elif channel[1] == "sfx":
 			slider.drag_ended.connect(func(changed: bool):
 				if changed: current.play_cue("ui_confirm"))
-	var saver := CheckButton.new()
-	saver.text = "省电模式（限制为 30 帧）"
-	saver.button_pressed = world.power_saver
-	saver.position = Vector2(28,132)
-	saver.add_theme_font_override("font",Atlas.BODY)
-	panel.add_child(saver)
-	saver.toggled.connect(func(on: bool):
-		world.power_saver = on
-		world.apply_frame_limit()
-		world.adjust_display()
-		world.update_hints())
 	var auto_btn := CheckButton.new()
 	auto_btn.text = "夜间自动攻击（快捷键 V）"
 	auto_btn.button_pressed = legacy.auto_attack
-	auto_btn.position = Vector2(340, 132)
+	auto_btn.position = Vector2(28, 132)
 	auto_btn.add_theme_font_override("font", Atlas.BODY)
 	panel.add_child(auto_btn)
 	auto_btn.toggled.connect(func(on: bool):
@@ -1547,7 +1544,7 @@ func _open_settings() -> void:
 	_manual_list(panel,191).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
-		[["W","A","S","D"],"移动与转向"], [["Space"],"智能跨越：按地形自动翻越/翻上/攀爬或跳跃，空中遇墙自动攀附"],
+		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃、抓墙或翻越。设施旁长按登顶，松开或新按方向键接管"],
 		[["Shift"],"白天奔跑，夜间冲刺闪避"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
 		[["Q"],"饮用疗伤药水（随时回血）"], [["V"],"开关夜间自动攻击"], [["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
@@ -3070,6 +3067,8 @@ func _clear_announcements() -> void:
 func _on_hearth_damaged(remaining_fire: float, field: Field) -> void:
 	if field != current:
 		return
+	if is_instance_valid(chronicle):
+		chronicle.flash_campfire_hit()
 	var title := "篝火受击"
 	var body := "剩余火势 %d/100" % ceili(remaining_fire)
 	if remaining_fire < 40.0:
@@ -3703,10 +3702,24 @@ func _refresh_hud() -> void:
 		chronicle.prompt.source = canonical_prompt
 		if not canonical_detail.is_empty():
 			chronicle.brief.source = canonical_detail
+	_sync_campfire_overhead(0.0)
 	chronicle.sync_world_chips(world.guide_camera)
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack)
+
+func _sync_campfire_overhead(delta := 0.0) -> void:
+	if not is_instance_valid(chronicle) or not is_instance_valid(world):
+		return
+	if not is_instance_valid(current):
+		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, delta)
+		return
+	var opened: bool = active in visited_camps
+	var in_field: bool = opened and not survey and not world.in_overview and not modal_open() \
+		and not failed and not finished and not walking_to_stele and not next_camp and not current.ended
+	var show_bar: bool = in_field and (current.night or ceili(current.fire_hp) < 100 or current.player.length() <= 18.0 * Field.UNITS)
+	var fire_world: Vector3 = current.floor_at(Vector2.ZERO, 0.11) + Vector3(0.0, 2.05, 0.0)
+	chronicle.sync_campfire_overhead(world.guide_camera, fire_world, current.fire_hp, show_bar, current.night, delta, current.get_instance_id())
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
@@ -3859,7 +3872,7 @@ func _step_giant_lantern_pois(delta: float) -> void:
 		_end_cooking()
 		_end_relic_holds(false)
 		return
-	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position, world.walker)
 	# 1. Step Anvil hold-to-charge hammer forging
 	if forge_poi >= 0:
 		if idx != forge_poi or current.night:
@@ -3941,7 +3954,7 @@ func _step_giant_lantern_pois(delta: float) -> void:
 # A large relic can be in reach while the player is standing at a camp workbench.
 func _near_action_poi(fixture: int) -> int:
 	var pos: Vector3 = world.walker.global_position
-	var idx: int = world.giant_relics.nearest_poi(pos)
+	var idx: int = world.giant_relics.nearest_poi(pos, world.walker)
 	if fixture < 0 or idx < 0:
 		return idx
 	var relic: Dictionary = world.giant_relics.pois[idx]
@@ -4152,35 +4165,24 @@ func _sync_live_loot_markers() -> void:
 	var trail = world.trail_guide
 	var minimap = world.minimap
 	var dirty_local := false
-	var f_sig := ""
-	if not trail.local_markers.is_empty():
-		var kept_local: Array[Dictionary] = []
-		for item: Dictionary in trail.local_markers:
-			if item.has("_slot"):
-				f_sig += "1" if trail.loot_marker_alive(item) else "0"
-			if item.has("_side_idx"):
-				if not can_discover_side(int(item._side_idx)):
-					dirty_local = true
-					continue
-			if item.has("_pickup"):
-				var p: Dictionary = item._pickup
-				if not trail.loot_marker_alive(item) or p.get("watch", night_number) != night_number:
-					dirty_local = true
-					continue
-			kept_local.append(item)
-		if dirty_local:
-			trail.local_markers = kept_local
-			trail._redraw_maps()
-			if is_instance_valid(minimap):
-				minimap.queue_redraw()
-		elif f_sig != _last_fixture_sig:
-			_last_fixture_sig = f_sig
-			trail._redraw_maps()
-			if is_instance_valid(minimap):
-				minimap.queue_redraw()
+	for i in range(trail.local_markers.size() - 1, -1, -1):
+		var item: Dictionary = trail.local_markers[i]
+		if item.has("_slot"):
+			var alive: bool = trail.loot_marker_alive(item)
+			if item.get("_shown") != alive:
+				item._shown = alive
+				dirty_local = true
+		elif (item.has("_side_idx") and not can_discover_side(int(item._side_idx))) or (item.has("_pickup")
+				and (not trail.loot_marker_alive(item) or item._pickup.get("watch", night_number) != night_number)):
+			trail.local_markers.remove_at(i)
+			dirty_local = true
+	if dirty_local:
+		trail._redraw_maps()
+		if is_instance_valid(minimap):
+			minimap.queue_redraw()
 	if is_instance_valid(world.giant_relics) and is_instance_valid(minimap):
 		var live_giants: Array[Dictionary] = world.giant_relics.poi_markers()
-		if live_giants.size() != minimap.giant_pois.size():
+		if not is_same(live_giants, minimap.giant_pois):
 			minimap.set_giant_pois(live_giants)
 			trail.set_giant_pois(live_giants)
 	if is_instance_valid(world.living_world) and world.living_world.consume_dirty() and is_instance_valid(minimap):
@@ -4429,12 +4431,9 @@ func _update_local_callout() -> void:
 	if chronicle.world_chips.has("object") and chronicle.world_chips["object"].panel.visible:
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
-	if not current.night and _near_supply() >= 0:
-		chronicle.update_local_callout(Vector2.ZERO, "", false)
-		return
 	var show_pos := callout_world
 	var show_text := callout_text if callout_time > 0.0 else ""
-	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos):
+	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos) or (not current.night and _near_supply() >= 0):
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
 	chronicle.update_local_callout(world.guide_camera.unproject_position(show_pos), show_text, true)

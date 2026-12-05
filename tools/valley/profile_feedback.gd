@@ -48,9 +48,8 @@ func run() -> void:
 		quit(1)
 		return
 	for scenario in ([preset] if horde else ([2] if mixed_effects else [0, 2])):
-		for fps in [60, 30]:
-			for baseline in ([classic] if horde else ([false] if mixed_effects else [true, false])):
-				await measure(scenario, fps, baseline)
+		for baseline in ([classic] if horde else ([false] if mixed_effects else [true, false])):
+			await measure(scenario, 60, baseline)
 	trial.free()
 	await process_frame
 	quit(1 if failed else 0)
@@ -148,7 +147,6 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 		root.focus_exited.disconnect(background)
 		root.focus_entered.disconnect(world.set_foreground.bind(true))
 	world.set_foreground(true)
-	world.power_saver = fps == 30
 	world.apply_frame_limit()
 	Engine.max_fps = fps
 	world.adjust_display()
@@ -168,6 +166,7 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 	var starting_enemies: int = world.campaign.current.combat.count_enemies()
 	var high_water := starting_enemies
 	var wall_start := Time.get_ticks_usec()
+	var opening_max_ms := 0.
 	var over_budget := 0
 	var peak := 0.
 	var clipped := 0
@@ -178,7 +177,7 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 	if horde: trial.engage()
 	world.set_physics_process(true)
 	world.walker.set_physics_process(true)
-	var last := Time.get_ticks_usec()
+	var last := wall_start
 	var ticks := 720 if horde else (210 if scenario == 0 else 360)
 	while tick < ticks:
 		await RenderingServer.frame_post_draw
@@ -186,6 +185,8 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 		var frame_ms := (now-last)*.001
 		times.append(frame_ms)
 		if horde:
+			if last - wall_start < 1_000_000:
+				opening_max_ms = maxf(opening_max_ms, frame_ms)
 			var gpu := RenderingServer.viewport_get_measured_render_time_gpu(rid)
 			var cpu := RenderingServer.viewport_get_measured_render_time_cpu(rid)
 			if gpu > 0.: gpu_times.append(gpu)
@@ -208,6 +209,7 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 			if envelope >= 1.0:
 				clipped += 1
 	playing = false
+	var first_frame_ms := times[0]
 	times.sort()
 	var tag := "%s-%d-%s" % ["west" if scenario == 0 else "rings", fps, "original" if baseline else "new"]
 	if mixed_effects: tag = "mixed-%d" % fps
@@ -221,6 +223,7 @@ func measure(scenario: int, fps: int, baseline: bool) -> void:
 		gpu_times.sort()
 		cpu_times.sort()
 		report.merge({"samples_stereo":samples,"enemies_start":starting_enemies,"enemies_peak":high_water,
+			"first_frame_ms":first_frame_ms,"first_second_max_ms":opening_max_ms,
 			"heavy_swings":heavy_cuts,"light_swings":light_cuts,"dashes":dashes,"gear":world.campaign.legacy.levels.duplicate(),
 			"frames_over_110pct_budget":over_budget,"target_fps":fps,"physics_ticks":tick,"adapter":RenderingServer.get_video_adapter_name()})
 		if not gpu_times.is_empty(): report["gpu_p95_ms"] = gpu_times[ceili(gpu_times.size()*.95)-1]

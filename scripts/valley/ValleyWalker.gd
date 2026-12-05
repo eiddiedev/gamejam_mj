@@ -13,6 +13,7 @@ const JUMP_GRAVITY := 24.0
 const FALL_GRAVITY := 28.0
 const Climbing := preload("res://scripts/valley/ValleyClimbing.gd")
 var climbing := Climbing.new()
+var capsule := CapsuleShape3D.new()
 var figure := Figure.new()
 var footsteps := preload("res://scripts/valley/ValleyFootsteps.gd").new()
 var camera_yaw := 0.0
@@ -45,6 +46,8 @@ var plunge_active := false
 func request_jump_or_climb() -> void:
 	if reading_atlas or plunge_active or climbing.state == Climbing.State.MANTLING:
 		return
+	if climbing.state == Climbing.State.FREE and not is_on_floor() and climbing.release_on_cooldown():
+		return
 	request_climb()
 	if request_jump():
 		_ledge_on_approach = true
@@ -67,7 +70,7 @@ func request_jump() -> bool:
 	return true
 
 func request_plunge() -> bool:
-	if reading_atlas or climbing.state != Climbing.State.FREE or is_on_floor() or not climbing.jump_in_flight or plunge_active:
+	if reading_atlas or climbing.state != Climbing.State.FREE or is_on_floor() or climbing.takeoff == Climbing.Takeoff.NONE or plunge_active:
 		return false
 	plunge_active = true
 	velocity.y = minf(velocity.y, -15.5)
@@ -84,7 +87,6 @@ func _ready() -> void:
 	floor_snap_length = .43
 	floor_max_angle = STRUCTURE_FLOOR_ANGLE
 	floor_constant_speed = true
-	var capsule := CapsuleShape3D.new()
 	capsule.radius = .29
 	capsule.height = 1.73
 	var shape := CollisionShape3D.new()
@@ -135,6 +137,11 @@ func place_at_world(feet: Vector3) -> void:
 	figure.reset_motion()
 	reset_physics_interpolation()
 
+func _input(event: InputEvent) -> void:
+	if not facility_approach.route.is_empty() and event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode in [KEY_W, KEY_A, KEY_S, KEY_D]:
+			facility_approach.clear()
+
 func _physics_process(delta: float) -> void:
 	if reading_atlas:
 		travel = Vector2.ZERO
@@ -142,8 +149,10 @@ func _physics_process(delta: float) -> void:
 		var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		var down := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 		travel = Vector2(right, down).limit_length(1).rotated(-camera_yaw)
+	if not facility_approach.route.is_empty() and not is_instance_valid(facility_approach.facility):
+		facility_approach.clear()
 	if is_instance_valid(facility_approach.facility):
-		if reading_atlas or not input_enabled:
+		if reading_atlas or not input_enabled or (climbing.exhausted and not facility_approach.route.is_empty()):
 			facility_approach.clear()
 		else:
 			var was_pending := facility_approach.held < facility_approach.HOLD
@@ -151,10 +160,9 @@ func _physics_process(delta: float) -> void:
 			if was_pending and facility_approach.held >= facility_approach.HOLD:
 				if not facility_approach.plan(self):
 					facility_approach.clear()
-					request_jump_or_climb()
 			if not facility_approach.route.is_empty():
-				if not travel.is_zero_approx():
-					facility_approach.clear()
+				if climbing.state == Climbing.State.WALL:
+					facility_approach.monitor_wall(self, delta)
 				elif climbing.state == Climbing.State.FREE:
 					travel = facility_approach.steer(self, delta)
 	previous_feet = global_position - combat_motion
@@ -173,7 +181,10 @@ func _physics_process(delta: float) -> void:
 			facility_approach.clear()
 			climbing.release(not axes.is_zero_approx())
 		else:
-			climbing.advance(Vector2.UP if not facility_approach.route.is_empty() else axes, delta)
+			var assisting := not facility_approach.route.is_empty()
+			climbing.advance(Vector2.UP if assisting else axes, delta)
+			if assisting and climbing.state == Climbing.State.FREE and climbing.release_on_cooldown():
+				facility_approach.retry(global_position)
 		jump_buffer = 0.0
 		air_grab_buffer = 0.0
 		coyote_left = 0.0
@@ -218,7 +229,7 @@ func _physics_process(delta: float) -> void:
 		if coyote_left > 0.0:
 			velocity.y = JUMP_VELOCITY
 			floor_snap_length = 0.0
-			climbing.jump_in_flight = true
+			climbing.takeoff = Climbing.Takeoff.GROUND_JUMP
 			coyote_left = 0.0
 			jump_buffer = 0.0
 	if not is_on_floor():
@@ -242,6 +253,9 @@ func _physics_process(delta: float) -> void:
 		var progress := (global_position-from.origin).dot(horizontal)
 		if progress < horizontal.length_squared()*.97 and try_step_up(from,horizontal):
 			visual_step_offset = maxf(-MAX_STEP_HEIGHT,visual_step_offset-(global_position.y-from.origin.y))
+		elif progress < horizontal.length_squared()*.85 and travel.length_squared() > .04 and not reading_atlas and not plunge_active and climbing.try_auto_step(_wall_contact_for(horizontal), intent_dir):
+			_begin_traversal()
+			return
 	elif not is_on_floor() and _try_air_traversal(intent_dir, horizontal):
 		_begin_traversal()
 		return
@@ -293,7 +307,8 @@ func _begin_traversal() -> void:
 	heading = atan2(-climbing.normal.x, -climbing.normal.z)
 
 func _try_air_traversal(intent: Vector3, motion: Vector3) -> bool:
-	if not (climbing.jump_in_flight or air_grab_buffer > 0.0 or _ledge_on_approach):
+	var from_jump := climbing.takeoff == Climbing.Takeoff.GROUND_JUMP
+	if not from_jump and air_grab_buffer <= 0.0:
 		return false
 	if reading_atlas or plunge_active or not climbing.can_air_catch():
 		return false
@@ -306,7 +321,27 @@ func _try_air_traversal(intent: Vector3, motion: Vector3) -> bool:
 	if air_grab_buffer > 0.0:
 		return climbing.try_traverse(intent, true, false, true)
 	# Space can anticipate a ledge. A direct jump request keeps its trajectory until contact.
-	return _ledge_on_approach and velocity.y < 3.6 and motion.length_squared() > .00001 and climbing.try_air_ledge(motion)
+	return from_jump and _ledge_on_approach and velocity.y < 3.6 and motion.length_squared() > .00001 and climbing.try_air_ledge(motion)
+
+func _wall_contact_for(horizontal: Vector3) -> Dictionary:
+	var best := {}
+	var opposition := .05
+	var forward := horizontal.normalized()
+	var min_floor_normal := cos(floor_max_angle)
+	for i in get_slide_collision_count():
+		var slide := get_slide_collision(i)
+		for j in slide.get_collision_count():
+			var normal := slide.get_normal(j)
+			if normal.y >= min_floor_normal:
+				continue
+			var inward := Vector3(-normal.x, 0.0, -normal.z)
+			if inward.length_squared() < .001:
+				continue
+			var alignment := inward.normalized().dot(forward)
+			if alignment > opposition:
+				opposition = alignment
+				best = {"position": slide.get_position(j), "normal": normal, "collider": slide.get_collider(j)}
+	return best
 
 # Sample the tread just past the face the capsule actually touched. A single
 # point only proposes the height; the entire capsule must still fit on the

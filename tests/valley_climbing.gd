@@ -72,9 +72,11 @@ func run() -> void:
 	await rail_vault()
 	await contextual_traversal()
 	await steer_out_of_approach()
+	await release_assist()
 	await curved_wall()
 	await oil_jar_contact_mesh()
 	await inside_corner()
+	await auto_step_low_stone()
 	for i in 3:
 		var h: float = [.30, .95, 1.80][i]
 		var x := -6.0 - i * 4.0
@@ -141,12 +143,16 @@ func contextual_traversal() -> void:
 	await tick()
 	check(walker.climbing.state == Climb.State.WALL and not walker.is_on_floor(),
 		"One Space press grabs the high wall on the next tick")
-	await tick(Vector2.UP, 25)
+	await tick(Vector2.UP, 190)
 	walker.request_jump_or_climb()
 	await tick()
 	walker.request_jump_or_climb()
-	await tick(Vector2.UP, 7)
-	check(walker.climbing.state == Climb.State.FREE, "Release cooldown also rejects a new airborne Space press")
+	await tick(Vector2.ZERO, 21)
+	await tick(Vector2.UP, 4)
+	check(not walker.is_on_floor() and walker.climbing.state == Climb.State.FREE, "A press during release cooldown cannot reattach later")
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP)
+	check(walker.climbing.state == Climb.State.WALL, "A fresh press after release cooldown regrabs the wall")
 
 	var ledge := block(Vector3(3, 1.96, 2), Vector3(-24, GROUND + .98, -1))
 	await spawn(-24, 1.20)
@@ -169,9 +175,7 @@ func steer_out_of_approach() -> void:
 	walker.input_enabled = true
 	var goal := walker.global_position + Vector3.FORWARD * 3.
 	walker.facility_approach.begin(fixtures, goal)
-	walker.facility_approach.held = walker.facility_approach.HOLD
-	walker.facility_approach.route = PackedVector3Array([goal])
-	await tick()
+	await tick(Vector2.ZERO, 14)
 	check(walker.travel.is_equal_approx(Vector2.UP), "With no steering input the walker follows the approach")
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_S
@@ -184,6 +188,36 @@ func steer_out_of_approach() -> void:
 	key.pressed = false
 	Input.parse_input_event(key)
 	Input.flush_buffered_events()
+	walker.input_enabled = false
+
+func release_assist() -> void:
+	var ledge := block(Vector3(3, 1.2, 2), Vector3(-24, GROUND + .6, -1))
+	await spawn(-24, 2.8)
+	walker.input_enabled = true
+	walker.facility_approach.begin(ledge, ledge.position + Vector3.UP * .6)
+	await tick(Vector2.ZERO, 4)
+	walker.release_facility_climb()
+	await tick()
+	check(not walker.is_on_floor() and walker.climbing.takeoff == Climb.Takeoff.GROUND_JUMP, "A short facility tap still jumps on release")
+	await tick(Vector2.ZERO, 60)
+	walker.facility_approach.begin(ledge, ledge.position + Vector3.UP * .6)
+	for i in 150:
+		await tick()
+		if walker.climbing.state == Climb.State.MANTLING: break
+	check(walker.climbing.state == Climb.State.MANTLING, "The hold starts a physical mantle")
+	walker.release_facility_climb()
+	await tick(Vector2.ZERO, 100)
+	check(walker.is_on_floor() and walker.position.y > GROUND + 1.19 and walker.travel.is_zero_approx(), "Releasing Space completes the current mantle and stops steering")
+	ledge.queue_free()
+	walker.input_enabled = false
+	await spawn(-20, 4.)
+	walker.input_enabled = true
+	var empty := Node3D.new()
+	fixtures.add_child(empty)
+	walker.facility_approach.begin(empty, walker.global_position + Vector3.UP)
+	await tick(Vector2.ZERO, 13)
+	check(walker.facility_approach.facility == null and walker.is_on_floor(), "An unreachable facility ends the hold without jumping")
+	empty.queue_free()
 	walker.input_enabled = false
 
 func curved_wall() -> void:
@@ -415,27 +449,88 @@ func jump_and_release() -> void:
 	await tick(Vector2.UP)
 	await tick(Vector2.ZERO, 6)
 	check(walker.position.z > at.z+.23 and walker.position.y > at.y+.20 and is_equal_approx(energy-walker.climbing.stamina, Climb.KICK_COST), "Directional release kicks away with a discrete stamina cost")
+	check(walker.request_plunge() and walker.velocity.y < 0., "A wall kick can transition into a plunge")
+
+func auto_step_low_stone() -> void:
+	var x := -24.0
+	var stones: Array[StaticBody3D] = [
+		block(Vector3(3, .74, 2.0), Vector3(x, GROUND + .37, -1.0)),
+		block(Vector3(3, 1.44, 2.0), Vector3(x, GROUND + .72, -3.0)),
+		block(Vector3(3, 2.14, 2.0), Vector3(x, GROUND + 1.07, -5.0)),
+	]
+	await spawn(x, .90)
+	walker.heading = PI
+	var energy := walker.climbing.stamina
+	var stepped := false
+	var used_hands := false
+	for i in 160:
+		await tick(Vector2.UP)
+		if walker.climbing.state == Climb.State.MANTLING:
+			stepped = stepped or walker.figure.layer.clip == Climb.rail_stride
+			used_hands = used_hands or walker.figure.layer.clip == Climb.mantle_pose
+		if walker.position.z < -4.7 and walker.is_on_floor():
+			break
+	await tick(Vector2.ZERO, 10)
+	check(stepped and not used_hands and walker.is_on_floor() and absf(walker.position.y - GROUND - 2.14) < .02,
+		"Walking straight up three 0.74m/0.70m stone tiers steps up automatically without Space or hands-on-lip climb")
+	check(is_equal_approx(walker.climbing.stamina, energy), "Automatic low step-ups spend no climbing stamina")
+	for stone in stones:
+		stone.queue_free()
+
+	var rail := block(Vector3(3, .70, .44), Vector3(x, GROUND + .35, -1.0))
+	rail.add_to_group(Climb.VAULTABLE_RAIL)
+	await spawn(x, .40)
+	walker.heading = PI
+	await tick(Vector2.UP, 25)
+	check(walker.climbing.state == Climb.State.FREE and walker.position.y < GROUND + .20,
+		"Walking into a vaultable fence does not auto-step onto it")
+	rail.queue_free()
+
+	var crate := block(Vector3(3, 1.12, 2.0), Vector3(x, GROUND + .56, -1.0))
+	await spawn(x, .90)
+	walker.heading = PI
+	await tick(Vector2.UP, 25)
+	check(walker.climbing.state == Climb.State.FREE and walker.position.y < GROUND + .20,
+		"Walking into a taller 1.12m obstacle still requires Space")
+	crate.queue_free()
+
+	var foot := block(Vector3(2.4, .60, 1.0), Vector3(x, GROUND + .30, -.8))
+	var overhang := block(Vector3(2.4, 2.0, 2.0), Vector3(x, GROUND + 2.25, -1.2))
+	await spawn(x, .60)
+	walker.heading = PI
+	await tick(Vector2.UP, 25)
+	check(walker.climbing.state == Climb.State.FREE and walker.position.y < GROUND + .20,
+		"Walking into a low base beneath an overhang does not trigger auto-step")
+	foot.queue_free()
+	overhang.queue_free()
 
 func low_ledge(x: float, height: float) -> void:
 	await spawn(x, .34)
 	walker.request_climb()
 	var start := walker.position
 	await tick()
+	var is_step := height <= Climb.MAX_STEP_UP
 	check(walker.climbing.state == Climb.State.MANTLING and walker.position.distance_to(start) < .005, "Active %.2fm ledge starts without teleporting" % height)
 	var peak_step := 0.0
 	var hand_error := INF
+	var clip_ok := true
 	for i in 80:
 		var before := walker.position
 		await tick()
 		peak_step = maxf(peak_step, walker.position.distance_to(before))
 		if walker.climbing.state != Climb.State.MANTLING:
 			break
+		if is_step:
+			clip_ok = clip_ok and walker.figure.layer.clip == Climb.rail_stride
 		var l := sockets[&"Hand.L"].global_position
 		var r := sockets[&"Hand.R"].global_position
 		hand_error = minf(hand_error, maxf(l.distance_to(Vector3(x-.22, GROUND+height, -.045)), r.distance_to(Vector3(x+.22, GROUND+height, -.045))))
 	await tick(Vector2.ZERO, 10)
 	check(walker.is_on_floor() and absf(walker.position.y-GROUND-height) < .012 and walker.position.z < -.20 and peak_step < .13, "Capsule smoothly lands on %.2fm tread (peak tick %.3f)" % [height,peak_step])
-	check(hand_error < .075, "Both wrists support the %.2fm lip (error %.3fm)" % [height,hand_error])
+	if is_step:
+		check(clip_ok, "Low %.2fm ledge uses lightweight stride instead of hands-on-lip climb" % height)
+	else:
+		check(hand_error < .075, "Both wrists support the %.2fm lip (error %.3fm)" % [height,hand_error])
 
 func prohibited_surfaces() -> void:
 	var bank := block(Vector3(3, 2.5, 2), Vector3(20, GROUND + 1.25, -1))

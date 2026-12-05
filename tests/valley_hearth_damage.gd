@@ -113,12 +113,43 @@ func run() -> void:
 	field.watcher_fell()
 	check(field.rescued and hit_count == 4 and field.fire_hp == 75.0,
 		"The explicit rescue cost must not sound like a monster attacking the hearth")
+	var hud = campaign.chronicle
+	campaign.failed = false
+	hud.visible = true
+	world.focus = field.floor_at(Vector2.ZERO, 0.0)
+	world.update_camera(1.0)
+	campaign._sync_campfire_overhead(0.05)
+	check(hud.campfire_plate.visible and is_equal_approx(hud.campfire_bar.value, 75.0)
+			and hud.campfire_value.text == "75 / 100" and not hud.campfire_alert.visible,
+		"Overhead campfire bar shows live fire health during night")
+	field.fire_hp = 35.0
+	campaign._sync_campfire_overhead(0.05)
+	var low_accent_a: Color = hud._campfire_style.accent
+	campaign._sync_campfire_overhead(0.25)
+	var low_accent_b: Color = hud._campfire_style.accent
+	check(hud.campfire_plate.visible and hud.campfire_alert.visible
+			and hud.campfire_alert.text.contains("火势偏低") and low_accent_a != low_accent_b,
+		"Low fire shows the refuel prompt and pulses the overhead bar")
+	field.fire_hp = 18.0
+	campaign._sync_campfire_overhead(0.10)
+	check(hud.campfire_alert.visible and hud.campfire_alert.text.contains("即将熄灭"),
+		"Critical fire switches the overhead alert to urgent extinguish warning")
+	var far_behind: Vector3 = world.guide_camera.global_position + world.guide_camera.global_basis.z * 30.0
+	hud.sync_campfire_overhead(world.guide_camera, far_behind, 18.0, true, true, 0.05, field.get_instance_id())
+	check(hud.campfire_plate.visible and hud.campfire_title.text != "营火",
+		"Off-screen critical fire stays clamped to the viewport edge with a direction arrow")
+	hud.sync_campfire_overhead(world.guide_camera, far_behind, 80.0, true, true, 0.05, field.get_instance_id())
+	check(not hud.campfire_plate.visible,
+		"Off-screen healthy fire hides cleanly")
+	field.fire_hp = 75.0
 	field.night_age += 0.5
 	audio.last_played_ms.erase("hearth_hit")
 	field.hurt_fire(400.0, true)
 	check(hit_count == 5 and audio.last_played_ms.has("hearth_hit")
 			and campaign.chronicle.headline.text == "营火失守" and campaign.notice_queue.is_empty(),
 		"The final blow must clear previous alerts and report the loss immediately")
+	campaign._sync_campfire_overhead(0.05)
+	check(not hud.campfire_plate.visible, "Overhead campfire bar hides once the watch fails")
 	field.hurt_fire(20.0, true)
 	check(hit_count == 5, "No hit can be announced after that watch ends")
 	print("Hearth damage feedback: ", campaign.encounters.size(), " quiet watches, ", failures, " errors, alarm peak ", linear_to_db(peak), " dBFS")

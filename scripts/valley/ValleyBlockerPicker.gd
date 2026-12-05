@@ -24,6 +24,8 @@ var _alpha_images: Dictionary = {}
 # live transform path. Godot does not signal individual 3D instance writes.
 class StaticBatch:
 	const CELL := 6.0
+	# Small batches go straight through the same per-instance bounds/triangle tests.
+	const MIN_INSTANCES := 16
 	var resource: MultiMesh
 	var mesh: Mesh
 	var valid := true
@@ -225,7 +227,7 @@ func prepare(stage: Node3D, budget: BuildBudget = null) -> void:
 				material = geom.get_active_material(0) if geom is MeshInstance3D else mesh.surface_get_material(0)
 			if material is ShaderMaterial and material.shader == FAR_TREES: continue
 			if material is BaseMaterial3D and material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA: continue
-			if geom is MultiMeshInstance3D and geom.multimesh.resource_path.begins_with("res://scenes/valley/groundwork/"):
+			if geom is MultiMeshInstance3D and geom.multimesh.instance_count >= StaticBatch.MIN_INSTANCES and geom.multimesh.resource_path.begins_with("res://scenes/valley/groundwork/"):
 				var id := geom.get_instance_id()
 				_static_batches[id] = StaticBatch.new(geom)
 			var triangles := triangles_for(mesh)

@@ -20,7 +20,7 @@ var last_air := Vector2.INF
 var detailed := false
 
 
-func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial, saver: bool) -> void:
+func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial) -> void:
 	var world: WorldEnvironment = daylight.get_node("ValleyAtmosphere")
 	environment = world.environment.duplicate()
 	world.environment = environment
@@ -61,17 +61,13 @@ func setup(daylight: Node3D, plate: Environment, illustration: ShaderMaterial, s
 	motes.initial_velocity_max = .44
 	motes.gravity = Vector3(.016, .026, -.013)
 	daylight.add_child(motes)
-	set_quality(saver)
-	update_field(Vector3.ZERO, 0, 0., 0., 0.)
-
-
-func set_quality(saver: bool) -> void:
-	detailed = not saver and RenderingServer.get_current_rendering_method() == "forward_plus"
+	detailed = forward
 	environment.glow_enabled = detailed
 	environment.ssao_enabled = detailed
 	rear.ssao_enabled = detailed
 	motes.visible = detailed
 	motes.emitting = detailed
+	update_field(Vector3.ZERO, 0, 0., 0., 0.)
 
 
 func update_field(feet: Vector3, biome: int, night: float, mist: float, delta: float) -> void:
