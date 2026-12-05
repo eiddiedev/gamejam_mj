@@ -17,10 +17,10 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 # 16 Western dark-fantasy Giant Relic POIs distributed along main road shoulders & 2nd-tier trails.
 const GIANT_POIS := [
 	# --- BIOME 0: 陨王遗谷（南河谷林地） ---
-	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(390,775),"yaw":0.35,"embers":8,"bone":6,
+	{"id":"south_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(384,792),"yaw":0.35,"embers":8,"bone":6,
 	 "action":"长按 Space 攀爬罐顶，按 E 打开补给匣",
 	 "lore":"追随百米陨王南迁的十五米巨裔工兵曾背负这些铁箍油瓮攻城，守军斩断吊索将其截留，如今反成南谷巡夜跳台。"},
-	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(346,792),"yaw":0.55,"embers":4,"bone":0,
+	{"id":"south_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(355,808),"yaw":0.55,"embers":4,"bone":0,
 	 "action":"举灯，长按 E 或右键 生火熬汤",
 	 "lore":"十五米巨裔部族的随军铁釜，釜底粘着焦黑麦壳与细鱼骨——他们带着老幼翻越冰岭抵达南谷时，早已断粮数日。"},
 	{"id":"ossuary_shield","kind":"shield","cat":"war","title":"旧鸢盾","pixel":Vector2(309,738),"yaw":-0.48,"embers":0,"bone":6,
@@ -36,14 +36,14 @@ const GIANT_POIS := [
 	{"id":"sand_horn","kind":"war_horn","cat":"war","title":"旧战号","pixel":Vector2(358,452),"yaw":0.75,"embers":0,"bone":0,
 	 "action":"举灯暖热号口，探明附近的补给",
 	 "lore":"十五米号角手在沙暴中遗落的青铜曲号；举灯炙热号腔吹响低鸣，仍能震慑踏夜而来的流亡残兵。"},
-	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(472,468),"yaw":-0.92,"embers":0,"bone":0,
+	{"id":"sand_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(453,487),"yaw":-0.92,"embers":0,"bone":0,
 	 "action":"E 或右键搜寻斥候留下的笔记",
 	 "lore":"半埋沙丘的巨裔先锋铁盔，眉庇被守城巨石砸裂；探入盔内仍能拾得旧日战阵留下的守夜历练。"},
 	{"id":"mid_jars","kind":"oil_jar","cat":"war","title":"焦油罐","pixel":Vector2(586,522),"yaw":0.44,"embers":12,"bone":6,
 	 "action":"长按 Space 攀爬罐顶，按 E 打开补给匣",
 	 "lore":"巨裔撤往中滩时遗弃的备用油瓮，瓮壁暗格封着干燥火绒；登顶可纵览两岸铸铁灯柱与河湾暗路。"},
 	# --- BIOME 2: 枯木环堡（运河内城） ---
-	{"id":"mill_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(708,582),"yaw":-0.18,"embers":0,"bone":0,
+	{"id":"mill_oar","kind":"oar","cat":"life","title":"搁浅船桨","pixel":Vector2(730,600),"yaw":-0.18,"embers":0,"bone":0,
 	 "action":"E 或右键拆下桨木，留作营火柴薪",
 	 "lore":"巨裔渡河长船折断的浸油柏木巨桨；运河木匠曾锯下桨叶修补水门闸板，劈下的干木至今仍是最耐烧的营火柴薪。"},
 	{"id":"mill_east_cauldron","kind":"cauldron","cat":"life","title":"营地汤锅","pixel":Vector2(956,580),"yaw":-0.25,"embers":4,"bone":0,
@@ -65,7 +65,7 @@ const GIANT_POIS := [
 	{"id":"wall_wine","kind":"wine_jar","cat":"life","title":"封蜡酒桶","pixel":Vector2(878,256),"yaw":0.18,"embers":16,"bone":0,
 	 "action":"E 或右键启封酒桶，备下淬剑烈酒",
 	 "lore":"长墙脚下最后一口未开封的橡木桶，桶腹刻着古语「HOME」——浇在剑上是退敌烈焰，洒入雪中是送亡魂归乡的薄酒。"},
-	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(968,196),"yaw":0.30,"embers":0,"bone":0,
+	{"id":"wall_helm","kind":"war_helm","cat":"war","title":"斥候铁盔","pixel":Vector2(960,214),"yaw":0.30,"embers":0,"bone":0,
 	 "action":"E 或右键搜寻斥候留下的笔记",
 	 "lore":"铁盔内衬竟缝着一枚南岸运河城的渡船银币——三百年前开战前夕，曾有巨裔斥候与河城船夫在渡口以岩盐换麦粮。"},
 	# --- EXPANSION: 6 NEW TITAN-SCALE GIANT-CLAN ARCHETYPES (10 POIs across all 4 Biomes, bringing Giant POIs >52%) ---
@@ -90,7 +90,7 @@ const GIANT_POIS := [
 	{"id":"keep_anvil","kind":"anvil","cat":"war","title":"巨族残铸铁砧","pixel":Vector2(1106,594),"yaw":0.35,"embers":6,"bone":8,
 	 "action":"E 或右键三锤锻刃淬火，永久增伤并赋予下夜烈焰灼烧",
 	 "lore":"三米多高的黑铁巨砧，单是橡木砧墩就齐人胸口；借巨砧连锻三锤，火星四溅间可将守夜长剑淬出炽炎。"},
-	{"id":"bridge_spear","kind":"broken_spear","cat":"war","title":"桥头断矛桩","pixel":Vector2(1144,462),"yaw":-0.50,"embers":4,"bone":8,
+	{"id":"bridge_spear","kind":"broken_spear","cat":"war","title":"桥头断矛桩","pixel":Vector2(1157,462),"yaw":-0.50,"embers":4,"bone":8,
 	 "action":"E 或右键撬击青铜矛箍，加固下座围栏并标出附近骨材",
 	 "lore":"双像高桥激战时钉入河岸的七米巨裔重矛，宽阔矛翼曾挡下整排弩矢，青铜箍片结实异常。"},
 	{"id":"north_drum","kind":"war_drum","cat":"war","title":"北境霜裂战鼓","sink":0.85,"pixel":Vector2(875,306),"yaw":0.40,"embers":8,"bone":6,
@@ -105,7 +105,7 @@ const GIANT_POIS := [
 const CRACKED_JARS := [
 	{"id":"jar_fallen","camp":"fallen_king","pixel":Vector2(398,835)},
 	{"id":"jar_ossuary","camp":"ossuary_hunt","pixel":Vector2(276,761)},
-	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(286,644)},
+	{"id":"jar_kiln","camp":"charcoal_kilns","pixel":Vector2(294,672)},
 	{"id":"jar_sand","camp":"sandstone","pixel":Vector2(438,461)},
 	{"id":"jar_mill","camp":"watermill","pixel":Vector2(782,598)},
 	{"id":"jar_keep","camp":"root_keep","pixel":Vector2(1169,605)},
