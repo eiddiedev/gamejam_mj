@@ -9,6 +9,7 @@ const Relief := preload("res://scripts/valley/ValleyRelief.gd")
 var world
 var targets: Array[Dictionary] = []
 var trees: Dictionary = {}
+var blocked_work_positions := 0
 
 func _initialize() -> void:
 	root.unfocusable = true
@@ -40,7 +41,8 @@ func run() -> void:
 	world.free()
 	await create_timer(.35).timeout
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
-	quit(1 if conflicts or incomplete else 0)
+	print("Terrain-obscured work positions: ", blocked_work_positions)
+	quit(1 if conflicts or incomplete or blocked_work_positions else 0)
 
 func target(label: String, point: Vector3, radius: float, height: float) -> void:
 	var location := Vector2(point.x, point.z)
@@ -72,6 +74,7 @@ func collect_targets() -> void:
 			var spec: Array = field.manifest.sites[i]
 			var at: Node3D = site.anchor
 			target(field.manifest.id + "/" + spec[0], at.global_position, .65, maxf(1.3,spec[7]+.8))
+			check_work_approaches(field, i)
 			if site.ring:
 				for end: float in [-.46,.46]:
 					target(field.manifest.id + "/" + spec[0], at.to_global(Vector3(site.rail_span*end,0,0)), .18, 1.35)
@@ -109,6 +112,19 @@ func collect_targets() -> void:
 		if animal.extra_node: target(animal.id,animal.extra_node.global_position,.4,1.)
 	for action in world.living_world.actions:
 		target(action.id, action.visual.global_position,.5,.9)
+
+# Sightlines from chest height at the worksite and eight positions within hammer reach.
+func check_work_approaches(field, index: int) -> void:
+	for sample in 9:
+		var offset := Vector2.ZERO if sample == 8 else Vector2.from_angle(sample * TAU / 8.) * 1.95
+		var pos: Vector3 = field.floor_at(field.slot_points[index] + offset * field.UNITS, .9)
+		var eye: Vector3 = world.field_view_direction(Vector2(pos.x, pos.z))
+		for step in range(1, ceili(world.FOLLOW_DISTANCE * 2.)):
+			var front := pos + eye * (.5 * step)
+			if Relief.height_at(Vector2(front.x, front.z)) > front.y:
+				blocked_work_positions += 1
+				push_error("Terrain in front of %s/%s, work offset %s" % [field.manifest.id, field.manifest.sites[index][0], offset])
+				break
 
 func collect_trees() -> void:
 	for batch: MultiMeshInstance3D in world.find_children("*","MultiMeshInstance3D",true,false):

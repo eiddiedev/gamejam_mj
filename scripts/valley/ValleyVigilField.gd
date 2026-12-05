@@ -480,7 +480,7 @@ func _build_tangent_corridor() -> void:
 	has_tangent_corridor = false
 	corridor_paths.clear()
 	corridor_turn = Vector2.ZERO
-	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
+	if high_bridge or manifest.has("mill_intake") or manifest.id in ["fallen_king", "wood_outpost"] or paths.size() < 2:
 		return
 	var candidates: Array[Dictionary] = []
 	# Require corridor line to stay well clear of the campfire (>= 8 player widths ~8.0m+ preferred)

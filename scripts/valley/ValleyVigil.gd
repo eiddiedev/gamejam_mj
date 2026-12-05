@@ -443,7 +443,7 @@ func sync_ghost_companion(snap := false) -> void:
 			ghost_companion.snap_to_walker(world.walker)
 	else:
 		var badge_txt := "★ 被困的烛影小灵\n【E 交谈 · 守成此营破笼解救】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 被困的烛影小灵\n【E 交谈 · 过第3站可破笼解救】"
-		ghost_companion.set_perch_badge(badge_txt)
+		ghost_companion.set_perch_badge("" if current and current.night else badge_txt)
 		var perch := _ghost_perch_pos()
 		ghost_companion.set_caged(true, perch)
 		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
@@ -932,9 +932,6 @@ func step(delta: float) -> void:
 		_prune_tracked_materials()
 		guide.update_route()
 		guide.check_field()
-		var near_site := current.closest_slot(2.5*Field.UNITS)
-		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
-			if near_site >= 0 and not next_camp else Vector3.INF)
 		works[active].sync()
 		_apply_camp_state(active)
 		for i in range(Sites.MAIN_COUNT,works.size()):
@@ -976,7 +973,7 @@ func present(delta: float) -> void:
 			else:
 				world.minimap.set_boss_world(Vector2.INF)
 		_sync_campfire_overhead(delta)
-		chronicle.sync_world_chips(world.guide_camera)
+		chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 		var choice_done: bool = _auto_attack_prompt_done()
@@ -2707,6 +2704,11 @@ func begin_night(_from_trial := false) -> bool:
 		current.cauldron_regen_active = true
 		pending_cauldron_regen = false
 	current.begin_guard(night_number)
+	if current.manifest.has("combat_stand"):
+		world.walker.place_at_world(current.floor_at(current.to_field(current.manifest.combat_stand), .11))
+		current.player = current.field_point(world.walker.global_position)
+		world.focus = world.walker.global_position
+		world.update_camera(1.)
 	_apply_camp_state(active)
 	guide.night_started()
 	return true
@@ -3684,7 +3686,7 @@ func _refresh_hud() -> void:
 			has_world_target = true
 			var full := str(current.machine_hint())
 			canonical_prompt = full
-			chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, full, "", -1.0, Vector2(28, -24), "fixture")
+			chronicle.set_world_chip("object", current.floor_at(current.combat.towers[0].position, 1.35), full, "", -1.0, Vector2(28, -24), "fixture")
 		elif area_unlocked and current.can_ring_jaw():
 			has_world_target = true
 			var full := "E 或右键  拉响颌骨" if current.echo_cooldown <= 0. else "鸣索冷却 %d 秒" % ceili(current.echo_cooldown)
@@ -3783,7 +3785,7 @@ func _refresh_hud() -> void:
 				var l_cat := str(l_prompt.get("cat", "living"))
 				var l_short := str(l_prompt.get("short", full))
 				canonical_prompt = full
-				chronicle.set_world_chip("object", world.walker.global_position + Vector3.UP * 1.9, hint_for(l_cat, full, l_short), "", -1.0, Vector2(28, -22), l_cat)
+				chronicle.set_world_chip("object", l_prompt.point + Vector3.UP * 1.15, hint_for(l_cat, full, l_short), "", -1.0, Vector2(28, -22), l_cat)
 		if not has_world_target and not area_unlocked and not current.night and not is_focus_mode():
 			var lock_info2 := _region_lock_info(world.walker.global_position)
 			var lock_reg: int = int(lock_info2.reg)
@@ -3838,8 +3840,16 @@ func _refresh_hud() -> void:
 		chronicle.prompt.source = canonical_prompt
 		if not canonical_detail.is_empty():
 			chronicle.brief.source = canonical_detail
+	var target_chip: Dictionary = chronicle.world_chips.object
+	var near_site := current.closest_slot(2.5 * Field.UNITS)
+	var sight_point := Vector3.INF
+	if not next_camp and target_chip.active:
+		sight_point = target_chip.world_pos - Vector3.UP * .35
+	elif not next_camp and near_site >= 0:
+		sight_point = works[active].sites[near_site].anchor.global_position + Vector3.UP * .65
+	world.occlusion_view.fixture_point = sight_point
 	_sync_campfire_overhead(0.0)
-	chronicle.sync_world_chips(world.guide_camera)
+	chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack, elapsed_day_number() == 1)
@@ -3855,7 +3865,7 @@ func _sync_campfire_overhead(delta := 0.0) -> void:
 		and not failed and not finished and not walking_to_stele and not next_camp and not current.ended
 	var show_bar: bool = in_field and current.night
 	var fire_world: Vector3 = current.floor_at(Vector2.ZERO, 0.11) + Vector3(0.0, 2.05, 0.0)
-	chronicle.sync_campfire_overhead(world.guide_camera, fire_world, current.fire_hp, show_bar, current.night, delta, current.get_instance_id())
+	chronicle.sync_campfire_overhead(world.guide_camera, fire_world, current.fire_hp, show_bar, current.night, delta, current.get_instance_id(), world.walker.global_position)
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):

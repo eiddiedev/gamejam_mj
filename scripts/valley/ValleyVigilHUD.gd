@@ -1177,13 +1177,23 @@ func _project_chip(chip: Dictionary, cam: Camera3D) -> bool:
 	_set_prompt_visible(panel, chip.active and on_screen, not on_screen)
 	return panel.visible
 
-func sync_world_chips(cam: Camera3D) -> void:
+func _watcher_screen_rect(cam: Camera3D, feet: Vector3, with_health: bool) -> Rect2:
+	var top := cam.unproject_position(feet + Vector3.UP * 2.28)
+	var bottom := cam.unproject_position(feet)
+	var half_width := absf(cam.unproject_position(feet + cam.global_basis.x * .52).x - bottom.x)
+	var body := Rect2(top - Vector2(half_width, 0.), Vector2(2. * half_width, bottom.y - top.y))
+	if with_health:
+		body = body.merge(Rect2(top - Vector2(watcher.size.x * .5, watcher.size.y + 4.), watcher.size))
+	return body.grow(5.)
+
+func sync_world_chips(cam: Camera3D, feet := Vector3.INF) -> void:
 	if not is_instance_valid(cam):
 		return
 	var vp := get_viewport_rect().size
 	var placed: Array[Rect2] = []
 	var has_campfire_bar := is_instance_valid(campfire_plate) and campfire_plate.visible
 	var campfire_rect := Rect2(campfire_plate.position, campfire_plate.size) if has_campfire_bar else Rect2()
+	if feet.is_finite(): placed.append(_watcher_screen_rect(cam, feet, has_campfire_bar))
 	if has_campfire_bar:
 		placed.append(campfire_rect)
 	for id in ["hearth_save", "hearth_build"]:
@@ -1383,7 +1393,7 @@ func _draw_campfire_icon() -> void:
 func flash_campfire_hit() -> void:
 	_campfire_hit_flash = 0.45
 
-func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, show_bar: bool, active_night: bool, delta := 0.0, field_id := 0) -> void:
+func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, show_bar: bool, active_night: bool, delta := 0.0, field_id := 0, feet := Vector3.INF) -> void:
 	if not is_instance_valid(campfire_plate):
 		return
 	var clamped_hp := clampf(fire_hp, 0.0, 100.0)
@@ -1449,6 +1459,10 @@ func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, 
 			clampf(sp.x - sz.x * 0.5, 14.0, maxf(14.0, vp.x - sz.x - 14.0)),
 			clampf(sp.y - sz.y, 92.0, maxf(92.0, vp.y - sz.y - 24.0))
 		)
+		if feet.is_finite():
+			var body := _watcher_screen_rect(cam, feet, true)
+			if Rect2(pos, sz).intersects(body):
+				pos.y = maxf(8., body.position.y - sz.y - 6.)
 		campfire_title.text = "营火"
 	elif active_night and low_state > 0:
 		var dir := sp - vp * 0.5

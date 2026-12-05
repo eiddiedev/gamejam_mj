@@ -70,12 +70,16 @@ class StaticBatch:
 		return found.keys()
 
 var _static_batches: Dictionary[int, StaticBatch] = {}
+var _landmarks: Node
+var _crossings: Node
 var _terrain: Node
 
 func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, ignored_layer_mask: int, fixture := Vector3.INF) -> Dictionary:
 	var selected := {}
 	if not is_instance_valid(_terrain):
 		_terrain = stage.get_node_or_null("RiverValleyTerrain")
+		_landmarks = stage.get_node_or_null("ValleyLandmarks")
+		_crossings = stage.get_node_or_null("RiverAndCrossings")
 	var eye := camera.global_basis.z
 	var right := camera.global_basis.x
 	var camera_center := camera.global_position
@@ -172,13 +176,14 @@ func pick(stage: Node3D, camera: Camera3D, feet: Vector3, excluded_root: Node, i
 		var hits: Array[int] = []
 		var mesh_box := mesh.get_aabb()
 		var nearby := index.candidates(bounds.grow(.91)) if index else range(instance_count)
+		var check_fixture := fixture.is_finite() and (geom.has_meta("foliage_crown") or leaf_texture != null
+				or (_landmarks and _landmarks.is_ancestor_of(geom)) or (_crossings and _crossings.is_ancestor_of(geom)))
 		for i: int in nearby:
 			if i >= instance_count: continue
 			var xf := world_xf
 			if index: xf = index.transforms[i]
 			elif batch: xf *= batch.get_instance_transform(i)
 			var box := (xf*mesh_box).grow(.01)
-			var check_fixture := fixture.is_finite() and (geom.has_meta("foliage_crown") or leaf_texture != null)
 			if not box.grow(.88).intersects_segment(center_ray_start,center_ray_end) and not (check_fixture and box.grow(.4).intersects_segment(starts[-2],ends[-2])):
 				continue
 			# Hidden transforms and collapsed MultiMesh entries have no triangles.

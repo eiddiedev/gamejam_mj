@@ -25,6 +25,10 @@ uniform sampler2D plant_beds : hint_default_black, repeat_disable, filter_linear
 #endif
 uniform vec2 keep_hearth;
 
+// Open only foreground rock that crosses the character or interaction silhouette.
+uniform vec4 sight_body;
+uniform vec4 sight_object;
+uniform vec3 sight_eye;
 varying vec3 world_point;
 varying vec3 land_normal;
 
@@ -33,7 +37,21 @@ void vertex() {
 	land_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
+float sight_window(vec3 point, vec4 subject, float radius) {
+	vec3 offset = point - subject.xyz;
+	float depth = dot(offset, sight_eye);
+	vec3 across = offset - depth * sight_eye;
+	return subject.w * smoothstep(.8, 1.4, depth)
+		* (1.0 - smoothstep(radius * .78, radius, length(across)));
+}
+
 void fragment() {
+	if (sight_body.w > .5) {
+		float cut = max(sight_window(world_point, sight_body, 1.48),
+			sight_window(world_point, sight_object, 1.35));
+		float stipple = fract(sin(dot(floor(world_point.xz * 54.), vec2(12.9898,78.233))) * 43758.5453);
+		if (cut > stipple) { discard; }
+	}
 	vec3 n = normalize(land_normal);
 	vec2 p = world_point.xz;
 	vec3 exposure = texture(weathering, p * 0.0061).rgb;

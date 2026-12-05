@@ -1803,6 +1803,16 @@ func _advance_daytime_strikes(delta: float, campaign: Node) -> void:
 # ---------------------------------------------------------------------------
 # Daytime salvage, including crystals and bridge pilings
 # ---------------------------------------------------------------------------
+func _nearest_quest_part(npc: Dictionary, p2: Vector2, reach: float) -> Dictionary:
+	var nearest := {}
+	var best_distance := reach * reach
+	for sub: Dictionary in npc.subs:
+		var distance := p2.distance_squared_to(sub.xz)
+		if not sub.done and distance <= best_distance:
+			nearest = sub
+			best_distance = distance
+	return nearest
+
 func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	# 1) Local work for NPCs (crystals & pilings)
@@ -1812,13 +1822,7 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 		var qkind := str(npc.quest)
 		if qkind != "crystals" and qkind != "pilings":
 			continue
-		var nearest := {}
-		var best_distance := 3.6 * 3.6
-		for sub: Dictionary in npc.subs:
-			var distance := p2.distance_squared_to(sub.xz)
-			if not sub.done and distance <= best_distance:
-				nearest = sub
-				best_distance = distance
+		var nearest := _nearest_quest_part(npc, p2, 3.6)
 		if not nearest.is_empty():
 			if npc.state == "idle":
 				_begin_npc_quest(npc, campaign)
@@ -1937,31 +1941,30 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 	if is_night:
 		return {}
 	var p2 := Vector2(player_pos.x, player_pos.z)
-	if near_outpost_guide(p2):
-		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
+	var speaker := outpost_guide_anchor(p2)
+	if speaker:
+		return {"point":speaker.global_position - Vector3.UP, "action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
 		if npc.state in ["done", "rewarding"]:
 			continue
 		if area_unlocked and npc.state == "active":
 			var qkind := str(npc.quest)
-			for sub: Dictionary in npc.subs:
-				if sub.done:
-					continue
-				if p2.distance_to(sub.xz as Vector2) <= 4.2:
-					if qkind == "bell":
-						return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint), "cat": "living_bell", "short": "E  打捞"}
-					elif qkind == "hearth":
-						var h_act := "举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"
-						return {"action": h_act, "detail": str(npc.hint), "cat": "living_hearth", "short": h_act}
-					elif qkind == "crystals":
-						return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint), "cat": "living_crystals", "short": "E  破冰"}
-					elif qkind == "pilings":
-						return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint), "cat": "living_pilings", "short": "E  加固"}
-					elif qkind == "mud_tags":
-						var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
-						return {"action": m_act, "detail": str(npc.hint), "cat": "living_mud_tags", "short": m_act}
+			var sub := _nearest_quest_part(npc, p2, 3.6 if qkind in ["crystals", "pilings"] else 4.2)
+			if not sub.is_empty():
+				if qkind == "bell":
+					return {"action": "E  捞取沉水铜钟（老渡船匠委托）", "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_bell", "short": "E  打捞"}
+				elif qkind == "hearth":
+					var h_act := "举灯引火中（保持靠近石灶）" if lantern_on else "按 F 开启提灯 · 靠近冷石灶引火"
+					return {"action": h_act, "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_hearth", "short": h_act}
+				elif qkind == "crystals":
+					return {"action": "E  敲开封路寒晶（学徒委托）", "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_crystals", "short": "E  破冰"}
+				elif qkind == "pilings":
+					return {"action": "E  敲紧松动石桩（老石匠委托）", "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_pilings", "short": "E  加固"}
+				elif qkind == "mud_tags":
+					var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
+					return {"action": m_act, "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_mud_tags", "short": m_act}
 		if p2.distance_to(npc.xz as Vector2) <= 4.6:
-			return {"action": "E  与%s交谈" % str(npc.title), "detail": str(npc.hint) if npc.state == "active" else str(npc.title), "cat": "living_npc", "short": "E  交谈"}
+			return {"action": "E  与%s交谈" % str(npc.title), "detail": str(npc.hint) if npc.state == "active" else str(npc.title), "point": npc.node.global_position, "cat": "living_npc", "short": "E  交谈"}
 
 	if not area_unlocked:
 		return {}
@@ -1970,14 +1973,14 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 			continue
 		var kind := str(cr.kind)
 		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
-			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "cat": "living_raven_cache", "short": "E  开匣"}
+			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "point": cr.extra_node.global_position, "cat": "living_raven_cache", "short": "E  开匣"}
 		if p2.distance_to(cr.xz as Vector2) <= 5.6:
 			if kind == "stag" and cr.state == "idle":
 				var s_act := "保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"
 				return {
 					"action": s_act,
 					"detail": "强光或 Shift 奔跑会惊走河谷白鹿，熄灯轻步即可获赠鹿角骨材",
-					"cat": "living_stag",
+					"point": cr.node.global_position, "cat": "living_stag",
 					"short": s_act,
 				}
 			elif kind == "wisp":
@@ -1985,12 +1988,12 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 				return {
 					"action": w_act,
 					"detail": "提灯暖光会吸引灯蛾同行，点亮路边暗灯龛可获得经验与余烬",
-					"cat": "living_wisp",
+					"point": cr.node.global_position, "cat": "living_wisp",
 					"short": w_act,
 				}
 			elif kind == "raven" and cr.state == "idle":
 				var r_act := "靠近或举灯惊起守夜渡鸦 · 随它寻宝"
-				return {"action": r_act, "detail": "渡鸦将飞向二十余米外的隐秘补给点", "cat": "living_raven", "short": r_act}
+				return {"action": r_act, "detail": "渡鸦将飞向二十余米外的隐秘补给点", "point": cr.node.global_position, "cat": "living_raven", "short": r_act}
 
 	for act in actions:
 		if act.done:
@@ -1998,14 +2001,14 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 		if act.kind == "platform":
 			var top: Vector3 = act.top_pos
 			if _at_reef_cache(player_pos, top):
-				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "cat": "living_platform_top", "short": "E  开匣"}
+				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "point": top, "cat": "living_platform_top", "short": "E  开匣"}
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
-				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
+				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "point": top, "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
 		elif act.kind == "ghost_shrine":
 			if p2.distance_to(act.xz as Vector2) <= 4.4:
-				return {"action": "E  共鸣%s（强化烛影小灵）" % str(act.title), "detail": str(act.lore), "cat": "living_ghost_shrine", "short": "E  灵火共鸣"}
+				return {"action": "E  共鸣%s（强化烛影小灵）" % str(act.title), "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_ghost_shrine", "short": "E  灵火共鸣"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
-			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
+			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
 	return {}
 
 func consume_dirty() -> bool:

@@ -26,6 +26,7 @@ var stage: Node3D
 var field: Camera3D
 var actor: Node3D
 var fixture_point := Vector3.INF
+var terrain_paints: Array[ShaderMaterial] = []
 var focus_feet := Vector3.ZERO
 var watching := false
 var pick_elapsed := 0.
@@ -59,6 +60,11 @@ func setup(level: Node3D, field_camera: Camera3D, figure: Node3D, material: Shad
 	field = field_camera
 	actor = figure
 	composite = material
+	# The baked terrain tiles usually share one paint, including its plant-bed map.
+	for tile: MeshInstance3D in stage.get_node("RiverValleyTerrain").find_children("*","MeshInstance3D",true,false):
+		var paint := tile.material_override as ShaderMaterial
+		if paint and paint.shader == preload("res://scripts/valley/look/valley_ground.gdshader") and not terrain_paints.has(paint):
+			terrain_paints.append(paint)
 	await picker.prepare(stage,budget)
 	sun_lights = stage.find_children("*","DirectionalLight3D",true,false)
 	var skeleton := actor.find_child("*Skeleton*",true,false) as Skeleton3D
@@ -230,6 +236,15 @@ func _setup_plate(slot: int, lighting: Environment) -> void:
 func follow(camera: Camera3D, feet: Vector3, enabled: bool, _delta: float) -> void:
 	if not composite:
 		return
+	if enabled or watching:
+		var body := Vector4(feet.x, feet.y + .92, feet.z, float(enabled))
+		var poi := Vector4.ZERO
+		if enabled and fixture_point.is_finite():
+			poi = Vector4(fixture_point.x, fixture_point.y, fixture_point.z, 1.)
+		for paint in terrain_paints:
+			paint.set_shader_parameter("sight_body", body)
+			paint.set_shader_parameter("sight_object", poi)
+			paint.set_shader_parameter("sight_eye", camera.global_basis.z)
 	var jumped := focus_feet.distance_squared_to(feet) > 4.
 	focus_feet = feet
 	if (not enabled and watching) or jumped:
@@ -346,11 +361,14 @@ func _align(camera: Camera3D) -> void:
 	if fixture_point.is_finite():
 		var offset := fixture_point-center
 		var reach := Vector2(offset.x,offset.z).length()
-		local_focus = Vector3(offset.dot(axis.x),-offset.dot(axis.y),1.-smoothstep(1.65,2.5,reach))
+		local_focus = Vector3(offset.dot(axis.x),-offset.dot(axis.y),1.-smoothstep(6.0,7.5,reach))
 		if local_focus.z > 0.:
 			reach_x = maxf(reach_x,absf(local_focus.x)+1.05)
 			reach_y = maxf(reach_y,absf(local_focus.y)+1.05)
-	var pixels := WALK_PIXELS if maxf(reach_x,reach_y) < WALK_SPAN*.49 else FULL_PIXELS
+	var reach_needed := maxf(reach_x,reach_y)
+	var pixels := WALK_PIXELS if reach_needed < WALK_SPAN*.49 else FULL_PIXELS
+	if reach_needed > SPAN*.49:
+		pixels = mini(640, ceili(reach_needed / (.49 * SPAN) * FULL_PIXELS / 32.) * 32)
 	var span := SPAN * pixels / FULL_PIXELS
 	if cameras[0].size != span:
 		for slot in views.size():

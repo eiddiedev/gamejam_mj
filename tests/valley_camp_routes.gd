@@ -53,7 +53,7 @@ func run() -> void:
 		field.night = false
 	world.free()
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
-	if entrances != 32: failures += 1
+	if entrances != 31: failures += 1
 	print("Campaign roads: %d entrances, %d/%d confirmed hearth hits, %d failures" % [entrances,arrivals,entrances * 3,failures])
 	quit(1 if failures else 0)
 
