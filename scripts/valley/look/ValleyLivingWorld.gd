@@ -90,7 +90,7 @@ const ACTION_SPECS := [
 	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1174,351),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
 	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"},
 	# 3 High-Detail Ghost Companion Shrines (granting Ghost combat upgrades!)
-	{"id":"shrine_chime_pavilion","kind":"ghost_shrine","upgrade":"twin_bolts","title":"灵火风铃亭","pixel":Vector2(448,492),"biome":1,"lore":"六角木亭下垂着三枚旧守夜青铜风铃；鸣响风铃可令烛影小灵习得【双星灵火】（双发灵火、攻速 +20%）。"},
+	{"id":"shrine_chime_pavilion","kind":"ghost_shrine","upgrade":"twin_bolts","title":"灵火风铃亭","pixel":Vector2(434.5,492),"biome":1,"lore":"六角木亭下垂着三枚旧守夜青铜风铃；鸣响风铃可令烛影小灵习得【双星灵火】（双发灵火、攻速 +20%）。"},
 	{"id":"shrine_frost_altar","kind":"ghost_shrine","upgrade":"frost_splash","title":"霜焰灵火坛","pixel":Vector2(920,614),"biome":2,"lore":"四柱刻符的古石灵坛；唤醒坛心霜环可令烛影小灵习得【霜焰爆裂】（命中范围溅射 + 30% 减速）。"},
 	{"id":"shrine_north_star","kind":"ghost_shrine","upgrade":"soul_siphon","title":"极北星灵龛","pixel":Vector2(890,264),"biome":3,"lore":"黑曜双月柱托起的极北星棱；点亮星龛可令烛影小灵习得【魂火护主】（灵火 +45%，每杀 4 敌回血回油）。"}
 ]
