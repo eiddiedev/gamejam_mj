@@ -40,6 +40,9 @@ func setup(world: Node3D) -> void:
 	lantern.light_specular = .16
 	lantern.shadow_bias = .10
 	lantern.shadow_blur = 1.28
+	# The moving lantern redraws its surroundings every frame. Cover the
+	# sphere with two shadow passes instead of the six cubemap faces.
+	lantern.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 	# The wick lights the guard. The world light shines through its own cage and the open rails.
 	world.walker.figure.wick.light_cull_mask = world.walker.RENDER_LAYER
 	lantern.light_cull_mask &= ~world.walker.RENDER_LAYER
@@ -77,6 +80,7 @@ func bind(attached: Node2D, budget: BuildBudget = null, camp_light: OmniLight3D 
 		hearth.shadow_enabled = false
 	hearth = camp_light
 	if hearth:
+		hearth.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
 		hearth.shadow_blur = 1.38
 		hearth.shadow_bias = .10
 		hearth.shadow_opacity = .70
@@ -212,7 +216,7 @@ func _update_lantern(wick: OmniLight3D, raised: bool) -> void:
 	lantern.light_color = wick.light_color
 	var pulse: float = 1. + .025 * sin(field.clock * 8.1) + .012 * sin(field.clock * 15.7)
 	lantern.light_energy = (4.1 if raised else lerpf(.8, 3.8, stars)) * pulse
-	lantern.shadow_enabled = not valley.power_saver
+	lantern.shadow_enabled = true
 
 func strike_jaw() -> void:
 	var center: Vector3 = field.floor_at(field.echo_center)

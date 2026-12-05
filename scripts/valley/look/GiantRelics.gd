@@ -114,6 +114,8 @@ const CRACKED_JARS := [
 ]
 
 var pois: Array[Dictionary] = []
+var _map_markers: Array[Dictionary] = []
+var _markers_dirty := true
 var stashes: Array[Dictionary] = [] # Alias for backward compatibility
 var drum_indices: Array[int] = []
 var cracked_jars: Array[Dictionary] = []
@@ -757,7 +759,23 @@ func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, rot: Vector3, mat: Mate
 	parent.add_child(mi)
 	return mi
 
-func nearest_poi(world_pos: Vector3) -> int:
+func on_cache_deck(item: Dictionary, walker: CharacterBody3D) -> bool:
+	var feet := walker.global_position
+	if not walker.is_on_floor() or absf(feet.y - item.position.y) > .45:
+		return false
+	var space := walker.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * .25, feet - Vector3.UP * .25, 1, [walker.get_rid()])
+	var support := space.intersect_ray(query)
+	if support.is_empty() or support.normal.y < cos(walker.floor_max_angle):
+		return false
+	if not item.marker.get_parent().is_ancestor_of(support.collider):
+		return false
+	query.from = item.position + Vector3.UP * .50
+	query.to = item.position - Vector3.UP * .50
+	var deck := space.intersect_ray(query)
+	return not deck.is_empty() and deck.collider == support.collider
+
+func nearest_poi(world_pos: Vector3, walker: CharacterBody3D = null) -> int:
 	var best := -1
 	var best_d := INF
 	for i in pois.size():
@@ -769,6 +787,7 @@ func nearest_poi(world_pos: Vector3) -> int:
 		# High climb stashes (oil jars + giant cart wheels) require climbing onto the top deck/rim!
 		var dist := d if item.verb == "climb" else minf(d, horiz)
 		if dist < float(item.reach) and dist < best_d:
+			if item.verb == "climb" and walker and not on_cache_deck(item, walker): continue
 			best_d = dist
 			best = i
 	return best
@@ -836,6 +855,7 @@ func consume_poi(index: int, _animate := true) -> Dictionary:
 	if index < 0 or index >= pois.size() or pois[index].collected:
 		return {}
 	pois[index].collected = true
+	_markers_dirty = true
 	var node: Node3D = pois[index].marker
 	if is_instance_valid(node) and pois[index].verb != "drum":
 		node.hide()
@@ -912,6 +932,7 @@ func reset_cracked_jars() -> void:
 				(body as CollisionShape3D).set_deferred("disabled", false)
 
 func reset_all_pois() -> void:
+	_markers_dirty = true
 	for i in drum_indices:
 		pois[i].cooldown = 0.0
 	for item in pois:
@@ -929,6 +950,8 @@ func reset_all_pois() -> void:
 	reset_cracked_jars()
 
 func poi_markers() -> Array[Dictionary]:
+	if not _markers_dirty:
+		return _map_markers
 	var out: Array[Dictionary] = []
 	for item in pois:
 		if item.collected:
@@ -939,7 +962,9 @@ func poi_markers() -> Array[Dictionary]:
 			"title": item.title,
 			"visited": false
 		})
-	return out
+	_map_markers = out
+	_markers_dirty = false
+	return _map_markers
 
 var _focus_hide_all := false
 var _focus_keep_idx := -1
@@ -951,10 +976,10 @@ func set_focus_filter(hide_all: bool, keep_idx := -1, trail = null) -> void:
 	_focus_keep_idx = keep_idx
 	sync_region_locks(trail)
 
-func sync_region_locks(trail) -> void:
+func sync_region_locks(trail, is_night := false) -> void:
 	for jar in cracked_jars:
 		var pos: Vector3 = jar.position
-		jar.outline.visible = not _focus_hide_all and (trail == null or trail.point_unlocked(Vector2(pos.x, pos.z)))
+		jar.outline.visible = is_night and not jar.detonated and not _focus_hide_all and (trail == null or trail.point_unlocked(Vector2(pos.x, pos.z)))
 	for i in pois.size():
 		var item: Dictionary = pois[i]
 		var ok: bool = true if trail == null else trail.point_unlocked(item.world_xz)

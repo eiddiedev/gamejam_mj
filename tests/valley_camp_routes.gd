@@ -29,6 +29,9 @@ func run() -> void:
 		world.update_camera(1.)
 		campaign.select_site(i)
 		var field = campaign.current
+		if field.manifest.has("corridor_heading") and not field.has_tangent_corridor:
+			failures += 1
+			push_error("%s must have two usable corridor entrances" % field.manifest.id)
 		if not world.camera.is_position_in_frustum(hearth) or not world.guide_camera.is_position_in_frustum(hearth):
 			failures += 1
 			push_error("%s: the real campaign camera must frame the defended hearth" % field.manifest.id)
@@ -57,7 +60,7 @@ func run() -> void:
 func check_march(field, lane: int, spacing: float) -> void:
 	entrances += 1
 	field.combat.clear_enemies()
-	var road: PackedVector2Array = field.paths[lane]
+	var road: PackedVector2Array = field.enemy_path(lane)
 	var fight = field.combat
 	var schedule: Array = field.spawner.schedule
 	var kinds := [field.CampWaves.C, field.CampWaves.C, field.CampWaves.C]

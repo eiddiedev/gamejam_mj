@@ -11,7 +11,7 @@ static func draw(look) -> void:
 		var tip: Vector3 = look.screen_floor(hook.at,.68)
 		var axis := (tip-anchor).normalized()
 		var side := axis.cross(Vector3.UP)
-		var links := clampi(ceili(anchor.distance_to(tip)/.45),1,8 if look.valley.power_saver else 13)
+		var links := clampi(ceili(anchor.distance_to(tip)/.45),1,13)
 		for i in links:
 			var u := float(i)/links
 			var v := float(i+1)/links
@@ -82,12 +82,31 @@ static func draw(look) -> void:
 			var side := Vector3(-sin(ang), 0.0, cos(ang)) * 0.16
 			look.effect_triangle(base - side, base + side, base + Vector3.UP * h, tip_col)
 			look.stroke(base, base + Vector3.UP * h, 0.05, col)
+	for fn in gear.frost_novas:
+		var frac := clampf(float(fn.age) / float(fn.duration), 0.0, 1.0)
+		var cur_r := float(fn.radius) * (0.20 + 0.80 * smoothstep(0.0, 0.85, frac))
+		var fade := 1.0 - smoothstep(0.55, 1.0, frac)
+		var ring_col := Color("#78e8ff", 0.92 * fade)
+		var ice_col := Color("#dffaff", 0.95 * fade)
+		var segs := 18
+		for si in segs:
+			var a0 := TAU * float(si) / float(segs) + float(fn.age) * 1.4
+			var a1 := TAU * float(si + 1) / float(segs) + float(fn.age) * 1.4
+			var p0: Vector3 = look.screen_floor(fn.at + Vector2.from_angle(a0) * cur_r, 0.24)
+			var p1: Vector3 = look.screen_floor(fn.at + Vector2.from_angle(a1) * cur_r, 0.24)
+			look.stroke(p0, p1, 0.14 * fade + 0.04, ring_col)
+			if si % 2 == 0:
+				var h := (0.85 if int(fn.rank) >= 4 else 0.62) * sin(frac * PI)
+				var side := Vector3(-sin(a0), 0.0, cos(a0)) * 0.20
+				look.effect_triangle(p0 - side, p0 + side, p0 + Vector3.UP * h, ice_col)
+				look.stroke(p0, p0 + Vector3.UP * h, 0.06, ring_col)
 	for fs in gear.frost_shards:
-		var tip: Vector3 = look.screen_floor(fs.at, 0.92)
+		var tip: Vector3 = look.screen_floor(fs.at, 0.95)
 		var axis := Vector3(fs.dir.x, 0.0, fs.dir.y).normalized()
 		var side := axis.cross(Vector3.UP)
-		look.effect_triangle(tip + axis * 0.36, tip - axis * 0.24 + side * 0.14, tip - axis * 0.24 - side * 0.14, Color("#a8f0ff", 0.95))
-		look.stroke(tip - axis * 0.45, tip + axis * 0.36, 0.045, Color("#e8fbff", 0.92))
+		look.effect_triangle(tip + axis * 0.72, tip - axis * 0.42 + side * 0.24, tip - axis * 0.42 - side * 0.24, Color("#8cf2ff", 0.96))
+		look.effect_triangle(tip + axis * 0.56, tip - axis * 0.26 + Vector3.UP * 0.22, tip - axis * 0.26 - Vector3.UP * 0.14, Color("#e8fbff", 0.95))
+		look.stroke(tip - axis * 0.95, tip + axis * 0.72, 0.09, Color("#bdf7ff", 0.94))
 	for rp in gear.reapers:
 		var center: Vector3 = look.screen_floor(rp.at, 0.88)
 		var spin := float(rp.age) * 14.0

@@ -7,9 +7,12 @@ var colors := PackedColorArray()
 func triangle(a: Vector3, b: Vector3, c: Vector3, color: Color, normal := Vector3.ZERO) -> void:
 	if normal == Vector3.ZERO:
 		normal = (b - a).cross(c - a).normalized()
-	vertices.append_array(PackedVector3Array([a, b, c]))
-	normals.append_array(PackedVector3Array([normal, normal, normal]))
-	colors.append_array(PackedColorArray([color, color, color]))
+	vertices.append(a)
+	vertices.append(b)
+	vertices.append(c)
+	for i in 3:
+		normals.append(normal)
+		colors.append(color)
 
 func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var normal := (b - a).cross(c - a).normalized()
@@ -184,12 +187,20 @@ func move_above(target: RefCounted, height: float) -> void:
 	normals = keep_normals
 	colors = keep_colors
 
-func build() -> ArrayMesh:
+func build(reverse_winding := false) -> ArrayMesh:
 	var data := []
 	data.resize(Mesh.ARRAY_MAX)
 	data[Mesh.ARRAY_VERTEX] = vertices
 	data[Mesh.ARRAY_NORMAL] = normals
 	data[Mesh.ARRAY_COLOR] = colors
+	if reverse_winding:
+		var indices := PackedInt32Array()
+		indices.resize(vertices.size())
+		for i in range(0, indices.size(), 3):
+			indices[i] = i
+			indices[i + 1] = i + 2
+			indices[i + 2] = i + 1
+		data[Mesh.ARRAY_INDEX] = indices
 	var result := ArrayMesh.new()
 	if not vertices.is_empty():
 		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)

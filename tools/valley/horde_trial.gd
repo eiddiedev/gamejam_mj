@@ -23,6 +23,7 @@ const MOB_TYPES := [Enemy.CRAWLER,Enemy.CRAWLER,Enemy.SHADE,Enemy.CRAWLER,Enemy.
 var classic := "--classic" in OS.get_cmdline_user_args()
 const FORMATIONS := ["四面围攻","狭路纵列","精英混编"]
 const BATTLE_SEEDS := [TRIAL_SEED, 31849, 31853]
+const ROUTES_PER_FRAME := 6
 var preset := 0
 var formation := 0
 var battle_seed := TRIAL_SEED
@@ -39,6 +40,7 @@ var reinforce_left := 4.
 var chooser := OptionButton.new()
 var fight_button := Button.new()
 var shake_button := CheckButton.new()
+var preview_warmup: SubViewport
 
 func make_controls() -> void:
 	process_priority = 1
@@ -139,7 +141,8 @@ func start_trial() -> void:
 	field.combat.enemy_felled.connect(record_elite)
 	reinforce_left = 4.
 	for i in 48: spawn_horde(field,145.+66.*floori(i/16.))
-	c.lighting.step(.001)
+	c._refresh_hud()
+	c.present(.001)
 	chooser.select(preset)
 	if not classic:
 		formation_chooser.select(formation)
@@ -149,11 +152,50 @@ func start_trial() -> void:
 	get_window().title = "长夜守望者 · 北墙尸潮对照"
 	apply_shake()
 	get_tree().paused = true
+	if not classic:
+		# Static colliders can settle while combat and input remain paused.
+		PhysicsServer3D.set_active(true)
+		c.lighting.figures.process_mode = Node.PROCESS_MODE_ALWAYS
+		prepare_formation(field)
+		if DisplayServer.get_name() != "headless":
+			prepare_combat_view()
 	restarted.emit()
+
+func prepare_formation(field: Node2D) -> void:
+	# Only query the stationary formation. Early engagement uses normal
+	# pathfinding for any routes that haven't been prepared yet.
+	var count: int = field.combat.enemies.size()
+	var tree := get_tree()
+	await tree.physics_frame
+	for start in range(0, count, ROUTES_PER_FRAME):
+		await tree.physics_frame
+		if not is_instance_valid(field) or not field.is_inside_tree() or not tree.paused: return
+		if start == 0:
+			world.campaign.finish_pickup_placement()
+			world.update_camera(0.)
+			world.campaign.present(0.)
+		for i in range(start, mini(start + ROUTES_PER_FRAME, count)):
+			var foe = field.combat.enemies[i]
+			field.prepare_pursuit(foe.position, foe.radius)
+	PhysicsServer3D.set_active(false)
+
+func _exit_tree() -> void:
+	if not classic and get_tree().paused: PhysicsServer3D.set_active(false)
+	super()
+
+func prepare_combat_view() -> void:
+	var warmup = load("res://scripts/valley/VigilPipelineWarmup.gd").new()
+	warmup.world_3d = World3D.new()
+	warmup.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	world.add_child(warmup)
+	preview_warmup = warmup
+	warmup.prepare_encounter(world)
 
 func engage() -> void:
 	fight_button.release_focus()
 	get_tree().paused = false
+	if is_instance_valid(preview_warmup): preview_warmup.queue_free()
+	if not classic: world.campaign.lighting.figures.process_mode = Node.PROCESS_MODE_INHERIT
 	fight_button.text = "F6  重开"
 
 func spawn_horde(field, radius: float) -> void:

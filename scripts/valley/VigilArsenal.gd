@@ -10,6 +10,7 @@ var pools: Array[Dictionary] = []
 var prints: Array[Dictionary] = []
 var quakes: Array[Dictionary] = []
 var frost_shards: Array[Dictionary] = []
+var frost_novas: Array[Dictionary] = []
 var reapers: Array[Dictionary] = []
 var hook_wait := .35
 var bolt_wait := .2
@@ -27,7 +28,7 @@ func _init(owner_field: Node2D) -> void:
 	field = owner_field
 
 func active() -> bool:
-	return not (hooks.is_empty() and bolts.is_empty() and flasks.is_empty() and pools.is_empty() and prints.is_empty() and quakes.is_empty() and frost_shards.is_empty() and reapers.is_empty())
+	return not (hooks.is_empty() and bolts.is_empty() and flasks.is_empty() and pools.is_empty() and prints.is_empty() and quakes.is_empty() and frost_shards.is_empty() and frost_novas.is_empty() and reapers.is_empty())
 
 func advance(delta: float) -> void:
 	var hook_rank: int = field.skill("hook")
@@ -70,6 +71,7 @@ func advance(delta: float) -> void:
 	if not pools.is_empty() or not prints.is_empty(): advance_fire(delta)
 	if not quakes.is_empty(): advance_quakes(delta)
 	if not frost_shards.is_empty(): advance_frost_shards(delta)
+	if not frost_novas.is_empty(): advance_frost_novas(delta)
 	if not reapers.is_empty(): advance_reapers(delta)
 
 func target_along(direction: Vector2, reach: float, excluded: Array, forward_only: bool) -> Node2D:
@@ -389,7 +391,8 @@ func trigger_frost(rank: int) -> bool:
 		if pa != pb: return pa < pb
 		return field.player.distance_squared_to(a.position) < field.player.distance_squared_to(b.position))
 	var nova_dmg := (26.0 + 4.0 * float(rank)) * Lessons.rank_power_scale(rank)
-	field.combat.add_ring(field.player, radius, Color("#8ce0ff"), 0.44)
+	field.combat.add_ring(field.player, radius, Color("#8ce0ff"), 0.55)
+	frost_novas.append({"at": field.player, "radius": radius, "rank": rank, "age": 0.0, "duration": 0.62})
 	for foe in field.combat.enemies:
 		if foe.removed or foe.position.distance_squared_to(field.player) > radius * radius:
 			continue
@@ -431,8 +434,16 @@ func advance_frost_shards(delta: float) -> void:
 			if hit_foe.kind == Enemy.SHADE:
 				hit_foe.revealed_left = maxf(hit_foe.revealed_left, 2.2)
 			field.chill(hit_foe, 0.45, 2.0)
+			field.combat.add_ring(hit_foe.position, 28.0, Color("#7ef4ff"), 0.34)
 			field.damage_from_weapon(hit_foe, sdmg, false, "frost", int(s.rank))
 			frost_shards.remove_at(i)
+
+func advance_frost_novas(delta: float) -> void:
+	for i in range(frost_novas.size() - 1, -1, -1):
+		var fn: Dictionary = frost_novas[i]
+		fn.age = float(fn.age) + delta
+		if float(fn.age) >= float(fn.duration):
+			frost_novas.remove_at(i)
 
 func launch_reapers(rank: int) -> bool:
 	var reach := 315.0 if rank >= 2 else 235.0

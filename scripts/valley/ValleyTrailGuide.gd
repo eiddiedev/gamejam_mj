@@ -47,10 +47,12 @@ var unlocked: Array[int] = []
 var explored: Array[int] = []
 var challenges: Array[int] = []
 var difficulty_tier := 0 # 0=普通, 1=困难, 2=极困难
+var teleport_unlocked := false
+var _tp_hint: Label
 var cleared: Array[int] = []
 var campaign_map := false
 var open_ground: Array[int] = []
-var region_samples := PackedVector2Array()
+var region_samples := AStar2D.new()
 var region_owners := PackedInt32Array()
 var region_grid := PackedByteArray()
 var access_mask: ImageTexture
@@ -214,9 +216,7 @@ func _build_atlas_sidebar() -> void:
 	zoom_label.text = "100%"
 	zoom_row.add_child(zoom_label)
 	challenge_button = _make_sidebar_btn("", GOLD, func():
-		difficulty_tier = (difficulty_tier + 1) % 3
-		challenge_button.set_pressed_no_signal(difficulty_tier >= 1)
-		_refresh_sidebar_buttons()
+		set_difficulty_tier((difficulty_tier + 1) % 3)
 		filters_changed.emit())
 	challenge_button.toggle_mode = true
 	box.add_child(challenge_button)
@@ -234,14 +234,15 @@ func _build_atlas_sidebar() -> void:
 	camp_preview.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	camp_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(camp_preview)
-	var tp_hint := Label.new()
-	tp_hint.text = "✦ 已解锁区域双击某处可传送"
-	tp_hint.add_theme_font_override("font", atlas_font)
-	tp_hint.add_theme_font_size_override("font_size", 13)
-	tp_hint.add_theme_color_override("font_color", GOLD)
-	tp_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-	tp_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(tp_hint)
+	_tp_hint = Label.new()
+	_tp_hint.text = "✦ 已解锁区域双击某处可传送"
+	_tp_hint.add_theme_font_override("font", atlas_font)
+	_tp_hint.add_theme_font_size_override("font_size", 13)
+	_tp_hint.add_theme_color_override("font_color", GOLD)
+	_tp_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_tp_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tp_hint.visible = teleport_unlocked
+	box.add_child(_tp_hint)
 	for spec in [
 		["◆ 焰　余烬", tracked_style("embers").text],
 		["◆ 骨　骨材", tracked_style("bone").text],
@@ -282,12 +283,18 @@ func _make_sidebar_btn(txt: String, col: Color, cb: Callable) -> Button:
 	btn.pressed.connect(cb)
 	return btn
 
+func set_teleport_unlocked(unlocked: bool) -> void:
+	teleport_unlocked = unlocked
+	if is_instance_valid(_tp_hint):
+		_tp_hint.visible = unlocked
+
+func set_difficulty_tier(tier: int) -> void:
+	difficulty_tier = tier
+	challenge_button.set_pressed_no_signal(tier >= 1)
+	_refresh_sidebar_buttons()
+
 func _refresh_sidebar_buttons() -> void:
 	if challenge_button:
-		if not challenge_button.button_pressed and difficulty_tier > 0:
-			difficulty_tier = 0
-		elif challenge_button.button_pressed and difficulty_tier == 0:
-			difficulty_tier = 1
 		var mode_txt := "极困难" if difficulty_tier == 2 else ("困难" if difficulty_tier == 1 else "普通")
 		challenge_button.text = "守夜难度　" + mode_txt
 		challenge_button.add_theme_color_override("font_color", Color("#ff8870") if difficulty_tier == 2 else GOLD)
@@ -311,11 +318,9 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 	unlocked.assign(open)
 	explored.assign(history)
 	challenges.assign(hard)
-	challenge_button.visible = not hard.is_empty()
-	difficulty_hint.visible = challenge_button.visible
-	if hard.is_empty():
-		difficulty_tier = 0
-		challenge_button.button_pressed = false
+	# Difficulty selector now lives prominently inside Esc Settings (hidden in map sidebar).
+	challenge_button.visible = false
+	difficulty_hint.visible = false
 	_update_access_mask()
 	apply_map_access(atlas_style)
 	_refresh_sidebar_buttons()
@@ -325,14 +330,11 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 func _bake_regions() -> void:
 	var sites: Array = preload("res://scripts/valley/ValleyVigilSites.gd").CAMPS
 	for i in sites.size():
-		region_samples.append(sites[i].fire)
-		region_owners.append(i)
+		_add_region_sample(sites[i].fire, i)
 		for row: Array in sites[i].sites:
-			region_samples.append(row[1])
-			region_owners.append(i)
+			_add_region_sample(row[1], i)
 		for row: Array in sites[i].cache:
-			region_samples.append(row[0])
-			region_owners.append(i)
+			_add_region_sample(row[0], i)
 	# Ensure optional side-camp exploration corridors (and their nearby living-world POIs)
 	# cleanly light up with their own side camp without swallowing neighbouring main-camp NPCs.
 	const REGION_ANCHORS := {
@@ -344,22 +346,20 @@ func _bake_regions() -> void:
 	for owner_idx: int in REGION_ANCHORS:
 		if owner_idx < sites.size():
 			for px: Vector2 in REGION_ANCHORS[owner_idx]:
-				region_samples.append(px)
-				region_owners.append(owner_idx)
+				_add_region_sample(px, owner_idx)
 	for y in REGION_GRID.y:
 		for x in REGION_GRID.x:
 			var at := (Vector2(x,y)+Vector2(.5,.5))/Vector2(REGION_GRID)*Layout.MAP_SIZE
 			region_grid.append(_owner_at_pixel(at))
 
+func _add_region_sample(px: Vector2, region: int) -> void:
+	# get_closest_point breaks distance ties by lowest ID, matching authored order.
+	region_samples.add_point(region_owners.size(), px)
+	region_owners.append(region)
+
 func _owner_at_pixel(px: Vector2) -> int:
-	var nearest := 0
-	var best := INF
-	for i in region_samples.size():
-		var dist := px.distance_squared_to(region_samples[i])
-		if dist < best:
-			best = dist
-			nearest = region_owners[i]
-	return nearest
+	var nearest := region_samples.get_closest_point(px)
+	return region_owners[nearest] if nearest >= 0 else 0
 
 func apply_map_access(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("has_regions",campaign_map)
@@ -465,11 +465,14 @@ func _atlas_input(event: InputEvent) -> void:
 				if not travel_available:
 					camp_preview.text = "仅白天自由行动时可传送"
 				else:
-					var wxz := _atlas_screen_to_world(at)
-					if point_unlocked(wxz):
-						teleport_requested.emit(wxz)
+					if teleport_unlocked:
+						var wxz := _atlas_screen_to_world(at)
+						if point_unlocked(wxz):
+							teleport_requested.emit(wxz)
+						else:
+							camp_preview.text = "该处尚未解锁，仅已点亮区域可双击传送"
 					else:
-						camp_preview.text = "该处尚未解锁，仅已点亮区域可双击传送"
+						camp_preview.text = "守住第三座营火「灰炭窑场」后解锁大地图双击自由传送"
 			elif event.pressed:
 				dragging = true
 				drag_distance = 0.

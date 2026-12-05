@@ -174,9 +174,17 @@ func upgrade_effect(index: int) -> String:
 	return durability if effect.is_empty() else "%s · %s" % [effect, durability]
 
 
+func _is_barricade_slot(index: int) -> bool:
+	if index < 0 or index >= towers.size():
+		return false
+	return towers[index].kind == "barricade" or (index < battle.support_kind.size() and battle.support_kind[index] == "barricade")
+
+
 func night_work(index: int) -> StringName:
 	var slot := towers[index]
 	if slot.level == 0 or slot.health <= 0.0:
+		if _is_barricade_slot(index):
+			return &"repair"
 		return &""
 	if slot.health < slot.max_health - 0.01:
 		return &"repair"
@@ -189,7 +197,9 @@ func slot_hint(index: int, night: bool) -> String:
 	if not night:
 		return "E  查看" + label if slot.level == 0 else "E  %s · Lv.%d" % [label, slot.level]
 	match night_work(index):
-		"repair": return "E  修复 %s（%s）" % [label,price_text(repair_price(index))]
+		"repair":
+			var verb := "补建" if (slot.level == 0 or slot.health <= 0.0) else "修复"
+			return "E  %s %s（%s）" % [verb, label, price_text(repair_price(index))]
 		"upgrade": return "E  %s %s" % [label,upgrade_label(index)]
 	return service_hint(index)
 
@@ -206,7 +216,7 @@ func service_hint(index: int) -> String:
 func service_action(index: int) -> StringName:
 	var slot := towers[index]
 	if slot.level == 0 or slot.health <= 0.0:
-		return &""
+		return &"repair" if _is_barricade_slot(index) else &""
 	if slot.site_trait == "sluice":
 		if slot.cooldown <= 0.0:
 			return &"sluice"
@@ -238,13 +248,25 @@ func repair(index: int) -> bool:
 	if index < 0 or index >= towers.size():
 		return false
 	var slot := towers[index]
-	if slot.health <= 0.0 or slot.health >= slot.max_health - 0.01 or not spend(repair_price(index)):
+	var broken_barricade := _is_barricade_slot(index) and (slot.level == 0 or slot.health <= 0.0)
+	if not broken_barricade and (slot.health <= 0.0 or slot.health >= slot.max_health - 0.01):
 		return false
-	slot.health = minf(slot.max_health, slot.health + 58.0)
+	if not spend(repair_price(index)):
+		return false
+	if broken_barricade:
+		var def := get_def("barricade")
+		var hp_scale: float = battle.barricade_hp_scale() if battle.has_method("barricade_hp_scale") else 1.0
+		var target_lv := maxi(1, slot.level)
+		var max_hp := float(def.health_by_level[mini(target_lv - 1, def.health_by_level.size() - 1)]) * hp_scale
+		slot.install("barricade", target_lv, max_hp)
+		slot.health = maxf(max_hp * 0.65, minf(max_hp, 120.0))
+		battle.navigation.sync_walls()
+	else:
+		slot.health = minf(slot.max_health, slot.health + 58.0)
 	if repair_price(index).x > 0:
 		combat.ember_spent("repair")
 	battle.play_cue("wood")
-	battle.interaction_result.emit("%s已修复" % battle.support_name[index], "")
+	battle.interaction_result.emit("%s已%s" % [battle.support_name[index], "补建修复" if broken_barricade else "修复"], "")
 	combat.add_ring(slot.position, 31.0, FIELD_GOLD, 0.48)
 	return true
 

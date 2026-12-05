@@ -177,7 +177,7 @@ func verify_night_upgrades(field) -> void:
 	check(bow.level == 3 and bow.health == bow.max_health and bow.cooldown == 1.1 and campaign.run.bone == 2,
 		"A second hold buys level three for 20 bones and preserves the cooldown")
 	campaign._refresh_hud()
-	check((campaign.chronicle.note.visible or campaign.chronicle.world_chips["object"].panel.visible) and "已满级 Lv.3" in campaign.chronicle.prompt.source, "The night HUD identifies a maxed fixture")
+	check(not campaign.chronicle.world_chips["object"].panel.visible and "已满级" not in campaign.chronicle.prompt.source, "A maxed undamaged fixture hides its world UI chip at night")
 
 
 func verify_journey() -> void:

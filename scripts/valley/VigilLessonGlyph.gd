@@ -91,7 +91,7 @@ func heart_pendant() -> void:
 	if rank >= 3:
 		jewel(0,50,12., GOLD)
 		jewel(0,50,7., ruby)
-	if rank == 6:
+	if rank >= 6:
 		stroke([-20,8,-10,8,-5,1,1,16,7,4,11,8,20,8], IVORY, 3.5)
 
 # One end of a forged ribbon tapers to a point as it follows the circumference.
@@ -110,7 +110,7 @@ func ribbon(center: Vector2, radius: float, start: float, finish: float, width: 
 
 func sword() -> void:
 	# A detached wave leaves a strip of open air ahead of the weapon.
-	match rank:
+	match mini(rank, 6):
 		2:
 			ribbon(Vector2(-5, 3), 61., -.38, 2.92, 16., SHADE)
 			ribbon(Vector2(-5, 3), 61., -.38, 2.92, 4., ICE)
@@ -141,7 +141,7 @@ func sword() -> void:
 	if not small:
 		stroke([0,-55,-2,7], INK, 1.8)
 		jewel(0,8,2.4,GOLD)
-		if rank == 6:
+		if rank >= 6:
 			for y in [-35,-24,-13]:
 				stroke([-5,y,0,y+3,4,y-1],IVORY,2.)
 	if heavy:
@@ -195,7 +195,7 @@ func ring() -> void:
 			var edge := angle + (.67 if inner else -.36)
 			var turn := .86 if inner else -.57
 			ribbon(Vector2.ZERO, orbit_radius, edge, edge + turn, 5., AMETHYST)
-		if rank == 6:
+		if rank >= 6:
 			orbit_radius = 51. if inner else 58.
 			blade_size = .32
 			place(Vector2.ZERO, angle)
@@ -228,7 +228,7 @@ func cutting_ring(engrave: bool) -> void:
 			draw_circle(radial.rotated(.12) * 51., 1.1, LILAC, true, -1., true)
 
 func lantern() -> void:
-	var winter := rank == 4 or rank == 6
+	var winter := rank == 4 or rank >= 6
 	var burning := rank >= 5
 	var iron := STEEL if winter else BRASS
 	var rim := ICE if winter else GOLD
@@ -254,13 +254,13 @@ func lantern() -> void:
 		lantern_flame(burning)
 	face([-25,37,-13,41,15,41,25,37,20,46,9,50,-10,50,-20,46], rim)
 	face([-15,52,15,52,9,58,0,61,-9,58], iron)
-	if rank == 4 or rank == 6:
+	if rank == 4 or rank >= 6:
 		# Facets grow out of the guard and rupture at the frost-fire tier.
 		face([-24,30,-41,13,-35,38,-22,46], FROST)
 		face([-41,13,-31,32,-22,46,-35,38], ICE)
 		face([-21,44,-34,43,-30,57,-22,54], SHADE)
 		face([-13,48,-6,49,-11,70], FROST)
-		if rank == 6:
+		if rank >= 6:
 			face([-35,13,-51,5,-45,18,-38,23], ICE)
 			face([-42,34,-54,29,-50,40], FROST)
 			face([16,42,12,27,22,13,21,24,39,4,37,23,43,15,40,35,32,44,23,48], FIRE)
@@ -310,12 +310,16 @@ func falcon_flight() -> void:
 			mounts = [Vector2(-53,14),Vector2(-20,40),Vector2(16,-1),Vector2(50,26)]
 			headings = [-.20,-.20,-.20,-.20]
 		unit = .35
+	elif count == 5:
+		mounts = [Vector2(-51,28), Vector2(-29,0), Vector2(0,-22), Vector2(29,0), Vector2(51,28)]
+		headings = [-.32,-.16,0.,.16,.32]
+		unit = .29
 	for i in count:
 		# Emit from the beak, so the visible shot belongs to a particular iron wing.
 		var muzzle := mounts[i] + Vector2(14,-32).rotated(headings[i]) * unit
 		place(muzzle, headings[i])
 		var length := 23.
-		match rank:
+		match mini(rank, 6):
 			2: length = 32. if i == 0 else 10.
 			3: length = 19.
 			4: length = 48. if i == 2 else 12.
@@ -330,7 +334,7 @@ func falcon_flight() -> void:
 			stroke([0,-13, 9,-22, 15,-28], GOLD, 3.3)
 		else:
 			face([-2,0, -3,-length*.57, 0,-length, 2,-length*.4], FIRE)
-			if rank == 6 or count == 1:
+			if rank >= 6 or count == 1:
 				stroke([0,-4, 0,-length*.80], IVORY, 1.5)
 		place(mounts[i], headings[i], unit)
 		falcon(not small and count <= 2)
@@ -359,7 +363,7 @@ func falcon(detail: bool) -> void:
 		draw_circle(Vector2(8,-31), 1.7, INK, true, -1., true)
 
 func boot() -> void:
-	match rank:
+	match mini(rank, 6):
 		2:
 			face([-73,-4,-31,-9,-18,-6,-32,-2], STEEL)
 			face([-61,12,-30,7,-17,9,-30,13], BRASS)
@@ -415,7 +419,7 @@ func boot_print(origin: Vector2, factor: float) -> void:
 
 func hunter_hook() -> void:
 	# Chain and eyes share their endpoints so the pose also shows which way the hooks pull.
-	match rank:
+	match mini(rank, 6):
 		1:
 			hook_chain([-28,-64,-29,-46,-17,-26])
 			hook_iron(Vector2(-17,-26), -.31, 1.25)
@@ -483,7 +487,7 @@ func hook_sword() -> void:
 func crossbow() -> void:
 	# Tilt the entire shooting diagram along one axis. Double shots are staggered along that axis.
 	place(Vector2(0,2),.64)
-	match rank:
+	match mini(rank, 6):
 		1:
 			bow_frame(1.)
 			bow_quarrel(0.,-62.,76.)
@@ -552,7 +556,7 @@ func bow_armor(x: float, y: float, factor: float) -> void:
 	stroke([x+8*factor,y-4*factor,x+23*factor,y-11*factor],GOLD,2.5)
 
 func oil_flask() -> void:
-	match rank:
+	match mini(rank, 6):
 		1:
 			draw_flask(Vector2(0,4), .28, 1.18)
 		2:

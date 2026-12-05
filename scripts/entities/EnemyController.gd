@@ -74,6 +74,8 @@ var stagger := 0.0
 var aggro_player := 0.0
 var objective := TARGET_FIRE
 var target_lock := 0.0
+var light_check_left := 0.0
+var cached_light := 0.0
 var decision_left := 0.0
 var pursued_anger := false
 var route_revision := -1
@@ -105,7 +107,7 @@ func ignite_at_dawn() -> void:
 func is_ossuary_champion() -> bool:
 	return kind == COLOSSUS and is_boss
 
-func provoke() -> void:
+func provoke(duration := 6.0) -> void:
 	if aggro_player <= 0.0:
 		decision_left = 0.0
-	aggro_player = 5.5
+	aggro_player = maxf(aggro_player, duration)

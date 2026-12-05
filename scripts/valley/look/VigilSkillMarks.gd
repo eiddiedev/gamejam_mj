@@ -60,7 +60,7 @@ func place_emitter() -> void:
 		hawk.pose(phase,heat)
 
 func draw_blade_front(wave: Dictionary) -> void:
-	var subdivisions := 12 if look.valley.power_saver else 22
+	var subdivisions := 22
 	var dir := Vector2(wave.dir)
 	var axis := Vector3(dir.x,0.,dir.y)
 	var age := float(wave.age)
@@ -92,7 +92,7 @@ func draw_blade_front(wave: Dictionary) -> void:
 	blade_surface.surface_end()
 	if wave.terminal:
 		# Newly exposed ground spits chips up in sequence beneath the advancing blade.
-		for i in (8 if look.valley.power_saver else 16):
+		for i in 16:
 			var t := age-i/18.
 			if t<0. or t>.39: continue
 			var flight := t/.39

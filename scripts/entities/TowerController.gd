@@ -42,6 +42,9 @@ func install(type: String, rank: int, vitality: float) -> void:
 	idle = 0.0
 	will_time = 0.0
 
+func is_destroyed() -> bool:
+	return level == 0 and max_health > 0.0
+
 func clear() -> void:
 	kind = ""
 	level = 0

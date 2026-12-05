@@ -10,7 +10,16 @@ const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
 const LOW_HEALTH_RATIO := 0.30
+const CAMPFIRE_LOW_HP := 38.0
+const CAMPFIRE_CRIT_HP := 22.0
 var danger_edges: ColorRect
+var fire_danger_edges: ColorRect
+var fire_emergency_banner: Panel
+var _fire_banner_style: Atlas.InkPlate
+var _fire_banner_glow: Control
+var _fire_banner_glow_col := Color.TRANSPARENT
+var fire_emergency_label: Label
+var _fire_warn_phase := 0.0
 var phase_text: Label
 var chapter: Label
 var emblem: Control
@@ -73,6 +82,26 @@ var boss_label: Label
 var boss_bar: ProgressBar
 var local_callout: Panel
 var local_callout_label: Label
+var campfire_plate: Panel
+var _campfire_style: Atlas.InkPlate
+var _campfire_glow: Control
+var _campfire_icon: Control
+var campfire_title: Label
+var campfire_value: Label
+var campfire_bar: ProgressBar
+var _campfire_bar_fill: StyleBoxFlat
+var _campfire_bar_rim: StyleBoxFlat
+var campfire_damage_band: ColorRect
+var campfire_damage_tween: Tween
+var campfire_alert: Label
+var _campfire_pulse := 0.0
+var _campfire_hit_flash := 0.0
+var _campfire_prev_hp := 100.0
+var _campfire_field_id := 0
+var _campfire_glow_color := Color.TRANSPARENT
+var _campfire_icon_color := Color("#ff9d42")
+var _campfire_core_color := Color("#ffe89c")
+var _campfire_steady_band := -1
 var world_chips: Dictionary = {}
 const PROMPT_FADE_IN := 0.18
 const PROMPT_FADE_OUT := 0.24
@@ -152,19 +181,30 @@ func _ready() -> void:
 	add_child(danger_edges)
 	danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	danger_edges.hide()
-	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,72))
+	fire_danger_edges = ColorRect.new()
+	fire_danger_edges.name = "FireDangerEdges"
+	fire_danger_edges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fire_danger_edges.color = Color("#ff2410")
+	var fire_edge_mat := ShaderMaterial.new()
+	fire_edge_mat.shader = preload("res://scripts/valley/low_health_edges.gdshader")
+	fire_danger_edges.material = fire_edge_mat
+	add_child(fire_danger_edges)
+	fire_danger_edges.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fire_danger_edges.hide()
+	clock_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-129,12,258,58))
 	clock_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	clock_plate.mouse_default_cursor_shape = Control.CURSOR_HELP
 	clock_plate.mouse_entered.connect(_on_hud_hover.bind("fire", clock_plate, true))
 	clock_plate.mouse_exited.connect(_on_hud_unhover.bind("fire"))
 	emblem = Control.new()
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	emblem.position = Vector2(38,34)
+	emblem.position = Vector2(38,29)
 	clock_plate.add_child(emblem)
 	emblem.draw.connect(draw_emblem)
-	phase_text = Atlas.label(clock_plate,"",Rect2(68,7,182,32),21,PAPER,true,true)
-	chapter = Atlas.label(clock_plate,"",Rect2(72,38,176,22),13,Atlas.MUTED)
-	hearth = gauge(clock_plate,"营火",Rect2(20,61,218,4),Color("#ffae51"))
+	phase_text = Atlas.label(clock_plate,"",Rect2(68,4,182,30),21,PAPER,true,true)
+	chapter = Atlas.label(clock_plate,"",Rect2(72,33,176,20),13,Atlas.MUTED)
+	hearth = gauge(clock_plate,"营火",Rect2(20,52,218,4),Color("#ffae51"))
+	hearth.hide()
 	watcher = Control.new()
 	watcher.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(watcher)
@@ -263,8 +303,8 @@ func _ready() -> void:
 	loot_ring.mouse_default_cursor_shape = Control.CURSOR_HELP
 	add_child(loot_ring)
 	loot_ring.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	loot_ring.offset_left = -312
-	loot_ring.offset_right = -274
+	loot_ring.offset_left = -66
+	loot_ring.offset_right = -28
 	loot_ring.offset_top = -72
 	loot_ring.offset_bottom = -34
 	loot_ring.draw.connect(_draw_loot_ring)
@@ -458,6 +498,37 @@ func _ready() -> void:
 	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_bar = gauge(boss_plate,"",Rect2(18,32,404,7),Color("#d9574a"))
+	fire_emergency_banner = Panel.new()
+	fire_emergency_banner.name = "FireEmergencyBanner"
+	fire_emergency_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fire_emergency_banner.z_index = 22
+	_fire_banner_style = Atlas.InkPlate.new()
+	_fire_banner_style.fill = Color("#4f0d0ef5")
+	_fire_banner_style.accent = Color("#ff5030")
+	_fire_banner_style.chamfer = 8.0
+	fire_emergency_banner.add_theme_stylebox_override("panel", _fire_banner_style)
+	add_child(fire_emergency_banner)
+	fire_emergency_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	fire_emergency_banner.offset_left = -248
+	fire_emergency_banner.offset_right = 248
+	fire_emergency_banner.offset_top = 74
+	fire_emergency_banner.offset_bottom = 116
+	_fire_banner_glow = Control.new()
+	_fire_banner_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fire_banner_glow.show_behind_parent = true
+	_fire_banner_glow.position = Vector2(-7, -7)
+	_fire_banner_glow.size = Vector2(510, 56)
+	_fire_banner_glow.draw.connect(func():
+		if _fire_banner_glow_col.a <= 0.01: return
+		var r := Rect2(Vector2.ZERO, _fire_banner_glow.size)
+		_fire_banner_glow.draw_rect(r, Color(_fire_banner_glow_col, _fire_banner_glow_col.a * 0.34), true)
+		_fire_banner_glow.draw_rect(r.grow(-1.5), _fire_banner_glow_col, false, 3.0))
+	fire_emergency_banner.add_child(_fire_banner_glow)
+	fire_emergency_label = Atlas.label(fire_emergency_banner, "", Rect2(14, 6, 468, 30), 19, Color("#fff5c2"), true, true)
+	fire_emergency_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fire_emergency_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	outline(fire_emergency_label)
+	fire_emergency_banner.hide()
 	local_callout = Panel.new()
 	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	local_callout.size = Vector2(280, 34)
@@ -473,6 +544,7 @@ func _ready() -> void:
 	local_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	local_callout.hide()
+	_build_campfire_overhead()
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
 	epilogue_plate.mouse_filter = Control.MOUSE_FILTER_STOP
 	epilogue_plate.hide()
@@ -578,7 +650,7 @@ func set_loot_progress(collected: int, total: int) -> void:
 	loot_collected = maxi(0, collected)
 	loot_total = maxi(0, total)
 	if is_instance_valid(loot_ring):
-		loot_ring.visible = loot_total > 0
+		loot_ring.visible = (not moonlit) and loot_total > 0
 		if changed:
 			loot_ring.queue_redraw()
 	if loot_hovered:
@@ -713,7 +785,7 @@ func _refresh_hud_tooltip(anchor: Control, below: bool) -> void:
 		hud_tooltip.hide()
 		return
 	hud_tooltip_label.text = text
-	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 26.0, 120.0, 320.0)
+	var w := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 30.0, 120.0, 360.0)
 	var h := 32.0
 	var rect := anchor.get_global_rect()
 	var vp := get_viewport_rect().size
@@ -756,9 +828,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	var camp = field.stage.campaign
 	var finale: bool = camp.walking_to_stele or camp.finished
 	pack.visible = not finale
-	watcher.visible = not finale
+	var combat_hud_on: bool = field.night and not finale
+	watcher.visible = combat_hud_on
+	if is_instance_valid(oil_ring):
+		oil_ring.visible = combat_hud_on
+	if is_instance_valid(potion_btn):
+		potion_btn.visible = combat_hud_on
 	clock_plate.visible = not camp.finished
-	loot_ring.visible = loot_total > 0 and not finale
+	loot_ring.visible = (not field.night) and loot_total > 0 and not finale
+	if not loot_ring.visible and is_instance_valid(loot_tooltip):
+		loot_tooltip.hide()
+	if not combat_hud_on and _hover_key in ["hp", "fire_br", "oil"] and is_instance_valid(hud_tooltip):
+		hud_tooltip.hide()
 	if moonlit != field.night:
 		moonlit = field.night
 		emblem.queue_redraw()
@@ -774,16 +855,57 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 			phase_text.text = "晨光焚敌"
 	if marching:
 		chapter.text = "返回营地" if opened else "前往下一营火"
-	_last_fire_tip = "%s · 营火火势 %d / 100（归零即守夜失败 · 回营火按 I 添火）" % [field.manifest.title, ceili(field.fire_hp)]
+	_last_fire_tip = "营火 %d/100 · 归零失守 · I 添火" % ceili(field.fire_hp)
 	if camp.walking_to_stele: chapter.text = "雪盆孤碑"
-	hearth.visible = not marching and not finale
+	hearth.visible = false
 	hearth.value = field.fire_hp
+	var fire_low_active: bool = combat_hud_on and not bool(camp.failed) and float(field.fire_hp) > 0.0 and float(field.fire_hp) <= CAMPFIRE_LOW_HP
+	var fire_crit_active: bool = fire_low_active and float(field.fire_hp) <= CAMPFIRE_CRIT_HP
+	if fire_low_active:
+		var dt_est := get_process_delta_time()
+		_fire_warn_phase = fmod(_fire_warn_phase + dt_est * (15.0 if fire_crit_active else 7.0), TAU)
+	else:
+		_fire_warn_phase = 0.0
+	var f_wave := (0.5 + 0.5 * sin(_fire_warn_phase)) if fire_low_active else 0.0
+	if is_instance_valid(fire_danger_edges):
+		fire_danger_edges.visible = fire_low_active
+		if fire_low_active:
+			if fire_crit_active:
+				fire_danger_edges.color = Color("#ff1810").lerp(Color("#ff621c"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.62, 0.98, f_wave)
+			else:
+				fire_danger_edges.color = Color("#e83814").lerp(Color("#ff7b24"), f_wave)
+				fire_danger_edges.modulate.a = lerpf(0.28, 0.58, f_wave)
+	if is_instance_valid(fire_emergency_banner):
+		fire_emergency_banner.visible = fire_low_active
+		if fire_low_active:
+			var pct := ceili(field.fire_hp)
+			if fire_crit_active:
+				fire_emergency_label.text = "⚠ 营火即将熄灭（仅剩 %d%%）！立刻回营按 I 添火！" % pct
+				_fire_banner_style.fill = Color("#5a0b0cf8").lerp(Color("#a81c14fc"), f_wave)
+				_fire_banner_style.accent = Color("#ff3824").lerp(Color("#fff28c"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffcf8a").lerp(Color("#ffffff"), f_wave))
+				_fire_banner_glow_col = Color("#ff3020", lerpf(0.45, 0.98, f_wave))
+			else:
+				fire_emergency_label.text = "⚠ 营火火势危急（仅剩 %d%%）· 请回营火旁按 I 添火" % pct
+				_fire_banner_style.fill = Color("#3d160ef2").lerp(Color("#6b2612f6"), f_wave)
+				_fire_banner_style.accent = Color("#e8662c").lerp(Color("#ffe07d"), f_wave)
+				fire_emergency_label.add_theme_color_override("font_color", Color("#ffd699").lerp(Color("#fff8d6"), f_wave))
+				_fire_banner_glow_col = Color("#ff7828", lerpf(0.22, 0.68, f_wave))
+			fire_emergency_banner.queue_redraw()
+			_fire_banner_glow.queue_redraw()
 	if is_instance_valid(fire_bar_br):
 		fire_bar_br.value = field.fire_hp
 		fire_num_lbl.text = "%d" % ceili(field.fire_hp)
 		var f_fill := fire_bar_br.get_theme_stylebox("fill") as StyleBoxFlat
 		if f_fill:
-			f_fill.bg_color = Color("#ff5b3e") if field.fire_hp <= 25.0 else Color("#ffae51")
+			if fire_crit_active:
+				f_fill.bg_color = Color("#ff241c").lerp(Color("#fff09c"), f_wave)
+			elif fire_low_active:
+				f_fill.bg_color = Color("#ff5b2e").lerp(Color("#ffd26b"), f_wave)
+			else:
+				f_fill.bg_color = Color("#ffae51")
+		fire_num_lbl.add_theme_color_override("font_color", Color("#ff6854").lerp(Color("#ffffff"), f_wave) if fire_crit_active else (Color("#ffbe78") if fire_low_active else PAPER))
 	_refresh_health(field)
 	var fraction: float = field.combat.player_hp / maxf(1.0, field.combat.player_hp_max)
 	danger_edges.visible = fraction > 0.0 and fraction < LOW_HEALTH_RATIO
@@ -795,7 +917,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	_oil_lit = field.lantern_on
 	if is_instance_valid(oil_ring):
 		oil_ring.queue_redraw()
-	_last_oil_tip = "提灯灯油 %d / 100（按 F 开关照出影潜者 · 回营火按 O 补油，灯灭不致失败）" % ceili(oil.value)
+	_last_oil_tip = "灯油 %d/100 · F 开关灯 · O 补油" % ceili(oil.value)
 	ember_count_lbl.text = "%d" % field.run.embers
 	bone_count_lbl.text = "%d" % field.run.bone
 	inventory.text = "余烬 %d  骨材 %d" % [field.run.embers, field.run.bone]
@@ -830,15 +952,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		guide_plate.offset_top = 102.
 		guide_plate.offset_bottom = 140.
 		guide_label.size = Vector2(span-32.,28.)
+	var top_stack_y := 124.0 if (is_instance_valid(fire_emergency_banner) and fire_emergency_banner.visible) else 103.0
 	if active_boss != null:
 		boss_plate.show()
+		boss_plate.offset_top = top_stack_y
+		boss_plate.offset_bottom = top_stack_y + 46.0
 		boss_label.text = "%s  (%d / %d)" % [active_boss.boss_title, ceili(active_boss.health), ceili(active_boss.max_health)]
 		boss_bar.max_value = active_boss.max_health
 		boss_bar.value = active_boss.health
 		guide_plate.hide()
 	else:
 		boss_plate.hide()
-	bulletin.position.y = boss_plate.offset_bottom + 6. if boss_plate.visible else 103.
+	bulletin.position.y = (boss_plate.offset_bottom + 6.0) if boss_plate.visible else top_stack_y
 	if camp.failed:
 		epilogue_meta.text = "第 %d 轮远征  ·  已铸誓言 %d  ·  随身遗物 %d  ·  本轮升级 %d 次" % [
 			int(field.run.cycle), field.run.oaths.size(), field.run.relics.size(), int(legacy.learned)]
@@ -1036,6 +1161,10 @@ func sync_world_chips(cam: Camera3D) -> void:
 		return
 	var vp := get_viewport_rect().size
 	var placed: Array[Rect2] = []
+	var has_campfire_bar := is_instance_valid(campfire_plate) and campfire_plate.visible
+	var campfire_rect := Rect2(campfire_plate.position, campfire_plate.size) if has_campfire_bar else Rect2()
+	if has_campfire_bar:
+		placed.append(campfire_rect)
 	# Tier 1 (Canopy layer, z_index=11): Enter (start night) & H (save) sit side-by-side directly above the campfire.
 	var canopy_ids: Array[String] = []
 	for cid in ["hearth_night", "hearth_save"]:
@@ -1055,6 +1184,8 @@ func sync_world_chips(cam: Camera3D) -> void:
 		total_w += gap * float(canopy_ids.size() - 1)
 		var start_x := clampf(sp.x - total_w * 0.5, 14.0, maxf(14.0, vp.x - total_w - 14.0))
 		var base_y := clampf(sp.y - max_h - 14.0, 96.0, maxf(96.0, vp.y - max_h - 24.0))
+		if has_campfire_bar and Rect2(Vector2(start_x, base_y), Vector2(total_w, max_h)).grow(6.0).intersects(campfire_rect):
+			base_y = maxf(96.0, campfire_rect.position.y - max_h - 8.0)
 		var cursor_x := start_x
 		for cid in canopy_ids:
 			var c: Dictionary = world_chips[cid]
@@ -1144,3 +1275,250 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 	else:
 		auto_attack_head_btn.hide()
 		auto_attack_follow_btn.hide()
+
+func _build_campfire_overhead() -> void:
+	campfire_plate = Panel.new()
+	campfire_plate.name = "CampfireOverheadBar"
+	campfire_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	campfire_plate.size = Vector2(154.0, 38.0)
+	campfire_plate.z_index = 8
+	_campfire_style = Atlas.InkPlate.new()
+	_campfire_style.fill = Color("#1c150fe0")
+	_campfire_style.accent = Color("#c99e5b")
+	_campfire_style.chamfer = 7.0
+	campfire_plate.add_theme_stylebox_override("panel", _campfire_style)
+	add_child(campfire_plate)
+
+	_campfire_glow = Control.new()
+	_campfire_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_campfire_glow.show_behind_parent = true
+	_campfire_glow.position = Vector2(-5.0, -5.0)
+	_campfire_glow.size = campfire_plate.size + Vector2(10.0, 10.0)
+	_campfire_glow.draw.connect(_draw_campfire_glow)
+	campfire_plate.add_child(_campfire_glow)
+
+	_campfire_icon = Control.new()
+	_campfire_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_campfire_icon.position = Vector2(8.0, 4.0)
+	_campfire_icon.size = Vector2(16.0, 16.0)
+	_campfire_icon.draw.connect(_draw_campfire_icon)
+	campfire_plate.add_child(_campfire_icon)
+
+	campfire_title = Atlas.label(campfire_plate, "营火", Rect2(26.0, 2.0, 64.0, 18.0), 13, PAPER, true)
+	outline(campfire_title)
+
+	campfire_value = Atlas.label(campfire_plate, "100 / 100", Rect2(76.0, 2.0, 70.0, 18.0), 13, GOLD, true)
+	campfire_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	outline(campfire_value)
+
+	campfire_bar = ProgressBar.new()
+	campfire_bar.position = Vector2(9.0, 23.0)
+	campfire_bar.size = Vector2(136.0, 8.0)
+	campfire_bar.max_value = 100.0
+	campfire_bar.value = 100.0
+	campfire_bar.step = 0.0
+	campfire_bar.show_percentage = false
+	campfire_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#28201b")
+	campfire_bar.add_theme_stylebox_override("background", bg)
+	_campfire_bar_fill = StyleBoxFlat.new()
+	_campfire_bar_fill.bg_color = Color("#f5b24e")
+	campfire_bar.add_theme_stylebox_override("fill", _campfire_bar_fill)
+	campfire_plate.add_child(campfire_bar)
+
+	campfire_damage_band = ColorRect.new()
+	campfire_damage_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	campfire_damage_band.color = Color("#fff3d4")
+	campfire_damage_band.size.y = campfire_bar.size.y
+	campfire_bar.add_child(campfire_damage_band)
+	campfire_bar.move_child(campfire_damage_band, 0)
+	campfire_damage_band.hide()
+
+	var rim_panel := Panel.new()
+	rim_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	campfire_bar.add_child(rim_panel)
+	rim_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_campfire_bar_rim = StyleBoxFlat.new()
+	_campfire_bar_rim.draw_center = false
+	_campfire_bar_rim.set_border_width_all(1)
+	_campfire_bar_rim.border_color = Color("#9b7c4f")
+	rim_panel.add_theme_stylebox_override("panel", _campfire_bar_rim)
+
+	campfire_alert = Atlas.label(campfire_plate, "", Rect2(8.0, 34.0, 172.0, 18.0), 12, Color("#ffd18a"), true)
+	campfire_alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	outline(campfire_alert)
+	campfire_alert.hide()
+	campfire_plate.hide()
+
+func _draw_campfire_glow() -> void:
+	if _campfire_glow_color.a <= 0.01:
+		return
+	var outer := Rect2(Vector2.ZERO, _campfire_glow.size)
+	_campfire_glow.draw_rect(outer, Color(_campfire_glow_color, _campfire_glow_color.a * 0.24), true)
+	_campfire_glow.draw_rect(outer.grow(-1.0), _campfire_glow_color, false, 2.0)
+
+func _draw_campfire_icon() -> void:
+	var c := Vector2(8.0, 8.0)
+	var flame_pts := PackedVector2Array([
+		c + Vector2(0.0, -6.4), c + Vector2(4.2, -0.4), c + Vector2(5.0, 3.4),
+		c + Vector2(2.1, 5.8), c + Vector2(-2.1, 5.8), c + Vector2(-5.0, 3.4), c + Vector2(-4.2, -0.4)
+	])
+	_campfire_icon.draw_colored_polygon(flame_pts, _campfire_icon_color)
+	_campfire_icon.draw_polyline(flame_pts + PackedVector2Array([flame_pts[0]]), Color("#22120a"), 1.1, true)
+	var core_pts := PackedVector2Array([c + Vector2(0.0, -2.0), c + Vector2(2.2, 2.6), c + Vector2(0.0, 4.7), c + Vector2(-2.2, 2.6)])
+	_campfire_icon.draw_colored_polygon(core_pts, _campfire_core_color)
+
+func flash_campfire_hit() -> void:
+	_campfire_hit_flash = 0.45
+
+func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, show_bar: bool, active_night: bool, delta := 0.0, field_id := 0) -> void:
+	if not is_instance_valid(campfire_plate):
+		return
+	var clamped_hp := clampf(fire_hp, 0.0, 100.0)
+	if field_id != 0 and field_id != _campfire_field_id:
+		_campfire_field_id = field_id
+		_campfire_prev_hp = clamped_hp
+		_campfire_hit_flash = 0.0
+		if campfire_damage_tween:
+			campfire_damage_tween.kill()
+		campfire_damage_band.hide()
+	if not visible or not show_bar or not is_instance_valid(cam):
+		campfire_plate.hide()
+		_campfire_prev_hp = clamped_hp
+		return
+	_campfire_hit_flash = maxf(0.0, _campfire_hit_flash - delta)
+	var low_state := 2 if clamped_hp <= CAMPFIRE_CRIT_HP else (1 if clamped_hp <= CAMPFIRE_LOW_HP else 0)
+	if low_state == 2:
+		_campfire_pulse = fmod(_campfire_pulse + delta * 11.5, TAU)
+	elif low_state == 1:
+		_campfire_pulse = fmod(_campfire_pulse + delta * 6.0, TAU)
+	else:
+		_campfire_pulse = 0.0
+	var sz := Vector2(188.0, 54.0) if low_state > 0 else Vector2(154.0, 38.0)
+	campfire_plate.size = sz
+	_campfire_glow.size = sz + Vector2(10.0, 10.0)
+	campfire_value.position = Vector2(sz.x - 82.0, 2.0)
+	campfire_value.size = Vector2(74.0, 18.0)
+	campfire_bar.size = Vector2(sz.x - 18.0, 8.0)
+	campfire_damage_band.size.y = campfire_bar.size.y
+	campfire_alert.visible = low_state > 0
+	if campfire_alert.visible:
+		campfire_alert.size = Vector2(sz.x - 16.0, 18.0)
+		campfire_alert.text = "⚠ 即将熄灭！按 I 添火" if low_state == 2 else "⚠ 火势偏低 · 按 I 添火"
+
+	var prev_hp := _campfire_prev_hp
+	campfire_bar.value = clamped_hp
+	if clamped_hp < prev_hp - 1.5:
+		if campfire_damage_tween:
+			campfire_damage_tween.kill()
+		var edge := campfire_bar.size.x * (prev_hp / 100.0)
+		if campfire_damage_band.visible:
+			edge = maxf(edge, campfire_damage_band.get_rect().end.x)
+		campfire_damage_band.position.x = campfire_bar.size.x * campfire_bar.ratio
+		campfire_damage_band.size.x = maxf(0.0, edge - campfire_damage_band.position.x)
+		campfire_damage_band.show()
+		campfire_damage_tween = create_tween()
+		campfire_damage_tween.tween_interval(0.16)
+		campfire_damage_tween.tween_property(campfire_damage_band, "size:x", 0.0, 0.34).set_trans(Tween.TRANS_SINE)
+		campfire_damage_tween.tween_callback(campfire_damage_band.hide)
+	elif clamped_hp > prev_hp + 0.5:
+		if campfire_damage_tween:
+			campfire_damage_tween.kill()
+		campfire_damage_band.hide()
+	_campfire_prev_hp = clamped_hp
+
+	var vp := get_viewport_rect().size
+	var behind := cam.is_position_behind(fire_world)
+	var sp := cam.unproject_position(fire_world)
+	var on_screen := (not behind) and sp.x >= 8.0 and sp.x <= vp.x - 8.0 and sp.y >= 72.0 and sp.y <= vp.y - 16.0
+	var pos := Vector2.ZERO
+	if on_screen:
+		pos = Vector2(
+			clampf(sp.x - sz.x * 0.5, 14.0, maxf(14.0, vp.x - sz.x - 14.0)),
+			clampf(sp.y - sz.y, 92.0, maxf(92.0, vp.y - sz.y - 24.0))
+		)
+		campfire_title.text = "营火"
+	elif active_night and low_state > 0:
+		var dir := sp - vp * 0.5
+		if behind:
+			dir = -dir
+		if dir.length_squared() < 0.001:
+			dir = Vector2.DOWN
+		else:
+			dir = dir.normalized()
+		var min_x := 18.0
+		var max_x := maxf(min_x, vp.x - sz.x - 18.0)
+		var min_y := 98.0
+		var max_y := maxf(min_y, vp.y - sz.y - 112.0)
+		var center := Vector2((min_x + max_x) * 0.5, (min_y + max_y) * 0.5)
+		var half_w := maxf(1.0, (max_x - min_x) * 0.5)
+		var half_h := maxf(1.0, (max_y - min_y) * 0.5)
+		var scale_t := minf(half_w / maxf(absf(dir.x), 0.001), half_h / maxf(absf(dir.y), 0.001))
+		pos = Vector2(
+			clampf(center.x + dir.x * scale_t, min_x, max_x),
+			clampf(center.y + dir.y * scale_t, min_y, max_y)
+		)
+		var arrow := ("▶" if dir.x > 0.0 else "◀") if absf(dir.x) >= absf(dir.y) else ("▼" if dir.y > 0.0 else "▲")
+		campfire_title.text = "%s 营火" % arrow
+	else:
+		campfire_plate.hide()
+		return
+
+	campfire_value.text = "%d / 100" % ceili(clamped_hp)
+	campfire_plate.position = pos
+	campfire_plate.show()
+	var hit := clampf(_campfire_hit_flash / 0.45, 0.0, 1.0)
+	# Moving the plate or changing its fill amount reuses the same painted frame.
+	var steady_band := int(clamped_hp <= 60.0) if low_state == 0 and hit <= 0.01 else -1
+	if steady_band >= 0 and steady_band == _campfire_steady_band:
+		return
+	_campfire_steady_band = steady_band
+	var wave := (0.5 + 0.5 * sin(_campfire_pulse)) if low_state > 0 else 0.0
+	var bar_col := Color("#f5b24e")
+	var plate_fill := Color("#1c150fe0")
+	var plate_accent := Color("#c99e5b")
+	var rim_col := Color("#9b7c4f")
+	var value_col := GOLD
+	_campfire_icon_color = Color("#ff9d42")
+	_campfire_core_color = Color("#ffe89c")
+	_campfire_glow_color = Color.TRANSPARENT
+
+	if low_state == 2:
+		bar_col = Color("#e02d2b").lerp(Color("#ffe08a"), wave)
+		plate_fill = Color("#2d0d0df0").lerp(Color("#691714f8"), wave)
+		plate_accent = Color("#e03a32").lerp(Color("#fff099"), wave)
+		rim_col = plate_accent
+		value_col = Color("#ff8a78").lerp(Color("#ffffff"), wave)
+		_campfire_icon_color = Color("#ff3d2e").lerp(Color("#ffe38a"), wave)
+		_campfire_core_color = Color("#fff3bd")
+		_campfire_glow_color = Color("#ff4c36", lerpf(0.32, 0.92, wave))
+		campfire_alert.add_theme_color_override("font_color", Color("#ff8d7a").lerp(Color("#ffffff"), wave))
+	elif low_state == 1:
+		bar_col = Color("#e65435").lerp(Color("#ffbc5c"), wave)
+		plate_fill = Color("#24130ee8").lerp(Color("#491e12f2"), wave)
+		plate_accent = Color("#c45c36").lerp(Color("#ffd67d"), wave)
+		rim_col = plate_accent
+		value_col = Color("#ffb37c").lerp(Color("#fff2c9"), wave)
+		_campfire_icon_color = Color("#ff6b35").lerp(Color("#ffd06b"), wave)
+		_campfire_core_color = Color("#ffefb0")
+		_campfire_glow_color = Color("#ff8a42", lerpf(0.18, 0.65, wave))
+		campfire_alert.add_theme_color_override("font_color", Color("#ffba80").lerp(Color("#fff4cc"), wave))
+	elif clamped_hp <= 60.0:
+		bar_col = Color("#ee8a38")
+		value_col = Color("#ffd096")
+
+	if hit > 0.01:
+		plate_accent = plate_accent.lerp(Color("#fff1c4"), hit)
+		plate_fill = plate_fill.lerp(Color("#542014f4"), hit * 0.7)
+		bar_col = bar_col.lerp(Color("#fff0c4"), hit * 0.5)
+		_campfire_glow_color = Color("#ff7048", maxf(_campfire_glow_color.a, hit * 0.85))
+
+	_campfire_bar_fill.bg_color = bar_col
+	_campfire_bar_rim.border_color = rim_col
+	_campfire_style.fill = plate_fill
+	_campfire_style.accent = plate_accent
+	campfire_value.add_theme_color_override("font_color", value_col)
+	campfire_plate.queue_redraw()
+	_campfire_glow.queue_redraw()
+	_campfire_icon.queue_redraw()

@@ -33,12 +33,22 @@ class Map:
 	var full := false
 	var radius: float
 
+class Rail:
+	var start: Vector2
+	var end: Vector2
+	var bounds: Rect2
+
+	func _init(a: Vector2, b: Vector2) -> void:
+		start = a
+		end = b
+		bounds = Rect2(a, Vector2.ZERO).expand(b)
+
 var field: Node2D
 var region := Rect2i(-64, -64, 129, 129)
 var maps := {}
 var revision := 0
 var wall_mask := 0
-var wall_segments := {}
+var wall_segments: Dictionary[int, Rail] = {}
 var sphere := SphereShape3D.new()
 var probe := PhysicsShapeQueryParameters3D.new()
 var excludes: Array[RID] = []
@@ -87,7 +97,7 @@ func sync_walls() -> void:
 		if mask & (1 << i):
 			slot.rail_half_span = half_span
 			slot.rail_half_depth = RAIL_DEPTH_M * 0.5 * field.UNITS
-			wall_segments[i] = PackedVector2Array([slot.position - half_span, slot.position + half_span])
+			wall_segments[i] = Rail.new(slot.position - half_span, slot.position + half_span)
 		else:
 			wall_segments.erase(i)
 		for map: Map in maps.values():
@@ -95,12 +105,19 @@ func sync_walls() -> void:
 	revision += 1
 
 func wall_on_segment(a: Vector2, b: Vector2, radius: float) -> int:
+	if wall_segments.is_empty():
+		return -1
+	var clearance: float = radius + RAIL_DEPTH_M * 0.5 * field.UNITS
+	var bounds := Rect2(a, Vector2.ZERO).expand(b).grow(clearance)
+	var clearance_sq := clearance * clearance
 	var first := -1
 	var nearest := INF
 	for i: int in wall_segments:
-		var rail: PackedVector2Array = wall_segments[i]
-		var pair := Geometry2D.get_closest_points_between_segments(a, b, rail[0], rail[1])
-		if pair[0].distance_squared_to(pair[1]) <= (radius + RAIL_DEPTH_M * 0.5 * field.UNITS) ** 2:
+		var rail := wall_segments[i]
+		if not bounds.intersects(rail.bounds, true):
+			continue
+		var pair := Geometry2D.get_closest_points_between_segments(a, b, rail.start, rail.end)
+		if pair[0].distance_squared_to(pair[1]) <= clearance_sq:
 			var distance := a.distance_squared_to(pair[0])
 			if distance < nearest:
 				first = i
@@ -183,8 +200,8 @@ func map_for(radius: float) -> Map:
 	map.grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	map.grid.update()
 	map.grid.fill_solid_region(region, true)
-	for segment: PackedVector2Array in wall_segments.values():
-		refresh_rail_edges(map, segment[0], segment[1])
+	for rail: Rail in wall_segments.values():
+		refresh_rail_edges(map, rail.start, rail.end)
 	maps[key] = map
 	return map
 

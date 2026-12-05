@@ -19,13 +19,12 @@ const START_PIXELS := [Vector2(397,824),Vector2(401,472),Vector2(1182,615),Vecto
 const FIELD_YAW := deg_to_rad(-37.0)
 const FIELD_PITCH := deg_to_rad(29.0)
 const FIELD_DIRECTION := Vector3(sin(FIELD_YAW)*cos(FIELD_PITCH),sin(FIELD_PITCH),cos(FIELD_YAW)*cos(FIELD_PITCH))
-const OUTPOST_PITCH := deg_to_rad(43.0)
 const FOLLOW_DISTANCE := 35.0
 const MIN_ZOOM := 8.0
 const MAX_ZOOM := 22.0
 const DEFAULT_ZOOM := 13.8
 const PROLOGUE_FPS := 60
-const SAVER_FPS := 30
+const OVERVIEW_FPS := 30
 const BACKGROUND_FPS := 12
 const MAP_INK_LAYER := 1 << 13
 
@@ -40,7 +39,6 @@ var location_name := Label.new()
 var controls := Label.new()
 var focus := Vector3.ZERO
 var zoom_size := DEFAULT_ZOOM
-var outpost_center := Layout.pixels_to_world(VigilSites.CAMPS[VigilSites.index_of("wood_outpost")].fire)
 var target_zoom := DEFAULT_ZOOM
 var in_overview := false
 var terrain_only := false
@@ -58,7 +56,6 @@ var living_world: Node3D
 @export var campaign_mode := false
 @export var campaign_script: Script
 var campaign: Node3D
-var power_saver := false
 var foreground := true
 var previous_fps := 0
 var manages_frame_limit := false
@@ -114,7 +111,7 @@ func _ready() -> void:
 	add_child(guide_camera)
 	if budget: await budget.checkpoint()
 	await add_illustration_pass(budget)
-	field_look.setup($Daylight, occlusion_view.cameras[0].environment, occlusion_view.composite, power_saver)
+	field_look.setup($Daylight, occlusion_view.cameras[0].environment, occlusion_view.composite)
 	if budget: await budget.checkpoint()
 	make_hud(fires)
 	if giant_relics:
@@ -191,8 +188,8 @@ func apply_frame_limit() -> void:
 		var limit := previous_fps
 		if not foreground and not startup_loading:
 			limit = BACKGROUND_FPS
-		elif power_saver or in_overview:
-			limit = SAVER_FPS
+		elif in_overview:
+			limit = OVERVIEW_FPS
 		elif startup_loading or prologue_open:
 			limit = PROLOGUE_FPS
 		Engine.max_fps = mini(limit,previous_fps) if previous_fps > 0 else limit
@@ -237,9 +234,12 @@ func capture_map() -> void:
 	ink.position.z = -2.
 	survey.cull_mask |= ink.layers
 	survey.add_child(ink)
+	var mark_cls := preload("res://scripts/valley/look/VigilMark.gd")
+	mark_cls.set_capture_hidden(true)
 	await RenderingServer.frame_post_draw
 	# Freeze a mipmapped copy on the GPU so the temporary 3D buffers can be freed.
 	var page := preload("res://scripts/valley/ValleyMapTexture.gd").snapshot(viewport.get_texture(),viewport.size)
+	mark_cls.set_capture_hidden(false)
 	viewport.queue_free()
 	minimap.set_map_texture(page)
 	trail_guide.set_map_texture(page)
@@ -247,15 +247,13 @@ func capture_map() -> void:
 # Keep the interface at native resolution. On a Retina-sized window, the
 # temporal upscaler reconstructs the 3D image from a smaller shading buffer.
 func adjust_display() -> void:
-	if field_look.environment:
-		field_look.set_quality(power_saver)
 	if RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	var viewport := get_viewport()
 	var extent := get_window().size
 	if extent.x < 1 or extent.y < 1:
 		return
-	var pixel_budget := 740_000.0 if power_saver else 1_600_000.0
+	var pixel_budget := 1_600_000.0
 	var scale_factor := clampf(sqrt(pixel_budget / float(extent.x * extent.y)),.5,1.0)
 	viewport.msaa_3d = Viewport.MSAA_DISABLED
 	if scale_factor < .94:
@@ -433,12 +431,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					set_terrain_only(not terrain_only)
 			KEY_F1:
 				help_left = 12.0
-			KEY_F10:
-				power_saver = not power_saver
-				apply_frame_limit()
-				adjust_display()
-				update_hints()
-				help_left = 0.0 if campaign_mode else 8.0
 			KEY_1,KEY_2,KEY_3,KEY_4:
 				if not campaign or campaign.survey:
 					move_to_camp(event.physical_keycode-KEY_1)
@@ -534,5 +526,3 @@ func update_hints() -> void:
 		controls.text = "WASD 移动   左键/J 攻击   空格 跳跃、攀爬或松手   T 环营建造   E 拾取   E 或右键 机关   F 提灯   B 归火   Enter 守夜   M 总图   Esc 手册"
 	else:
 		controls.text = "WASD 行走     空格 跳跃、攀爬或松手     Shift  跑步     滚轮  缩放     M / 点击小地图  总览     1–4  去营地     F2  " + terrain_hint
-	if not in_overview:
-		controls.text += "   F10  " + ("省电 30 帧" if power_saver else "切换省电模式")

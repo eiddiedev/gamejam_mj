@@ -41,7 +41,17 @@ func kill_first():
 func run() -> void:
 	profile = OS.get_cache_dir()+"/vigil-test-%d.save"%Time.get_ticks_usec()
 	OS.set_environment("NIGHTWATCH_PROFILE",profile)
+	var old_book := preload("res://scripts/valley/VigilLegacy.gd").new()
+	var old_profile := {"version":old_book.SAVE_VERSION - 1}
+	for key: String in old_book.SAVE_KEYS: old_profile[key] = old_book.get(key)
+	old_profile.checkpoint = {"phase":"day"}
+	old_profile.manual_save = old_profile.checkpoint
+	var file := FileAccess.open(profile, FileAccess.WRITE)
+	file.store_var(old_profile)
+	file.close()
 	await load_world()
+	check(not c.restoring and c.legacy.manual_save.is_empty() and c.active == 0,
+		"An obsolete save starts a playable new expedition")
 	c.current.combat.towers[0].install("barricade",1,160.)
 	c.current.combat.towers[1].install("ballista",1,140.)
 	stand(c.current.manifest.fire)
@@ -81,11 +91,15 @@ func run() -> void:
 	c.legacy.last_family = "blade"
 	c.works[0].caches[0].available = false
 	c.run.bone = 31
+	var damaged_segment: int = c.current.ring_slot_indices.back()
+	c.current.combat.towers[damaged_segment].install("barricade", 1, 158.)
+	c.current.combat.towers[damaged_segment].clear()
 	check(c.save_at_campfire(), "Manual save captures changed expedition")
 	c.legacy.levels.blade = 3
 	c.run.bone = 0
 	c.works[0].caches[0].available = true
 	check(c.load_manual_save() and c.current.skill("blade")==2 and not c.works[0].caches[0].available and c.run.bone == 31 and c.legacy.pending == 1 and c.legacy.last_family=="blade", "Manual load exactly restores training and harvested supplies")
+	check(c.current.combat.towers[damaged_segment].is_destroyed(), "A saved breach remains eligible for night repairs")
 	c.legacy.pending = 0
 	check(c.begin_night(), "Restart watch after a manual load")
 	c.current.finish_guard(true)
@@ -339,8 +353,16 @@ func verify_exploration_slots() -> void:
 		check(c.run.blueprints.ballista == prior_tier + 1 and c.run.embers == 70 and c.discoveries.spent.has(4), "The smith sells a single upgrade at the agreed cost")
 		if replay == 0:
 			check(c.load_manual_save() and c.run.embers == 100 and c.run.blueprints.get("ballista",1) == prior_tier and c.legacy.blueprint_archive.ballista == prior_tier + 1, "The earlier manual slot restores the previous purchase state and keeps the archived plan")
-	check(c.travel_to_site(3,true), "Select the hard watch for the same camp")
+	world.trail_guide.set_difficulty_tier(2)
+	check(c.travel_to_site(3,true) and c.extreme_mode, "Select the extreme watch for the same camp")
 	check(c.save_at_campfire(), "Manual slot captures the selected challenge")
+	await reload_world()
+	check(c.extreme_mode and world.trail_guide.difficulty_tier == 2, "Relaunch restores the extreme watch and map selection")
+	check(c.begin_night(), "Begin the extreme watch before a failed defense")
+	c.current.finish_guard(false)
+	c.retry()
+	check(not c.failed and not c.current.night and c.extreme_mode and world.trail_guide.difficulty_tier == 2,
+		"Retry restores the extreme watch at the same difficulty")
 	var hard_clears: int = c.legacy.challenges.sandstone.get("clears",0)
 	for replay in 2:
 		check(c.begin_night(), "Start the stored challenge")
@@ -350,8 +372,9 @@ func verify_exploration_slots() -> void:
 		c.step(c.DAWN_SECONDS)
 		check(c.legacy.challenges.sandstone.clears == hard_clears + 1, "Rewinding one high watch does not increment the historical count twice")
 		if replay == 0:
-			check(c.load_manual_save() and c.hard_mode and c.run.embers == 70, "High difficulty, its resources and the purchased blueprint restore together")
+			check(c.load_manual_save() and c.hard_mode and c.extreme_mode and c.run.embers == 70, "High difficulty, its resources and the purchased blueprint restore together")
 	c.restart_run()
+	check(not c.hard_mode and not c.extreme_mode and world.trail_guide.difficulty_tier == 0, "New expeditions start on normal difficulty")
 	check(c.run.blueprints.is_empty() and c.run.embers == 9 and c.run.oaths.is_empty(), "New expedition clears all in-run blueprints, rewards and active effects")
 
 func verify_builds() -> void:

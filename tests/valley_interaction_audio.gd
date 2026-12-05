@@ -198,7 +198,7 @@ func run() -> void:
 	if is_instance_valid(campaign.settings):
 		check(campaign.manual_page == "preferences","Esc opens settings directly")
 		var preferences: Array[Node] = campaign.settings.find_children("*", "CheckButton", true, false)
-		check(preferences.any(func(button): return button.text.begins_with("省电模式")), "Display preference shares the audio and controls page")
+		check(preferences.any(func(button): return button.text.begins_with("夜间自动攻击")), "Combat preference shares the audio and controls page")
 		var sliders = campaign.settings.find_children("*","HSlider",true,false)
 		check(sliders.size() == 3,"Three working audio channels required")
 		sliders[2].value = 0

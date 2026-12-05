@@ -17,6 +17,13 @@ func refresh(first := false) -> void:
 		next.tooltip_text = "查看下一组三选一（Tab）"
 	Atlas.button(panel,"返回试招", Rect2(22,429,146,36),dismiss)
 
+# Free training keeps the loadout open between picks, even during the practice watch.
+func finish_choice() -> void:
+	if campaign.training == self and campaign.legacy.can_train():
+		refresh()
+	else:
+		super()
+
 func cycle_page() -> void:
 	if presenting or locked: return
 	var pages := ceili(campaign.legacy.eligible().size()/3.0)

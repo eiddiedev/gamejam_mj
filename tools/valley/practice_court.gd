@@ -32,7 +32,6 @@ const LivingWorld := preload("res://scripts/valley/look/ValleyLivingWorld.gd")
 const Stele := preload("res://scripts/valley/ruins/oath_stele.glb")
 var exhibits: Array[Node3D] = []
 var exhibit_clock := 0.0
-var power_saver := false
 var in_overview := false
 var hud := CanvasLayer.new()
 var toolbar := HBoxContainer.new()

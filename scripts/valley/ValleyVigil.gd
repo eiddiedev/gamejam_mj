@@ -13,6 +13,8 @@ const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const Audio := preload("res://scripts/valley/BattleAudio.gd")
+const FieldScore := preload("res://scripts/valley/VigilFieldScore.gd")
+const EndingScore := preload("res://scripts/valley/VigilEndingScore.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := PlayerCombat.CAMP_HEAL_RADIUS
 const HEARTH_HIT_PRIORITY := 5
@@ -24,6 +26,7 @@ const Checkpoint := preload("res://scripts/valley/VigilCheckpoint.gd")
 const Salvage := preload("res://scripts/valley/ValleyWildSalvage.gd")
 const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
 const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.gd")
+const GhostPortrait := preload("res://scripts/valley/VigilGhostPortrait.gd")
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
 var side_clue_signs: Dictionary = {}
@@ -31,7 +34,6 @@ var auto_attack_head_elapsed := 0.0
 var _low_fire_warn_cd := 0.0
 var _wild_potion_counter := 0
 var _low_oil_warn_cd := 0.0
-var _last_fixture_sig := ""
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -63,7 +65,7 @@ var current: Field
 var lighting := Look.new()
 var chronicle := Chronicle.new()
 var audio := Audio.new()
-var field_score := preload("res://scripts/valley/VigilFieldScore.gd").new()
+var field_score: FieldScore
 var forge: Control
 var chapter := 0
 var active := 0
@@ -86,7 +88,7 @@ var tip_overlay_id := ""
 var _confirm_origin := "saves"
 var failed := false
 var finished := false
-var ending_score := preload("res://scripts/valley/VigilEndingScore.gd").new()
+var ending_score: EndingScore
 var walking_to_stele := false
 var ending_seen := false
 var ending: Epilogue
@@ -123,7 +125,9 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		legacy.setup()
 		run.start_valley_expedition(1, {})
 	run.set_volume("music", legacy.music_volume)
+	ending_score = EndingScore.new()
 	add_child(ending_score)
+	field_score = FieldScore.new()
 	add_child(field_score)
 	add_child(lighting)
 	add_child(audio)
@@ -222,11 +226,16 @@ func _install_land(budget: BuildBudget = null) -> void:
 		_pickup_visibility_passes = 2
 
 func _physics_process(_delta: float) -> void:
-	if _pickup_visibility_passes > 0:
+	if _pickup_visibility_passes > 1:
 		_pickup_visibility_passes -= 1
-		if _pickup_visibility_passes == 0 and not survey and is_instance_valid(world) and not works.is_empty():
-			if _ensure_all_pickups_visible():
-				_refresh_map_access()
+	elif _pickup_visibility_passes == 1:
+		finish_pickup_placement()
+
+func finish_pickup_placement() -> void:
+	if _pickup_visibility_passes == 0: return
+	_pickup_visibility_passes = 0
+	if not survey and is_instance_valid(world) and not works.is_empty() and _ensure_all_pickups_visible():
+		_refresh_map_access()
 
 func _pickup_spot_clear(space: PhysicsDirectSpaceState3D, base_pos: Vector3, relief: Script, water: Script) -> bool:
 	var xz := Vector2(base_pos.x, base_pos.z)
@@ -385,7 +394,8 @@ func _ensure_ghost_companion() -> void:
 
 func _ghost_perch_pos() -> Vector3:
 	if encounters.size() > 9 and is_instance_valid(encounters[9]):
-		return encounters[9].floor_at(Vector2(2.2 * Field.UNITS, 1.4 * Field.UNITS), 0.62)
+		var outpost := encounters[9]
+		return outpost.floor_at(outpost.to_field(outpost.manifest.ghost_perch), 0.62)
 	return Vector3.ZERO
 
 func _near_perched_ghost() -> bool:
@@ -636,6 +646,8 @@ func _play_teleport_fx(pos: Vector3) -> void:
 	tw.chain().tween_callback(fx.queue_free)
 
 func _teleport_to_world_point(xz: Vector2) -> bool:
+	if not cleared_sites.has("charcoal_kilns"):
+		return false
 	if not _can_choose_camp() or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
 		return false
 	if not world.trail_guide.point_unlocked(xz):
@@ -707,6 +719,7 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 	world.trail_guide.set_destination(index)
 	next_hud_tick = 0.
 	_apply_camp_state(previous)
+	_ensure_camp_baseline_supplies(index)
 	if march:
 		world.walker.reading_atlas = false
 		world.walker.velocity = Vector3.ZERO
@@ -845,11 +858,11 @@ func step(delta: float) -> void:
 			_low_fire_warn_cd = maxf(0.0, _low_fire_warn_cd - delta)
 			_low_oil_warn_cd = maxf(0.0, _low_oil_warn_cd - delta)
 			if current.fire_hp <= 22.0 and _low_fire_warn_cd <= 0.0:
-				_low_fire_warn_cd = 12.0
+				_low_fire_warn_cd = 6.0
 				notice("营火即将熄灭！", "营火火势仅剩 %d/100（归零即失守），立刻回营火旁按 I 添火！" % ceili(current.fire_hp), "alarm", 4, "low_fire_crit")
 			elif current.fire_hp <= 38.0 and _low_fire_warn_cd <= 0.0:
-				_low_fire_warn_cd = 14.0
-				notice("营火火势偏低", "营火正在衰减（%d/100），请回营火旁按 I 添火。" % ceili(current.fire_hp), "alarm", 3, "low_fire_warn")
+				_low_fire_warn_cd = 10.0
+				notice("营火火势危急", "营火正在衰减（%d/100），请尽快回营火旁按 I 添火。" % ceili(current.fire_hp), "alarm", 3, "low_fire_warn")
 			elif current.fire_hp > 48.0:
 				_low_fire_warn_cd = 0.0
 			if current.lantern_on and current.oil <= 25.0 and _low_oil_warn_cd <= 0.0:
@@ -918,7 +931,7 @@ func step(delta: float) -> void:
 		var near_site := current.closest_slot(2.5*Field.UNITS)
 		world.occlusion_view.fixture_point = (works[active].sites[near_site].anchor.global_position+Vector3.UP*.65
 			if near_site >= 0 and not next_camp else Vector3.INF)
-		works[active].sync(not world.power_saver)
+		works[active].sync()
 		_apply_camp_state(active)
 		for i in range(Sites.MAIN_COUNT,works.size()):
 			works[i].side_mark.show_at(false, false)
@@ -958,6 +971,7 @@ func present(delta: float) -> void:
 				world.minimap.set_boss_world(Vector2(bp.x, bp.z))
 			else:
 				world.minimap.set_boss_world(Vector2.INF)
+		_sync_campfire_overhead(delta)
 		chronicle.sync_world_chips(world.guide_camera)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
@@ -969,6 +983,7 @@ func present(delta: float) -> void:
 		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack)
 		lighting.step(delta)
 	else:
+		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, 0.0)
 		chronicle.clear_world_chips(true)
 		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, false, false, true, legacy.auto_attack)
 		world.walker.figure.present_pose(delta)
@@ -1100,7 +1115,7 @@ func _near_fixture() -> int:
 	for i in current.slot_points.size():
 		if i < current.manifest.sites.size() and str(current.manifest.sites[i][4]) == "ring_gate":
 			var slot = current.combat.towers[i]
-			if slot.level == 0 and not build_mode:
+			if slot.level == 0 and not build_mode and not (current.night and slot.is_destroyed()):
 				continue
 		var d_sq: float = current.player.distance_squared_to(current.slot_points[i])
 		if d_sq < best:
@@ -1288,13 +1303,15 @@ func _supply_ready(pickup: Dictionary) -> bool:
 		and (pickup.has("camp") or _pos_unlocked(pickup.node.global_position)))
 
 func _near_supply() -> int:
+	if survey or failed or finished or current.ended or current.night:
+		return -1
 	var best := (HAND_REACH/Field.UNITS)**2
 	var index := -1
 	for i in field_supplies.size():
 		var supply := _supply_at(i)
-		if not _supply_ready(supply): continue
+		if not supply.available: continue
 		var range_sq := _pickup_distance_sq(supply)
-		if range_sq<best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8:
+		if range_sq < best and absf(world.walker.global_position.y - supply.node.global_position.y) <= 1.8 and _supply_ready(supply):
 			best = range_sq
 			index = i
 	return index
@@ -1331,7 +1348,9 @@ const TIP_CATALOG := [
 	["giant_relics", "巨裔遗物交互", "巨裔遗物各有特殊机关：锻锤、撬拆与生火需 长按 E 或 右键，巨靴需 长按 R 聚光探影。\n白天长按 Space 登上鼓面，挥剑敲两下。夜里在鼓旁按 J 或左键击鼓，可震退群怪。白边亮起可再敲。巨轮与高处可按 Space 贴壁攀爬。"],
 	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人可交谈接取委托，按 E 继续。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
-	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"]
+	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"],
+	["atlas_double_click_teleport", "大地图自由传送", "已守住第三座营火，河谷大片区域已经点亮。\n白天打开大地图后，双击已点亮地图上的任意位置，即可直接光柱传送至该处，无需长途跑图。"],
+	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
 ]
 
 func show_catalog_tip(id: String, body_override := "") -> bool:
@@ -1343,6 +1362,9 @@ func show_catalog_tip(id: String, body_override := "") -> bool:
 
 func _on_atlas_opened() -> void:
 	if not survey and not failed and not finished:
+		if cleared_sites.has("charcoal_kilns") and not guide.seen("tip/atlas_double_click_teleport"):
+			show_catalog_tip("atlas_double_click_teleport")
+			return
 		show_catalog_tip("atlas_travel")
 
 func show_once_tip(id: String, title: String, body: String) -> bool:
@@ -1499,10 +1521,34 @@ func _open_tips_archive() -> void:
 
 func _open_settings() -> void:
 	var panel := _manual_sheet("preferences","设置")
+	# Prominent top bar: 3-tier Watch Difficulty selector (Normal / Hard / Extreme)
+	var diff_bar := Atlas.panel(panel, Rect2(30, 62, 820, 62), Color("#171410e8"), Atlas.GOLD)
+	Atlas.label(diff_bar, "守夜难度", Rect2(16, 8, 96, 26), 17, Atlas.GOLD, true, true)
+	var cur_tier: int = world.trail_guide.difficulty_tier if is_instance_valid(world) and is_instance_valid(world.trail_guide) else 0
+	var tier_specs := [
+		[0, "普通", "标准敌潮与原版节奏"],
+		[1, "困难", "精英兵种混编 + 困难专属首领 · 经验与战利品提升"],
+		[2, "极困难", "永夜词缀编队 + 全关狂化首领 · 解锁极难专属皮肤与秘录"],
+	]
+	var desc_lbl := Atlas.label(diff_bar, str(tier_specs[cur_tier][2]), Rect2(16, 36, 788, 22), 13, Atlas.CREAM)
+	for ti in tier_specs.size():
+		var t_id: int = int(tier_specs[ti][0])
+		var t_name: String = str(tier_specs[ti][1])
+		var active_t := (t_id == cur_tier)
+		var btn := Atlas.button(diff_bar, ("★ " if active_t else "") + t_name, Rect2(118 + ti * 116, 6, 106, 28), func():
+			if is_instance_valid(world) and is_instance_valid(world.trail_guide):
+				world.trail_guide.set_difficulty_tier(t_id)
+			hard_mode = (t_id >= 1)
+			extreme_mode = (t_id == 2)
+			current.play_cue("ui_confirm")
+			announce("守夜难度已切换为【%s】" % t_name)
+			_open_settings(), active_t, 14)
+		if t_id == 2 and active_t:
+			btn.add_theme_color_override("font_color", Color("#ff8a70"))
 	var channels := [["背景音乐","music",legacy.music_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
 	for i in channels.size():
 		var channel: Array = channels[i]
-		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,70))
+		var slider := Atlas.volume_slider(panel,channel[0],channel[1],channel[2],Vector2(30+i*282,136))
 		if channel[1] == "music":
 			slider.name = "BackgroundMusic"
 			var initial := legacy.music_volume
@@ -1512,21 +1558,10 @@ func _open_settings() -> void:
 		elif channel[1] == "sfx":
 			slider.drag_ended.connect(func(changed: bool):
 				if changed: current.play_cue("ui_confirm"))
-	var saver := CheckButton.new()
-	saver.text = "省电模式（限制为 30 帧）"
-	saver.button_pressed = world.power_saver
-	saver.position = Vector2(28,132)
-	saver.add_theme_font_override("font",Atlas.BODY)
-	panel.add_child(saver)
-	saver.toggled.connect(func(on: bool):
-		world.power_saver = on
-		world.apply_frame_limit()
-		world.adjust_display()
-		world.update_hints())
 	var auto_btn := CheckButton.new()
 	auto_btn.text = "夜间自动攻击（快捷键 V）"
 	auto_btn.button_pressed = legacy.auto_attack
-	auto_btn.position = Vector2(340, 132)
+	auto_btn.position = Vector2(28, 194)
 	auto_btn.add_theme_font_override("font", Atlas.BODY)
 	panel.add_child(auto_btn)
 	auto_btn.toggled.connect(func(on: bool):
@@ -1536,13 +1571,13 @@ func _open_settings() -> void:
 			legacy.save()
 			current.play_cue("ui_confirm")
 			next_hud_tick = 0.0)
-	Atlas.fill(panel,Rect2(30,178,820,1),Atlas.EDGE.darkened(.4))
+	Atlas.fill(panel,Rect2(30,234,820,1),Atlas.EDGE.darkened(.4))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation",32)
-	_manual_list(panel,191).add_child(columns)
+	_manual_list(panel,244).add_child(columns)
 	var left := _controls_column(columns)
 	_key_group(left,"移动与战斗",[
-		[["W","A","S","D"],"移动与转向"], [["Space"],"智能跨越：按地形自动翻越/翻上/攀爬或跳跃，空中遇墙自动攀附"],
+		[["W","A","S","D"],"移动与转向"], [["Space"],"点按跳跃、抓墙或翻越。设施旁长按登顶，松开或新按方向键接管"],
 		[["Shift"],"白天奔跑，夜间冲刺闪避"], [["J","/","左键"],"挥剑，长按重斩，空中下砸"],
 		[["Q"],"饮用疗伤药水（随时回血）"], [["V"],"开关夜间自动攻击"], [["F"],"开关提灯"], [["R"],"白天长按聚光探查"]])
 	_key_group(left,"地图与视角",[
@@ -1768,22 +1803,37 @@ func _open_loadout(section := "") -> void:
 				_book_line(list, "烛影小灵　[同行中]　白天常伴肩旁，夜晚自动发射灵火助战（灵火伤害 %d，随换肤变色）。" % ghost_dmg)
 			else:
 				_book_line(list, "烛影小灵　[未结伴]　通关第 3 站「灰炭窑场」后，前往西北角「旧烽火台」守成即可结伴（也可提前到旧烽火台见到它）。")
-			_book_line(list, "烛影小灵换装图鉴（未解锁展示神秘剪影 · 点击已解锁装扮即时换装）", true)
+			_book_line(list, "烛影小灵换装图鉴（越难解锁越华丽 · 未解锁展示专属剪影 · 点击已解锁即时换装）", true)
 			var skin_grid := _collection_grid(list)
 			for skin_id: String in ["default", "sakura_blush", "lavender_mist", "mint_wisp", "honey_pumpkin", "azure_flame", "crimson_ember", "frost_gold", "moonlight_pearl"]:
 				var item: Dictionary = Specials.SKINS[skin_id]
 				var owned: bool = legacy.has_special_material(skin_id)
 				var active_now: bool = legacy.active_skin == skin_id
+				var tier: int = int(item.get("tier", 1))
+				var tier_label: String = str(item.get("tier_label", "★ 基础"))
+				var tier_col: Color = item.get("tier_color", Color("#cfc2a6"))
 				var box := _collection_entry(skin_grid)
+				if tier >= 3:
+					var card_panel := box.get_parent() as PanelContainer
+					if card_panel:
+						var border_col := tier_col if owned else Color(tier_col.r, tier_col.g, tier_col.b, 0.45)
+						var st := Atlas.box(Color("#2d2a23") if tier < 5 else Color("#25232e"), border_col)
+						st.content_margin_top = 8.
+						st.content_margin_bottom = 8.
+						st.content_margin_left = 12.
+						st.content_margin_right = 12.
+						card_panel.add_theme_stylebox_override("panel", st)
 				var top_row := HBoxContainer.new()
 				top_row.add_theme_constant_override("separation", 12)
 				box.add_child(top_row)
 				top_row.add_child(_make_skin_portrait(skin_id, owned))
 				var info_col := VBoxContainer.new()
 				info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				info_col.add_theme_constant_override("separation", 3)
+				info_col.add_theme_constant_override("separation", 4)
 				top_row.add_child(info_col)
 				_book_line(info_col, "%s　[%s]" % [str(item.name), "使用中" if active_now else ("已解锁" if owned else "未获得 · 剪影")], true)
+				var tier_lbl := Atlas.label(info_col, tier_label, Rect2(), 13, tier_col, false, false)
+				tier_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				_book_line(info_col, str(item.desc) if owned else ("获取途径：" + str(item.source)))
 				if owned:
 					var btn := Atlas.button(box, "当前使用中" if active_now else "换上此装扮", Rect2(), func():
@@ -1852,76 +1902,9 @@ func _open_loadout(section := "") -> void:
 				_book_line(list,"%s　%d 阶" % [run.TOWERS.get(id,id),run.blueprints[id]])
 
 func _make_skin_portrait(skin_id: String, owned: bool) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(62, 62)
-	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var skin: Dictionary = Specials.skin_data(skin_id)
-	c.draw.connect(func():
-		var mid := Vector2(31, 35)
-		var bg := Color("#161d1be6") if owned else Color("#0b0f10f2")
-		var rim := Color(skin.get("ghost_accent", Color("#ffd56b"))) if owned else Color("#6e654f99")
-		c.draw_circle(Vector2(31, 31), 28.0, bg, true, -1, true)
-		c.draw_arc(Vector2(31, 31), 28.0, 0.0, TAU, 32, rim, 1.6, true)
-		var b_col: Color = Color(skin.get("ghost_body", Color("#f7f1e3"))) if owned else Color("#141a1e")
-		var hat_col: Color = Color(skin.get("ghost_cloak", Color("#4a6274"))) if owned else Color("#141a1e")
-		var acc_col: Color = Color(skin.get("ghost_accent", Color("#ffd56b"))) if owned else Color("#4a4538")
-		var outline_col := Color("#1c2420") if owned else Color("#c9b07866")
-		var body_pts := PackedVector2Array([
-			mid + Vector2(-13, 12), mid + Vector2(-14, -4), mid + Vector2(-9, -13),
-			mid + Vector2(0, -16), mid + Vector2(9, -13), mid + Vector2(14, -4),
-			mid + Vector2(13, 12), mid + Vector2(7, 8), mid + Vector2(0, 13), mid + Vector2(-7, 8)
-		])
-		c.draw_colored_polygon(body_pts, b_col)
-		c.draw_polyline(body_pts + PackedVector2Array([body_pts[0]]), outline_col, 1.4, true)
-		match skin_id:
-			"frost_gold":
-				var crown := PackedVector2Array([
-					mid + Vector2(-12, -13), mid + Vector2(-14, -24), mid + Vector2(-6, -18),
-					mid + Vector2(0, -27), mid + Vector2(6, -18), mid + Vector2(14, -24), mid + Vector2(12, -13)
-				])
-				c.draw_colored_polygon(crown, acc_col if owned else hat_col)
-				c.draw_polyline(crown + PackedVector2Array([crown[0]]), outline_col, 1.3, true)
-			"crimson_ember":
-				for sh: float in [-1.0, 1.0]:
-					var horn := PackedVector2Array([mid + Vector2(sh * 5, -14), mid + Vector2(sh * 15, -26), mid + Vector2(sh * 12, -12)])
-					c.draw_colored_polygon(horn, hat_col)
-					c.draw_polyline(horn + PackedVector2Array([horn[0]]), outline_col, 1.3, true)
-			"mint_wisp":
-				var mush := PackedVector2Array([
-					mid + Vector2(-18, -11), mid + Vector2(-14, -22), mid + Vector2(0, -26),
-					mid + Vector2(14, -22), mid + Vector2(18, -11)
-				])
-				c.draw_colored_polygon(mush, hat_col)
-				c.draw_polyline(mush + PackedVector2Array([mush[0]]), outline_col, 1.3, true)
-			"azure_flame":
-				var bam := PackedVector2Array([mid + Vector2(-21, -11), mid + Vector2(0, -25), mid + Vector2(21, -11)])
-				c.draw_colored_polygon(bam, hat_col)
-				c.draw_polyline(bam + PackedVector2Array([bam[0]]), outline_col, 1.3, true)
-			"sakura_blush":
-				c.draw_circle(mid + Vector2(-2, -17), 11.0, hat_col, true, -1, true)
-				c.draw_arc(mid + Vector2(-2, -17), 11.0, 0.0, TAU, 20, outline_col, 1.3, true)
-				c.draw_circle(mid + Vector2(9, -18), 4.5, acc_col, true, -1, true)
-			"moonlight_pearl":
-				c.draw_circle(mid + Vector2(0, -16), 11.0, hat_col, true, -1, true)
-				c.draw_circle(mid + Vector2(0, -26), 4.5, acc_col if owned else hat_col, true, -1, true)
-				c.draw_arc(mid + Vector2(0, -26), 4.5, 0.0, TAU, 14, outline_col, 1.2, true)
-			"honey_pumpkin":
-				var stem := PackedVector2Array([mid + Vector2(-14, -12), mid + Vector2(-2, -25), mid + Vector2(5, -24), mid + Vector2(14, -12)])
-				c.draw_colored_polygon(stem, hat_col)
-				c.draw_polyline(stem + PackedVector2Array([stem[0]]), outline_col, 1.3, true)
-			_:
-				var witch := PackedVector2Array([mid + Vector2(-19, -11), mid + Vector2(-4, -28), mid + Vector2(14, -12)])
-				c.draw_colored_polygon(witch, hat_col)
-				c.draw_polyline(witch + PackedVector2Array([witch[0]]), outline_col, 1.3, true)
-		if owned:
-			c.draw_circle(mid + Vector2(-5, -4), 2.3, Color("#1b1f22"), true, -1, true)
-			c.draw_circle(mid + Vector2(5, -4), 2.3, Color("#1b1f22"), true, -1, true)
-			c.draw_circle(mid + Vector2(-8, 0), 2.2, Color("#ff9ea8aa"), true, -1, true)
-			c.draw_circle(mid + Vector2(8, 0), 2.2, Color("#ff9ea8aa"), true, -1, true)
-		else:
-			c.draw_string(Atlas.HEADER, mid + Vector2(-4.5, 3.0), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ffd97dcc")))
-	return c
+	var p := GhostPortrait.new()
+	p.setup(skin_id, owned)
+	return p
 
 func _collection_grid(list: Container) -> GridContainer:
 	var grid := GridContainer.new()
@@ -2296,7 +2279,14 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_SHIFT:
 			if current.night and not next_camp and not failed and not finished:
-				sync_aim_to_facing(true)
+				# Read live WASD keys immediately so walking + Shift always dashes smoothly along walk direction.
+				var r_in := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+				var d_in := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+				var walk_dir := Vector2(r_in, d_in)
+				if not walk_dir.is_zero_approx():
+					current.aim = walk_dir.normalized().rotated(-world.walker.camera_yaw)
+				else:
+					sync_aim_to_facing(true)
 				current.combat.dash()
 				return true
 		KEY_V:
@@ -2577,6 +2567,8 @@ func _start_work(index: int) -> void:
 		_show_missing_callout(index, "缺 %s · %s" % [" / ".join(need_parts), hint])
 		return
 	if not _leaves_first_repair_material(index,price): return
+	if not current.night and active <= 1 and slot.level >= 1 and slot.health > 0.0 and not guide.seen("tip/supply_budget"):
+		show_catalog_tip("supply_budget")
 	world.walker.face_point(works[active].sites[index].anchor.global_position)
 	work_site = index
 	callout_time = 0.0
@@ -2612,6 +2604,11 @@ func begin_night(_from_trial := false) -> bool:
 	if current.player.length() > HEARTH_REACH or not first_night_ready():
 		return false
 	_set_build_mode(false, true)
+	if is_instance_valid(world.trail_guide) and world.trail_guide.difficulty_tier > 0:
+		hard_mode = true
+		extreme_mode = world.trail_guide.difficulty_tier == 2
+	if is_instance_valid(world.giant_relics):
+		world.giant_relics.sync_region_locks(world.trail_guide, true)
 	mark_hint_used("hearth_night")
 	_clear_announcements()
 	gained_oath = ""
@@ -2971,6 +2968,7 @@ func _new_expedition(_next_cycle: bool) -> void:
 	run.start_valley_expedition(1, {})
 	legacy.start_expedition()
 	reset_land()
+	world.trail_guide.set_difficulty_tier(0)
 	sync_ghost_companion(true)
 	announce("全新流派远征已从锈剑营火出发（图鉴、手记与小灵外观已保留）。")
 
@@ -3045,6 +3043,7 @@ func reset_land() -> void:
 	wood_left = 3
 	wood_carried = 0
 	gear.clear()
+	baseline_granted.clear()
 	visited_camps.clear()
 	place_at_campaign_spawn()
 	world.focus = world.walker.position
@@ -3064,6 +3063,8 @@ func _clear_announcements() -> void:
 func _on_hearth_damaged(remaining_fire: float, field: Field) -> void:
 	if field != current:
 		return
+	if is_instance_valid(chronicle):
+		chronicle.flash_campfire_hit()
 	var title := "篝火受击"
 	var body := "剩余火势 %d/100" % ceili(remaining_fire)
 	if remaining_fire < 40.0:
@@ -3195,6 +3196,48 @@ func nearest_open_bones() -> Vector3:
 			nearest = point
 	return nearest
 
+var baseline_granted: Dictionary = {}
+
+func _ensure_camp_baseline_supplies(index: int) -> void:
+	if survey or index <= 0 or index >= encounters.size():
+		return
+	var field: Field = encounters[index]
+	var cid := str(field.manifest.id)
+	if cleared_sites.has(cid) or baseline_granted.has(cid):
+		return
+	var need_bone := 0
+	var need_embers := 14
+	for s_i in field.manifest.sites.size():
+		var slot = field.combat.towers[s_i]
+		if slot.level >= 1 and slot.health > 0.0:
+			continue
+		var p: Vector2i = field.combat.tower_sys.cost(field.support_kind[s_i], 1, s_i)
+		need_bone += p.y
+		need_embers += p.x
+	var local_bone: int = run.bone
+	var local_embers: int = run.embers
+	var camp_origin := field.xz_origin
+	for c: Dictionary in works[index].caches:
+		if c.get("available", false):
+			local_bone += int(c.get("bone", 0))
+			local_embers += int(c.get("embers", 0))
+	for w: Dictionary in wild_supplies:
+		if not w.get("available", false):
+			continue
+		var wp: Vector3 = w.node.global_position
+		if Vector2(wp.x, wp.z).distance_to(camp_origin) <= 55.0:
+			local_bone += int(w.get("bone", 0))
+			local_embers += int(w.get("embers", 0))
+	var add_bone := maxi(0, need_bone - local_bone)
+	var add_embers := maxi(0, need_embers - local_embers)
+	if add_bone > 0 or add_embers > 0:
+		baseline_granted[cid] = true
+		run.gain_materials(add_embers, add_bone)
+		var parts := PackedStringArray()
+		if add_bone > 0: parts.append("骨材 +%d" % add_bone)
+		if add_embers > 0: parts.append("余烬 +%d" % add_embers)
+		announce("前哨旧存应急补给已启封（%s）· 足够修好本关一阶围栏与基础工事，后续请留意物资分配" % " / ".join(parts))
+
 func _refresh_map_access() -> void:
 	if survey or not world or works.size() != Sites.CAMPS.size(): return
 	var open: Array[int] = []
@@ -3212,15 +3255,18 @@ func _refresh_map_access() -> void:
 	var open_ground: Array[int] = []
 	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
 	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
+	var tp_ready: bool = cleared_sites.has("charcoal_kilns")
+	trail.set_teleport_unlocked(tp_ready)
 	trail.set_camp_access(open, history, hard, open_ground)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
+	world.minimap.set_teleport_unlocked(tp_ready)
 	world.minimap.set_open_camps(open)
 	if is_instance_valid(world.living_world):
 		world.living_world.outpost_clue_available = can_discover_side(Sites.index_of("wood_outpost"))
 		world.living_world.sync_region_locks(trail)
 	if is_instance_valid(world.giant_relics):
-		world.giant_relics.sync_region_locks(trail)
+		world.giant_relics.sync_region_locks(trail, current.night)
 		world.giant_relics.step_drums(current.night)
 	# Preserve local and wild pickup indices used by interactions, then add other open main camps.
 	for pickup in field_supplies: pickup.node.hide()
@@ -3319,7 +3365,7 @@ func _refresh_hud() -> void:
 			detail = "%s · 按 B 归营" % lock_info.reason
 		var fixture := _near_fixture() if area_unlocked else -1
 		if fixture >= 0 and fixture < current.manifest.sites.size() and str(current.manifest.sites[fixture][4]) == "ring_gate":
-			if current.player.length() < 1.85 * Field.UNITS:
+			if current.player.length() < 1.85 * Field.UNITS and not (current.night and current.combat.towers[fixture].is_destroyed()):
 				fixture = -1
 		var supply := -1 if (current.night or not area_unlocked) else _near_supply()
 		var tower = current.combat.tower_sys
@@ -3339,7 +3385,21 @@ func _refresh_hud() -> void:
 			var rp: Vector2i = current.ring_progress()
 			action.append(_ring_build_instruction())
 			action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
-			if supply >= 0:
+			var b_hover := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
+			var b_slot_idx := b_hover if b_hover >= 0 else fixture
+			if b_slot_idx >= 0 and b_slot_idx < current.manifest.sites.size():
+				var b_slot = tower.towers[b_slot_idx]
+				if b_slot.level >= tower.MAX_LEVEL and b_slot.health > 0.0:
+					var b_pos: Vector3 = works[active].sites[b_slot_idx].anchor.global_position + Vector3.UP * 1.15
+					var b_row: Array = current.manifest.sites[b_slot_idx]
+					var b_txt := ""
+					if str(b_row[4]) == "ring_gate":
+						var mx: Vector2i = current.ring_maxed_count()
+						b_txt = "整圈围栏已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y] if current.ring_fully_upgraded() else "本段围栏已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
+					else:
+						b_txt = "%s · 已满级 Lv.%d" % [b_row[3], tower.MAX_LEVEL]
+					chronicle.set_world_chip("object", b_pos, b_txt, "", -1.0, Vector2(0, -30))
+			elif supply >= 0:
 				var sup_b := _supply_at(supply)
 				chronicle.set_world_chip("object", sup_b.node.global_position + Vector3.UP * 0.85, "如要拾取，请先按 T 退出建造模式", "", -1.0, Vector2(22, -26))
 			elif world.giant_relics != null and area_unlocked:
@@ -3506,20 +3566,8 @@ func _refresh_hud() -> void:
 						f_sub_full = current.fixture_purpose(fixture) + " · " + price_str
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
-			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():
-				if str(row[4]) == "ring_gate":
-					var mx: Vector2i = current.ring_maxed_count()
-					var seg_no: int = current.ring_segment_index(fixture)
-					if current.ring_fully_upgraded():
-						f_full = "整圈环营围栏 · 已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y]
-						f_short = f_full
-					else:
-						f_full = "本段围栏（第 %d/%d 段）已满级 Lv.3（整圈满级 %d/%d 段 · 其他边还可升级）" % [seg_no, mx.y, mx.x, mx.y]
-						f_short = "本段已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
-				else:
-					f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
-					f_short = f_full
-				f_sub_full = current.fixture_purpose(fixture)
+			# Global UI Silence Rule: when a fixture/barricade is maxed Lv.3 & undamaged with no active action,
+			# show NO world UI chip at all (only show actionable repair/upgrade/mechanism prompts).
 			if not f_full.is_empty() or f_missing:
 				has_world_target = true
 				canonical_prompt = f_full if not f_full.is_empty() else f_short
@@ -3668,27 +3716,23 @@ func _refresh_hud() -> void:
 			if not legacy.fresh_start:
 				chronicle.set_world_chip("hearth_save", canopy_anchor, "H  存档", "", -1.0, Vector2.ZERO)
 
-		# Tier 2 Campfire secondary actions (build & fuel) only appear when NOT focusing a fixture/pickup/object.
-		if area_unlocked and not has_world_target and not is_focus_mode() and current.player.length() < HEARTH_REACH:
+		# Tier 2 Campfire secondary actions: build appears when not focusing an object;
+		# I 添火 and O 补油 ALWAYS appear whenever standing near the campfire so players can refuel instantly.
+		if area_unlocked and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
-			if not current.night and not current.ring_slot_indices.is_empty():
+			if not has_world_target and not current.night and not current.ring_slot_indices.is_empty():
 				var rp: Vector2i = current.ring_progress()
 				if rp.x < rp.y:
 					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T  建造"), "", -1.0, Vector2(-18, 0))
-			if ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
+			if current.night or ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
 				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
-				if not can_fuel:
-					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "缺 余烬 ×%d" % (9 - run.embers), "", -1.0, Vector2(0, 16))
+				if not can_fuel and (ceili(current.fire_hp) < 100 or ceili(current.oil) < 100):
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "I 添火 · O 补油（缺 余烬 ×%d）" % (9 - run.embers), "", -1.0, Vector2(0, 16))
 					if tracked_kind != "embers" or tracked_price != Vector2i(9, 0):
 						_track_missing_material("embers", "", Vector2i(9, 0))
 				else:
-					var fuel_parts := PackedStringArray()
-					if ceili(current.fire_hp) < 100:
-						fuel_parts.append("I  添火")
-					if ceili(current.oil) < 100:
-						fuel_parts.append("O  补油")
 					var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
-					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "   ".join(fuel_parts), fuel_sub, -1.0, Vector2(0, 16))
+					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "I  添火   O  补油", fuel_sub, -1.0, Vector2(0, 16))
 	_check_first_tips(discovery, near_giant_relic, near_living_npc)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
@@ -3697,10 +3741,24 @@ func _refresh_hud() -> void:
 		chronicle.prompt.source = canonical_prompt
 		if not canonical_detail.is_empty():
 			chronicle.brief.source = canonical_detail
+	_sync_campfire_overhead(0.0)
 	chronicle.sync_world_chips(world.guide_camera)
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack)
+
+func _sync_campfire_overhead(delta := 0.0) -> void:
+	if not is_instance_valid(chronicle) or not is_instance_valid(world):
+		return
+	if not is_instance_valid(current):
+		chronicle.sync_campfire_overhead(world.guide_camera, Vector3.ZERO, 0.0, false, false, delta)
+		return
+	var opened: bool = active in visited_camps
+	var in_field: bool = opened and not survey and not world.in_overview and not modal_open() \
+		and not failed and not finished and not walking_to_stele and not next_camp and not current.ended
+	var show_bar: bool = in_field and current.night
+	var fire_world: Vector3 = current.floor_at(Vector2.ZERO, 0.11) + Vector3(0.0, 2.05, 0.0)
+	chronicle.sync_campfire_overhead(world.guide_camera, fire_world, current.fire_hp, show_bar, current.night, delta, current.get_instance_id())
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
@@ -3853,7 +3911,7 @@ func _step_giant_lantern_pois(delta: float) -> void:
 		_end_cooking()
 		_end_relic_holds(false)
 		return
-	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position)
+	var idx: int = world.giant_relics.nearest_poi(world.walker.global_position, world.walker)
 	# 1. Step Anvil hold-to-charge hammer forging
 	if forge_poi >= 0:
 		if idx != forge_poi or current.night:
@@ -3935,7 +3993,7 @@ func _step_giant_lantern_pois(delta: float) -> void:
 # A large relic can be in reach while the player is standing at a camp workbench.
 func _near_action_poi(fixture: int) -> int:
 	var pos: Vector3 = world.walker.global_position
-	var idx: int = world.giant_relics.nearest_poi(pos)
+	var idx: int = world.giant_relics.nearest_poi(pos, world.walker)
 	if fixture < 0 or idx < 0:
 		return idx
 	var relic: Dictionary = world.giant_relics.pois[idx]
@@ -4146,35 +4204,24 @@ func _sync_live_loot_markers() -> void:
 	var trail = world.trail_guide
 	var minimap = world.minimap
 	var dirty_local := false
-	var f_sig := ""
-	if not trail.local_markers.is_empty():
-		var kept_local: Array[Dictionary] = []
-		for item: Dictionary in trail.local_markers:
-			if item.has("_slot"):
-				f_sig += "1" if trail.loot_marker_alive(item) else "0"
-			if item.has("_side_idx"):
-				if not can_discover_side(int(item._side_idx)):
-					dirty_local = true
-					continue
-			if item.has("_pickup"):
-				var p: Dictionary = item._pickup
-				if not trail.loot_marker_alive(item) or p.get("watch", night_number) != night_number:
-					dirty_local = true
-					continue
-			kept_local.append(item)
-		if dirty_local:
-			trail.local_markers = kept_local
-			trail._redraw_maps()
-			if is_instance_valid(minimap):
-				minimap.queue_redraw()
-		elif f_sig != _last_fixture_sig:
-			_last_fixture_sig = f_sig
-			trail._redraw_maps()
-			if is_instance_valid(minimap):
-				minimap.queue_redraw()
+	for i in range(trail.local_markers.size() - 1, -1, -1):
+		var item: Dictionary = trail.local_markers[i]
+		if item.has("_slot"):
+			var alive: bool = trail.loot_marker_alive(item)
+			if item.get("_shown") != alive:
+				item._shown = alive
+				dirty_local = true
+		elif (item.has("_side_idx") and not can_discover_side(int(item._side_idx))) or (item.has("_pickup")
+				and (not trail.loot_marker_alive(item) or item._pickup.get("watch", night_number) != night_number)):
+			trail.local_markers.remove_at(i)
+			dirty_local = true
+	if dirty_local:
+		trail._redraw_maps()
+		if is_instance_valid(minimap):
+			minimap.queue_redraw()
 	if is_instance_valid(world.giant_relics) and is_instance_valid(minimap):
 		var live_giants: Array[Dictionary] = world.giant_relics.poi_markers()
-		if live_giants.size() != minimap.giant_pois.size():
+		if not is_same(live_giants, minimap.giant_pois):
 			minimap.set_giant_pois(live_giants)
 			trail.set_giant_pois(live_giants)
 	if is_instance_valid(world.living_world) and world.living_world.consume_dirty() and is_instance_valid(minimap):
@@ -4423,12 +4470,9 @@ func _update_local_callout() -> void:
 	if chronicle.world_chips.has("object") and chronicle.world_chips["object"].panel.visible:
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
-	if not current.night and _near_supply() >= 0:
-		chronicle.update_local_callout(Vector2.ZERO, "", false)
-		return
 	var show_pos := callout_world
 	var show_text := callout_text if callout_time > 0.0 else ""
-	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos):
+	if show_text.is_empty() or show_pos == Vector3.INF or world.camera.is_position_behind(show_pos) or (not current.night and _near_supply() >= 0):
 		chronicle.update_local_callout(Vector2.ZERO, "", false)
 		return
 	chronicle.update_local_callout(world.guide_camera.unproject_position(show_pos), show_text, true)

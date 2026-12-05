@@ -5,6 +5,7 @@ const Builder = preload("res://scripts/model/MeshBuilder.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")
 const Watcher = preload("res://scripts/entities/PlayerController.gd")
 const OCCLUDED_EDGE := preload("res://scripts/model/enemy_occluded_edge.gdshader")
+const FROST_VEINS := preload("res://assets/props/frost_veins.png")
 const Echoes := preload("res://scripts/model/EnemyEchoes.gd")
 
 const BONE := Color("#d9cdab")
@@ -45,7 +46,6 @@ var enemy_templates := {}
 var boss_aura_template: Node3D
 var spare_rigs := {}
 var next_warm_kind := 0
-var frost_veins: NoiseTexture2D
 var prepare_blocker_faces: Callable
 const SPARES_PER_KIND := 2
 
@@ -183,8 +183,11 @@ func use_actor(source: Node2D, kind: int) -> Dictionary:
 func _copy_enemy_rig(kind: int) -> Dictionary:
 	if not enemy_templates.has(kind):
 		var rest := make_moth() if kind == Enemy.MOTH else make_biped(kind)
+		var body: StandardMaterial3D = rest.material
+		# Keep the same shader when the lantern first frosts a crowd.
+		body.uv1_triplanar = true
+		body.uv1_scale = Vector3.ONE * 2.
 		if enemy_edge:
-			var body: StandardMaterial3D = rest.material
 			body.stencil_mode = BaseMaterial3D.STENCIL_MODE_CUSTOM
 			body.stencil_flags = BaseMaterial3D.STENCIL_FLAG_WRITE | BaseMaterial3D.STENCIL_FLAG_WRITE_DEPTH_FAIL
 			body.stencil_reference = 1
@@ -258,6 +261,8 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	_equip_regional_champion(enemy,rig)
 	var root: Node3D = rig.root
 	var boost := 2.25 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else (1.85 if enemy.kind == Enemy.BELL else 1.72))
+	if "狂化" in enemy.boss_title:
+		boost *= 1.12
 	root.scale *= boost
 	if not boss_aura_template:
 		boss_aura_template = _build_boss_aura()
@@ -370,6 +375,10 @@ func part(parent: Node3D, label: String, mesh: Builder, paint: StandardMaterial3
 	parent.add_child(component)
 	return component
 
+func paired_parts(joints: Array[Node3D], label: String, geometry: Builder, paint: StandardMaterial3D) -> void:
+	var first := part(joints[0], label, geometry, paint)
+	joints[1].add_child(first.duplicate(0))
+
 func rings(mesh: Builder, profile: Array, tint: Color, sides := 8) -> void:
 	var strips: Array[PackedVector3Array] = []
 	for row: Array in profile:
@@ -429,21 +438,21 @@ func make_biped(kind: int) -> Dictionary:
 		var thigh := joint(root, "Hip joint", Vector3(sign_value * 0.118, 0.55, 0.0))
 		var knee := joint(thigh, "Knee", Vector3(0.0, -THIGH_LENGTH, 0.0))
 		var boot := joint(knee, "Ankle", Vector3(0.0, -SHIN_LENGTH, 0.0))
-		if kind < 0:
-			part(shoulder, "Upper arm", arm_piece(hue, false, true, kind), paint)
-			part(elbow, "Forearm", arm_piece(hue, false, false, kind), paint)
-			part(palm, "Glove or claw", glove(hue, false, kind), paint)
-			part(thigh, "Upper leg", leg_piece(hue, false, true, kind), paint)
-			part(knee, "Shin", leg_piece(hue, false, false, kind), paint)
-			var foot := Builder.new()
-			foot.block(Vector3(0.009,-0.050,0.046),0.134,0.097,0.219,0.0,COAL,0.024,0.0,false)
-			part(boot, "Grounded shoe", foot, paint)
 		arms.append(shoulder)
 		elbows.append(elbow)
 		palms.append(palm)
 		thighs.append(thigh)
 		knees.append(knee)
 		boots.append(boot)
+	if kind < 0:
+		paired_parts(arms, "Upper arm", arm_piece(hue, false, true, kind), paint)
+		paired_parts(elbows, "Forearm", arm_piece(hue, false, false, kind), paint)
+		paired_parts(palms, "Glove or claw", glove(hue, false, kind), paint)
+		paired_parts(thighs, "Upper leg", leg_piece(hue, false, true, kind), paint)
+		paired_parts(knees, "Shin", leg_piece(hue, false, false, kind), paint)
+		var foot := Builder.new()
+		foot.block(Vector3(0.009,-0.050,0.046),0.134,0.097,0.219,0.0,COAL,0.024,0.0,false)
+		paired_parts(boots, "Grounded shoe", foot, paint)
 	rig.merge({"chest": chest, "head": head, "capes": capes, "arms": arms, "elbows": elbows,
 		"thighs": thighs, "knees": knees, "boots": boots, "palms": palms,
 		"feet": [FootPin.new(), FootPin.new()]})
@@ -753,7 +762,9 @@ func _pose_enemy_joints(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 		var reveal := move_toward(float(rig.get("reveal",0.0)),target,delta*(2.8 if enemy.lit else 4.2))
 		var material: StandardMaterial3D = rig.material
 		material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED if reveal >= 1.0 else BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
-		material.albedo_color.a = smoothstep(0.,1.,reveal)
+		var opacity := smoothstep(0.,1.,reveal)
+		if material.albedo_color.a != opacity:
+			material.albedo_color.a = opacity
 		material.next_pass = enemy_edge if enemy.lit and reveal >= .7 else null
 		rig.reveal = reveal
 		root.visible = reveal > 0.
@@ -960,11 +971,10 @@ func plant_legs(rig: Dictionary, hip_height: float, speed: float, delta: float, 
 	var had_step := false
 	var pick := -1
 	var furthest := 0.0
-	var wanted := PackedVector3Array()
+	var step_target := Vector3.ZERO
 	for side in range(2):
 		var x := (-1.0 if side == 0 else 1.0) * 0.129
 		var neutral := root.to_global(Vector3(x,0.050,-0.035 if side == 0 else 0.051))
-		wanted.append(neutral)
 		var pin: FootPin = feet[side]
 		if rig.reset_feet:
 			pin.age = -1.0
@@ -986,6 +996,7 @@ func plant_legs(rig: Dictionary, hip_height: float, speed: float, delta: float, 
 			if stretch > furthest:
 				furthest = stretch
 				pick = side
+				step_target = neutral
 	rig.reset_feet = false
 	if not had_step and pick >= 0 and delta > 0.0:
 		var scale_factor := root.scale.x
@@ -997,7 +1008,7 @@ func plant_legs(rig: Dictionary, hip_height: float, speed: float, delta: float, 
 			var pin: FootPin = feet[pick]
 			pin.duration = lerpf(0.155,0.080,pace) * step_scale
 			pin.from = pin.anchor
-			pin.goal = wanted[pick] + forward * (measured * pin.duration * 0.93 + pace * 0.13 * scale_factor)
+			pin.goal = step_target + forward * (measured * pin.duration * 0.93 + pace * 0.13 * scale_factor)
 			pin.age = 0.0
 			pin.lift = scale_factor * lerpf(0.055,0.155,smoothstep(0.20,3.6,speed))
 	solve_legs(rig, hip_height, pelvis)
@@ -1061,25 +1072,6 @@ func segment_basis(downward: Vector3) -> Basis:
 	return Basis(left,pole,left.cross(pole).normalized())
 
 
-func frost_texture() -> NoiseTexture2D:
-	if frost_veins: return frost_veins
-	var cells := FastNoiseLite.new()
-	cells.noise_type = FastNoiseLite.TYPE_CELLULAR
-	cells.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
-	cells.frequency = .067
-	cells.domain_warp_enabled = true
-	cells.domain_warp_amplitude = 4.
-	var colors := Gradient.new()
-	colors.colors = PackedColorArray([Color("#e9fbff"),Color("#8cccf7"),Color("#75a7d9"),Color("#a8d6ed")])
-	colors.offsets = PackedFloat32Array([0.,.12,.29,1.])
-	frost_veins = NoiseTexture2D.new()
-	frost_veins.width = 128
-	frost_veins.height = 128
-	frost_veins.seamless = true
-	frost_veins.color_ramp = colors
-	frost_veins.noise = cells
-	return frost_veins
-
 func paint_status(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var frost := 1. if enemy.frozen_left>0. else maxf(enemy.thaw_left/.28,
 		.28+enemy.frost_exposure*.49 if enemy.lamp_frost_left>0. else 0.)
@@ -1089,11 +1081,10 @@ func paint_status(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var opacity := paint.albedo_color.a
 	var body := Color.WHITE.lerp(Color("#805f58"),scorch).lerp(Color("#a5ddff"),frost)
 	body.a = opacity
-	paint.albedo_color = body
+	if paint.albedo_color != body:
+		paint.albedo_color = body
 	if frost>0. and not paint.albedo_texture:
-		paint.uv1_triplanar = true
-		paint.uv1_scale = Vector3.ONE*2.
-		paint.albedo_texture = frost_texture()
+		paint.albedo_texture = FROST_VEINS
 	elif frost<=0. and paint.albedo_texture:
 		paint.albedo_texture = null
 	if frost<=0. and scorch<=0.:
@@ -1115,5 +1106,9 @@ func flash(rig: Dictionary, fraction: float) -> void:
 	var flash_color := Color("#f7e5cb")
 	if echoes and echoes.visible and rig.has("kind"):
 		flash_color = WOUND_FLASH[rig.kind]
-	paint.emission = base_em.lerp(flash_color,clampf(fraction*0.83,0.0,1.0))
-	paint.emission_energy_multiplier = base_e + 0.28*clampf(fraction,0.0,1.0)
+	var emission := base_em.lerp(flash_color,clampf(fraction*0.83,0.0,1.0))
+	var energy := base_e + 0.28*clampf(fraction,0.0,1.0)
+	if paint.emission != emission:
+		paint.emission = emission
+	if not is_equal_approx(paint.emission_energy_multiplier, energy):
+		paint.emission_energy_multiplier = energy

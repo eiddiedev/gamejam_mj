@@ -39,6 +39,8 @@ var ally: Watcher
 var slash_left := 0.0
 var dash_left := 0.0
 var dash_invuln := 0.0
+var dash_buffer := 0.0
+var dash_buffered_dir := Vector2.ZERO
 var potion_cooldown := 0.0
 var player_hp_max := 100.0
 var player_hp := 100.0
@@ -83,6 +85,12 @@ func tick(delta: float, enemies: Array[Enemy]) -> void:
 	slash_left = maxf(0.0, slash_left - weighted)
 	dash_left = maxf(0.0, dash_left - delta)
 	dash_invuln = maxf(0.0, dash_invuln - delta)
+	dash_buffer = maxf(0.0, dash_buffer - delta)
+	if dash_buffer > 0.0 and dash_left <= 0.0 and recovery_left <= 0.0:
+		if not dash_buffered_dir.is_zero_approx():
+			battle.aim = dash_buffered_dir
+		if dash(enemies):
+			dash_buffer = 0.0
 	potion_cooldown = maxf(0.0, potion_cooldown - delta)
 	injury = maxf(0.0, injury - delta)
 	recovery_left = maxf(0.0, recovery_left - delta)
@@ -172,6 +180,8 @@ func reset_cooldowns() -> void:
 	slash_left = 0.0
 	dash_left = 0.0
 	dash_invuln = 0.0
+	dash_buffer = 0.0
+	dash_buffered_dir = Vector2.ZERO
 	potion_cooldown = 0.0
 
 
@@ -262,15 +272,22 @@ func sword_length_scale() -> float:
 	var rank: int = battle.skill("blade") if battle.has_method("skill") else 0
 	return 1.46 if rank >= 2 else 1.20 if rank == 1 else 1.
 
+func _forgiveness_tier() -> int:
+	return int(battle.forgiveness_tier()) if battle and battle.has_method("forgiveness_tier") else 0
+
 func sword_reach(heavy: bool, combo_index: int) -> float:
 	if not battle.has_method("skill"): return 132. if heavy else 102.
 	var base := 124. if heavy else 100. if combo_index == 3 else 92.
-	return base * sword_length_scale()
+	var tier := _forgiveness_tier()
+	var bonus := 1.14 if tier >= 2 else (1.07 if tier == 1 else 1.0)
+	return base * sword_length_scale() * bonus
 
 func sword_cone(heavy: bool, combo_index: int) -> float:
 	if not battle.has_method("skill"): return -.12 if heavy else .24
 	var edge := .14 if heavy else .33 if combo_index == 3 else .50
-	return edge - (.52 if battle.skill("blade") >= 2 else 0.)
+	var tier := _forgiveness_tier()
+	var forgive := 0.12 if tier >= 2 else (0.06 if tier == 1 else 0.0)
+	return edge - (.52 if battle.skill("blade") >= 2 else 0.) - forgive
 
 func sword_targets(enemies: Array[Enemy], origin: Vector2, aim: Vector2, reach: float, cone: float) -> Array[Enemy]:
 	var targets: Array[Enemy] = []
@@ -423,15 +440,35 @@ func apply_sword_reaction(foe: Enemy, push: Vector2, pause: float, glancing: boo
 
 
 func dash(enemies: Array[Enemy]) -> bool:
-	if dash_left > 0.0 or hit_pause > 0.0 or recovery_left > 0.0:
+	if recovery_left > 0.0:
+		return false
+	var direction: Vector2 = battle.aim.normalized()
+	if direction.is_zero_approx():
+		direction = Vector2.RIGHT
+	if dash_left > 0.0:
+		# Buffer Shift presses made slightly before cooldown finishes so inputs are never eaten.
+		dash_buffer = 0.22
+		dash_buffered_dir = direction
 		return false
 	var start: Vector2 = battle.player
-	var direction: Vector2 = battle.aim.normalized()
 	var boot_rank: int = battle.skill("step")
 	var distance := 180. if boot_rank >= 2 else 148.
-	var destination: Vector2 = battle.preview_watcher_motion(start, direction * distance, 12.0)
+	var chosen_dir := direction
+	var destination: Vector2 = battle.preview_watcher_motion(start, chosen_dir * distance, 12.0)
+	if destination.distance_squared_to(start) < 8.0 ** 2:
+		# Wall-slide fallback so pressing Shift beside a fence or rock glides cleanly out instead of jamming.
+		for deg: float in [35.0, -35.0, 70.0, -70.0]:
+			var alt := direction.rotated(deg_to_rad(deg))
+			var alt_dest: Vector2 = battle.preview_watcher_motion(start, alt * distance, 12.0)
+			if alt_dest.distance_squared_to(start) >= 8.0 ** 2:
+				chosen_dir = alt
+				destination = alt_dest
+				break
 	if destination.distance_squared_to(start) < 8.0 ** 2:
 		return false
+	# Always allow attack/hitstop-cancel into dash for responsive action feel.
+	hit_pause = 0.0
+	dash_buffer = 0.0
 	cancel_charge()
 	strike_clock = -1.0
 	queued_strike = -1
@@ -440,14 +477,18 @@ func dash(enemies: Array[Enemy]) -> bool:
 	if boot_rank >= 3:
 		battle.dash_hits.clear()
 		battle.arsenal.start_dash()
-	dash_direction = direction
+	dash_direction = chosen_dir
 	dash_travel = DASH_TIME
-	dash_invuln = DASH_TIME + DASH_IFRAME_TAIL
-	dash_left = 1.5 if boot_rank > 0 else 1.9
+	var tier := _forgiveness_tier()
+	var iframe_tail := 0.24 if tier >= 2 else (0.16 if tier == 1 else DASH_IFRAME_TAIL)
+	dash_invuln = DASH_TIME + iframe_tail
+	var base_cd := 1.40 if tier >= 2 else (1.62 if tier == 1 else 1.90)
+	var boot_cd := 1.15 if tier >= 2 else (1.32 if tier == 1 else 1.50)
+	dash_left = boot_cd if boot_rank > 0 else base_cd
 	battle.play_cue("dash")
 	var first_use: bool = battle.consume_skill_debut("step")
 	if not Engine.get_meta("vigil_original_feedback", false):
-		combat.dash_started.emit(start, direction, first_use)
+		combat.dash_started.emit(start, chosen_dir, first_use)
 	else:
 		combat.add_shot(start, destination, Color("#94b1bf"), 0.13)
 	var rule: Dictionary = oath_book.on_dash(combat.owned_oaths())
@@ -505,7 +546,9 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 	injured.emit()
 	# Give a new watcher enough time to step out or finish one swing after a
 	# hit while learning to hold the first hearth against the opening ranks.
-	safety_grace = .90 if battle.has_method("teaching_watch") and battle.teaching_watch() else .46
+	var tier := _forgiveness_tier()
+	var grace := 0.72 if tier >= 2 else (0.56 if tier == 1 else 0.46)
+	safety_grace = 0.90 if (battle.has_method("teaching_watch") and battle.teaching_watch()) else grace
 	var origin: Vector2 = battle.player
 	combat.add_ring(origin, 25.0, Color("#e67261"), 0.28)
 	if strike_clock >= 0.0 and strike_clock < strike_contact_time():

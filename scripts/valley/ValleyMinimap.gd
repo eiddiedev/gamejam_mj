@@ -33,6 +33,7 @@ var boss_world := Vector2.INF
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
+var player_arrow := Node2D.new()
 var illustration := ShaderMaterial.new()
 var font: Font
 var last_route_revision := -1
@@ -43,6 +44,8 @@ var _filter_box: VBoxContainer
 var _filter_checks: Dictionary = {}
 var _track_badge: Panel
 var _track_badge_lbl: Label
+var _tp_note: Label
+var teleport_unlocked := false
 
 func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	name = "ValleyMinimap"
@@ -58,7 +61,7 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	pivot_offset = Vector2(DIAMETER, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "点击打开总图（已解锁区域双击某处可传送）· 滚轮调整范围"
+	tooltip_text = "点击打开总图 · 滚轮调整范围"
 
 	var map_face := ColorRect.new()
 	map_face.position = Vector2.ONE*FRAME
@@ -70,19 +73,26 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	illustration.set_shader_parameter("map_span",Vector2.ONE*(VIEW_METERS/Layout.METERS_PER_PIXEL)/Layout.MAP_SIZE)
 	map_face.material = illustration
 	add_child(map_face)
+	player_arrow.position = MID
+	player_arrow.rotation = PI - heading
+	player_arrow.draw.connect(_draw_player)
+	add_child(player_arrow)
+	var rim := Node2D.new()
+	rim.draw.connect(_draw_rim.bind(rim))
+	add_child(rim)
 	_build_minimap_controls()
-	var tp_note := Label.new()
-	tp_note.text = "点开总图 · 已解锁区双击传送"
-	tp_note.add_theme_font_override("font", font)
-	tp_note.add_theme_font_size_override("font_size", 11)
-	tp_note.add_theme_color_override("font_color", Color("#e5d7b4cc"))
-	tp_note.add_theme_color_override("font_outline_color", Color("#121715e6"))
-	tp_note.add_theme_constant_override("outline_size", 3)
-	tp_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tp_note.position = Vector2(-12.0, DIAMETER + 34.0)
-	tp_note.size = Vector2(DIAMETER + 24.0, 18.0)
-	tp_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(tp_note)
+	_tp_note = Label.new()
+	_tp_note.text = "点开总图 · 查看河谷路线"
+	_tp_note.add_theme_font_override("font", font)
+	_tp_note.add_theme_font_size_override("font_size", 11)
+	_tp_note.add_theme_color_override("font_color", Color("#e5d7b4cc"))
+	_tp_note.add_theme_color_override("font_outline_color", Color("#121715e6"))
+	_tp_note.add_theme_constant_override("outline_size", 3)
+	_tp_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tp_note.position = Vector2(-12.0, DIAMETER + 34.0)
+	_tp_note.size = Vector2(DIAMETER + 24.0, 18.0)
+	_tp_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_tp_note)
 	get_viewport().size_changed.connect(_fit_to_hud)
 	_fit_to_hud()
 	if not guide.filters_changed.is_connected(_on_filters_changed):
@@ -371,6 +381,12 @@ func _has_point(at: Vector2) -> bool:
 func add_camp(at: Vector2) -> void:
 	campfires.append(at)
 
+func set_teleport_unlocked(unlocked: bool) -> void:
+	teleport_unlocked = unlocked
+	if is_instance_valid(_tp_note):
+		_tp_note.text = "点开总图 · 已解锁区双击传送" if unlocked else "点开总图 · 查看河谷路线"
+	tooltip_text = "点击打开总图（已解锁区域双击某处可传送）· 滚轮调整范围" if unlocked else "点击打开总图 · 滚轮调整范围"
+
 func set_open_camps(indices: Array[int]) -> void:
 	open_camps.assign(indices)
 	show_progress = true
@@ -431,8 +447,10 @@ func update_view(feet: Vector3, facing: float) -> void:
 		coordinates = next
 		illustration.set_shader_parameter("map_center",Layout.world_to_pixels(coordinates)/Layout.MAP_SIZE)
 	heading = facing
+	player_arrow.rotation = PI - heading
 	last_route_revision = guide.route_revision
-	queue_redraw()
+	if moved or route_changed:
+		queue_redraw()
 
 func _draw() -> void:
 	if not guide:
@@ -483,28 +501,28 @@ func _draw() -> void:
 	_draw_tracked_materials()
 	_draw_boss_marker()
 
-	var mark := PackedVector2Array()
-	for point: Vector2 in PLAYER_MARK:
-		mark.append(MID+point.rotated(PI-heading))
-	draw_colored_polygon(mark,PAPER)
+func _draw_player() -> void:
+	var mark := PackedVector2Array(PLAYER_MARK)
+	player_arrow.draw_colored_polygon(mark, PAPER)
 	mark.append(mark[0])
-	draw_polyline(mark,INK,1.3,true)
+	player_arrow.draw_polyline(mark, INK, 1.3, true)
 
-	draw_arc(MID,RADIUS+4.,0.,TAU,128,Color("#101914cc"),8.0,true)
-	draw_arc(MID,RADIUS+2.,0.,TAU,128,BRASS,1.5,true)
-	draw_arc(MID,RADIUS+7.,0.,TAU,128,Color("#c2aa7666"),1.,true)
+func _draw_rim(rim: Node2D) -> void:
+	rim.draw_arc(MID,RADIUS+4.,0.,TAU,128,Color("#101914cc"),8.0,true)
+	rim.draw_arc(MID,RADIUS+2.,0.,TAU,128,BRASS,1.5,true)
+	rim.draw_arc(MID,RADIUS+7.,0.,TAU,128,Color("#c2aa7666"),1.,true)
 	for i in 16:
 		if i == 12:
 			continue
 		var radial := Vector2.from_angle(TAU*float(i)/16.)
 		var length_hint := 5. if i%4==0 else 2.
-		draw_line(MID+radial*(RADIUS+2.),MID+radial*(RADIUS+2.-length_hint),BRASS,1.,true)
+		rim.draw_line(MID+radial*(RADIUS+2.),MID+radial*(RADIUS+2.-length_hint),BRASS,1.,true)
 	var north := MID+Vector2(0.,-RADIUS-3.)
 	var badge := PackedVector2Array([north+Vector2(0,-8),north+Vector2(8,1),north+Vector2(0,7),north+Vector2(-8,1)])
-	draw_colored_polygon(badge,INK)
+	rim.draw_colored_polygon(badge,INK)
 	badge.append(badge[0])
-	draw_polyline(badge,BRASS,1.2,true)
-	draw_string(font,north+Vector2(-3.8,3.6),"北",HORIZONTAL_ALIGNMENT_LEFT,-1,9,PAPER)
+	rim.draw_polyline(badge,BRASS,1.2,true)
+	rim.draw_string(font,north+Vector2(-3.8,3.6),"北",HORIZONTAL_ALIGNMENT_LEFT,-1,9,PAPER)
 
 func _draw_route() -> void:
 	if guide.arrived or guide.itinerary.is_empty():
@@ -555,9 +573,8 @@ func _draw_giant_pois() -> void:
 		if bool(item.get("visited", false)):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		if not guide.point_unlocked(wp): continue
 		var radial := (wp - coordinates) * pixels_per_meter
-		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
+		if radial.length_squared() >= (RADIUS - 8.5) ** 2 or not guide.point_unlocked(wp):
 			continue
 		var at := MID + radial
 		var is_war: bool = str(item.get("cat", "war")) == "war"
@@ -588,7 +605,6 @@ func _draw_living_pois() -> void:
 		if kind == "action" and not guide.is_layer_visible("actions"):
 			continue
 		var wp: Vector2 = item.get("world", Vector2.ZERO)
-		if kind != "npc_target" and not guide.point_unlocked(wp): continue
 		var radial := (wp - coordinates) * pixels_per_meter
 		if radial.length_squared() >= (RADIUS - 8.5) ** 2:
 			if kind == "npc_target":
@@ -600,6 +616,7 @@ func _draw_living_pois() -> void:
 				arrow.append(arrow[0])
 				draw_polyline(arrow, INK, 1.2, true)
 			continue
+		if kind != "npc_target" and not guide.point_unlocked(wp): continue
 		var at := MID + radial
 		if kind == "npc":
 			draw_circle(at, 4.3, Color("#f08eb6", a), true, -1, true)
@@ -684,6 +701,10 @@ func _draw_boss_marker() -> void:
 		draw_colored_polygon(arrow, Color("#ff5247"))
 		arrow.append(arrow[0])
 		draw_polyline(arrow, Color("#ffe082"), 1.6, true)
+		var badge := MID + dir * (RADIUS - 19.0)
+		draw_circle(badge, 7.2, Color("#240d0de8"), true, -1, true)
+		draw_arc(badge, 7.2, 0.0, TAU, 18, Color("#ff5a4a"), 1.8, true)
+		draw_string(font, badge + Vector2(-4.5, 3.5), "首", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#fff2cc"))
 
 func _project_world(point: Vector3) -> Vector2:
 	return MID + (Vector2(point.x,point.z)-coordinates)*pixels_per_meter

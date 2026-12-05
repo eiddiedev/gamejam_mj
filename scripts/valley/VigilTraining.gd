@@ -63,7 +63,7 @@ func refresh(first := false) -> void:
 	for i in order.size():
 		add_offer(order[i], i)
 	if not campaign.legacy.journal.has("upgrade"):
-		var tip := Atlas.label(panel, "九件装备中，每次远征最多可选五件。", Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
+		var tip := Atlas.label(panel, "每次远征最多可选 %d 件装备。" % Lessons.SLOT_COUNT, Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	presenting = not original

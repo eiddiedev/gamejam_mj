@@ -7,13 +7,13 @@ var field: Node2D
 
 func _ready() -> void:
 	shadow_ray.collision_mask = 1
+	shadow_ray.exclude = [field.stage.walker.get_rid()]
 
 func is_blocked(a: Vector2, b: Vector2, height := .93) -> bool:
 	if a.distance_squared_to(b) < 9.0:
 		return false
 	shadow_ray.from = field.floor_at(a,height)
 	shadow_ray.to = field.floor_at(b, .85)
-	shadow_ray.exclude = [field.stage.walker.get_rid()]
 	return not field.stage.get_world_3d().direct_space_state.intersect_ray(shadow_ray).is_empty()
 
 func light_blocked(a: Vector2, b: Vector2, height := .93, through_rails := true) -> bool:

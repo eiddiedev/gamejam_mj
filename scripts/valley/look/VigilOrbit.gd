@@ -1,5 +1,6 @@
 extends Node3D
 ## Night-only meshes and brief strokes driven by the same field-space samples as combat.
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const RIM := Color("#d7a351")
 const PATINA := Color("#513a31")
 const ENGRAVED := Color("#ffe2a1")
@@ -12,8 +13,8 @@ const MAX_IMPRINTS := 14
 var look: Node3D
 var field: Node2D
 var rings: Array[MeshInstance3D] = []
-var histories: Array = [[], [], [], [], [], []]
-var next_sample := PackedFloat64Array([0.,0.,0.,0.,0.,0.])
+var histories: Array[Array] = []
+var next_sample := PackedFloat64Array()
 var loose_strokes: Array[Dictionary] = []
 var imprints: Array[Dictionary] = []
 var ink := MultiMesh.new()
@@ -40,7 +41,9 @@ func setup(renderer: Node3D, attached: Node2D) -> void:
 	ink_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ink_view)
 	var mesh := cast_ring()
-	for i in 7:
+	var ring_capacity := Lessons.ring_count(Lessons.MAX_RANK)
+	next_sample.resize(ring_capacity)
+	for i in ring_capacity + 1:
 		var prop := MeshInstance3D.new()
 		prop.mesh = mesh
 		prop.name = "FireRing%d" % i
@@ -48,8 +51,9 @@ func setup(renderer: Node3D, attached: Node2D) -> void:
 		prop.set_meta("occlusion_opaque", true)
 		prop.hide()
 		add_child(prop)
-		if i < 6:
+		if i < ring_capacity:
 			rings.append(prop)
+			histories.append([])
 		else:
 			debut_imprint = prop
 	field.ring_debut.connect(begin_debut)
@@ -129,8 +133,7 @@ func contact(at: Vector2,tangent: Vector2,target: Vector2,snared: bool) -> void:
 		var elapsed: float = field.night_age - mark.born
 		if mark.style == style and elapsed >= 0. and elapsed < .13 and at.distance_squared_to(mark.at) < 30.0 ** 2:
 			return
-	var budget := 8 if look.valley.power_saver else MAX_IMPRINTS
-	if imprints.size() >= budget:
+	if imprints.size() >= MAX_IMPRINTS:
 		imprints.pop_front()
 	var origin: Vector3 = look.screen_floor(at,.72)
 	var direction := tangent if not tangent.is_zero_approx() else at.direction_to(target)
@@ -195,7 +198,6 @@ func draw(delta: float) -> void:
 		prop.rotation = Vector3(.42, -age*5.7 + PI*i,.22)
 		var releasing: bool = field.spoke_phase(age) >= 0.
 		var samples := TAIL_SAMPLES if releasing else 5
-		if look.valley.power_saver: samples = maxi(2,samples/2)
 		var history: Array = histories[i]
 		if age >= next_sample[i]:
 			next_sample[i] = age + .026

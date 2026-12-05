@@ -125,17 +125,10 @@ func run() -> void:
 	var settle := Time.get_ticks_msec() + 150
 	while Time.get_ticks_msec() < settle:
 		await process_frame
-	for old_setting: Dictionary in [{}, {"music_enabled":false}, {"music_enabled":true}]:
-		var file := FileAccess.open(profile, FileAccess.WRITE)
-		var old_data := {"version":5}
-		for key: String in saved.SAVE_KEYS: old_data[key] = saved.get(key)
-		old_data.checkpoint = {}
-		old_data.manual_save = {}
-		old_data.merge(old_setting)
-		file.store_var(old_data)
-		file.close()
-		var migrated = saved.get_script().new()
-		migrated.setup()
-		check(migrated.music_volume == (1.0 if old_setting.get("music_enabled", true) else 0.0), "Migrate previous music settings")
+	saved.music_volume = 0.
+	saved.save()
+	var muted = saved.get_script().new()
+	muted.setup()
+	check(muted.music_volume == 0., "A muted profile stays silent after reload")
 	if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	quit(1 if errors else 0)

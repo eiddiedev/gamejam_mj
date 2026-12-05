@@ -4,7 +4,7 @@ signal vitality_changed(rank: int)
 
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const Specials := preload("res://scripts/valley/VigilSpecialMaterials.gd")
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
 const SAVE_KEYS := [
 	"finale_unlocked", "blueprint_archive", "explored", "challenges", "oath_archive",
 	"journal", "levels", "last_family", "expedition_picks", "xp",
@@ -53,25 +53,12 @@ func setup() -> void:
 		if file:
 			var data = file.get_var(false)
 			file.close()
-			if data is Dictionary and data.get("version") in [5, SAVE_VERSION] and data.has_all(SAVE_KEYS):
+			if data is Dictionary and data.get("version") == SAVE_VERSION and data.has_all(SAVE_KEYS):
 				for key: String in SAVE_KEYS:
 					set(key, data[key])
-				music_volume = clampf(float(data.get("music_volume", 1.0 if data.get("music_enabled", true) else 0.0)), 0.0, 1.0)
-				if data.version == 5:
-					for snapshot: Dictionary in [checkpoint, manual_save]:
-						_upgrade_v5_snapshot(snapshot)
+				music_volume = clampf(float(data.get("music_volume", 1.0)), 0.0, 1.0)
 	if seed_value == 0:
 		seed_value = maxi(1,RandomNumberGenerator.new().randi())
-
-# The last playtest wrote tower IDs as the seventh column in both save slots.
-static func _upgrade_v5_snapshot(snapshot: Dictionary) -> void:
-	if snapshot.is_empty(): return
-	snapshot.merge({"ending_seen":false, "manual_march":false, "march_cache":[]})
-	for site: Dictionary in snapshot.sites.values():
-		var slots := {}
-		for row: Array in site.towers:
-			if row.size() >= 7: slots[row[6]] = row.slice(0, 6)
-		site.towers = slots
 
 func save() -> void:
 	if file_path.is_empty():
@@ -108,7 +95,7 @@ func new_seed() -> void:
 	expedition_picks = 0
 	last_family = ""
 
-const EXPEDITION_KEYS := ["finale_unlocked", "levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
+const EXPEDITION_KEYS := ["ghost_companion", "finale_unlocked", "levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
 
 func expedition_snapshot() -> Dictionary:
 	var result := {}

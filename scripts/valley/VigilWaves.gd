@@ -152,6 +152,29 @@ const REARGUARDS := {
 	"sandstone":[C], "watermill":[C], "root_keep":[C,S],
 	"high_bridge":[S,C], "obsidian_wall":[C,S,H]
 }
+# Hard/Extreme mode tactical specialist mixes & exclusive Boss kinds for camps without a normal Boss.
+const HARD_SPECIALISTS := {
+	"fallen_king": [S, H, B, G],
+	"ossuary_hunt": [H, M, G, B],
+	"charcoal_kilns": [G, B, H, S],
+	"sandstone": [H, G, B, M],
+	"watermill": [H, B, G, M],
+	"root_keep": [G, H, B, S],
+	"high_bridge": [G, H, B, M],
+	"obsidian_wall": [G, H, B, S],
+	"wreck": [G, M, H, B],
+	"wood_outpost": [H, G, B, S],
+	"snow_stele": [S, H, G, B],
+}
+const HARD_EXCLUSIVE_BOSS := {
+	"fallen_king": G,
+	"charcoal_kilns": G,
+	"watermill": S,
+	"high_bridge": G,
+	"wreck": G,
+	"wood_outpost": H,
+	"snow_stele": S,
+}
 const LEGACY_WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":315., "charcoal_kilns":330., "watermill":360., "sandstone":345., "root_keep":375.,
 	"high_bridge":390., "obsidian_wall":420., "wreck":300., "wood_outpost":330., "snow_stele":375.}
 
@@ -246,10 +269,155 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		row[0] = adjusted
 	result.sort_custom(func(a,b): return a[0] < b[0])
 	if ranked_packs:
+		_cap_wave_density(field, result, hard)
 		distribute_salvage(result,PACK_SALVAGE[camp][int(hard)])
 	elif REINFORCEMENTS.has(camp):
 		reinforce(field,result,distances,hard)
+	_apply_difficulty_roster(field, result, hard)
+	_unify_phase_lanes(field, result, hard)
 	return result
+
+
+static func _cap_wave_density(field, schedule: Array, hard: bool) -> void:
+	var camp: String = field.manifest.id
+	if camp == "fallen_king":
+		return
+	var extreme: bool = hard and is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var per_sec := 1.05 if extreme else (0.86 if hard else 0.72)
+	var min_cap := 92 if extreme else (78 if hard else 68)
+	var max_cap := 176 if extreme else (142 if hard else 118)
+	var max_total: int = clampi(int(round(float(field.watch_length) * per_sec)), min_cap, max_cap)
+	if schedule.size() <= max_total:
+		return
+	var keep_ratio: float = float(max_total) / float(schedule.size())
+	var retained: Array = []
+	# Thin per enemy kind and always keep the first 2 units of every species so monster diversity is never lost.
+	var seen_by_kind: Dictionary[int, int] = {}
+	for row: Array in schedule:
+		var is_boss: bool = row.size() > 3 and row[3] == true
+		var kind: int = int(row[1])
+		var keep_hard_giant: bool = hard and camp == "ossuary_hunt" and kind == G
+		if is_boss or keep_hard_giant:
+			retained.append(row)
+			continue
+		var seen: int = int(seen_by_kind.get(kind, 0)) + 1
+		seen_by_kind[kind] = seen
+		if seen <= 2 or floori(float(seen) * keep_ratio) > floori(float(seen - 1) * keep_ratio):
+			retained.append(row)
+	schedule.assign(retained)
+
+
+static func _apply_difficulty_roster(field, schedule: Array, hard: bool) -> void:
+	if not hard:
+		return
+	var camp: String = field.manifest.id
+	var extreme: bool = is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var pool: Array = HARD_SPECIALISTS.get(camp, [G, H, B])
+	var stride := 2 if extreme else 3
+	var slot := 0
+	for row: Array in schedule:
+		if row.size() > 3 and row[3]:
+			continue
+		var kind: int = int(row[1])
+		# Preserve pure air/shadow showcase segments on watermill/ossuary while upgrading infantry packs.
+		if kind == C:
+			slot += 1
+			if slot % stride == 0:
+				row[1] = pool[(slot / stride) % pool.size()]
+	# Ensure Hard & especially Extreme mode late camps (e.g. obsidian_wall) have thrilling extra wave density!
+	var target_total: int = clampi(int(round(float(field.watch_length) * (0.98 if extreme else 0.78))), 86 if extreme else 70, 172 if extreme else 136)
+	if camp != "fallen_king" and schedule.size() < target_total:
+		var extra_need := mini(target_total - schedule.size(), 52 if extreme else 24)
+		var wl := float(field.watch_length)
+		for ei in extra_need:
+			var t := lerpf(wl * 0.08, wl * 0.86, float(ei) / float(maxi(1, extra_need - 1)))
+			var k: int = pool[ei % pool.size()] if (ei % 3 == 0) else C
+			schedule.append([t, k, ei % 2, false])
+	if HARD_EXCLUSIVE_BOSS.has(camp):
+		var boss_kind: int = int(HARD_EXCLUSIVE_BOSS[camp])
+		var boss_time: float = float(field.watch_length) * (0.62 if extreme else 0.66)
+		schedule.append([boss_time, boss_kind, 0, true])
+	schedule.sort_custom(func(a, b): return a[0] < b[0])
+
+
+static func _unify_phase_lanes(field, schedule: Array, hard: bool) -> void:
+	var use_corridor: bool = field.get("has_tangent_corridor") == true
+	var lane_count: int = 2 if use_corridor else field.paths.size()
+	var wl: float = float(field.watch_length)
+	var phases: Array[Dictionary] = []
+	if lane_count <= 1:
+		phases.append({"at": 0.0, "lane": 0, "warned": false})
+		field.wave_phases = phases
+		return
+	var camp: String = field.manifest.id
+	if camp == "fallen_king":
+		phases = [
+			{"at": 0.0, "lane": 0, "warned": false},
+			{"at": FIRST_SHADE, "lane": 1, "warned": false},
+			{"at": FIRST_MOTHS, "lane": 2, "warned": false},
+		]
+		field.wave_phases = phases
+		return
+	var cuts: Array[float] = [0.0, wl * 0.34, wl * 0.66, wl * 0.88]
+	var phase_lanes: Array[int] = [0, 1 % lane_count, 0 if use_corridor else 2 % lane_count]
+	if not use_corridor:
+		for p in range(3):
+			var start_t: float = cuts[p]
+			var end_t: float = cuts[p + 1]
+			var votes: Dictionary[int, int] = {}
+			for row: Array in schedule:
+				var t: float = float(row[0])
+				if t >= start_t and t < end_t and not (row.size() > 3 and row[3]):
+					var ln: int = posmod(int(row[2]), lane_count)
+					votes[ln] = int(votes.get(ln, 0)) + 1
+			var best_lane := p % lane_count
+			var best_count := -1
+			for ln in range(lane_count):
+				var c: int = int(votes.get(ln, 0))
+				if p > 0 and ln == phase_lanes[p - 1] and lane_count >= 2:
+					c -= 999
+				if c > best_count:
+					best_count = c
+					best_lane = ln
+			if camp == "ossuary_hunt" and p == 1 and lane_count > 1:
+				best_lane = 1
+			elif camp == "watermill" and p == 1 and lane_count > 2:
+				best_lane = 2
+			phase_lanes[p] = best_lane
+	var extreme: bool = is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var idx := 0
+	for row: Array in schedule:
+		idx += 1
+		if row.size() > 3 and row[3]:
+			if use_corridor:
+				row[2] = posmod(int(row[2]), 2)
+			continue
+		var t: float = float(row[0])
+		if t >= cuts[3]:
+			if use_corridor:
+				row[2] = (idx % 2) if (hard or extreme) else phase_lanes[2]
+			continue
+		var p := 0 if t < cuts[1] else (1 if t < cuts[2] else 2)
+		var main_ln: int = phase_lanes[p]
+		# Keep watermill moth wave on its authored bridge lane; unify all other non-boss squads onto the active straight-corridor front.
+		if not (camp == "watermill" and int(row[1]) == M):
+			if (extreme or (hard and p == 2)) and (idx % 4 == 0):
+				row[2] = (main_ln + 1) % lane_count
+			else:
+				row[2] = main_ln
+		# Create a clean ~5.5s breather before each phase front-shift so players can reposition/kite.
+		if p > 0:
+			var boundary: float = cuts[p]
+			if t >= boundary - 4.0 and t < boundary + 1.5:
+				row[0] = boundary + 1.5 + fmod(t, 0.7)
+	schedule.sort_custom(func(a, b): return a[0] < b[0])
+	phases = [
+		{"at": cuts[0], "lane": phase_lanes[0], "warned": false},
+		{"at": cuts[1], "lane": phase_lanes[1], "warned": false},
+		{"at": cuts[2], "lane": phase_lanes[2], "warned": false},
+		{"at": cuts[3], "lane": -1, "warned": false},
+	]
+	field.wave_phases = phases
 
 static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: float) -> Array:
 	var rank_start := j - j % 3
@@ -319,6 +487,7 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 					continue
 			retained.append(row)
 		schedule.assign(retained)
+	_cap_wave_density(field, schedule, hard)
 	distribute_salvage(schedule,budget)
 
 # Share each watch's materials across the ordinary troops, excluding marked bosses.
@@ -349,7 +518,10 @@ static func xp_shares(field, schedule: Array) -> PackedInt32Array:
 			paid = cumulative
 		return opening
 	var reward := PackedInt32Array()
-	var budget: int = WATCH_XP[field.manifest.id]
+	var hard: bool = is_instance_valid(field.stage) and field.stage.campaign.get("hard_mode") == true
+	var extreme: bool = is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var xp_mult := 1.35 if extreme else (1.18 if hard else 1.0)
+	var budget: int = roundi(float(WATCH_XP[field.manifest.id]) * xp_mult)
 	var total := 0
 	for i in schedule.size():
 		var base: int = field.combat.enemy_sys.get_def(schedule[i][1]).xp

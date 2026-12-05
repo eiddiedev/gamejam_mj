@@ -111,6 +111,19 @@ func run() -> void:
 	check(rendered_tip.distance_to(f.floor_at(tip,.68))<.001,"Brass mesh is on the combat sample")
 	check(c.lighting.orbit.rings[0].mesh.surface_get_array_len(0)>300,"Beveled brass hoop has a modeled face and cut edges")
 	fight.clear_enemies()
+	c.legacy.levels = {"ring":7,"spark":7}
+	c.skill_debuts["ring"] = "ring"
+	f._advance_skills(.016)
+	c.lighting.step(.016)
+	check(orbit.debut_ring == 7 and orbit.rings.filter(func(ring): return ring.visible).size() == 8,
+		"Rank seven shows eight combat rings and animates the eighth on first use")
+	var glyph := preload("res://scripts/valley/VigilLessonGlyph.gd").new()
+	glyph.equipment = "spark"
+	glyph.rank = 7
+	world.add_child(glyph)
+	await glyph.draw
+	await process_frame
+	glyph.queue_free()
 	await check_wall_landing(world,f,direction)
 	f.finish_guard(true)
 	c.lighting.step(.016)

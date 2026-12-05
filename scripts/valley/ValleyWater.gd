@@ -121,8 +121,13 @@ static func surface_at(xz: Vector2) -> float:
 
 
 static func depth_at(feet: Vector3) -> float:
-	var level := surface_at(Vector2(feet.x, feet.z))
-	return maxf(0., level - feet.y)
+	var xz := Vector2(feet.x, feet.z)
+	var depth := Relief.water_height_at(xz) - feet.y
+	# Both waterways use the same water plane. Above it, the bank mask
+	# cannot change the result of a movement or navigation probe.
+	if depth <= 0.:
+		return 0.
+	return depth if _depth_on_triangle(xz) > 0. else 0.
 
 
 ## In deep channels a bridge, gallery or exposed reef can still support a walker.

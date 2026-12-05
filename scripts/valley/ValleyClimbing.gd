@@ -24,6 +24,7 @@ const AUTO_TURN_REACH := .78
 const AIR_REACH := .84
 const AIR_LEDGE_REACH := .62
 const MIN_LEDGE_RISE := .28
+const MAX_STEP_UP := .92
 const MAX_VAULT_HEIGHT := 1.48
 const MAX_VAULT_THICKNESS := .74
 const RELEASE_COOLDOWN := .26
@@ -31,6 +32,7 @@ const LANDING_CLEARANCE := .06
 const AUTO_TURN_ANGLES := [30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0]
 
 enum State { FREE, WALL, MANTLING }
+enum Takeoff { NONE, GROUND_JUMP, WALL_KICK }
 static var mantle_pose := _mantle_pose()
 static var rail_stride := _rail_stride()
 
@@ -60,7 +62,7 @@ var state := State.FREE
 var normal := Vector3.ZERO
 var stamina := 1.0
 var exhausted := false
-var jump_in_flight := false
+var takeoff := Takeoff.NONE
 var wall_visual_offset := Vector3.ZERO
 var wall_pitch := 0.0
 
@@ -72,11 +74,15 @@ var _lip := Vector3.ZERO
 var _landing := Vector3.ZERO
 var _duration := 1.0
 var _vaulting := false
+var _stepping := false
 var _raised_y := 0.0
 var _lateral_sign := 1.0
 var _stuck_time := 0.0
 var _mantle_stuck_time := 0.0
 var _release_cooldown := 0.0
+var _auto_step_cooldown := 0.0
+var _auto_step_fail_pos := Vector3.INF
+var _auto_step_fail_id := 0
 var _contacts: Dictionary[StringName, Transform3D] = {}
 var _weights: Dictionary[StringName, float] = {}
 
@@ -99,12 +105,17 @@ func reset() -> void:
 	wall_pitch = 0.0
 	stamina = 1.0
 	_release_cooldown = 0.0
+	_auto_step_cooldown = 0.0
+	_auto_step_fail_pos = Vector3.INF
+	_auto_step_fail_id = 0
 
 func release(kick := false, clean_finish := false) -> void:
 	var prev_state := state
+	takeoff = Takeoff.NONE
 	if state != State.FREE:
 		body.velocity = Vector3.DOWN * .7
 		if kick and stamina >= KICK_COST:
+			takeoff = Takeoff.WALL_KICK
 			body.velocity = Vector3(normal.x, 0, normal.z).normalized() * 4.4 + Vector3.UP * 4.6
 			stamina = maxf(0.0, stamina - KICK_COST)
 			exhausted = stamina <= .0001
@@ -116,21 +127,27 @@ func release(kick := false, clean_finish := false) -> void:
 			_contacts.erase(tip)
 			_weights.erase(tip)
 	state = State.FREE
-	jump_in_flight = false
+	_vaulting = false
+	_stepping = false
 	_stuck_time = 0.0
 	_mantle_stuck_time = 0.0
 	if prev_state != State.FREE and not clean_finish:
 		_release_cooldown = RELEASE_COOLDOWN
 
+func release_on_cooldown() -> bool:
+	return _release_cooldown > 0.0
+
 func can_air_catch() -> bool:
-	return state == State.FREE and not exhausted and _release_cooldown <= 0.0
+	return state == State.FREE and not exhausted and not release_on_cooldown()
 
 func free_tick(delta: float, landed: bool) -> void:
 	_relax_lean(delta)
 	if _release_cooldown > 0.0:
 		_release_cooldown = maxf(0.0, _release_cooldown - delta)
+	if _auto_step_cooldown > 0.0:
+		_auto_step_cooldown = maxf(0.0, _auto_step_cooldown - delta)
 	if landed:
-		jump_in_flight = false
+		takeoff = Takeoff.NONE
 		_release_cooldown = 0.0
 		stamina = move_toward(stamina, 1.0, delta * .78)
 		if stamina >= 1.0:
@@ -270,20 +287,102 @@ func try_traverse(preferred: Vector3, allow_wall := true, rails_only := false, a
 			return _commit_plan(best)
 	return false
 
-func try_facility_step(facility: Node3D, target: Vector3, dir: Vector3) -> bool:
+func facility_wall_plan(facility: Node3D, start: Vector3, target: Vector3) -> Dictionary:
+	var inward := Vector3(target.x - start.x, 0., target.z - start.z).normalized()
+	var face := _face(start + Vector3.UP * .85, inward, GROUND_REACH)
+	if face.is_empty() or (face.collider != facility and not facility.is_ancestor_of(face.collider)): return {}
+	return _wall_plan(face, true)
+
+func try_facility_step(facility: Node3D, target: Vector3, wall: bool) -> bool:
 	if exhausted or state != State.FREE or not _allowed(body.global_position): return false
-	# An inclined wheel or overhanging lip may have no vertical face at torso level.
-	var rise := target.y - body.global_position.y
-	if rise >= MIN_LEDGE_RISE and rise <= MAX_LEDGE:
-		var tread := _ray(target + Vector3.UP * .16, target - Vector3.UP * .16)
-		if not tread.is_empty() and (tread.collider == facility or facility.is_ancestor_of(tread.collider)) and tread.normal.y >= cos(body.floor_max_angle):
-			var transfer := _plan_transfer({"normal": -dir}, tread.position, tread.position, dir, rise, false)
-			if not transfer.is_empty(): return _commit_plan(transfer)
-	for face in _probe_direction_faces(dir, GROUND_REACH, false, false):
-		if face.collider != facility and not facility.is_ancestor_of(face.collider): continue
-		var plan := _plan_obstacle(face, MAX_LEDGE, true, false, false)
-		if not plan.is_empty(): return _commit_plan(plan)
+	if wall:
+		var plan := facility_wall_plan(facility, body.global_position, target)
+		return not plan.is_empty() and _commit_plan(plan)
+	var transfer := plan_facility_mantle(facility, body.global_transform, target)
+	return not transfer.is_empty() and _commit_plan(transfer)
+
+func plan_facility_mantle(facility: Node3D, from: Transform3D, target: Vector3) -> Dictionary:
+	var rise := target.y - from.origin.y
+	if rise < MIN_LEDGE_RISE or rise > MAX_LEDGE: return {}
+	var tread := _ray(target + Vector3.UP * .16, target - Vector3.UP * .16)
+	if tread.is_empty() or (tread.collider != facility and not facility.is_ancestor_of(tread.collider)): return {}
+	if tread.normal.y < cos(body.floor_max_angle): return {}
+	var dir := Vector3(target.x - from.origin.x, 0., target.z - from.origin.z).normalized()
+	return _plan_transfer(from, {"normal": -dir}, tread.position, tread.position, dir, rise, false)
+
+## Walk straight onto knee-to-hip ledges (0.36m - 0.92m) without pressing Space.
+## Reuses the wall contact already reported by move_and_slide() and rejects tall
+## walls or overhangs with cheap raycasts before doing any capsule test_move().
+func try_auto_step(face: Dictionary, direction: Vector3) -> bool:
+	if state != State.FREE or release_on_cooldown() or face.is_empty():
+		return false
+	var collider: Object = face.collider
+	if not _is_traversable_body(collider) or (collider as Node).is_in_group(VAULTABLE_RAIL):
+		return false
+	var dir := Vector3(direction.x, 0.0, direction.z)
+	if dir.length_squared() <= .001:
+		return false
+	dir = dir.normalized()
+	var face_n: Vector3 = face.normal
+	var horiz_n := Vector3(face_n.x, 0.0, face_n.z)
+	if horiz_n.length_squared() < .001:
+		return false
+	var inward := -horiz_n.normalized()
+	if inward.dot(dir) < .55:
+		return false
+	var feet := body.global_position
+	var cid := collider.get_instance_id()
+	if _auto_step_cooldown > 0.0 and cid == _auto_step_fail_id and feet.distance_squared_to(_auto_step_fail_pos) < .06:
+		return false
+	if not _allowed(feet):
+		return false
+	# Fast single-ray rejection for tall walls, barrels, crates and overhangs.
+	var head_probe := feet + Vector3.UP * (MAX_STEP_UP + .18)
+	if not _ray(head_probe, head_probe + inward * .72).is_empty():
+		_note_auto_step_fail(feet, cid)
+		return false
+	var base_edge: Vector3 = face.position
+	if absf(face_n.y) > .05:
+		var along := face_n.cross(Vector3.UP.cross(face_n)).normalized()
+		if along.y > .05:
+			var span := (feet.y + MAX_STEP_UP - base_edge.y) / along.y
+			if span > 0.0 and not _face(base_edge + along * span - inward * .16, inward, .32).is_empty():
+				_note_auto_step_fail(feet, cid)
+				return false
+			if span > 0.0:
+				base_edge += along * minf(span, MAX_STEP_UP)
+	var min_floor := cos(body.floor_max_angle)
+	for depth: float in [.10, .28]:
+		var edge := base_edge + inward * depth
+		edge.y = feet.y
+		var top := _ray(edge + Vector3.UP * (MAX_STEP_UP + .02), edge + Vector3.UP * .06)
+		if top.is_empty() or not _is_traversable_body(top.collider) or top.normal.y < min_floor:
+			continue
+		var rise: float = top.position.y - feet.y
+		if rise < .36 or rise > MAX_STEP_UP + .005:
+			continue
+		if not _allowed(top.position, false):
+			continue
+		for land_in: float in [.34, .48]:
+			var tread: Vector3 = top.position + inward * land_in
+			var support := _ray(tread + Vector3.UP * .42, tread - Vector3.UP * .35)
+			if support.is_empty() or support.normal.y < min_floor or support.position.y < top.position.y - .35:
+				continue
+			# Reject overhangs (e.g. under a drum barrel) with one cheap ray before test_move.
+			if not _ray(support.position + Vector3.UP * .15, support.position + Vector3.UP * 1.72).is_empty():
+				continue
+			var plan := _plan_transfer(body.global_transform, face, top.position, support.position, inward, rise, false, true)
+			if not plan.is_empty():
+				_auto_step_cooldown = 0.0
+				return _commit_plan(plan)
+		break
+	_note_auto_step_fail(feet, cid)
 	return false
+
+func _note_auto_step_fail(feet: Vector3, cid: int) -> void:
+	_auto_step_cooldown = .15
+	_auto_step_fail_pos = feet
+	_auto_step_fail_id = cid
 
 ## Proactive ledge catch before a wall contact supplies an inward direction.
 func try_air_ledge(direction: Vector3) -> bool:
@@ -307,7 +406,7 @@ func _best_plan_in_direction(dir: Vector3, reach: float, allow_wall: bool, rails
 		var plan := _plan_obstacle(face, max_rise, allow_wall, rails_only, airborne)
 		if plan.is_empty():
 			continue
-		if plan.kind == &"vault" or plan.kind == &"mantle":
+		if plan.kind == &"vault" or plan.kind == &"step" or plan.kind == &"mantle":
 			return plan
 		if wall_fallback.is_empty() and plan.kind == &"wall":
 			wall_fallback = plan
@@ -331,16 +430,17 @@ func _commit_plan(plan: Dictionary) -> bool:
 		_raised_y = plan.raised_y
 		_duration = plan.duration
 		_vaulting = plan.kind == &"vault"
+		_stepping = plan.kind == &"step"
 		_mantle_stuck_time = 0.0
 		state = State.MANTLING
-		figure.set_traversal_action(rail_stride if _vaulting else mantle_pose, 0.0)
+		figure.set_traversal_action(rail_stride if (_vaulting or _stepping) else mantle_pose, 0.0)
 	if was_free:
 		body.velocity = Vector3.ZERO
 		body.floor_snap_length = 0.0
 		# Swept moves do not refresh CharacterBody floor flags.
 		body.motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 		body.move_and_slide()
-	jump_in_flight = false
+	takeoff = Takeoff.NONE
 	return true
 
 func _plan_obstacle(face: Dictionary, reach: float, allow_wall: bool, rails_only: bool, airborne: bool) -> Dictionary:
@@ -416,7 +516,7 @@ func _try_plan_vault(face: Dictionary, base_edge: Vector3, top: Dictionary, rise
 		return {}
 	if support.position.y > top.position.y - .26 or not _allowed(top.position):
 		return {}
-	return _plan_transfer(face, top.position, support.position, inward, rise, true)
+	return _plan_transfer(body.global_transform, face, top.position, support.position, inward, rise, true)
 
 func _try_plan_mantle_top(face: Dictionary, top: Dictionary, rise: float, inward: Vector3) -> Dictionary:
 	if not _allowed(top.position, false):
@@ -430,25 +530,28 @@ func _try_plan_mantle_top(face: Dictionary, top: Dictionary, rise: float, inward
 				continue
 			if support.position.y < top.position.y - .35:
 				continue
-			var plan := _plan_transfer(face, top.position + right * (side * 0.5), support.position, inward, rise, false)
+			if not _ray(support.position + Vector3.UP * .15, support.position + Vector3.UP * 1.72).is_empty():
+				continue
+			var plan := _plan_transfer(body.global_transform, face, top.position + right * (side * 0.5), support.position, inward, rise, false)
 			if not plan.is_empty():
 				return plan
 	return {}
 
-func _plan_transfer(face: Dictionary, lip: Vector3, landing: Vector3, inward: Vector3, rise: float, vault: bool) -> Dictionary:
+func _plan_transfer(from: Transform3D, face: Dictionary, lip: Vector3, landing: Vector3, inward: Vector3, rise: float, vault: bool, fast_step := false) -> Dictionary:
 	if not _allowed(landing):
 		return {}
+	var step_up := not vault and rise <= MAX_STEP_UP
 	var base_raised_y := maxf(landing.y, lip.y) + LANDING_CLEARANCE
 	if vault:
 		base_raised_y += .22 * rise
 	# These are the same segments followed by _mantle_tick. Test the actual player capsule.
-	for extra_lift: float in ([0.0] if vault else [0.0, 0.18]):
+	for extra_lift: float in ([0.0] if (vault or fast_step) else [0.0, 0.18]):
 		var raised_y := base_raised_y + extra_lift
-		for backoff: float in [0.0, .12, .24, .36]:
+		for backoff: float in ([0.0] if fast_step else ([0.0, .12] if step_up else [0.0, .12, .24, .36])):
 			var back := -inward * backoff
-			if backoff > 0.0 and body.test_move(body.global_transform, back):
+			if backoff > 0.0 and body.test_move(from, back):
 				continue
-			var brace := body.global_transform.translated(back)
+			var brace := from.translated(back)
 			var lift := Vector3.UP * (raised_y - brace.origin.y)
 			if body.test_move(brace, lift):
 				continue
@@ -459,14 +562,14 @@ func _plan_transfer(face: Dictionary, lip: Vector3, landing: Vector3, inward: Ve
 			if body.test_move(raised.translated(cross), Vector3.UP * (landing.y + LANDING_CLEARANCE - raised_y)):
 				continue
 			return {
-				"kind": &"vault" if vault else &"mantle",
+				"kind": &"vault" if vault else (&"step" if step_up else &"mantle"),
 				"normal": face.normal,
 				"face": face,
 				"lip": lip,
 				"landing": landing,
 				"brace": brace.origin,
 				"raised_y": raised_y,
-				"duration": (.39 + rise * .13 if vault else .63 + rise * .24) + backoff * .55,
+				"duration": (.39 + rise * .13 if vault else (.24 + rise * .14 if step_up else .63 + rise * .24)) + backoff * .55,
 			}
 	return {}
 
@@ -626,7 +729,7 @@ func _try_shoulder_mantle(old: Vector3, next: Vector3, inward: Vector3) -> bool:
 	var rise: float = shoulder.position.y - old.y
 	if rise < .10 or rise > MAX_LEDGE:
 		return false
-	var plan := _plan_transfer(shoulder, shoulder.position, shoulder.position, inward, rise, false)
+	var plan := _plan_transfer(body.global_transform, shoulder, shoulder.position, shoulder.position, inward, rise, false)
 	if plan.is_empty():
 		return false
 	plan.normal = normal
@@ -655,6 +758,13 @@ func _mantle_tick(delta: float) -> void:
 		goal = goal.lerp(_landing, smoothstep(.33, .72, t))
 		goal.y = lerpf(_start.y, _raised_y, smoothstep(lift_start, .33, t))
 		goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.72, 1.0, t))
+	elif _stepping:
+		var backed_off := not _brace.is_equal_approx(_start)
+		var lift_start := .10 if backed_off else 0.0
+		goal = _start.lerp(_brace, smoothstep(0.0, .10, t))
+		goal = goal.lerp(_landing, smoothstep(.42, .90, t))
+		goal.y = lerpf(_start.y, _raised_y, smoothstep(lift_start, .42, t))
+		goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.90, 1.0, t))
 	else:
 		goal = _start.lerp(_brace, smoothstep(0.0, .22, t))
 		goal = goal.lerp(_landing, smoothstep(.62, .94, t))
@@ -666,7 +776,7 @@ func _mantle_tick(delta: float) -> void:
 		return
 	var before := body.global_position
 	body.move_and_collide(goal - before)
-	if not _spend_travel(body.global_position.distance_to(before)):
+	if not _stepping and not _spend_travel(body.global_position.distance_to(before)):
 		return
 	var err := body.global_position.distance_to(goal)
 	if err > .24:
@@ -676,7 +786,7 @@ func _mantle_tick(delta: float) -> void:
 			return
 	else:
 		_mantle_stuck_time = 0.0
-	if _vaulting:
+	if _vaulting or _stepping:
 		figure.set_traversal_action(rail_stride, t * rail_stride.length)
 	else:
 		figure.set_traversal_action(mantle_pose, t * mantle_pose.length)
