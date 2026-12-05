@@ -59,6 +59,11 @@ func target(label: String, point: Vector3, radius: float, height: float) -> void
 		"rays":rays, "ray":eye*world.FOLLOW_DISTANCE})
 
 func collect_targets() -> void:
+	# 废渡口西侧临水战场的玩家与敌人视线。
+	for x in range(435, 462, 4):
+		for y in range(896, 914, 4):
+			var at := Layout.pixels_to_world(Vector2(x, y))
+			target("废渡口西岸 %s" % Vector2i(x, y), Vector3(at.x, Relief.height_at(at), at.y), .5, 1.8)
 	for works in world.campaign.works:
 		var field = works.field
 		target(field.manifest.id,field.floor_at(Vector2.ZERO),.8,1.8)

@@ -316,7 +316,7 @@ func _ready() -> void:
 	loot_ring.focus_exited.connect(_on_loot_ring_hover.bind(false))
 	loot_ring.mouse_entered.connect(_on_loot_ring_hover.bind(true))
 	loot_ring.mouse_exited.connect(_on_loot_ring_hover.bind(false))
-	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -124, 236, 34))
+	loot_tooltip = plate(Control.PRESET_BOTTOM_RIGHT, Rect2(-264, -110, 236, 34))
 	loot_tooltip.z_index = 12
 	loot_tooltip.hide()
 	loot_tooltip_label = Atlas.label(loot_tooltip, "", Rect2(10, 4, 216, 26), 14, PAPER, true)
@@ -679,7 +679,7 @@ func _refresh_loot_tooltip() -> void:
 	var text := "本区物资已搜集完毕（100%）" if loot_collected >= loot_total and loot_total > 0 else ("本区可拾物资已搜集 %d%%（%d/%d）" % [pct, loot_collected, loot_total])
 	loot_tooltip_label.text = text
 	var span := clampf(Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 28.0, 196.0, 320.0)
-	loot_tooltip.offset_right = -218.0
+	loot_tooltip.offset_right = loot_ring.offset_right
 	loot_tooltip.offset_left = loot_tooltip.offset_right - span
 	loot_tooltip_label.size = Vector2(span - 20.0, 26.0)
 

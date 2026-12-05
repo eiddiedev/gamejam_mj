@@ -527,6 +527,8 @@ func _plant_landmarks() -> void:
 		return
 	var marks: Array = borders[field.manifest.id]
 	for index in marks.size():
+		if Layout.in_wreck_clearing(marks[index]):
+			continue
 		var at: Vector2 = field.to_field(marks[index])
 		var surface: Vector3 = field.floor_at(at)
 		if ROAD.verge_distance(Vector2(surface.x,surface.z)) < 1.35 or River.depth_at(surface)>.10:

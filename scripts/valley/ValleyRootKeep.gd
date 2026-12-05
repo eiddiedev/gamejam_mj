@@ -229,6 +229,8 @@ func _broadleaf_pockets() -> void:
 			if GROVE_TRANSPLANTS.has(planted):
 				f = Layout.pixels_to_world(GROVE_TRANSPLANTS[planted])
 				h = Relief.height_at(f)
+			if Layout.in_wreck_clearing(Layout.world_to_pixels(f)):
+				continue
 			var t:=Transform3D(basis,Vector3(f.x,h-.12,f.y))
 			var cell:=Vector2i(floori(f.x/48.),floori(f.y/48.))
 			if not groves.has(cell):

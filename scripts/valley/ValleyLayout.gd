@@ -38,6 +38,16 @@ static func crossing_curve(map_points: PackedVector2Array) -> Curve2D:
 static func world_to_pixels(point: Vector2) -> Vector2:
 	return point / METERS_PER_PIXEL + MAP_SIZE * 0.5
 
+# 这些树干位于船坞外，但树冠穿过摄像机与西侧战斗区域之间的视线。
+const WRECK_FOREGROUND_TREES := [
+	Vector2i(392,925), Vector2i(401,928), Vector2i(424,945), Vector2i(406,929),
+	Vector2i(395,965), Vector2i(408,953), Vector2i(378,998), Vector2i(401,913),
+	Vector2i(384,944), Vector2i(391,925),
+]
+
+static func in_wreck_clearing(pixel: Vector2) -> bool:
+	return Vector2i(pixel.round()) in WRECK_FOREGROUND_TREES or ((pixel - Vector2(445, 911)) / Vector2(40, 37)).length_squared() <= 1.0
+
 static func camps() -> PackedVector2Array:
 	return _points(LAYOUT.data.camps)
 

@@ -95,7 +95,7 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	_tp_note.add_theme_color_override("font_outline_color", Color("#121715e6"))
 	_tp_note.add_theme_constant_override("outline_size", 3)
 	_tp_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tp_note.position = Vector2(-12.0, DIAMETER + 34.0)
+	_tp_note.position = Vector2(-12.0, DIAMETER + 1.0)
 	_tp_note.size = Vector2(DIAMETER + 24.0, 18.0)
 	_tp_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_tp_note)
@@ -108,7 +108,7 @@ func _build_minimap_controls() -> void:
 	# Compact icon-only filter button directly under the circular minimap (hover reveals Chinese tooltip)
 	_filter_btn = Button.new()
 	_filter_btn.text = ""
-	_filter_btn.position = Vector2(DIAMETER - 30.0, DIAMETER + 6.0)
+	_filter_btn.position = Vector2(DIAMETER - 30.0, DIAMETER + 21.0)
 	_filter_btn.size = Vector2(28.0, 28.0)
 	_filter_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	_filter_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -143,7 +143,7 @@ func _build_minimap_controls() -> void:
 
 	# Compact icon-only anti-forget help button ('?') beside the filter icon
 	_help_btn = Button.new()
-	_help_btn.text = "?"
+	_help_btn.accessibility_name = "按键与教学速查"
 	_help_btn.position = _filter_btn.position - Vector2(34.0, 0.0)
 	_help_btn.size = Vector2(28.0, 28.0)
 	_help_btn.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -154,6 +154,16 @@ func _build_minimap_controls() -> void:
 	_help_btn.add_theme_stylebox_override("normal", b_style)
 	_help_btn.add_theme_stylebox_override("hover", b_hov)
 	_help_btn.add_theme_stylebox_override("pressed", b_hov)
+	var question := Label.new()
+	question.text = "?"
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	question.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	question.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	question.add_theme_font_override("font", font)
+	question.add_theme_font_size_override("font_size", 15)
+	question.add_theme_color_override("font_color", FIRE)
+	_help_btn.add_child(question)
+	question.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_help_btn.pressed.connect(func():
 		_hide_mini_tip()
 		help_requested.emit())

@@ -223,11 +223,14 @@ func _plant(p:Vector2,size:float,bare:bool,trees:PackedVector2Array) -> void:
 		return
 	var t:=Transform3D(basis,Vector3(tree_pos.x,Relief.height_at(tree_pos)-.16,tree_pos.y))
 	var tone:=Color.from_hsv(rng.randf_range(.17,.28),rng.randf_range(.025,.21),rng.randf_range(.72,.96))
+	if not bare:
+		_thicket(p, size, true)
+	if Layout.in_wreck_clearing(Layout.world_to_pixels(tree_pos)):
+		return
 	_batch("Trunk",t,Color.WHITE)
 	_batch("Branch",t,Color.WHITE)
 	if not bare:
 		_batch("Foliage",t,tone)
-		_thicket(p, size, true)
 	var shape:=CylinderShape3D.new()
 	shape.radius=size*.64
 	shape.height=4.2*size
