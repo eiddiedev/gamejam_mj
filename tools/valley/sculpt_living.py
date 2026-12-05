@@ -298,6 +298,13 @@ def export(name, sculpt):
     sculpt()
     for label, pieces in parts.items():
         build_mesh(label, pieces)
+    if name == "valley_stag":
+        # Interaction target on the forehead, parented to the animated head.
+        # Its local point keeps the watcher's hand aligned as the stag bows.
+        forehead = bpy.data.objects.new("Forehead", None)
+        bpy.context.collection.objects.link(forehead)
+        forehead.parent = bpy.data.objects["Head"]
+        forehead.location = (0, -0.42, 0.38)
     bpy.ops.export_scene.gltf(
         filepath=str(OUTPUT / (name + ".glb")),
         export_format="GLB",
@@ -798,6 +805,10 @@ def stag():
         ivory,
         24,
     )
+    # The head and upper neck pivot at the base of the neck.  The interaction
+    # can lower and incline this whole group while keeping its feet planted.
+    group = "Head"
+    pivots[group] = (0, -0.58, 1.40)
     stem(
         [(0, -0.39, 1.14), (0, -0.53, 1.33), (0, -0.63, 1.51), (0, -0.76, 1.69)],
         [(0.204, 0.235), (0.183, 0.227), (0.137, 0.166), (0.105, 0.120)],
@@ -823,6 +834,7 @@ def stag():
         18,
     )
     ellipsoid((0, -1.104, 1.685), (0.065, 0.039, 0.038), ebony, 14)
+    group = "Silhouette"
     stem(
         [(0, 0.57, 1.16), (0, 0.72, 1.11), (0, 0.78, 0.97), (0, 0.80, 0.89)],
         [0.062, 0.077, 0.048, 0.008],
@@ -830,6 +842,7 @@ def stag():
         12,
     )
     for s in [-1, 1]:
+        group = "Head"
         ellipsoid((s * 0.118, -0.879, 1.758), (0.022, 0.030, 0.021), eye)
         stem(
             [(s * 0.126, -0.84, 1.792), (s * 0.11, -0.885, 1.795), (s * 0.094, -0.91, 1.787)],
@@ -873,7 +886,7 @@ def stag():
                     ebony,
                     10,
                 )
-        group = "Silhouette"
+        group = "Head"
         ant = [
             (s * 0.089, -0.731, 1.83),
             (s * 0.144, -0.677, 1.99),
@@ -897,6 +910,7 @@ def stag():
                 horn,
                 9,
             )
+    group = "Silhouette"
 
 
 def bird():

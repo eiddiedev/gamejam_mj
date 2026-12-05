@@ -55,6 +55,8 @@ const NPC_SPECS := [
 	 "bone":10,"embers":14,"xp":15}
 ]
 
+# The neck pivot turns the forehead toward the approaching hand.
+const STAG_BOW := Vector3(deg_to_rad(34.), 0., deg_to_rad(-8.))
 # Open strip along the bank, surveyed from the gameplay camera.
 const RIVER_STAG_HALF_RANGE := Vector2(2.1, 5.4)
 
@@ -678,7 +680,7 @@ func _build_creature(spec: Dictionary) -> void:
 	root.add_child(ring)
 	_seat_ring(ring, xz)
 
-	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【慢步靠近 · 抚摸白鹿】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
 	var badge := _make_badge(str(spec.title) + "\n" + tip, Color("#b6f5be"), 3.30 if kind == "stag" else 2.20)
 	root.add_child(badge)
 
@@ -694,7 +696,7 @@ func _build_creature(spec: Dictionary) -> void:
 		"model": model,
 		"ring": ring,
 		"badge": badge,
-		"state": "idle", # raven: idle->flying->landed->done | stag: idle->spooked/calmed->done | wisp: idle->following->done
+		"state": "idle", # raven: idle->flying->landed->done | stag: idle->spooked or calming->fading->done | wisp: idle->following->done
 		"timer": 0.0,
 		"target_xz": xz,
 		"extra_node": null,
@@ -724,6 +726,9 @@ func _build_creature(spec: Dictionary) -> void:
 		stash.hide()
 		rec.extra_node = stash
 	elif kind == "stag":
+		rec.head = model.get_node_or_null("Head")
+		rec.forehead = model.find_child("Forehead", true, false)
+		rec.fade_materials = []
 		rec.legs = [
 			model.get_node_or_null("LegFrontLeft"),
 			model.get_node_or_null("LegFrontRight"),
@@ -1435,20 +1440,20 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 							cr.state = "spooked"
 							cr.timer = 0.0
 						campaign.current.play_cue("refused")
-						campaign.announce("%s被光亮与急步惊走 · 按 F 熄灭提灯、慢步靠近才能安抚它" % str(cr.title))
-					elif d_p <= 4.3 and not lantern_on and not sprinting:
-						# Calmed! Bows & gifts antler bone!
-						cr.state = "done"
-						cr.done = true
-						(cr.ring as Node3D).hide()
-						(cr.badge as Label3D).hide()
-						var b_gain: int = 8 + int(cr.biome) * 3
-						var e_gain: int = 4 + int(cr.biome) * 2
-						campaign.run.gain_materials(e_gain, b_gain)
-						campaign.current.play_cue("fuel")
-						campaign.announce("%s低首卸下旧鹿角相赠 · 骨材 +%d、余烬 +%d（熄灯慢行方得亲近）" % [str(cr.title), b_gain, e_gain])
-						root.hide()
-						_markers_dirty = true
+						campaign.announce("%s受惊跑开了 · 松开 Shift，慢步靠近安抚它" % str(cr.title))
+					elif d_p <= 2.15 and not lantern_on and not sprinting:
+						var walker = campaign.world.walker
+						if not walker.stag_stand.is_finite() and walker.is_on_floor() and not walker.swimming:
+							_begin_stag_touch(cr, walker)
+			elif cr.state == "calming":
+				_step_stag_touch(cr, campaign, delta)
+			elif cr.state == "fading":
+				cr.timer += delta
+				_set_stag_opacity(cr, 1.0 - smoothstep(0.0, 1.6, cr.timer))
+				if cr.timer >= 1.6:
+					cr.state = "done"
+					cr.done = true
+					root.hide()
 			elif cr.state == "spooked":
 				cr.timer = float(cr.timer) + delta
 				var dest: Vector2 = cr.target_xz
@@ -1533,6 +1538,95 @@ func _pose_raven(cr: Dictionary, stroke: float, flying := false) -> void:
 		var lift := 0.88 * stroke if flying else -0.38
 		left.rotation = Vector3(0.0, -sweep, -lift)
 		right.rotation = Vector3(0.0, sweep, lift)
+
+# The contact marker follows the authored neck pivot, including the antlers.
+func _begin_stag_touch(cr: Dictionary, walker) -> void:
+	var model: Node3D = cr.model
+	var head: Node3D = cr.head
+	var forehead: Node3D = cr.forehead
+	if not head or not forehead: return
+	var toward: Vector2 = Vector2(walker.position.x, walker.position.z) - Vector2(cr.xz)
+	if toward.length_squared() < .01: toward = Vector2.from_angle(-walker.heading - PI / 2.0)
+	toward = toward.normalized()
+	cr.pet_yaw = atan2(toward.x, toward.y)
+	# Work out the final position of the lowered brow before the turn begins.
+	var yaw := model.rotation.y
+	model.rotation.y = cr.pet_yaw
+	head.rotation = STAG_BOW
+	var brow := forehead.global_position
+	head.rotation = Vector3.ZERO
+	model.rotation.y = yaw
+	var stand := Vector2(brow.x, brow.z) + toward * .34 + Vector2(toward.y, -toward.x) * .18
+	cr.pet_walker = walker
+	cr.state = "calming"
+	cr.timer = 0.0
+	cr.approach_time = 0.0
+	cr.ring.hide()
+	cr.badge.hide()
+	walker.stag_stand = stand
+	_markers_dirty = true
+
+func _step_stag_touch(cr: Dictionary, campaign, delta: float) -> void:
+	var walker = cr.pet_walker
+	var model: Node3D = cr.model
+	var head: Node3D = cr.head
+	var forehead: Node3D = cr.forehead
+	cr.approach_time += delta
+	var feet := Vector2(walker.position.x, walker.position.z)
+	var gap := feet.distance_to(walker.stag_stand)
+	if not walker.stag_stand.is_finite() or campaign.current.night or (gap > .12 and cr.approach_time > 2.0):
+		_reset_stag_touch(cr)
+		cr.state = "idle"
+		cr.badge.show()
+		cr.ring.show()
+		_markers_dirty = true
+		return
+	model.rotation.y = lerp_angle(model.rotation.y, cr.pet_yaw, 1.0 - exp(-delta * 7.0))
+	head.rotation = STAG_BOW * smoothstep(0.0, .72, cr.approach_time)
+	if gap > .12 or cr.approach_time < .38: return
+	walker.face_point(walker.position - Vector3(sin(cr.pet_yaw), 0., cos(cr.pet_yaw)))
+	cr.timer += delta
+	var weight := smoothstep(0., .52, cr.timer) * (1. - smoothstep(1.05, 1.52, cr.timer))
+	var stroke := smoothstep(.56, .94, cr.timer)
+	var touch := forehead.global_position + model.global_basis.z.normalized() * (.06 * stroke)
+	walker.figure.set_stag_touch(touch, weight)
+	if cr.timer < 1.52: return
+	walker.end_stag_touch()
+	cr.pet_walker = null
+	cr.state = "fading"
+	cr.timer = 0.0
+	var bones := 8 + int(cr.biome) * 3
+	var embers := 4 + int(cr.biome) * 2
+	campaign.run.gain_materials(embers, bones)
+	campaign.current.play_cue("fuel")
+	campaign.announce("%s低首相赠 · 骨材 +%d、余烬 +%d" % [str(cr.title), bones, embers])
+	_markers_dirty = true
+
+func _set_stag_opacity(cr: Dictionary, opacity: float) -> void:
+	if cr.fade_materials.is_empty():
+		var copies := {}
+		for mesh: MeshInstance3D in cr.model.find_children("*", "MeshInstance3D", true, false):
+			for i in mesh.get_surface_override_material_count():
+				var original := mesh.get_active_material(i) as BaseMaterial3D
+				if not original: continue
+				if not copies.has(original):
+					var copy := original.duplicate() as BaseMaterial3D
+					copy.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					copies[original] = copy
+					cr.fade_materials.append(copy)
+				mesh.set_surface_override_material(i, copies[original])
+	for material: BaseMaterial3D in cr.fade_materials:
+		material.albedo_color.a = opacity
+
+func _reset_stag_touch(cr: Dictionary) -> void:
+	if is_instance_valid(cr.get("pet_walker")): cr.pet_walker.end_stag_touch()
+	cr.pet_walker = null
+	if cr.head: cr.head.rotation = Vector3.ZERO
+	if not cr.fade_materials.is_empty():
+		for mesh: MeshInstance3D in cr.model.find_children("*", "MeshInstance3D", true, false):
+			for i in mesh.get_surface_override_material_count():
+				mesh.set_surface_override_material(i, null)
+		cr.fade_materials.clear()
 
 func _pose_stag(cr: Dictionary, stride: float) -> void:
 	var legs: Array = cr.get("legs", [])
@@ -1778,7 +1872,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
 			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "cat": "living_raven_cache", "short": "E  开匣"}
 		if p2.distance_to(cr.xz as Vector2) <= 5.6:
-			if kind == "stag":
+			if kind == "stag" and cr.state == "idle":
 				var s_act := "保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"
 				return {
 					"action": s_act,
@@ -1829,7 +1923,7 @@ func map_markers() -> Array[Dictionary]:
 				if not sub.done:
 					out.append({"world": sub.xz, "kind": "npc_target", "title": npc.title, "done": false})
 	for cr in creatures:
-		if cr.done:
+		if cr.done or cr.state in ["calming", "fading"]:
 			continue
 		if cr.kind == "wisp" and cr.state == "following":
 			out.append({"world": cr.target_xz, "kind": "npc_target", "title": "暗灯龛", "done": false})
@@ -1863,6 +1957,7 @@ func reset_all() -> void:
 				(sub.post as Node3D).rotation.z = 0.24
 				(sub.badge as Label3D).text = "松动石桩\n【按 E 敲紧】"
 	for cr in creatures:
+		if cr.kind == "stag": _reset_stag_touch(cr)
 		cr.done = false
 		if cr.has("extra_outline"):
 			cr.extra_outline.show()
@@ -1875,7 +1970,7 @@ func reset_all() -> void:
 		root.position = Vector3((cr.home_xz as Vector2).x, Relief.height_at(cr.home_xz as Vector2), (cr.home_xz as Vector2).y)
 		(cr.ring as Node3D).show()
 		var kind := str(cr.kind)
-		var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【按 F 熄灯慢步靠近 · 安抚赠角】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+		var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【慢步靠近 · 抚摸白鹿】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
 		(cr.badge as Label3D).show()
 		(cr.badge as Label3D).text = str(cr.title) + "\n" + tip
 		if kind == "raven" and is_instance_valid(cr.extra_node):
@@ -1906,7 +2001,11 @@ func snapshot() -> Dictionary:
 		var parts: Array = npc.subs.map(func(part): return part.done)
 		result.npcs[npc.id] = {"state":npc.state, "parts":parts}
 	for animal in creatures:
-		result.creatures[animal.id] = {"state":animal.state, "timer":animal.timer, "xz":animal.xz,
+		# An interrupted touch can be retried. The fade begins after the reward.
+		var state: String = animal.state
+		if state == "calming": state = "idle"
+		if state == "fading": state = "done"
+		result.creatures[animal.id] = {"state":state, "timer":animal.timer, "xz":animal.xz,
 			"home":animal.home_xz, "target":animal.target_xz}
 	for act in actions:
 		result.actions[act.id] = [act.done, act.hits]
@@ -2000,7 +2099,7 @@ func sync_region_locks(trail) -> void:
 	for animal: Dictionary in creatures:
 		var ok: bool = allow and (true if trail == null else trail.point_unlocked(animal.xz))
 		if is_instance_valid(animal.badge):
-			animal.badge.visible = ok and not animal.done
+			animal.badge.visible = ok and not animal.done and animal.state not in ["calming", "fading"]
 		if is_instance_valid(animal.ring):
 			animal.ring.visible = ok and animal.state == "idle"
 		if animal.has("shrine_badge") and is_instance_valid(animal.shrine_badge):

@@ -58,6 +58,8 @@ var _previous_distance := 0.0
 var _distance := 0.0
 var _presented_distance := 0.0
 var _cycle_distance := 0.0
+var _stag_touch_target := Vector3.ZERO
+var _stag_touch_weight := 0.0
 
 
 func _ready() -> void:
@@ -250,9 +252,26 @@ func set_limb_target(tip: StringName, world_pose: Transform3D, weight := 1.0) ->
 	pose.set_limb_target(tip, world_pose, weight)
 
 
+## A quiet, non-combat greeting used by the pale stag encounter.  The target is
+## the bridge of the animal's nose, measured in world space.  The encounter
+## drives the weight through its approach, contact and release phases.
+func set_stag_touch(target_world: Vector3, weight: float) -> void:
+	_stag_touch_target = target_world
+	_stag_touch_weight = clampf(weight, 0.0, 1.0)
+	if _stag_touch_weight > 0.0:
+		pickup_left = 0.0
+		work_time = -1.0
+	else:
+		# Releasing only happens when the encounter explicitly ends.  Do not clear
+		# this endpoint every ordinary frame, because climbing owns hand IK too.
+		set_limb_target(&"Hand.L", Transform3D.IDENTITY, 0.0)
+
+
 func reset_motion() -> void:
 	if not _player:
 		return
+	_stag_touch_weight = 0.0
+	pose.set_limb_target(&"Hand.L", Transform3D.IDENTITY, 0.0)
 	pose.reset()
 	_stride_changed = false
 	_traversal_clip = null
@@ -337,6 +356,7 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 		hand_lantern.visible = layer.carrying_lantern
 	var previous_action := layer.clip
 	_select_action(delta)
+	_present_stag_touch()
 	pose.transition = _stride_changed or previous_action != layer.clip
 	_stride_changed = false
 	var paused_on_contact := in_combat and _fight != null and _fight.hit_pause > 0.0 and not reading_map
@@ -383,6 +403,14 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 		wick.omni_range = lerpf(wick.omni_range, target_r, 1.0 - exp(-10.0 * delta))
 		if _lantern_glass:
 			_lantern_glass.emission = wick.light_color if wick.visible else Color.BLACK
+
+
+func _present_stag_touch() -> void:
+	if _stag_touch_weight <= 0.0:
+		return
+	# Use the empty left hand. The daytime stag encounter has no lantern or sword
+	# in that hand, and the target lies at the soft bridge above the stag's nose.
+	set_limb_target(&"Hand.L", Transform3D(Basis.IDENTITY, _stag_touch_target), _stag_touch_weight)
 
 
 func _select_action(delta: float) -> void:

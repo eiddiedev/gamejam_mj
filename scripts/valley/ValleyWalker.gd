@@ -23,6 +23,7 @@ var wading_depth := 0.0
 var swimming := false
 var _was_swimming := false
 var _swim_audio_timer := 0.0
+var stag_stand := Vector2.INF
 var input_enabled := true
 var reading_atlas := false
 var speed_multiplier := 1.0
@@ -117,6 +118,7 @@ func place_at(pixel: Vector2) -> void:
 	place_at_world(Vector3(at.x, floor_y + .11, at.y))
 
 func place_at_world(feet: Vector3) -> void:
+	if stag_stand.is_finite(): end_stag_touch()
 	climbing.reset()
 	facility_approach.clear()
 	climb_requested = false
@@ -152,6 +154,11 @@ func _input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if reading_atlas:
 		travel = Vector2.ZERO
+	elif stag_stand.is_finite():
+		var offset := stag_stand - Vector2(position.x, position.z)
+		travel = (offset * 2.0).limit_length(.52)
+		jump_buffer = 0.0
+		climb_requested = false
 	elif input_enabled:
 		var right := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		var down := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -203,7 +210,7 @@ func _physics_process(delta: float) -> void:
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
 	var speed := 4.25
-	if allow_sprint and Input.is_key_pressed(KEY_SHIFT):
+	if not stag_stand.is_finite() and allow_sprint and Input.is_key_pressed(KEY_SHIFT):
 		speed = 7.5 if not swimming and not figure.wick.visible else 6.7
 	var swim_boost := 1.24 if swimming else 1.0
 	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth) * swim_boost
@@ -440,7 +447,7 @@ func animate(step: Vector2, delta: float) -> void:
 var free_aim_enabled := false
 
 func _free_aim() -> bool:
-	return free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
+	return not stag_stand.is_finite() and free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
 
 func _pelvis_yaw(travel_yaw: float) -> float:
 	if climbing.state != Climbing.State.FREE:
@@ -452,6 +459,10 @@ func _pelvis_yaw(travel_yaw: float) -> float:
 		var aim_yaw := atan2(figure.look_direction.x, figure.look_direction.y)
 		return aim_yaw - figure.walking_twist(travel_yaw) if taking_step else aim_yaw
 	return travel_yaw
+
+func end_stag_touch() -> void:
+	stag_stand = Vector2.INF
+	figure.set_stag_touch(Vector3.ZERO, 0.0)
 
 func face_point(point: Vector3) -> void:
 	var offset := point - global_position

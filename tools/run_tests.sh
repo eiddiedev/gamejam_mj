@@ -29,6 +29,7 @@ UI_TESTS=(
 
 ACTION_TESTS=(
   "tests/valley_watcher_actions.gd"
+  "tests/valley_stag_greeting.gd"
   "tests/valley_climbing.gd"
   "tests/valley_facility_climbing.gd"
   "tests/valley_watcher_cape.gd"
@@ -46,9 +47,9 @@ usage() {
   --fast       日常核心快检（3 个：守夜冒烟、刷怪寻路、营地推进，约 18s）
   --combat     战斗 / 技能 / 怪物 AI / 路线（6 个）
   --ui         引导 / 选卡 / 战斗 HUD / 交互反馈与场景音频（5 个）
-  --action     角色操作 / 攀爬 / 披风（4 个）
+  --action     角色操作 / 白鹿互动 / 攀爬 / 披风（5 个）
   --save       存档读写与远征流程（1 个）
-  --all        全部 19 个核心回归测试
+  --all        全部 20 个核心回归测试
   --list       列出所有分组与测试文件
   -h, --help   显示帮助
 
