@@ -790,6 +790,7 @@ func step(delta: float) -> void:
 			if tracked_time <= 0.:
 				_clear_tracked_material()
 	_update_local_callout()
+	_sync_live_loot_markers()
 	next_hud_tick -= delta
 	if next_hud_tick <= 0.:
 		next_hud_tick = .10
@@ -2968,19 +2969,23 @@ func _refresh_map_access() -> void:
 			if i >= Sites.MAIN_COUNT: continue
 			field_supplies.append_array(works[i].caches)
 		for pickup: Dictionary in works[i].caches:
-			if not pickup.available or pickup.get("watch",1) != 1: continue
+			if not pickup.available or pickup.get("watch", night_number) != night_number: continue
+			if not is_instance_valid(pickup.node): continue
 			var pos: Vector3 = pickup.node.global_position
 			var part := false
 			for spec: Array in encounters[i].manifest.sites:
 				if spec[6] == pickup.name:
 					part = true
 					break
-			marks.append({"layer":"parts" if part else "supplies","world":Vector2(pos.x,pos.z)})
+			if not part and int(pickup.get("bone", 0)) <= 0 and int(pickup.get("embers", 0)) <= 0:
+				continue
+			marks.append({"layer":"parts" if part else "supplies","world":Vector2(pos.x,pos.z),"_pickup":pickup})
 	for pickup: Dictionary in wild_supplies:
-		if not pickup.available: continue
+		if not pickup.available or not is_instance_valid(pickup.node): continue
+		if int(pickup.get("bone", 0)) <= 0 and int(pickup.get("embers", 0)) <= 0: continue
 		var pos: Vector3 = pickup.node.global_position
 		var xz := Vector2(pos.x,pos.z)
-		if trail.point_unlocked(xz): marks.append({"layer":"supplies","world":xz})
+		if trail.point_unlocked(xz): marks.append({"layer":"supplies","world":xz,"_pickup":pickup})
 	for side_i: int in Sites.SIDE_CLUES:
 		if can_discover_side(side_i):
 			var cp: Vector3 = side_clue_target(side_i)
@@ -2989,6 +2994,8 @@ func _refresh_map_access() -> void:
 	_apply_camp_state(active)
 	trail.local_markers = marks
 	trail._redraw_maps()
+	if is_instance_valid(world.minimap):
+		world.minimap.queue_redraw()
 
 func _refresh_hud() -> void:
 	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
@@ -3846,6 +3853,11 @@ func _resolve_giant_poi(idx: int) -> bool:
 	var markers: Array[Dictionary] = world.giant_relics.poi_markers()
 	world.minimap.set_giant_pois(markers)
 	world.trail_guide.set_giant_pois(markers)
+	if not tracked_kind.is_empty():
+		_refresh_tracked_markers()
+	else:
+		_prune_tracked_materials()
+	_sync_live_loot_markers()
 	return true
 
 func _is_pickup_tracked(pickup: Dictionary) -> bool:
@@ -3853,6 +3865,51 @@ func _is_pickup_tracked(pickup: Dictionary) -> bool:
 		if entry.get("pickup") == pickup:
 			return true
 	return false
+
+func _sync_live_loot_markers() -> void:
+	if not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
+		return
+	var trail = world.trail_guide
+	var minimap = world.minimap
+	var dirty_local := false
+	if not trail.local_markers.is_empty():
+		var kept_local: Array[Dictionary] = []
+		for item: Dictionary in trail.local_markers:
+			if item.has("_pickup"):
+				var p: Dictionary = item._pickup
+				if not trail.loot_marker_alive(item) or p.get("watch", night_number) != night_number:
+					dirty_local = true
+					continue
+			kept_local.append(item)
+		if dirty_local:
+			trail.local_markers = kept_local
+			trail._redraw_maps()
+			if is_instance_valid(minimap):
+				minimap.queue_redraw()
+	if is_instance_valid(minimap) and not minimap.tracked_materials.is_empty():
+		var dirty_tracked := false
+		for item: Dictionary in minimap.tracked_materials:
+			if item.has("_pickup") or item.has("_relic"):
+				if not trail.loot_marker_alive(item):
+					dirty_tracked = true
+					break
+				if item.has("_pickup") and item._pickup.get("watch", night_number) != night_number:
+					dirty_tracked = true
+					break
+		if dirty_tracked:
+			if not tracked_kind.is_empty():
+				_refresh_tracked_markers()
+			else:
+				_prune_tracked_materials()
+			var kept_t: Array[Dictionary] = []
+			for item: Dictionary in minimap.tracked_materials:
+				if trail.loot_marker_alive(item):
+					kept_t.append(item)
+			if kept_t.size() != minimap.tracked_materials.size():
+				minimap.set_tracked_materials(kept_t)
+				trail.set_tracked_materials(kept_t)
+			trail._redraw_maps()
+			minimap.queue_redraw()
 
 func _prune_tracked_materials() -> void:
 	if _tracked_pickups.is_empty():
@@ -3866,7 +3923,7 @@ func _prune_tracked_materials() -> void:
 			changed = true
 			continue
 		kept.append(entry)
-		marks.append({"world": entry.world, "label": entry.label, "kind": entry.get("kind", "guide")})
+		marks.append({"world": entry.world, "label": entry.label, "kind": entry.get("kind", "guide"), "_pickup": pickup})
 	if changed:
 		_tracked_pickups = kept
 		if is_instance_valid(world) and is_instance_valid(world.minimap):
@@ -3886,7 +3943,7 @@ func _reveal_nearby_supplies_from_horn(origin_xz: Vector2) -> void:
 		var p2 := Vector2(p3.x, p3.z)
 		if p2.distance_to(origin_xz) <= 75.0 and world.trail_guide.point_unlocked(p2):
 			var r_kind := "embers" if item.embers > 0 else "bone"
-			marks.append({"world": p2, "label": str(item.name), "kind": r_kind})
+			marks.append({"world": p2, "label": str(item.name), "kind": r_kind, "_pickup": item})
 			_tracked_pickups.append({"pickup": item, "world": p2, "label": str(item.name), "kind": r_kind})
 		if marks.size() >= 6:
 			break
@@ -4141,7 +4198,7 @@ func _refresh_tracked_markers() -> int:
 		if matched and is_instance_valid(pickup.node):
 			var p: Vector3 = pickup.node.global_position
 			if world.trail_guide.point_unlocked(Vector2(p.x,p.z)):
-				markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind, "bone":pickup.bone})
+				markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind, "bone":pickup.bone, "_pickup": pickup})
 	if tracked_kind in ["bone", "embers", "both"] and is_instance_valid(world.giant_relics):
 		for relic: Dictionary in world.giant_relics.pois:
 			if bool(relic.get("collected", false)):
@@ -4154,7 +4211,7 @@ func _refresh_tracked_markers() -> int:
 			var rxz: Vector2 = relic.get("world_xz", Vector2.ZERO)
 			if world.trail_guide.point_unlocked(rxz):
 				var rkind := "embers" if (tracked_kind == "embers" or (tracked_kind == "both" and re > 0)) else "bone"
-				markers.append({"world": rxz, "label": "余烬" if rkind == "embers" else "骨材", "kind": rkind, "bone": rb})
+				markers.append({"world": rxz, "label": "余烬" if rkind == "embers" else "骨材", "kind": rkind, "bone": rb, "_relic": relic})
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
 		if is_instance_valid(world.minimap.guide):

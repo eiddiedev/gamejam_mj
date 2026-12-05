@@ -916,6 +916,7 @@ func _draw_atlas() -> void:
 		var loot_focus := has_loot_focus()
 		for item: Dictionary in local_markers:
 			if item.layer == "side_clue": continue
+			if not loot_marker_alive(item): continue
 			if loot_focus and item.layer in ["supplies", "parts"]: continue
 			if not is_layer_visible(item.layer): continue
 			var p: Vector2 = item.world
@@ -1007,8 +1008,31 @@ func _draw_atlas() -> void:
 	atlas_ink.draw_string(atlas_font, me + Vector2(-7, -15), "你", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#ffffff"))
 
 
+static func loot_marker_alive(item: Dictionary) -> bool:
+	if item.has("_pickup"):
+		var p: Dictionary = item._pickup
+		if p.is_empty() or not bool(p.get("available", false)) or not is_instance_valid(p.get("node")):
+			return false
+		var k := str(item.get("kind", ""))
+		if k == "bone" and int(p.get("bone", 0)) <= 0:
+			return false
+		if k == "embers" and int(p.get("embers", 0)) <= 0:
+			return false
+		if str(item.get("layer", "")) == "supplies" and int(p.get("bone", 0)) <= 0 and int(p.get("embers", 0)) <= 0:
+			return false
+	if item.has("_relic"):
+		var r: Dictionary = item._relic
+		if r.is_empty() or bool(r.get("collected", false)):
+			return false
+		var k2 := str(item.get("kind", ""))
+		if k2 == "bone" and int(r.get("bone", 0)) <= 0:
+			return false
+		if k2 == "embers" and int(r.get("embers", 0)) <= 0:
+			return false
+	return true
+
 func marker_visible(item: Dictionary) -> bool:
-	return is_layer_visible("guide" if item.kind == "guide" else "tracked") and point_unlocked(item.world)
+	return loot_marker_alive(item) and is_layer_visible("guide" if item.kind == "guide" else "tracked") and point_unlocked(item.world)
 
 static func draw_local_marker(canvas: Control, at: Vector2, layer: String) -> void:
 	var col := GOLD if layer == "fixtures" else Color("#fff6e2")

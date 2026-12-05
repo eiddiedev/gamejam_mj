@@ -425,6 +425,7 @@ func _draw() -> void:
 		guide.draw_lesson_map(self,_project_world,MID,RADIUS-6.)
 	var loot_focus := guide.has_loot_focus()
 	for item: Dictionary in guide.local_markers:
+		if not TrailGuide.loot_marker_alive(item): continue
 		if loot_focus and item.layer in ["supplies", "parts"]: continue
 		if not guide.is_layer_visible(item.layer): continue
 		var pos := MID+(Vector2(item.world)-coordinates)*pixels_per_meter
