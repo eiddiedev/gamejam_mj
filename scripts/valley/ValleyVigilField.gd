@@ -774,6 +774,14 @@ func camp_damage_scale() -> float:
 func teaching_watch() -> bool:
 	return manifest.id == "fallen_king" and run.cycle == 1
 
+func forgiveness_tier() -> int:
+	# Early camps give wider dodge/hit windows so players learn combat rhythm smoothly before late-game precision.
+	if manifest.id in ["fallen_king", "ossuary_hunt", "wreck"]:
+		return 2
+	if manifest.id in ["charcoal_kilns", "sandstone", "watermill", "wood_outpost"]:
+		return 1
+	return 0
+
 func mist_strength() -> float:
 	if biome != 0:
 		return 0.

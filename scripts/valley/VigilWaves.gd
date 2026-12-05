@@ -288,15 +288,18 @@ static func _cap_wave_density(field, schedule: Array, hard: bool) -> void:
 		return
 	var keep_ratio: float = float(max_total) / float(schedule.size())
 	var retained: Array = []
-	var seen := 0
+	# Thin per enemy kind and always keep the first 2 units of every species so monster diversity is never lost.
+	var seen_by_kind: Dictionary[int, int] = {}
 	for row: Array in schedule:
 		var is_boss: bool = row.size() > 3 and row[3] == true
-		var keep_hard_giant: bool = hard and camp == "ossuary_hunt" and int(row[1]) == G
+		var kind: int = int(row[1])
+		var keep_hard_giant: bool = hard and camp == "ossuary_hunt" and kind == G
 		if is_boss or keep_hard_giant:
 			retained.append(row)
 			continue
-		seen += 1
-		if floori(float(seen) * keep_ratio) > floori(float(seen - 1) * keep_ratio):
+		var seen: int = int(seen_by_kind.get(kind, 0)) + 1
+		seen_by_kind[kind] = seen
+		if seen <= 2 or floori(float(seen) * keep_ratio) > floori(float(seen - 1) * keep_ratio):
 			retained.append(row)
 	schedule.assign(retained)
 

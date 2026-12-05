@@ -2333,7 +2333,14 @@ func handle(event: InputEvent) -> bool:
 			return true
 		KEY_SHIFT:
 			if current.night and not next_camp and not failed and not finished:
-				sync_aim_to_facing(true)
+				# Read live WASD keys immediately so walking + Shift always dashes smoothly along walk direction.
+				var r_in := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+				var d_in := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+				var walk_dir := Vector2(r_in, d_in)
+				if not walk_dir.is_zero_approx():
+					current.aim = walk_dir.normalized().rotated(-world.walker.camera_yaw)
+				else:
+					sync_aim_to_facing(true)
 				current.combat.dash()
 				return true
 		KEY_V:
@@ -3597,20 +3604,8 @@ func _refresh_hud() -> void:
 						f_sub_full = current.fixture_purpose(fixture) + " · " + price_str
 						if not guide.seen("used/fixture_repair"):
 							f_sub = f_sub_full
-			if slot.level == tower.MAX_LEVEL and slot.health > 0. and f_full.is_empty():
-				if str(row[4]) == "ring_gate":
-					var mx: Vector2i = current.ring_maxed_count()
-					var seg_no: int = current.ring_segment_index(fixture)
-					if current.ring_fully_upgraded():
-						f_full = "整圈环营围栏 · 已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y]
-						f_short = f_full
-					else:
-						f_full = "本段围栏（第 %d/%d 段）已满级 Lv.3（整圈满级 %d/%d 段 · 其他边还可升级）" % [seg_no, mx.y, mx.x, mx.y]
-						f_short = "本段已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
-				else:
-					f_full = "%s · %s" % [row[3], tower.upgrade_label(fixture)]
-					f_short = f_full
-				f_sub_full = current.fixture_purpose(fixture)
+			# Global UI Silence Rule: when a fixture/barricade is maxed Lv.3 & undamaged with no active action,
+			# show NO world UI chip at all (only show actionable repair/upgrade/mechanism prompts).
 			if not f_full.is_empty() or f_missing:
 				has_world_target = true
 				canonical_prompt = f_full if not f_full.is_empty() else f_short
