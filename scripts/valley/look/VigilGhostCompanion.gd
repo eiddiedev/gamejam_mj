@@ -24,9 +24,19 @@ var flame_mat := StandardMaterial3D.new()
 var cheek_mat := StandardMaterial3D.new()
 var collar_mat := StandardMaterial3D.new()
 var accent_mat := StandardMaterial3D.new()
+var eye_mat_shared := StandardMaterial3D.new()
+var glint_mat_shared := StandardMaterial3D.new()
+var ink_mat_shared := StandardMaterial3D.new()
+var face_root: Node3D
+var costume_root: Node3D
 var glow_light := OmniLight3D.new()
 var badge: Label3D
 var cage_root: Node3D
+
+var twin_bolts_unlocked := false
+var frost_splash_unlocked := false
+var soul_siphon_unlocked := false
+var _siphon_kills := 0
 
 var active_skin_id := "default"
 var phase := 0.0
@@ -165,162 +175,17 @@ func _build_visual() -> void:
 		rig.add_child(nub)
 		scallops.append(nub)
 
-	# 3. Expressive dark dot eyes (+Z forward) with white catchlights & rosy cheeks
-	var eye_m := SphereMesh.new()
-	eye_m.radius = 0.046
-	eye_m.height = 0.105
-	var glint_m := SphereMesh.new()
-	glint_m.radius = 0.016
-	glint_m.height = 0.032
-	var cheek_m := SphereMesh.new()
-	cheek_m.radius = 0.038
-	cheek_m.height = 0.048
-	for side: float in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		eye.mesh = eye_m
-		eye.material_override = eye_mat
-		eye.position = Vector3(side * 0.098, 0.145, 0.238)
-		eye.scale = Vector3(1.0, 1.15, 0.55)
-		rig.add_child(eye)
+	eye_mat_shared = eye_mat
+	glint_mat_shared = glint_mat
+	ink_mat_shared = ink_mat
 
-		var glint := MeshInstance3D.new()
-		glint.mesh = glint_m
-		glint.material_override = glint_mat
-		glint.position = Vector3(side * 0.085, 0.168, 0.264)
-		rig.add_child(glint)
-
-		var glint2 := MeshInstance3D.new()
-		glint2.mesh = glint_m
-		glint2.material_override = glint_mat
-		glint2.scale = Vector3.ONE * 0.55
-		glint2.position = Vector3(side * 0.112, 0.125, 0.262)
-		rig.add_child(glint2)
-
-		var cheek := MeshInstance3D.new()
-		cheek.mesh = cheek_m
-		cheek.material_override = cheek_mat
-		cheek.position = Vector3(side * 0.155, 0.085, 0.215)
-		cheek.scale = Vector3(1.15, 0.72, 0.45)
-		rig.add_child(cheek)
-
-	# Tiny happy curved smile
-	var smile := MeshInstance3D.new()
-	var smile_m := TorusMesh.new()
-	smile_m.inner_radius = 0.018
-	smile_m.outer_radius = 0.030
-	smile_m.rings = 10
-	smile_m.ring_segments = 6
-	smile.mesh = smile_m
-	smile.material_override = eye_mat
-	smile.position = Vector3(0.0, 0.095, 0.246)
-	smile.scale = Vector3(1.15, 0.55, 0.45)
-	rig.add_child(smile)
-
-	# 3.5 Cute watcher capelet collar + ribbon bow + glowing chest bell
-	var collar := MeshInstance3D.new()
-	var collar_m := CylinderMesh.new()
-	collar_m.top_radius = 0.235
-	collar_m.bottom_radius = 0.315
-	collar_m.height = 0.115
-	collar_m.radial_segments = 16
-	collar.mesh = collar_m
-	collar.material_override = collar_mat
-	collar.position = Vector3(0.0, 0.02, 0.0)
-	collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rig.add_child(collar)
-
-	var collar_ink := MeshInstance3D.new()
-	collar_ink.mesh = collar_m
-	collar_ink.material_override = ink_mat
-	collar_ink.scale = Vector3(1.07, 1.08, 1.07)
-	collar_ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	collar.add_child(collar_ink)
-
-	var bow_m := SphereMesh.new()
-	bow_m.radius = 0.048
-	bow_m.height = 0.072
-	for side_b: float in [-1.0, 1.0]:
-		var wing := MeshInstance3D.new()
-		wing.mesh = bow_m
-		wing.material_override = collar_mat
-		wing.position = Vector3(side_b * 0.068, 0.015, 0.285)
-		wing.scale = Vector3(1.25, 0.85, 0.52)
-		wing.rotation.z = -side_b * 0.26
-		wing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rig.add_child(wing)
-
-	var bell := MeshInstance3D.new()
-	var bell_m := SphereMesh.new()
-	bell_m.radius = 0.042
-	bell_m.height = 0.084
-	bell.mesh = bell_m
-	bell.material_override = accent_mat
-	bell.position = Vector3(0.0, 0.008, 0.302)
-	bell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	rig.add_child(bell)
-
-	# 3.6 Adorable tilted miniature pointed witch/lantern hat on side of head
-	var hat_root := Node3D.new()
-	hat_root.position = Vector3(-0.105, 0.355, -0.02)
-	hat_root.rotation = Vector3(-0.08, 0.14, 0.30)
-	rig.add_child(hat_root)
-
-	var brim := MeshInstance3D.new()
-	var brim_m := CylinderMesh.new()
-	brim_m.top_radius = 0.22
-	brim_m.bottom_radius = 0.235
-	brim_m.height = 0.024
-	brim_m.radial_segments = 16
-	brim.mesh = brim_m
-	brim.material_override = collar_mat
-	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hat_root.add_child(brim)
-
-	var brim_ink := MeshInstance3D.new()
-	brim_ink.mesh = brim_m
-	brim_ink.material_override = ink_mat
-	brim_ink.scale = Vector3(1.07, 1.45, 1.07)
-	brim.add_child(brim_ink)
-
-	var hat_band := MeshInstance3D.new()
-	var band_m := CylinderMesh.new()
-	band_m.top_radius = 0.125
-	band_m.bottom_radius = 0.142
-	band_m.height = 0.042
-	band_m.radial_segments = 16
-	hat_band.mesh = band_m
-	hat_band.material_override = accent_mat
-	hat_band.position = Vector3(0.0, 0.028, 0.0)
-	hat_band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hat_root.add_child(hat_band)
-
-	var cone := MeshInstance3D.new()
-	var cone_m := CylinderMesh.new()
-	cone_m.top_radius = 0.012
-	cone_m.bottom_radius = 0.132
-	cone_m.height = 0.24
-	cone_m.radial_segments = 14
-	cone.mesh = cone_m
-	cone.material_override = collar_mat
-	cone.position = Vector3(0.0, 0.145, 0.0)
-	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hat_root.add_child(cone)
-
-	var cone_ink := MeshInstance3D.new()
-	cone_ink.mesh = cone_m
-	cone_ink.material_override = ink_mat
-	cone_ink.scale = Vector3(1.10, 1.04, 1.10)
-	cone.add_child(cone_ink)
-
-	hat_charm = MeshInstance3D.new()
-	var charm_m := SphereMesh.new()
-	charm_m.radius = 0.032
-	charm_m.height = 0.064
-	hat_charm.mesh = charm_m
-	hat_charm.material_override = accent_mat
-	hat_charm.position = Vector3(0.0, 0.275, 0.0)
-	hat_charm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hat_root.add_child(hat_charm)
+	# 3. Dynamic face & costume containers (rebuilt per skin in apply_skin!)
+	face_root = Node3D.new()
+	face_root.name = "GhostFace"
+	rig.add_child(face_root)
+	costume_root = Node3D.new()
+	costume_root.name = "GhostCostume"
+	rig.add_child(costume_root)
 
 	# 3.7 Delicate floating mini halo ring & 3 orbiting stardust motes
 	halo_ring = MeshInstance3D.new()
@@ -411,6 +276,280 @@ func apply_skin(skin_id: String) -> void:
 	accent_mat.emission = a_col
 	glow_light.light_color = f_col
 	cheek_mat.albedo_color = f_col.lerp(Color("#ff9ea8"), 0.55)
+	_rebuild_face(skin_id)
+	_rebuild_costume(skin_id)
+
+func _add_piece(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3, rot := Vector3.ZERO, scl := Vector3.ONE, outline := false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.scale = scl
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	if outline:
+		var ink := MeshInstance3D.new()
+		ink.mesh = mesh
+		ink.material_override = ink_mat_shared
+		ink.scale = Vector3(1.08, 1.08, 1.08)
+		ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.add_child(ink)
+	return mi
+
+func _rebuild_face(skin_id: String) -> void:
+	if not is_instance_valid(face_root):
+		return
+	for c in face_root.get_children():
+		c.queue_free()
+	var cheek_m := SphereMesh.new()
+	cheek_m.radius = 0.040
+	cheek_m.height = 0.050
+	for side: float in [-1.0, 1.0]:
+		var c_scl := Vector3(1.35, 0.82, 0.45) if skin_id == "sakura_blush" else Vector3(1.15, 0.72, 0.45)
+		_add_piece(face_root, cheek_m, cheek_mat, Vector3(side * 0.155, 0.085, 0.215), Vector3.ZERO, c_scl)
+	var eye_m := SphereMesh.new()
+	eye_m.radius = 0.046
+	eye_m.height = 0.105
+	var glint_m := SphereMesh.new()
+	glint_m.radius = 0.016
+	glint_m.height = 0.032
+	var bar_m := BoxMesh.new()
+	bar_m.size = Vector3(0.082, 0.022, 0.026)
+	var smile_m := TorusMesh.new()
+	smile_m.inner_radius = 0.018
+	smile_m.outer_radius = 0.030
+	smile_m.rings = 10
+	smile_m.ring_segments = 6
+	match skin_id:
+		"sakura_blush", "mint_wisp":
+			# Happy curved ^ ^ eyes
+			for side: float in [-1.0, 1.0]:
+				_add_piece(face_root, bar_m, eye_mat_shared, Vector3(side * 0.080, 0.152, 0.246), Vector3(0.0, 0.0, 0.42))
+				_add_piece(face_root, bar_m, eye_mat_shared, Vector3(side * 0.122, 0.152, 0.246), Vector3(0.0, 0.0, -0.42))
+			_add_piece(face_root, smile_m, eye_mat_shared, Vector3(0.0, 0.095, 0.248), Vector3.ZERO, Vector3(1.35, 0.62, 0.45))
+		"lavender_mist":
+			# Playful wink (^ on left, sparkling round eye on right)
+			_add_piece(face_root, bar_m, eye_mat_shared, Vector3(-0.080, 0.152, 0.246), Vector3(0.0, 0.0, 0.42))
+			_add_piece(face_root, bar_m, eye_mat_shared, Vector3(-0.122, 0.152, 0.246), Vector3(0.0, 0.0, -0.42))
+			_add_piece(face_root, eye_m, eye_mat_shared, Vector3(0.098, 0.145, 0.238), Vector3.ZERO, Vector3(1.0, 1.18, 0.55))
+			_add_piece(face_root, glint_m, glint_mat_shared, Vector3(0.085, 0.168, 0.264))
+			_add_piece(face_root, smile_m, eye_mat_shared, Vector3(0.0, 0.095, 0.248), Vector3(0.0, 0.0, 0.12), Vector3(1.20, 0.58, 0.45))
+		"crimson_ember", "honey_pumpkin":
+			# Mischievous angled brows & glowing cheeky grin
+			for side: float in [-1.0, 1.0]:
+				_add_piece(face_root, eye_m, eye_mat_shared, Vector3(side * 0.098, 0.142, 0.238), Vector3.ZERO, Vector3(1.05, 0.92, 0.55))
+				_add_piece(face_root, glint_m, flame_mat, Vector3(side * 0.095, 0.152, 0.264), Vector3.ZERO, Vector3.ONE * 1.15)
+				_add_piece(face_root, bar_m, eye_mat_shared, Vector3(side * 0.096, 0.205, 0.242), Vector3(0.0, 0.0, -side * 0.36))
+			_add_piece(face_root, smile_m, eye_mat_shared, Vector3(0.0, 0.092, 0.248), Vector3.ZERO, Vector3(1.65, 0.65, 0.45))
+		"frost_gold":
+			# Sparkling diamond-star eyes
+			var star_m := BoxMesh.new()
+			star_m.size = Vector3(0.068, 0.068, 0.032)
+			for side: float in [-1.0, 1.0]:
+				_add_piece(face_root, star_m, eye_mat_shared, Vector3(side * 0.098, 0.148, 0.242), Vector3(0.0, 0.0, PI * 0.25))
+				_add_piece(face_root, glint_m, accent_mat, Vector3(side * 0.098, 0.148, 0.264), Vector3.ZERO, Vector3.ONE * 1.25)
+			_add_piece(face_root, smile_m, eye_mat_shared, Vector3(0.0, 0.096, 0.248), Vector3.ZERO, Vector3(1.15, 0.55, 0.45))
+		_:
+			# Classic bright round eyes + double catchlights + gentle smile
+			for side: float in [-1.0, 1.0]:
+				_add_piece(face_root, eye_m, eye_mat_shared, Vector3(side * 0.098, 0.145, 0.238), Vector3.ZERO, Vector3(1.0, 1.15, 0.55))
+				_add_piece(face_root, glint_m, glint_mat_shared, Vector3(side * 0.085, 0.168, 0.264))
+				_add_piece(face_root, glint_m, glint_mat_shared, Vector3(side * 0.112, 0.125, 0.262), Vector3.ZERO, Vector3.ONE * 0.55)
+			_add_piece(face_root, smile_m, eye_mat_shared, Vector3(0.0, 0.095, 0.246), Vector3.ZERO, Vector3(1.15, 0.55, 0.45))
+
+func _rebuild_costume(skin_id: String) -> void:
+	if not is_instance_valid(costume_root):
+		return
+	for c in costume_root.get_children():
+		c.queue_free()
+	hat_charm = null
+	# 1. Outfit / Collar / Scarf / Mantle
+	var collar_m := CylinderMesh.new()
+	collar_m.top_radius = 0.235
+	collar_m.bottom_radius = 0.315
+	collar_m.height = 0.115
+	collar_m.radial_segments = 16
+	if skin_id == "moonlight_pearl":
+		# Cozy wrapped winter scarf + hanging scarf tail
+		var scarf_m := TorusMesh.new()
+		scarf_m.inner_radius = 0.21
+		scarf_m.outer_radius = 0.29
+		scarf_m.rings = 16
+		scarf_m.ring_segments = 10
+		_add_piece(costume_root, scarf_m, collar_mat, Vector3(0.0, 0.03, 0.0), Vector3.ZERO, Vector3(1.0, 1.15, 1.0), true)
+		var tail_m := BoxMesh.new()
+		tail_m.size = Vector3(0.11, 0.26, 0.04)
+		_add_piece(costume_root, tail_m, collar_mat, Vector3(0.14, -0.09, 0.26), Vector3(0.15, 0.0, 0.18), Vector3.ONE, true)
+		_add_piece(costume_root, tail_m, accent_mat, Vector3(0.15, -0.18, 0.27), Vector3(0.15, 0.0, 0.18), Vector3(1.05, 0.22, 1.15))
+	elif skin_id == "frost_gold":
+		# Royal mantle + twin miniature gold shoulder pauldrons
+		_add_piece(costume_root, collar_m, collar_mat, Vector3(0.0, 0.02, 0.0), Vector3.ZERO, Vector3(1.05, 1.15, 1.05), true)
+		var pauldron_m := SphereMesh.new()
+		pauldron_m.radius = 0.095
+		pauldron_m.height = 0.12
+		for side: float in [-1.0, 1.0]:
+			_add_piece(costume_root, pauldron_m, accent_mat, Vector3(side * 0.27, 0.07, 0.02), Vector3(0.0, 0.0, -side * 0.35), Vector3(1.1, 0.85, 1.0), true)
+	elif skin_id == "sakura_blush":
+		# Frilly sakura petal collar + big chest ribbon
+		var petal_m := SphereMesh.new()
+		petal_m.radius = 0.085
+		petal_m.height = 0.075
+		for pi in 8:
+			var a := TAU * float(pi) / 8.0
+			_add_piece(costume_root, petal_m, collar_mat, Vector3(cos(a) * 0.26, 0.02, sin(a) * 0.26), Vector3.ZERO, Vector3(1.1, 0.7, 1.1))
+		var gem_m := SphereMesh.new()
+		gem_m.radius = 0.045
+		gem_m.height = 0.085
+		_add_piece(costume_root, gem_m, accent_mat, Vector3(0.0, 0.02, 0.305))
+	elif skin_id == "crimson_ember":
+		# Spiked imp collar
+		_add_piece(costume_root, collar_m, collar_mat, Vector3(0.0, 0.02, 0.0), Vector3.ZERO, Vector3.ONE, true)
+		var spike_m := CylinderMesh.new()
+		spike_m.top_radius = 0.008
+		spike_m.bottom_radius = 0.042
+		spike_m.height = 0.14
+		for si in 6:
+			var a := TAU * float(si) / 6.0
+			_add_piece(costume_root, spike_m, accent_mat, Vector3(cos(a) * 0.28, 0.06, sin(a) * 0.28), Vector3(sin(a) * 0.55, 0.0, -cos(a) * 0.55))
+	else:
+		# Classic watcher capelet + bow + brass chest bell
+		_add_piece(costume_root, collar_m, collar_mat, Vector3(0.0, 0.02, 0.0), Vector3.ZERO, Vector3.ONE, true)
+		var bow_m := SphereMesh.new()
+		bow_m.radius = 0.048
+		bow_m.height = 0.072
+		for side_b: float in [-1.0, 1.0]:
+			_add_piece(costume_root, bow_m, collar_mat, Vector3(side_b * 0.068, 0.015, 0.285), Vector3(0.0, 0.0, -side_b * 0.26), Vector3(1.25, 0.85, 0.52))
+		var bell_m := SphereMesh.new()
+		bell_m.radius = 0.042
+		bell_m.height = 0.084
+		_add_piece(costume_root, bell_m, accent_mat, Vector3(0.0, 0.008, 0.302))
+
+	# 2. Distinct Headgear / Hat per Skin
+	var hat_root := Node3D.new()
+	costume_root.add_child(hat_root)
+	match skin_id:
+		"frost_gold":
+			# Five-pointed Golden Royal Crown!
+			hat_root.position = Vector3(-0.04, 0.34, 0.0)
+			hat_root.rotation = Vector3(-0.06, 0.0, 0.12)
+			var band := CylinderMesh.new()
+			band.top_radius = 0.165; band.bottom_radius = 0.155; band.height = 0.085; band.radial_segments = 14
+			_add_piece(hat_root, band, accent_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true)
+			var pt_m := CylinderMesh.new()
+			pt_m.top_radius = 0.01; pt_m.bottom_radius = 0.045; pt_m.height = 0.12; pt_m.radial_segments = 6
+			var orb_m := SphereMesh.new()
+			orb_m.radius = 0.024; orb_m.height = 0.048
+			for ci in 5:
+				var ca := TAU * float(ci) / 5.0
+				_add_piece(hat_root, pt_m, accent_mat, Vector3(cos(ca) * 0.14, 0.09, sin(ca) * 0.14))
+				var tip := _add_piece(hat_root, orb_m, flame_mat, Vector3(cos(ca) * 0.14, 0.16, sin(ca) * 0.14))
+				if ci == 0: hat_charm = tip
+		"sakura_blush":
+			# Slanted Cute Beret + Giant Twin Ribbon Bow!
+			hat_root.position = Vector3(-0.09, 0.35, -0.02)
+			hat_root.rotation = Vector3(-0.10, 0.12, 0.28)
+			var beret_m := SphereMesh.new()
+			beret_m.radius = 0.22; beret_m.height = 0.15
+			_add_piece(hat_root, beret_m, collar_mat, Vector3(0.0, 0.05, 0.0), Vector3.ZERO, Vector3(1.12, 0.72, 1.08), true)
+			var stem := CylinderMesh.new()
+			stem.top_radius = 0.015; stem.bottom_radius = 0.02; stem.height = 0.07
+			_add_piece(hat_root, stem, collar_mat, Vector3(0.0, 0.12, 0.0))
+			var bow_l := SphereMesh.new()
+			bow_l.radius = 0.075; bow_l.height = 0.09
+			for sb: float in [-1.0, 1.0]:
+				_add_piece(hat_root, bow_l, accent_mat, Vector3(sb * 0.09, 0.08, 0.15), Vector3(0.0, 0.0, -sb * 0.35), Vector3(1.3, 0.85, 0.55), true)
+			var b_center := SphereMesh.new()
+			b_center.radius = 0.04; b_center.height = 0.08
+			hat_charm = _add_piece(hat_root, b_center, flame_mat, Vector3(0.0, 0.08, 0.17))
+		"mint_wisp":
+			# Adorable Spotted Mushroom Cap Hat + Sprouting Green Leaf!
+			hat_root.position = Vector3(-0.04, 0.34, 0.0)
+			hat_root.rotation = Vector3(-0.06, 0.0, 0.14)
+			var cap_m := SphereMesh.new()
+			cap_m.radius = 0.27; cap_m.height = 0.22
+			_add_piece(hat_root, cap_m, collar_mat, Vector3(0.0, 0.04, 0.0), Vector3.ZERO, Vector3(1.12, 0.80, 1.12), true)
+			var spot_m := SphereMesh.new()
+			spot_m.radius = 0.042; spot_m.height = 0.025
+			for si in 5:
+				var sa := TAU * float(si) / 5.0 + 0.3
+				_add_piece(hat_root, spot_m, body_mat, Vector3(cos(sa) * 0.21, 0.08, sin(sa) * 0.21), Vector3(sin(sa) * 0.4, 0.0, -cos(sa) * 0.4))
+			var leaf_m := SphereMesh.new()
+			leaf_m.radius = 0.065; leaf_m.height = 0.03
+			hat_charm = _add_piece(hat_root, leaf_m, accent_mat, Vector3(0.05, 0.17, 0.0), Vector3(0.0, 0.0, -0.45), Vector3(1.4, 0.5, 0.7))
+		"honey_pumpkin":
+			# Pumpkin Cap + Curled Vine Tendril!
+			hat_root.position = Vector3(-0.04, 0.35, 0.0)
+			hat_root.rotation = Vector3(-0.05, 0.0, 0.15)
+			var rim_m := CylinderMesh.new()
+			rim_m.top_radius = 0.19; rim_m.bottom_radius = 0.25; rim_m.height = 0.07; rim_m.radial_segments = 10
+			_add_piece(hat_root, rim_m, collar_mat, Vector3(0.0, 0.02, 0.0), Vector3.ZERO, Vector3.ONE, true)
+			var stalk_m := CylinderMesh.new()
+			stalk_m.top_radius = 0.028; stalk_m.bottom_radius = 0.048; stalk_m.height = 0.16; stalk_m.radial_segments = 8
+			_add_piece(hat_root, stalk_m, collar_mat, Vector3(0.02, 0.11, 0.0), Vector3(0.15, 0.0, -0.28), Vector3.ONE, true)
+			var curl_m := TorusMesh.new()
+			curl_m.inner_radius = 0.04; curl_m.outer_radius = 0.058
+			hat_charm = _add_piece(hat_root, curl_m, accent_mat, Vector3(0.11, 0.12, 0.04), Vector3(0.6, 0.4, 0.0))
+		"azure_flame":
+			# Conical Bamboo Hat (小斗笠) + Hanging Paper Lantern!
+			hat_root.position = Vector3(-0.03, 0.35, 0.0)
+			hat_root.rotation = Vector3(-0.08, 0.0, 0.10)
+			var bamboo_m := CylinderMesh.new()
+			bamboo_m.top_radius = 0.02; bamboo_m.bottom_radius = 0.34; bamboo_m.height = 0.16; bamboo_m.radial_segments = 14
+			_add_piece(hat_root, bamboo_m, collar_mat, Vector3(0.0, 0.07, 0.0), Vector3.ZERO, Vector3.ONE, true)
+			var l_m := CylinderMesh.new()
+			l_m.top_radius = 0.045; l_m.bottom_radius = 0.045; l_m.height = 0.095; l_m.radial_segments = 8
+			hat_charm = _add_piece(hat_root, l_m, flame_mat, Vector3(0.28, -0.04, 0.10))
+		"crimson_ember":
+			# Twin Curved Imp Horns!
+			hat_root.position = Vector3(0.0, 0.32, 0.0)
+			var horn_m := CylinderMesh.new()
+			horn_m.top_radius = 0.012; horn_m.bottom_radius = 0.058; horn_m.height = 0.22; horn_m.radial_segments = 8
+			for sh: float in [-1.0, 1.0]:
+				var h := _add_piece(hat_root, horn_m, collar_mat, Vector3(sh * 0.15, 0.08, 0.02), Vector3(-0.18, 0.0, -sh * 0.48), Vector3.ONE, true)
+				if sh > 0.0: hat_charm = h
+		"moonlight_pearl":
+			# Cozy Winter Pom-Pom Beanie!
+			hat_root.position = Vector3(-0.06, 0.33, -0.01)
+			hat_root.rotation = Vector3(-0.08, 0.0, 0.18)
+			var cuff_m := TorusMesh.new()
+			cuff_m.inner_radius = 0.15; cuff_m.outer_radius = 0.21; cuff_m.rings = 14
+			_add_piece(hat_root, cuff_m, accent_mat, Vector3.ZERO, Vector3.ZERO, Vector3(1.0, 0.85, 1.0), true)
+			var dome_m := SphereMesh.new()
+			dome_m.radius = 0.185; dome_m.height = 0.26
+			_add_piece(hat_root, dome_m, collar_mat, Vector3(0.0, 0.08, 0.0), Vector3.ZERO, Vector3.ONE, true)
+			var pom_m := SphereMesh.new()
+			pom_m.radius = 0.072; pom_m.height = 0.144
+			hat_charm = _add_piece(hat_root, pom_m, accent_mat, Vector3(0.0, 0.23, 0.0), Vector3.ZERO, Vector3.ONE, true)
+		"lavender_mist":
+			# Tall Starry Wizard Hat + Hanging Silver Crescent Moon!
+			hat_root.position = Vector3(-0.095, 0.355, -0.02)
+			hat_root.rotation = Vector3(-0.08, 0.14, 0.26)
+			var brim_m := CylinderMesh.new()
+			brim_m.top_radius = 0.24; brim_m.bottom_radius = 0.255; brim_m.height = 0.024; brim_m.radial_segments = 16
+			_add_piece(hat_root, brim_m, collar_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true)
+			var cone_m := CylinderMesh.new()
+			cone_m.top_radius = 0.014; cone_m.bottom_radius = 0.135; cone_m.height = 0.34; cone_m.radial_segments = 14
+			_add_piece(hat_root, cone_m, collar_mat, Vector3(0.0, 0.17, 0.0), Vector3.ZERO, Vector3.ONE, true)
+			var moon_m := TorusMesh.new()
+			moon_m.inner_radius = 0.042; moon_m.outer_radius = 0.062
+			hat_charm = _add_piece(hat_root, moon_m, accent_mat, Vector3(0.06, 0.34, 0.04), Vector3(0.0, 0.4, 0.2))
+		_:
+			# Default: Classic Tilted Watcher Witch Hat!
+			hat_root.position = Vector3(-0.105, 0.355, -0.02)
+			hat_root.rotation = Vector3(-0.08, 0.14, 0.30)
+			var brim_m := CylinderMesh.new()
+			brim_m.top_radius = 0.22; brim_m.bottom_radius = 0.235; brim_m.height = 0.024; brim_m.radial_segments = 16
+			_add_piece(hat_root, brim_m, collar_mat, Vector3.ZERO, Vector3.ZERO, Vector3.ONE, true)
+			var band_m := CylinderMesh.new()
+			band_m.top_radius = 0.125; band_m.bottom_radius = 0.142; band_m.height = 0.042; band_m.radial_segments = 16
+			_add_piece(hat_root, band_m, accent_mat, Vector3(0.0, 0.028, 0.0))
+			var cone_m := CylinderMesh.new()
+			cone_m.top_radius = 0.012; cone_m.bottom_radius = 0.132; cone_m.height = 0.24; cone_m.radial_segments = 14
+			_add_piece(hat_root, cone_m, collar_mat, Vector3(0.0, 0.145, 0.0), Vector3.ZERO, Vector3.ONE, true)
+			var charm_m := SphereMesh.new()
+			charm_m.radius = 0.032; charm_m.height = 0.064
+			hat_charm = _add_piece(hat_root, charm_m, accent_mat, Vector3(0.0, 0.275, 0.0))
 
 func _animate_ornaments(cast_kick := 0.0) -> void:
 	if is_instance_valid(halo_ring):
@@ -633,9 +772,13 @@ func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> v
 			if to_enemy.length_squared() > 0.01:
 				face_dir = to_enemy.normalized()
 			if attack_cooldown <= 0.0:
-				attack_cooldown = ATTACK_COOLDOWN
+				attack_cooldown = ATTACK_COOLDOWN * (0.80 if twin_bolts_unlocked else 1.0)
 				cast_anim = 0.34
-				_fire_spirit_bolt(target_foe, field, BASE_DAMAGE + bonus_damage)
+				var bolt_dmg := (BASE_DAMAGE + bonus_damage) * (1.45 if soul_siphon_unlocked else 1.0)
+				_fire_spirit_bolt(target_foe, field, bolt_dmg)
+				if twin_bolts_unlocked:
+					var second_foe = _find_nearest_enemy(field, target_foe)
+					_fire_spirit_bolt(second_foe if second_foe != null else target_foe, field, bolt_dmg * 0.85)
 	elif velocity.length() > 0.45:
 		var vel_flat := Vector3(velocity.x, 0.0, velocity.z)
 		if vel_flat.length_squared() > 0.04:
@@ -674,12 +817,12 @@ func step(delta: float, walker: Node3D, field: Node2D, bonus_damage := 0.0) -> v
 
 	_step_bolts(delta, field)
 
-func _find_nearest_enemy(field: Node2D):
+func _find_nearest_enemy(field: Node2D, excluded = null):
 	var best = null
 	var best_sq: float = (ATTACK_RANGE_M * float(field.UNITS)) ** 2
 	var my_field: Vector2 = field.field_point(global_position)
 	for foe in field.combat.enemies:
-		if foe.removed or foe.health <= 0.0:
+		if foe.removed or foe.health <= 0.0 or foe == excluded:
 			continue
 		var d_sq := my_field.distance_squared_to(foe.position)
 		if d_sq < best_sq:
@@ -727,10 +870,25 @@ func _step_bolts(delta: float, field: Node2D) -> void:
 		var step_dist := BOLT_SPEED_M * delta
 		if dist <= step_dist + 0.35:
 			if is_instance_valid(foe) and not foe.removed and foe.health > 0.0:
+				var was_alive: bool = not foe.removed
 				field.combat.damage_enemy(foe, float(b.damage), true, false, false)
 				foe.burned = maxf(foe.burned, 2.0)
 				if foe.kind == field.combat.Enemy.CRAWLER:
 					foe.stagger = maxf(foe.stagger, 0.08)
+				if frost_splash_unlocked:
+					field.chill(foe, 0.30, 2.2)
+					field.combat.add_ring(foe.position, 48.0, Color("#8ce0ff"), 0.38)
+					for other in field.combat.enemies:
+						if other != foe and not other.removed and other.position.distance_squared_to(foe.position) <= 48.0 ** 2:
+							field.combat.damage_enemy(other, float(b.damage) * 0.55, true, false, false)
+							field.chill(other, 0.30, 2.2)
+				if soul_siphon_unlocked and was_alive and foe.removed:
+					_siphon_kills += 1
+					if _siphon_kills >= 4:
+						_siphon_kills = 0
+						field.combat.player_sys.player_hp = minf(field.combat.player_sys.player_hp_max, field.combat.player_sys.player_hp + 4.0)
+						field.oil = minf(100.0, field.oil + 6.0)
+						field.combat.add_ring(field.player, 28.0, Color("#ffe08a"), 0.35)
 				field.combat.add_ring(foe.position, 24.0, flame_mat.albedo_color, 0.34)
 				field.combat.add_shot(field.field_point(global_position), foe.position, flame_mat.albedo_color, 0.16)
 			orb.queue_free()

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const BUFF_KEYS := ["pending_shield_rivet", "pending_horn_dread", "pending_wine_flame", "pending_cauldron_regen", "run_millstone_stacks"]
+const BUFF_KEYS := ["pending_shield_rivet", "pending_horn_dread", "pending_wine_flame", "pending_cauldron_regen", "run_millstone_stacks", "ghost_twin_bolts", "ghost_frost_splash", "ghost_soul_siphon"]
 
 static func ids(c, indices: Array) -> Array:
 	return indices.map(func(index): return c.Sites.CAMPS[index].id)

@@ -81,7 +81,11 @@ const ACTION_SPECS := [
 	{"id":"plt_reef_1","kind":"platform","title":"南岸礁石跳台","pixel":Vector2(315,870),"biome":0,"lore":"潮落露出的层叠河礁，登顶可望见废渡口搁浅的补给船。"},
 	{"id":"plt_reef_2","kind":"platform","title":"中滩古礁高台","pixel":Vector2(631,585),"biome":1,"lore":"河湾石柱构成的天然跳台，顶上搁着前人留下的补给匣。"},
 	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1174,351),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
-	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"}
+	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"},
+	# 3 High-Detail Ghost Companion Shrines (granting Ghost combat upgrades!)
+	{"id":"shrine_chime_pavilion","kind":"ghost_shrine","upgrade":"twin_bolts","title":"灵火风铃亭","pixel":Vector2(448,492),"biome":1,"lore":"六角木亭下垂着三枚旧守夜青铜风铃；鸣响风铃可令烛影小灵习得【双星灵火】（双发灵火、攻速 +20%）。"},
+	{"id":"shrine_frost_altar","kind":"ghost_shrine","upgrade":"frost_splash","title":"霜焰灵火坛","pixel":Vector2(920,614),"biome":2,"lore":"四柱刻符的古石灵坛；唤醒坛心霜环可令烛影小灵习得【霜焰爆裂】（命中范围溅射 + 30% 减速）。"},
+	{"id":"shrine_north_star","kind":"ghost_shrine","upgrade":"soul_siphon","title":"极北星灵龛","pixel":Vector2(890,264),"biome":3,"lore":"黑曜双月柱托起的极北星棱；点亮星龛可令烛影小灵习得【魂火护主】（灵火 +45%，每杀 4 敌回血回油）。"}
 ]
 
 var npcs: Array[Dictionary] = []
@@ -802,6 +806,9 @@ func _build_action(spec: Dictionary) -> void:
 	root.position = Vector3(xz.x, y, xz.y)
 	add_child(root)
 
+	if kind == "ghost_shrine":
+		_build_ghost_shrine(spec, root, xz)
+		return
 	if kind == "platform":
 		var mdl := _spawn_glb("river_reef_platform.glb", Vector3.ONE * 1.15)
 		var chest_node: Node3D
@@ -908,6 +915,210 @@ func _build_action(spec: Dictionary) -> void:
 			"hits_need": 2,
 			"done": false
 		})
+
+func _build_ghost_shrine(spec: Dictionary, root: Node3D, xz: Vector2) -> void:
+	var uid := str(spec.upgrade)
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	var col := CollisionShape3D.new()
+	var cshape := CylinderShape3D.new()
+	cshape.radius = 1.15
+	cshape.height = 1.6
+	col.shape = cshape
+	col.position.y = 0.8
+	body.add_child(col)
+
+	var mat_wood := StandardMaterial3D.new()
+	mat_wood.albedo_color = Color("#5d3e2a")
+	mat_wood.roughness = 0.88
+	var mat_roof := StandardMaterial3D.new()
+	mat_roof.albedo_color = Color("#2e3b42")
+	mat_roof.roughness = 0.82
+	var mat_obs := StandardMaterial3D.new()
+	mat_obs.albedo_color = Color("#232730")
+	mat_obs.roughness = 0.68
+	mat_obs.metallic = 0.25
+	var mat_bronze := StandardMaterial3D.new()
+	mat_bronze.albedo_color = Color("#b88d4f")
+	mat_bronze.roughness = 0.44
+	mat_bronze.metallic = 0.65
+	var mat_glow := StandardMaterial3D.new()
+	var g_col := Color("#ffd97d") if uid == "twin_bolts" else (Color("#7ce8ff") if uid == "frost_splash" else Color("#ffbe66"))
+	mat_glow.albedo_color = g_col
+	mat_glow.emission_enabled = true
+	mat_glow.emission = g_col
+	mat_glow.emission_energy_multiplier = 2.4
+	mat_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var spin_node := Node3D.new()
+	var spin_y := 1.85
+	if uid == "twin_bolts":
+		# 1. Hexagonal Wind-Chime Pavilion (灵火风铃亭)
+		for ti in 2:
+			var step_m := CylinderMesh.new()
+			step_m.top_radius = 1.38 - float(ti) * 0.20
+			step_m.bottom_radius = 1.48 - float(ti) * 0.20
+			step_m.height = 0.16
+			step_m.radial_segments = 6
+			var sm := MeshInstance3D.new()
+			sm.mesh = step_m; sm.material_override = _mat_stone
+			sm.position.y = 0.08 + float(ti) * 0.16
+			body.add_child(sm)
+		for pi in 6:
+			var pa := TAU * float(pi) / 6.0
+			var post_m := CylinderMesh.new()
+			post_m.top_radius = 0.068; post_m.bottom_radius = 0.082; post_m.height = 2.15; post_m.radial_segments = 8
+			var post := MeshInstance3D.new()
+			post.mesh = post_m; post.material_override = mat_wood
+			post.position = Vector3(cos(pa) * 1.02, 1.38, sin(pa) * 1.02)
+			body.add_child(post)
+		var roof_m := CylinderMesh.new()
+		roof_m.top_radius = 0.14; roof_m.bottom_radius = 1.65; roof_m.height = 0.85; roof_m.radial_segments = 6
+		var roof := MeshInstance3D.new()
+		roof.mesh = roof_m; roof.material_override = mat_roof
+		roof.position.y = 2.82
+		body.add_child(roof)
+		var finial_m := SphereMesh.new()
+		finial_m.radius = 0.14; finial_m.height = 0.34
+		var finial := MeshInstance3D.new()
+		finial.mesh = finial_m; finial.material_override = mat_bronze
+		finial.position.y = 3.34
+		body.add_child(finial)
+		spin_y = 1.92
+		spin_node.position = Vector3(0.0, spin_y, 0.0)
+		body.add_child(spin_node)
+		for ci in 3:
+			var ca := TAU * float(ci) / 3.0
+			var bell_m := CylinderMesh.new()
+			bell_m.top_radius = 0.06; bell_m.bottom_radius = 0.13; bell_m.height = 0.28; bell_m.radial_segments = 10
+			var bell := MeshInstance3D.new()
+			bell.mesh = bell_m; bell.material_override = mat_bronze
+			bell.position = Vector3(cos(ca) * 0.42, 0.0, sin(ca) * 0.42)
+			spin_node.add_child(bell)
+		var core_m := SphereMesh.new()
+		core_m.radius = 0.18; core_m.height = 0.32
+		var core := MeshInstance3D.new()
+		core.mesh = core_m; core.material_override = mat_glow
+		spin_node.add_child(core)
+	elif uid == "frost_splash":
+		# 2. Four-Pillar Carved Frost-Flame Altar (霜焰灵火坛)
+		for ti in 2:
+			var base_m := CylinderMesh.new()
+			base_m.top_radius = 1.42 - float(ti) * 0.26
+			base_m.bottom_radius = 1.54 - float(ti) * 0.26
+			base_m.height = 0.20
+			base_m.radial_segments = 8
+			var bm := MeshInstance3D.new()
+			bm.mesh = base_m; bm.material_override = _mat_stone
+			bm.position.y = 0.10 + float(ti) * 0.20
+			body.add_child(bm)
+		for pi in 4:
+			var pa := TAU * float(pi) / 4.0 + PI * 0.25
+			var ob_m := BoxMesh.new()
+			ob_m.size = Vector3(0.24, 1.55, 0.24)
+			var ob := MeshInstance3D.new()
+			ob.mesh = ob_m; ob.material_override = _mat_stone
+			ob.position = Vector3(cos(pa) * 0.96, 1.05, sin(pa) * 0.96)
+			body.add_child(ob)
+			var cap_m := SphereMesh.new()
+			cap_m.radius = 0.12; cap_m.height = 0.22
+			var cap := MeshInstance3D.new()
+			cap.mesh = cap_m; cap.material_override = mat_glow
+			cap.position = Vector3(cos(pa) * 0.96, 1.92, sin(pa) * 0.96)
+			body.add_child(cap)
+		var bowl_m := CylinderMesh.new()
+		bowl_m.top_radius = 0.54; bowl_m.bottom_radius = 0.32; bowl_m.height = 0.45; bowl_m.radial_segments = 12
+		var bowl := MeshInstance3D.new()
+		bowl.mesh = bowl_m; bowl.material_override = mat_bronze
+		bowl.position.y = 0.62
+		body.add_child(bowl)
+		spin_y = 1.48
+		spin_node.position = Vector3(0.0, spin_y, 0.0)
+		body.add_child(spin_node)
+		var ring_m := TorusMesh.new()
+		ring_m.inner_radius = 0.36; ring_m.outer_radius = 0.46; ring_m.rings = 20
+		var ring := MeshInstance3D.new()
+		ring.mesh = ring_m; ring.material_override = mat_glow
+		ring.rotation.x = 0.38
+		spin_node.add_child(ring)
+		var gem_m := BoxMesh.new()
+		gem_m.size = Vector3(0.28, 0.28, 0.28)
+		var gem := MeshInstance3D.new()
+		gem.mesh = gem_m; gem.material_override = mat_glow
+		gem.rotation = Vector3(0.7, 0.7, 0.7)
+		spin_node.add_child(gem)
+	else:
+		# 3. Northern Obsidian Starlight Shrine (极北星灵龛)
+		var base_m := CylinderMesh.new()
+		base_m.top_radius = 1.32; base_m.bottom_radius = 1.46; base_m.height = 0.26; base_m.radial_segments = 8
+		var bm := MeshInstance3D.new()
+		bm.mesh = base_m; bm.material_override = mat_obs
+		bm.position.y = 0.13
+		body.add_child(bm)
+		for side: float in [-1.0, 1.0]:
+			var pil_m := BoxMesh.new()
+			pil_m.size = Vector3(0.26, 2.35, 0.34)
+			var pil := MeshInstance3D.new()
+			pil.mesh = pil_m; pil.material_override = mat_obs
+			pil.position = Vector3(side * 0.88, 1.35, 0.0)
+			pil.rotation.z = side * 0.14
+			body.add_child(pil)
+			var censer_m := CylinderMesh.new()
+			censer_m.top_radius = 0.18; censer_m.bottom_radius = 0.12; censer_m.height = 0.32
+			var censer := MeshInstance3D.new()
+			censer.mesh = censer_m; censer.material_override = mat_bronze
+			censer.position = Vector3(side * 0.56, 0.42, 0.56)
+			body.add_child(censer)
+		var lintel_m := BoxMesh.new()
+		lintel_m.size = Vector3(1.85, 0.22, 0.42)
+		var lintel := MeshInstance3D.new()
+		lintel.mesh = lintel_m; lintel.material_override = mat_bronze
+		lintel.position = Vector3(0.0, 2.55, 0.0)
+		body.add_child(lintel)
+		spin_y = 1.52
+		spin_node.position = Vector3(0.0, spin_y, 0.0)
+		body.add_child(spin_node)
+		var prism_m := CylinderMesh.new()
+		prism_m.top_radius = 0.02; prism_m.bottom_radius = 0.26; prism_m.height = 0.52; prism_m.radial_segments = 6
+		var p_top := MeshInstance3D.new()
+		p_top.mesh = prism_m; p_top.material_override = mat_glow
+		p_top.position.y = 0.26
+		spin_node.add_child(p_top)
+		var p_bot := MeshInstance3D.new()
+		p_bot.mesh = prism_m; p_bot.material_override = mat_glow
+		p_bot.rotation.x = PI
+		p_bot.position.y = -0.26
+		spin_node.add_child(p_bot)
+
+	var s_light := OmniLight3D.new()
+	s_light.light_color = g_col
+	s_light.light_energy = 1.15
+	s_light.omni_range = 6.0
+	s_light.shadow_enabled = false
+	s_light.position = Vector3(0.0, spin_y, 0.0)
+	body.add_child(s_light)
+	var outline := Mark.mark_prop(body, body)
+	var badge := _make_badge("★ " + str(spec.title) + "\n【按 E 灵火共鸣 · 强化小灵】", Color("#ffe48c"), 2.95)
+	body.add_child(badge)
+	actions.append({
+		"id": spec.id,
+		"kind": "ghost_shrine",
+		"upgrade": uid,
+		"title": spec.title,
+		"biome": spec.biome,
+		"lore": spec.lore,
+		"xz": xz,
+		"node": root,
+		"visual": body,
+		"outline": outline,
+		"badge": badge,
+		"spin_node": spin_node,
+		"spin_y": spin_y,
+		"light": s_light,
+		"hits": 0,
+		"hits_need": 0,
+		"done": false
+	})
 
 # ---------------------------------------------------------------------------
 # Frame Simulation (NPC Quest Logic + Living Creature AI + Reef Top Touch)
@@ -1034,7 +1245,13 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 	var real_p2 := p2 if raw_player_pos == Vector3.INF else Vector2(raw_player_pos.x, raw_player_pos.z)
 	var trail = campaign.world.trail_guide if (campaign != null and is_instance_valid(campaign.world)) else null
 
-	# 1) Animate & advance NPC quests
+	# 1) Animate & advance NPC quests + Ghost Shrines
+	for act in actions:
+		if act.kind == "ghost_shrine":
+			var orb: Node3D = act.get("spin_node")
+			if is_instance_valid(orb):
+				orb.rotation.y = _clock * (1.8 if act.done else 0.75)
+				orb.position.y = float(act.get("spin_y", 1.85)) + sin(_clock * 2.6) * 0.08
 	for npc in npcs:
 		var m: Node3D = npc.model
 		if is_instance_valid(m):
@@ -1400,12 +1617,28 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 				campaign.announce("已开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
 				_markers_dirty = true
 				return true
-	# 3) Climb platform chest (if standing near top)
+	# 3) Climb platform chest (if standing near top) & Ghost Companion Shrines
 	for act in actions:
-		if not act.done and act.kind == "platform":
+		if act.done:
+			continue
+		if act.kind == "platform":
 			var top: Vector3 = act.top_pos
 			if _at_reef_cache(player_pos, top) and campaign.world.walker.is_on_floor():
 				_claim_action_reward(act, campaign)
+				return true
+		elif act.kind == "ghost_shrine":
+			if p2.distance_to(act.xz as Vector2) <= 4.4:
+				act.done = true
+				if is_instance_valid(act.outline): (act.outline as Node3D).hide()
+				if is_instance_valid(act.badge): (act.badge as Label3D).text = str(act.title) + "\n【灵火已共鸣】"
+				var lit_light: OmniLight3D = act.get("light")
+				if is_instance_valid(lit_light): lit_light.light_energy = 2.4
+				var b_gain: int = 8 + int(act.biome) * 2
+				var e_gain: int = 10 + int(act.biome) * 2
+				campaign.run.gain_materials(e_gain, b_gain)
+				campaign.current.play_cue("dawn")
+				campaign.unlock_ghost_upgrade(str(act.upgrade), str(act.title))
+				_markers_dirty = true
 				return true
 	return false
 
@@ -1485,6 +1718,9 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 				return {"action": "E  开启%s高处暗匣" % str(act.title), "detail": str(act.lore), "cat": "living_platform_top", "short": "E  开匣"}
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
 				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
+		elif act.kind == "ghost_shrine":
+			if p2.distance_to(act.xz as Vector2) <= 4.4:
+				return {"action": "E  共鸣%s（强化烛影小灵）" % str(act.title), "detail": str(act.lore), "cat": "living_ghost_shrine", "short": "E  灵火共鸣"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
 			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
 	return {}

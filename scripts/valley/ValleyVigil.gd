@@ -417,6 +417,9 @@ func sync_ghost_companion(snap := false) -> void:
 			if not legacy.special_materials.has(sk):
 				legacy.grant_special_material(sk, false)
 	ghost_companion.apply_skin(legacy.active_skin)
+	ghost_companion.twin_bolts_unlocked = ghost_twin_bolts
+	ghost_companion.frost_splash_unlocked = ghost_frost_splash
+	ghost_companion.soul_siphon_unlocked = ghost_soul_siphon
 	if unlocked:
 		ghost_companion.set_caged(false)
 		ghost_companion.set_perch_badge("")
@@ -441,6 +444,21 @@ func apply_active_skin() -> void:
 			hearths.apply_skin(skin_id)
 	if is_instance_valid(ghost_companion):
 		ghost_companion.apply_skin(skin_id)
+
+func unlock_ghost_upgrade(upgrade_id: String, source_title: String) -> void:
+	var desc := ""
+	match upgrade_id:
+		"twin_bolts":
+			ghost_twin_bolts = true
+			desc = "烛影小灵习得【双星灵火】：夜间改为双发追踪灵火，攻速 +20%！"
+		"frost_splash":
+			ghost_frost_splash = true
+			desc = "烛影小灵习得【霜焰爆裂】：灵火命中触发范围溅射并减速 30%！"
+		"soul_siphon":
+			ghost_soul_siphon = true
+			desc = "烛影小灵习得【魂火护主】：灵火伤害 +45%，每击杀 4 敌为主角回 4 血 + 6 灯油！"
+	sync_ghost_companion(false)
+	notice("小灵强化 · %s" % source_title, desc, "dawn", 3, "ghost_upgrade")
 
 func is_focus_mode() -> bool:
 	return build_mode or work_site >= 0 or forge_poi >= 0 or pry_poi >= 0 or cooking_poi >= 0 or scan_poi >= 0
@@ -2893,6 +2911,9 @@ func reset_land() -> void:
 	pending_wine_flame = false
 	pending_cauldron_regen = false
 	run_millstone_stacks = 0
+	ghost_twin_bolts = false
+	ghost_frost_splash = false
+	ghost_soul_siphon = false
 	if world.giant_relics:
 		world.giant_relics.reset_all_pois()
 		var markers: Array[Dictionary] = world.giant_relics.poi_markers()
@@ -3617,6 +3638,9 @@ var pending_horn_dread := false
 var pending_wine_flame := false
 var pending_cauldron_regen := false
 var run_millstone_stacks := 0
+var ghost_twin_bolts := false
+var ghost_frost_splash := false
+var ghost_soul_siphon := false
 var cooking_poi := -1
 var forge_poi := -1
 var forge_charge := 0.0
