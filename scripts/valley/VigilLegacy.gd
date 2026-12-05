@@ -129,6 +129,7 @@ func start_expedition() -> void:
 	new_seed()
 	levels.clear()
 	vitality_changed.emit(0)
+	ghost_companion = false
 	xp = 0
 	learned = 0
 	pending = 0

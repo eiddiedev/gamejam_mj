@@ -254,7 +254,7 @@ func verify_journey() -> void:
 		check(campaign.active==id and campaign.cleared_sites.has(side.manifest.id),"Branch settlement keeps the current camp")
 	campaign.continue_cycle()
 	await physics_frame
-	check(campaign.chapter == 0 and campaign.run.cycle == 2 and campaign.run.oaths.is_empty() and campaign.legacy.oath_archive.has("SWORE"),
+	check(campaign.chapter == 0 and campaign.run.cycle == 1 and campaign.run.oaths.is_empty() and campaign.run.blueprints.is_empty() and campaign.legacy.oath_archive.has("SWORE"),
 		"Next expedition retains its archive and earns combat effects anew")
 
 

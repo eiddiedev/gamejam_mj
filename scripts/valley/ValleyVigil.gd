@@ -120,7 +120,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	survey = "--walk-only" in OS.get_cmdline_user_args()
 	if not survey:
 		legacy.setup()
-		run.start_valley_expedition(legacy.checkpoint.get("state",{}).get("cycle",1), legacy.blueprint_archive)
+		run.start_valley_expedition(1, {})
 	run.set_volume("music", legacy.music_volume)
 	add_child(ending_score)
 	add_child(field_score)
@@ -1578,18 +1578,16 @@ func _open_saves() -> void:
 	load_btn.disabled = not legacy.has_manual_save()
 	var recent := "%s　%s" % [legacy.manual_save.get("camp_title","营火"),legacy.manual_save.get("saved_at","")]
 	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。白天在营火旁按 H 保存。",Rect2(30,262,520,50),15,Atlas.MUTED)
-	Atlas.label(panel,"重新开始",Rect2(30,340,800,38),20,Atlas.GOLD,true)
-	Atlas.label(panel,"开启新远征会从锈剑营火重新出发。本趟的技能、经验、材料、誓言效果与随身遗物都会重置，图纸、地图历史和手记保留。",Rect2(30,385,815,58),17,Atlas.CREAM)
-	_manual_button(panel,"重新开始第一周目",456,_confirm_expedition.bind(false))
-	var next := _manual_button(panel,"开启下一周目",511,_confirm_expedition.bind(true))
-	next.disabled = not cycle_complete()
-	Atlas.label(panel,"守住北墙后可进入下一周目。",Rect2(30,562,815,46),15,Atlas.MUTED)
+	Atlas.label(panel,"开启全新流派远征",Rect2(30,340,800,38),20,Atlas.GOLD,true)
+	Atlas.label(panel,"从锈剑营火零起点重开一局，体验全新流派。局内战力（技能、物资、药水、图纸、誓言、遗物、小灵协同）全部清零；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,385,815,62),16,Atlas.CREAM)
+	_manual_button(panel,"开启全新流派远征（重开一局）",462,_confirm_expedition.bind(false))
+	Atlas.label(panel,"提示：若想补探支线或打困难挑战夜，直接点开大地图双击已解锁区传送即可，无需重开。",Rect2(30,524,815,48),15,Atlas.MUTED)
 
-func _confirm_expedition(next: bool) -> void:
+func _confirm_expedition(_next: bool) -> void:
 	_confirm_origin = "saves"
-	var panel := _manual_sheet("confirm","开启下一周目？" if next else "重新开始第一周目？")
-	Atlas.label(panel,"确认后将重置本局进度并从锈剑营火重新出发（图纸、地图历史和手记保留）。",Rect2(30,115,720,70),18)
-	_manual_button(panel,"确认重开" if not next else "确认开启",213,continue_cycle if next else restart_run,true)
+	var panel := _manual_sheet("confirm","开启全新流派远征？")
+	Atlas.label(panel,"确认后将清空本局所有局内战力（技能、物资、图纸、誓言、遗物与小灵协同），从锈剑营火零起点重开；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,115,780,78),17)
+	_manual_button(panel,"确认重开新局",213,restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
 
 func _can_restart_camp() -> bool:
@@ -2850,7 +2848,7 @@ func continue_cycle() -> void:
 	if cycle_complete():
 		_new_expedition(true)
 
-func _new_expedition(next_cycle: bool) -> void:
+func _new_expedition(_next_cycle: bool) -> void:
 	if is_instance_valid(settings): _close_settings()
 	if is_instance_valid(tip_overlay): dismiss_tip_card()
 	if is_instance_valid(training):
@@ -2861,12 +2859,11 @@ func _new_expedition(next_cycle: bool) -> void:
 		forge = null
 	if is_instance_valid(discoveries.overlay): discoveries.close()
 	if not cycle_complete(): _record_history("重开")
-	legacy.remember_blueprints(run.blueprints)
-	var cycle: int = run.cycle + 1 if next_cycle else 1
-	run.start_valley_expedition(cycle, legacy.blueprint_archive)
+	run.start_valley_expedition(1, {})
 	legacy.start_expedition()
 	reset_land()
-	announce("新远征从锈剑营火出发。")
+	sync_ghost_companion(true)
+	announce("全新流派远征已从锈剑营火出发（图鉴、手记与小灵外观已保留）。")
 
 func reset_land() -> void:
 	ending_score.finish()
@@ -3065,7 +3062,7 @@ func announce(message: String) -> void:
 	notice(title,body,cue,priority,category)
 
 func needs_first_watch_lesson() -> bool:
-	return not survey and active == 0 and run.cycle == 1 and not legacy.journal.has("fire") and not cleared_sites.has(Sites.CAMPS[0].id)
+	return not survey and active == 0 and run.cycle == 1 and legacy.history.is_empty() and not legacy.journal.has("fire") and not cleared_sites.has(Sites.CAMPS[0].id)
 
 func first_night_ready() -> bool:
 	return not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0)

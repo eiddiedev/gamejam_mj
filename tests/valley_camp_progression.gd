@@ -180,9 +180,9 @@ func run() -> void:
 	await verify_fenced_camp_routes()
 	c.legacy.xp = 12
 	c.continue_cycle()
-	check(c.run.cycle == 2 and c.run.oaths.is_empty() and c.run.relics.is_empty() and c.legacy.levels.is_empty() and c.legacy.xp == 0, "An explicit next cycle resets all combat growth")
+	check(c.run.cycle == 1 and c.run.oaths.is_empty() and c.run.relics.is_empty() and c.legacy.levels.is_empty() and c.legacy.xp == 0, "An explicit fresh expedition resets all combat growth")
 	check(c.current.combat.player_hp_max == 100. and c.current.combat.player_hp == 100., "New expedition removes charm and relic health")
-	check(c.run.bone == 7 and c.run.embers == 9 and c.run.blueprints.barricade == 2 and not c.is_site_unlocked(1) and c.hard_available(0), "New run resets supplies and relights camps while retaining blueprints and hard watches")
+	check(c.run.bone == 7 and c.run.embers == 9 and c.run.blueprints.is_empty() and not c.legacy.ghost_companion and not c.is_site_unlocked(1) and c.hard_available(0), "New run resets all in-run power (supplies, blueprints, ghost companion) while retaining archives and hard watches")
 	check(c.legacy.explored.size() == 11 and c.legacy.oath_archive.size() == 16, "The historical map and collected inscriptions survive")
 	print("Camp progression finished with %d errors" % errors)
 	world.queue_free()
