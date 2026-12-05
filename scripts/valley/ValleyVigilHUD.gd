@@ -162,12 +162,12 @@ func _receipt(pack: Control, y: float, color: Color) -> MaterialReceipt:
 	return line
 
 func show_gain(embers: int, bones: int) -> void:
-	var rows := ceili(float(displayed_levels.size()) / 6.0) if skills.visible else 0
+	var rows := 1 if skills.visible else 0
 	gain_label.start_y = -(54.0 + float(rows) * 40.0) if rows > 0 else -32.0
 	if gain_label.record(embers,bones): gain_sound_requested.emit()
 
 func show_spend(embers: int, bones: int) -> void:
-	var rows := ceili(float(displayed_levels.size()) / 6.0) if skills.visible else 0
+	var rows := 1 if skills.visible else 0
 	spend_label.start_y = -(82.0 + float(rows) * 40.0) if rows > 0 else -60.0
 	spend_label.record(-embers,-bones)
 
@@ -416,7 +416,7 @@ func _ready() -> void:
 		world_chips[chip_id] = _make_world_chip(chip_id)
 	skills = GridContainer.new()
 	skills.name = "LearnedSkills"
-	skills.columns = 6
+	skills.columns = 5
 	skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	skills.add_theme_constant_override("h_separation", 4)
 	skills.add_theme_constant_override("v_separation", 4)
@@ -424,7 +424,7 @@ func _ready() -> void:
 	skills.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	skills.offset_left = 20
 	skills.offset_top = -98
-	skills.offset_right = 296
+	skills.offset_right = 244
 	skills.offset_bottom = -62
 	skills.hide()
 	auto_attack_btn = Atlas.button(self, "自动攻击：关  [V]", Rect2(-220, -124, 196, 38), func(): auto_attack_toggled.emit(), false, 15)
@@ -809,14 +809,17 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 	if not skills.visible or displayed_levels == levels:
 		return
 	displayed_levels = levels.duplicate()
-	var rows := maxi(1, ceili(float(levels.size()) / 6.0))
-	var grid_h := rows * 36 + (rows - 1) * 4
+	var rows := 1
+	var grid_h := 36
 	skills.offset_bottom = -62
 	skills.offset_top = -62 - grid_h
 	for child in skills.get_children():
 		skills.remove_child(child)
 		child.queue_free()
+	var shown := 0
 	for id: String in levels:
+		if shown >= Lessons.SLOT_COUNT: break
+		shown += 1
 		var level: int = levels[id]
 		var slot := Atlas.panel(skills, Rect2(), Color("#111714e8"), Color("#71674d"))
 		slot.name = id
@@ -833,6 +836,10 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 		var number := Atlas.label(slot, str(level), Rect2(24, 19, 14, 14), 11, GOLD, true)
 		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		outline(number)
+	for _i in range(shown, Lessons.SLOT_COUNT):
+		var empty := Atlas.panel(skills, Rect2(), Color("#0d110fa0"), Color("#3f3b30"))
+		empty.custom_minimum_size = Vector2(42, 36)
+		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
 	var camp = field.stage.campaign
