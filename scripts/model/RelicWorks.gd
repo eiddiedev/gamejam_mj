@@ -22,15 +22,15 @@ static func brazier(mesh: RefCounted, rank: int) -> void:
 		for side in [-1.0,1.0]:
 			mesh.block(Vector3(side*pan,0.33,0.01),0.113,0.12,0.18,0,BRASS.lightened(0.16),0.021,0,false)
 
-static func bow(mesh: RefCounted, rank: int) -> void:
+static func bow(mesh: RefCounted, stock: RefCounted, rank: int) -> void:
 	var bed := 0.73
 	var height := 0.24
 	var span := 0.53 + rank*0.046
-	mesh.block(Vector3(0,0.022,0),0.40,0.070,0.47,0,CHAR,0.030,0.0,false)
+	stock.block(Vector3(0,0.022,0),0.40,0.070,0.47,0,CHAR,0.030,0.0,false)
 	mesh.tube(PackedVector3Array([Vector3(0,0.070,0),Vector3(0,0.24,0)]),
 		PackedFloat32Array([0.134,0.080]),IRON,9,0.03,false)
 	mesh.block(Vector3(0,0.19,-0.005),0.21,0.060,0.34,0,WROUGHT,0.022,0.0,false)
-	mesh.block(Vector3(0,height,0),0.13,0.14,bed,0,CHAR,0.025,0,false)
+	stock.block(Vector3(0,height,0),0.13,0.14,bed,0,CHAR,0.025,0,false)
 	for side in [-1.0,1.0]:
 		var wing := Vector3(side*span,height+0.14,0.05)
 		var points := PackedVector3Array([Vector3(0,height+0.04,0.16),Vector3(side*span*0.53,height+0.13,0.23),wing,wing+Vector3(side*0.06,-0.02,-0.14)])

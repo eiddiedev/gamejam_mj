@@ -10,6 +10,8 @@ const Fittings := preload("res://scripts/model/RelicWorks.gd")
 const Devices := preload("res://scripts/model/SiteStructures.gd")
 const Fire := preload("res://scripts/valley/look/RelicFire.gd")
 const CutStone := preload("res://scripts/valley/crossings/cut_stone.gdshader")
+const HewnStone := preload("res://scripts/valley/look/hewn_stone.tres")
+const AgedWood := preload("res://scripts/valley/look/aged_wood.tres")
 const ROAD := preload("res://scripts/valley/look/RoadSurvey.gd")
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
 const River := preload("res://scripts/valley/ValleyWater.gd")
@@ -54,6 +56,12 @@ func _ready() -> void:
 	paint.vertex_color_is_srgb = true
 	paint.roughness = .96
 	paint.metallic_specular = .14
+	# Fine surface wear on mixed hardware; keep the authored iron, brass and bone colours.
+	paint.normal_enabled = true
+	paint.normal_texture = preload("res://scripts/valley/crossings/rock_face_03_nor_gl.jpg")
+	paint.normal_scale = .24
+	paint.uv1_triplanar = true
+	paint.uv1_scale = Vector3.ONE * 2.4
 	light_paint.emission_enabled = true
 	light_paint.emission = Color("#77caba")
 	light_paint.albedo_color = Color("#497b76")
@@ -108,13 +116,13 @@ func populate(budget: BuildBudget = null) -> void:
 					for bracket in [-.36,.36]:
 						scores.block(Vector3(bracket,height-.40,.07),.18,.35,.54,.0,TIMBER,.024,.04,false)
 					scores.block(Vector3(0,height-.10,0),.97,.13,.77,0,TIMBER,.044,.03,false)
-					_mesh(station,scores,paint)
+					_mesh(station,scores,AgedWood)
 				else:
 					for leg in [-.36,.36]:
 						Devices.beam(scores,Vector3(leg,.06,.33),Vector3(leg*.85,height,-.17),.14,TIMBER)
 						Devices.beam(scores,Vector3(leg,.06,-.33),Vector3(leg*.85,height,.17),.14,TIMBER)
 					scores.block(Vector3(0,height-.11,0),.96,.15,.77,.06,TIMBER,.053,.07,false)
-					_mesh(station,scores,paint)
+					_mesh(station,scores,AgedWood)
 			"barricade":
 				if spec[4]=="capstan":
 					Devices.build_ruin(scores,"capstan",field.biome,i)
@@ -220,8 +228,8 @@ func populate(budget: BuildBudget = null) -> void:
 			PackedFloat32Array([.18,.18]),TIMBER,9,.30,false)
 		for x in [-.52,.52]:
 			gears.block(Vector3(x,0,0),.15,.79,.52,0,TIMBER,.023,.1,false)
-		_mesh(lever,gears,paint)
-		_mesh(lever,barrel,paint)
+		_mesh(lever,gears,AgedWood)
+		_mesh(lever,barrel,AgedWood)
 		winch_mark = Mark.new()
 		winch_mark.attach(lever,1.38)
 		var bridgehead := _anchor("Old drawbridge gate",field.to_field(Vector2(1207,596.6)),.68)
@@ -230,7 +238,7 @@ func populate(budget: BuildBudget = null) -> void:
 			planks.block(Vector3(-.93+float(i)*.31,.03,0),.27,1.67,.19,.0,TIMBER.lightened(.038*(i%3)),.025,.037,false)
 		for h in [.24,1.18]:
 			planks.block(Vector3(0,h,-.13),2.42,.13,.13,0,HEMP,.018,.0,false)
-		_mesh(bridgehead,planks,paint)
+		_mesh(bridgehead,planks,AgedWood)
 		crossing_door = _blocker(bridgehead,Vector3(2.50,1.65,.32),Vector3.UP*.825)
 		crossing_door.collision_layer = 0
 		bridgehead.hide()
@@ -336,11 +344,11 @@ func _place_watch_relics() -> void:
 			_mount_relic(model,"北墙冰碑",Vector2(922,218),.32)
 			model.siege_banner(Vector2.ZERO,0.,1.72,.45)
 			model.siege_banner(Vector2(22,-9),0.,1.38,.30)
-			_mount_relic(model,"撤军霜旗",Vector2(925,228),-.40)
+			_mount_relic(model,"撤军霜旗",Vector2(925,228),-.40,paint)
 
-func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float) -> MeshInstance3D:
+func _mount_relic(model: Landmarks,title: String,point: Vector2,yaw: float, material: Material = HewnStone) -> MeshInstance3D:
 	var anchor := _anchor(title,field.to_field(point),yaw)
-	var surface := _mesh(anchor,model.mesh,paint)
+	var surface := _mesh(anchor,model.mesh,material)
 	surface.position = -model.at(0.,0.)
 	model.mesh = Brush.new()
 	return surface
@@ -386,7 +394,7 @@ func _wood_store(station: Node3D) -> void:
 		lumber.tube(PackedVector3Array([Vector3(x,y,.02),Vector3(x+.057,y,-.69)]),
 			PackedFloat32Array([.072,.061]),TIMBER.lightened(.05+float(stack%4)*.10),7,.17,false)
 	_crate(lumber,Vector3(1.05,.01,-.26))
-	_mesh(station,lumber,paint)
+	_mesh(station,lumber,AgedWood)
 	_blocker(station,Vector3(3.7,1.6,.44),Vector3(0,.76,-1.05))
 
 # Pin the repaired rope to a vertex on the actual tilted skull scan.
@@ -497,7 +505,7 @@ func _ship() -> void:
 					-sign_value*.088*z,TIMBER.lightened(.02+.05*sin(i*7.9+board)),.038,.09,false)
 	ribs.tube(PackedVector3Array([Vector3(0,.05,-1.),Vector3(-.7,1.35,.24),Vector3(-2.5,1.82,2.6)]),
 		PackedFloat32Array([.16,.139,.072]),TIMBER,9,.1,false)
-	_mesh(keel,ribs,paint)
+	_mesh(keel,ribs,AgedWood)
 
 func _plant_landmarks() -> void:
 	var borders: Dictionary = {
@@ -633,6 +641,7 @@ func sync() -> void:
 		if placement.model != rank:
 			placement.model = rank
 			var mesh := Brush.new()
+			var stock := Brush.new()
 			if rank > 0:
 				if slot.site_trait in ["clutch","bellows"]:
 					mesh.block(Vector3.ZERO,.74,.12,.53,0.,TIMBER,.03,.01,false)
@@ -640,11 +649,17 @@ func sync() -> void:
 					Devices.build_machine(mesh,slot.site_trait,rank,field.biome)
 				else:
 					match slot.kind:
-						"ballista": Fittings.bow(mesh,rank)
+						"ballista": Fittings.bow(mesh,stock,rank)
 						"brazier": Fittings.brazier(mesh,rank)
 						"barricade": _rail(mesh,rank,placement.rail_span,placement.ring)
 						"oil": Fittings.oil_bed(mesh,rank)
-			placement.equipment.mesh = mesh.build(true)
+			var assembled := mesh.build(true)
+			if not stock.vertices.is_empty():
+				assembled.surface_set_material(0, paint)
+				assembled.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, stock.build(true).surface_get_arrays(0))
+				assembled.surface_set_material(1, AgedWood)
+				placement.equipment.material_override = null
+			placement.equipment.mesh = assembled
 			if placement.collider:
 				placement.collider.collision_layer = 1 if working else 0
 		var lit: bool = working and ((slot.kind=="brazier" and slot.lit and slot.site_trait!="alarm") or slot.burn>0. or slot.signal_glow>0.)

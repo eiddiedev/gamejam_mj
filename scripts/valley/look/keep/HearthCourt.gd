@@ -30,7 +30,7 @@ func build(parent: Node3D) -> void:
 		pigment.roughness = .96
 		pigment.metallic_specular = .14
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
-		tool.set_material(pigment)
+		tool.set_material(preload("res://scripts/valley/look/hewn_stone.tres") if tool == masonry else pigment)
 		if tool == foliage:
 			pigment.cull_mode = BaseMaterial3D.CULL_DISABLED
 			pigment.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
