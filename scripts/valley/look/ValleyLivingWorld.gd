@@ -56,22 +56,24 @@ const NPC_SPECS := [
 ]
 
 # The neck pivot turns the forehead toward the approaching hand.
+const MOTH_FAREWELL_SECONDS := 3.6
+const RAVEN_FAREWELL_SECONDS := 1.7
 const STAG_BOW := Vector3(deg_to_rad(34.), 0., deg_to_rad(-8.))
-# Open strip along the bank, surveyed from the gameplay camera.
-const RIVER_STAG_HALF_RANGE := Vector2(2.1, 5.4)
+const DAY_STRIKE_CONTACT := 0.24
+const WISP_R4_PREVIOUS_HOME := Vector2(-47.1, -74.1)
 
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
-	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(23.5, -12.0)},
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(16.0, -11.0)},
 	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(493,251),"biome":1,"flight_off":Vector2(20.0, 12.0)},
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
 	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
 	# 3 Pale Valley Stags (Turn Lantern OFF + Walk slowly -> bows & sheds antler bone!)
-	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(660,717),"biome":0},
+	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(660,717),"biome":0,"roam_half":Vector2(2.1,5.4)},
 	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(331,419),"biome":1},
-	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(425,349),"biome":1},
+	{"id":"stag_loop","kind":"stag","title":"高桥白鹿","pixel":Vector2(1171,409),"biome":2,"roam_half":Vector2(6,6)},
 	# 3 Lantern Wisp Swarms (Turn Lantern ON -> follow player 15m to light unlit roadside shrine!)
-	{"id":"wisp_r4","kind":"wisp","title":"北径灯蛾群","pixel":Vector2(567,296),"biome":1,"shrine_off":Vector2(15.0, 3.0)},
+	{"id":"wisp_r4","kind":"wisp","title":"桥北灯蛾群","pixel":Vector2(1000,440),"biome":2,"shrine_off":Vector2(15.0, 3.0)},
 	{"id":"wisp_loopc","kind":"wisp","title":"林间灯蛾群","pixel":Vector2(415,231),"biome":1,"shrine_off":Vector2(3.0, -15.0)},
 	{"id":"wisp_east","kind":"wisp","title":"河岸灯蛾群","pixel":Vector2(1019,658),"biome":2,"shrine_off":Vector2(15.0, -5.0)}
 ]
@@ -81,7 +83,7 @@ const ACTION_SPECS := [
 	{"id":"brk_frost_1","kind":"frost","title":"西坡寒晶簇","pixel":Vector2(342,308),"biome":1,"lore":"晶壁封着旧斥候留下的干燥火绒与兽骨。"},
 	{"id":"brk_frost_2","kind":"frost","title":"东坡寒晶簇","pixel":Vector2(779,298),"biome":2,"lore":"寒潮前锋凝成的冰簇，劈碎后露出守夜余烬。"},
 	{"id":"brk_frost_3","kind":"frost","title":"雪道寒晶墙","pixel":Vector2(1044,143),"biome":3,"lore":"极北雪道上封路的蓝晶，内藏前人遗落的军骨。"},
-	{"id":"brk_frost_4","kind":"frost","title":"北坡寒晶簇","pixel":Vector2(1039,153),"biome":3,"lore":"碎裂的寒晶散发微弱冰气，留下一袋耐烧余烬。"},
+	{"id":"brk_frost_4","kind":"frost","title":"驿道寒晶簇","pixel":Vector2(600,560),"biome":1,"lore":"寒晶从风口驿道的地缝蔓出，劈碎后能取回冻住的耐烧余烬。"},
 	{"id":"brk_crate_1","kind":"crate","title":"藤缠旧补给箱","pixel":Vector2(874,744),"biome":1,"lore":"当年运河商队弃置的橡木箱，劈开枯藤仍能取出军备。"},
 	{"id":"brk_crate_2","kind":"crate","title":"林径藤缠货箱","pixel":Vector2(462,173),"biome":1,"lore":"老圆塔斥候藏在树根下的应急箱，剑锋一斩即开。"},
 	# 4 Jump/Climb Reef & Ruin Platforms (Space/C jump to top -> claim chest!)
@@ -696,6 +698,7 @@ func _build_creature(spec: Dictionary) -> void:
 		"model": model,
 		"ring": ring,
 		"badge": badge,
+		"fade_materials": [],
 		"state": "idle", # raven: idle->flying->landed->done | stag: idle->spooked or calming->fading->done | wisp: idle->following->done
 		"timer": 0.0,
 		"target_xz": xz,
@@ -726,9 +729,9 @@ func _build_creature(spec: Dictionary) -> void:
 		stash.hide()
 		rec.extra_node = stash
 	elif kind == "stag":
+		rec.roam_half = spec.get("roam_half", Vector2.ZERO)
 		rec.head = model.get_node_or_null("Head")
 		rec.forehead = model.find_child("Forehead", true, false)
-		rec.fade_materials = []
 		rec.legs = [
 			model.get_node_or_null("LegFrontLeft"),
 			model.get_node_or_null("LegFrontRight"),
@@ -1248,8 +1251,9 @@ func _path_clear_3d(from_xz: Vector2, to_xz: Vector2, trail) -> bool:
 
 func _stag_in_range(cr: Dictionary, point: Vector2) -> bool:
 	var offset: Vector2 = point - cr.spawn_xz
-	if cr.id == "stag_r6":
-		return absf(offset.x) <= RIVER_STAG_HALF_RANGE.x and absf(offset.y) <= RIVER_STAG_HALF_RANGE.y
+	var extent: Vector2 = cr.roam_half
+	if extent != Vector2.ZERO:
+		return absf(offset.x) <= extent.x and absf(offset.y) <= extent.y
 	return offset.length_squared() <= 26.0 * 26.0
 
 func _pick_stag_flee_target(cr: Dictionary, cur_xz: Vector2, away: Vector2, trail) -> Vector2:
@@ -1320,6 +1324,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	var real_p2 := p2 if raw_player_pos == Vector3.INF else Vector2(raw_player_pos.x, raw_player_pos.z)
 	var trail = campaign.world.trail_guide if (campaign != null and is_instance_valid(campaign.world)) else null
+	_advance_daytime_strikes(delta, campaign)
 
 	# 1) Animate & advance NPC quests + Ghost Shrines
 	for act in actions:
@@ -1330,6 +1335,18 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				orb.position.y = float(act.get("spin_y", 1.85)) + sin(_clock * 2.6) * 0.08
 	for npc in npcs:
 		var m: Node3D = npc.model
+		if npc.state == "rewarding":
+			npc.reward_elapsed = float(npc.get("reward_elapsed", 0.0)) + delta
+			if is_instance_valid(m):
+				CharacterArt.pose_villager_reward(m, float(npc.reward_elapsed), str(npc.quest))
+				var toward := real_p2 - (npc.xz as Vector2)
+				if toward.length_squared() > 0.01:
+					m.rotation.y = lerp_angle(m.rotation.y, atan2(toward.x, toward.y), clampf(delta * 4.5, 0.0, 1.0))
+			if float(npc.reward_elapsed) >= 1.08 and campaign.show_npc_dialog(str(npc.title), str(npc.done_text)):
+				npc.state = "done"
+				(npc.badge as Label3D).hide()
+				_markers_dirty = true
+			continue
 		if is_instance_valid(m):
 			var to_p := real_p2 - (npc.xz as Vector2)
 			if to_p.length_squared() < 16.0 * 16.0 and to_p.length_squared() > 0.01:
@@ -1343,12 +1360,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 			continue
 		var d_npc := p2.distance_to(npc.xz as Vector2)
 		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
-			npc.state = "active"
-			(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
-			for sub: Dictionary in npc.subs:
-				(sub.node as Node3D).show()
-			campaign.current.play_cue("fuel")
-			_markers_dirty = true
+			_begin_npc_quest(npc, campaign)
 		elif npc.state == "active":
 			var qkind := str(npc.quest)
 			if qkind == "hearth":
@@ -1377,6 +1389,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 							if s2.done:
 								count_done += 1
 						(npc.badge as Label3D).text = "%s\n守夜铜牌 %d/%d" % [npc.title, count_done, npc.subs.size()]
+						campaign.quest_notice(str(npc.id), str(npc.title), "守夜铜牌 %d/%d" % [count_done, npc.subs.size()])
 						_markers_dirty = true
 					else:
 						all_found = false
@@ -1391,6 +1404,9 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 		var root: Node3D = cr.node
 		var cur_xz: Vector2 = cr.xz
 		var d_p := p2.distance_to(cur_xz)
+		if cr.state == "farewell":
+			_step_departure(cr, campaign.world.walker, delta)
+			continue
 		if kind == "raven":
 			if cr.state == "idle":
 				if not is_night and d_p <= (7.2 if lantern_on else 5.0):
@@ -1399,7 +1415,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					(cr.ring as Node3D).hide()
 					(cr.badge as Label3D).text = "渡鸦带路中！"
 					campaign.current.play_cue("wave")
-					campaign.announce("%s振翅起飞 · 顺着渡鸦飞向寻找暗匣！" % str(cr.title))
+					campaign.quest_notice(cr.id, "%s振翅起飞" % cr.title, "跟上渡鸦，寻找暗匣。")
 					_markers_dirty = true
 			elif cr.state == "flying":
 				cr.timer = float(cr.timer) + delta
@@ -1414,6 +1430,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				cr.xz = pos2
 				if t >= 1.0:
 					cr.state = "landed"
+					campaign.quest_notice(cr.id, "渡鸦已落地", "暗匣就在它身旁，按 E 开启。")
 					_pose_raven(cr, 0.0)
 					root.position = Vector3(dest.x, Relief.height_at(dest) + 0.42, dest.y)
 					(cr.badge as Label3D).text = "暗匣已现\n【按 E 拾取】"
@@ -1440,7 +1457,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 							cr.state = "spooked"
 							cr.timer = 0.0
 						campaign.current.play_cue("refused")
-						campaign.announce("%s受惊跑开了 · 松开 Shift，慢步靠近安抚它" % str(cr.title))
+						campaign.quest_notice(cr.id, "%s受惊跑开了" % cr.title, "松开 Shift，慢步靠近安抚它。")
 					elif d_p <= 2.15 and not lantern_on and not sprinting:
 						var walker = campaign.world.walker
 						if not walker.stag_stand.is_finite() and walker.is_on_floor() and not walker.swimming:
@@ -1449,7 +1466,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				_step_stag_touch(cr, campaign, delta)
 			elif cr.state == "fading":
 				cr.timer += delta
-				_set_stag_opacity(cr, 1.0 - smoothstep(0.0, 1.6, cr.timer))
+				_set_creature_opacity(cr, 1.0 - smoothstep(0.0, 1.6, cr.timer))
 				if cr.timer >= 1.6:
 					cr.state = "done"
 					cr.done = true
@@ -1485,7 +1502,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					(cr.ring as Node3D).hide()
 					(cr.badge as Label3D).text = "随灯同行 · 领向暗灯龛"
 					campaign.current.play_cue("fuel")
-					campaign.announce("%s被提灯暖光吸引 · 领着它们走向旁边的暗灯龛！" % str(cr.title))
+					campaign.quest_notice(cr.id, "%s随灯而来" % cr.title, "领着它们走向旁边的暗灯龛。")
 					_markers_dirty = true
 			elif cr.state == "following":
 				var orbit := Vector2.from_angle(_clock * 2.6) * 1.35
@@ -1501,10 +1518,9 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					cr.xz = cr.home_xz
 					(cr.ring as Node3D).show()
 					(cr.badge as Label3D).text = str(cr.title) + "\n【开提灯(F)引导灯蛾点亮暗灯龛】"
-				elif lantern_on and p2.distance_to(cr.target_xz as Vector2) <= 4.2:
-					cr.state = "done"
-					cr.done = true
-					root.hide()
+					campaign.quest_notice(cr.id, "灯蛾已返回", "再次点亮提灯可引它们同行。")
+				elif lantern_on and p2.distance_to(cr.target_xz as Vector2) <= 4.2 and next_xz.distance_to(cr.target_xz) <= 6.0:
+					_begin_departure(cr, campaign.world.walker)
 					cr.extra_outline.hide()
 					if is_instance_valid(cr.shrine_light):
 						(cr.shrine_light as Node3D).show()
@@ -1515,7 +1531,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					var xp_gain := 24 + 4 * int(cr.biome)
 					campaign.legacy.award("wisp_shrine/" + str(cr.id), xp_gain)
 					campaign.current.play_cue("burn")
-					campaign.announce("灯蛾群已涌入暗灯龛点亮路标 · 余烬 +%d，经验 +%d" % [e_gain, xp_gain])
+					campaign.quest_notice(cr.id, "暗灯龛已点亮", "%s绕着你告别 · 余烬 +%d、经验 +%d" % [cr.title, e_gain, xp_gain], true)
 					_markers_dirty = true
 
 	# 3) Auto-claim climbed reef platform chests when standing on top deck!
@@ -1529,6 +1545,46 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 
 func _at_reef_cache(feet: Vector3, deck: Vector3) -> bool:
 	return absf(feet.y - deck.y) < 0.14 and Vector2(feet.x - deck.x, feet.z - deck.z).length_squared() < 1.1
+
+func _begin_departure(cr: Dictionary, walker) -> void:
+	cr.state = "farewell"
+	cr.timer = 0.
+	cr.depart_from = cr.node.global_position
+	cr.ring.hide()
+	cr.badge.hide()
+	var offset: Vector3 = cr.depart_from - walker.global_position
+	cr.depart_angle = atan2(offset.z, offset.x)
+	var moths: bool = cr.kind == "wisp"
+	walker.figure.watch_departure(cr.model, Vector3.UP * (1.1 if moths else .35),
+			MOTH_FAREWELL_SECONDS if moths else RAVEN_FAREWELL_SECONDS)
+	_markers_dirty = true
+
+func _step_departure(cr: Dictionary, walker, delta: float) -> void:
+	cr.timer += delta
+	var moths: bool = cr.kind == "wisp"
+	var t := clampf(float(cr.timer) / (MOTH_FAREWELL_SECONDS if moths else RAVEN_FAREWELL_SECONDS), 0., 1.)
+	var model: Node3D = cr.model
+	var origin: Vector3 = cr.depart_from
+	if moths:
+		# Two ascending circuits, then drift into the warm light of the shrine.
+		var phase: float = cr.depart_angle + TAU * 2.0 * t
+		var radial := Vector3(cos(phase), 0., sin(phase))
+		var shrine: Vector3 = cr.extra_node.global_position
+		var center: Vector3 = shrine + (walker.global_position - shrine).limit_length(4.5)
+		var orbit := center + radial * lerpf(1.30, .95, t) + Vector3.UP * lerpf(.25, 1.30, t)
+		var at := origin.lerp(orbit, smoothstep(0., .13, t))
+		cr.node.global_position = at.lerp(shrine + Vector3.UP * .8, smoothstep(.82, 1., t))
+		model.rotation.y = phase
+	else:
+		var heading: float = cr.node.rotation.y
+		var forward := Vector3(sin(heading), 0., cos(heading))
+		cr.node.global_position = origin + forward * (3.3 * t) + Vector3.UP * (2.8 * t * t)
+		_pose_raven(cr, sin(t * TAU * 5.), true)
+	if t > .66: _set_creature_opacity(cr, 1. - smoothstep(.66, 1., t))
+	if t >= 1.:
+		cr.done = true
+		cr.state = "done"
+		cr.node.hide()
 
 func _pose_raven(cr: Dictionary, stroke: float, flying := false) -> void:
 	var left := cr.wing_left as Node3D
@@ -1599,10 +1655,10 @@ func _step_stag_touch(cr: Dictionary, campaign, delta: float) -> void:
 	var embers := 4 + int(cr.biome) * 2
 	campaign.run.gain_materials(embers, bones)
 	campaign.current.play_cue("fuel")
-	campaign.announce("%s低首相赠 · 骨材 +%d、余烬 +%d" % [str(cr.title), bones, embers])
+	campaign.quest_notice(cr.id, "%s已获安抚" % cr.title, "白鹿低首赠角 · 骨材 +%d、余烬 +%d" % [bones, embers], true)
 	_markers_dirty = true
 
-func _set_stag_opacity(cr: Dictionary, opacity: float) -> void:
+func _set_creature_opacity(cr: Dictionary, opacity: float) -> void:
 	if cr.fade_materials.is_empty():
 		var copies := {}
 		for mesh: MeshInstance3D in cr.model.find_children("*", "MeshInstance3D", true, false):
@@ -1622,6 +1678,8 @@ func _reset_stag_touch(cr: Dictionary) -> void:
 	if is_instance_valid(cr.get("pet_walker")): cr.pet_walker.end_stag_touch()
 	cr.pet_walker = null
 	if cr.head: cr.head.rotation = Vector3.ZERO
+
+func _reset_creature_opacity(cr: Dictionary) -> void:
 	if not cr.fade_materials.is_empty():
 		for mesh: MeshInstance3D in cr.model.find_children("*", "MeshInstance3D", true, false):
 			for i in mesh.get_surface_override_material_count():
@@ -1640,11 +1698,12 @@ func _pose_stag(cr: Dictionary, stride: float) -> void:
 			leg.rotation.x = phase * stride * 0.46
 
 func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
-	if npc.state == "done":
+	if npc.state in ["done", "rewarding"]:
 		return
-	npc.state = "done"
+	npc.state = "rewarding"
+	npc.reward_elapsed = 0.0
 	(npc.ring as Node3D).hide()
-	(npc.badge as Label3D).hide()
+	(npc.badge as Label3D).text = str(npc.title) + "\n正在答谢"
 	campaign.run.gain_materials(int(npc.embers), int(npc.bone))
 	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
 	var qkind := str(npc.quest)
@@ -1656,7 +1715,18 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
 	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
-	campaign.show_npc_dialog(str(npc.title), str(npc.done_text))
+	campaign.quest_notice(str(npc.id), "%s · 委托完成" % str(npc.title), "骨材 +%d、余烬 +%d、经验 +%d" % [int(npc.bone), int(npc.embers), int(npc.xp)], true)
+	_markers_dirty = true
+
+func _begin_npc_quest(npc: Dictionary, campaign: Node) -> void:
+	if npc.state != "idle":
+		return
+	npc.state = "active"
+	(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
+	for sub: Dictionary in npc.subs:
+		(sub.node as Node3D).show()
+	campaign.current.play_cue("fuel")
+	campaign.quest_notice(str(npc.id), "%s · 委托开始" % str(npc.title), str(npc.hint))
 	_markers_dirty = true
 
 func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
@@ -1672,10 +1742,69 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	var e_gain: int = 6 + int(act.biome) * 3
 	campaign.run.gain_materials(e_gain, b_gain)
 	campaign.current.play_cue("wood" if act.kind == "crate" else ("bone" if act.kind == "frost" else "fuel"))
+	if act.kind == "platform": campaign.world.walker.reach_for(act.top_pos)
 	var verb := "登顶开启" if act.kind == "platform" else "敲开"
 	campaign.mark_hint_used("living_platform_top" if act.kind == "platform" else "living_break")
 	campaign.interaction_feedback("已%s%s" % [verb, str(act.title)], "骨材 +%d、余烬 +%d · %s" % [b_gain, e_gain, str(act.lore)])
 	_markers_dirty = true
+
+func _queue_day_strike(target: Node3D, record: Dictionary, campaign: Node) -> bool:
+	if float(record.get("strike_left", 0.0)) > 0.0:
+		return true
+	var walker = campaign.world.walker
+	walker.face_point(target.global_position)
+	walker.figure.trigger_relic_swing(&"hammer", 0.46)
+	record.strike_left = DAY_STRIKE_CONTACT
+	return true
+
+func _resolve_npc_strike(npc: Dictionary, sub: Dictionary, campaign: Node) -> void:
+	var qkind := str(npc.quest)
+	sub.done = true
+	if qkind == "crystals":
+		(sub.node as Node3D).hide()
+	else:
+		(sub.post as Node3D).rotation.z = 0.0
+		(sub.outline as Node3D).hide()
+		(sub.badge as Label3D).text = "石桩已稳"
+	campaign.current.play_cue("hammer")
+	var remain := 0
+	for other: Dictionary in npc.subs:
+		if not other.done:
+			remain += 1
+	if remain == 0:
+		_complete_npc_quest(npc, campaign)
+	else:
+		(npc.badge as Label3D).text = "%s\n剩余 %d 处目标" % [npc.title, remain]
+		campaign.quest_notice(str(npc.id), str(npc.title), "剩余 %d 处目标" % remain)
+	_markers_dirty = true
+
+func _resolve_action_strike(act: Dictionary, campaign: Node) -> void:
+	act.hits = int(act.hits) + 1
+	campaign.current.play_cue("hammer" if act.kind == "frost" else "wood")
+	if int(act.hits) >= int(act.hits_need):
+		_claim_action_reward(act, campaign)
+	else:
+		(act.badge as Label3D).text = "%s\n【按 E 再敲 %d 下】" % [str(act.title), int(act.hits_need) - int(act.hits)]
+		campaign.interaction_feedback("%s已松动" % act.title, "再敲 %d 下" % [int(act.hits_need) - int(act.hits)])
+
+func _advance_daytime_strikes(delta: float, campaign: Node) -> void:
+	for npc: Dictionary in npcs:
+		for sub: Dictionary in npc.subs:
+			var left := float(sub.get("strike_left", 0.0))
+			if left <= 0.0:
+				continue
+			left -= delta
+			sub.strike_left = left
+			if left <= 0.0:
+				_resolve_npc_strike(npc, sub, campaign)
+	for act: Dictionary in actions:
+		var left := float(act.get("strike_left", 0.0))
+		if left <= 0.0:
+			continue
+		left -= delta
+		act.strike_left = left
+		if left <= 0.0 and not act.done:
+			_resolve_action_strike(act, campaign)
 
 # ---------------------------------------------------------------------------
 # Daytime salvage, including crystals and bridge pilings
@@ -1694,41 +1823,15 @@ func _try_daytime_salvage(player_pos: Vector3, campaign: Node) -> bool:
 				continue
 			if p2.distance_to(sub.xz as Vector2) <= 3.6:
 				if npc.state == "idle":
-					npc.state = "active"
-					(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
-				sub.done = true
-				if qkind == "crystals":
-					(sub.node as Node3D).hide()
-					campaign.current.play_cue("bone")
-				else:
-					(sub.post as Node3D).rotation.z = 0.0
-					(sub.outline as Node3D).hide()
-					(sub.badge as Label3D).text = "石桩已稳"
-					campaign.current.play_cue("hammer")
-				var remain := 0
-				for s2: Dictionary in npc.subs:
-					if not s2.done:
-						remain += 1
-				if remain == 0:
-					_complete_npc_quest(npc, campaign)
-				else:
-					(npc.badge as Label3D).text = "%s\n剩余 %d 处目标" % [npc.title, remain]
-				_markers_dirty = true
-				return true
+					_begin_npc_quest(npc, campaign)
+				return _queue_day_strike(sub.node as Node3D, sub, campaign)
 
 	# 2) 6 Breakable Obstacles (Frost Crystals & Vine Crates)
 	for act in actions:
-		if act.done or act.kind == "platform":
+		if act.done or act.kind not in ["frost", "crate"]:
 			continue
 		if p2.distance_to(act.xz as Vector2) <= 3.8:
-			act.hits = int(act.hits) + 1
-			campaign.current.play_cue("hammer" if act.kind == "frost" else "wood")
-			if int(act.hits) >= int(act.hits_need):
-				_claim_action_reward(act, campaign)
-			else:
-				(act.badge as Label3D).text = "%s\n【按 E 再敲 %d 下】" % [str(act.title), int(act.hits_need) - int(act.hits)]
-				campaign.interaction_feedback("%s已松动" % act.title, "再敲 %d 下" % [int(act.hits_need) - int(act.hits)])
-			return true
+			return _queue_day_strike(act.visual as Node3D, act, campaign)
 	return false
 
 func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
@@ -1737,7 +1840,7 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	var trail = campaign.world.trail_guide if is_instance_valid(campaign.world) else null
 	for npc in npcs:
-		if npc.state == "done":
+		if npc.state in ["done", "rewarding"]:
 			continue
 		if p2.distance_to(npc.xz as Vector2) > 4.6:
 			continue
@@ -1746,12 +1849,7 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 			return campaign.show_npc_dialog(str(npc.title), str(npc.get("locked_line", npc.intro)))
 		if npc.state == "idle":
 			if campaign.show_npc_dialog(str(npc.title), str(npc.intro)):
-				npc.state = "active"
-				(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
-				for sub: Dictionary in npc.subs:
-					(sub.node as Node3D).show()
-				campaign.current.play_cue("fuel")
-				_markers_dirty = true
+				_begin_npc_quest(npc, campaign)
 				return true
 			return false
 		if npc.state == "active":
@@ -1775,6 +1873,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 		if npc.state == "active" and str(npc.quest) == "bell":
 			var sub: Dictionary = npc.subs[0]
 			if not sub.done and p2.distance_to(sub.xz as Vector2) <= 3.6:
+				campaign.world.walker.reach_for(sub.node.global_position)
 				sub.done = true
 				(sub.node as Node3D).hide()
 				_complete_npc_quest(npc, campaign)
@@ -1785,9 +1884,8 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 	for cr in creatures:
 		if not cr.done and str(cr.kind) == "raven" and cr.state == "landed":
 			if p2.distance_to(cr.target_xz as Vector2) <= 3.6:
-				cr.done = true
-				cr.state = "done"
-				(cr.node as Node3D).hide()
+				campaign.world.walker.reach_for(cr.extra_node.global_position)
+				_begin_departure(cr, campaign.world.walker)
 				if is_instance_valid(cr.extra_node):
 					(cr.extra_node as Node3D).hide()
 				var b_gain: int = 7 + int(cr.biome) * 3
@@ -1795,7 +1893,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 				campaign.run.gain_materials(e_gain, b_gain)
 				campaign.current.play_cue("fuel")
 				campaign.mark_hint_used("living_raven_cache")
-				campaign.announce("已开启%s指路的暗匣 · 骨材 +%d、余烬 +%d" % [str(cr.title), b_gain, e_gain])
+				campaign.quest_notice(cr.id, "渡鸦暗匣已开启", "%s展翅离去 · 骨材 +%d、余烬 +%d" % [cr.title, b_gain, e_gain], true)
 				_markers_dirty = true
 				return true
 	# 3) Climb platform chest (if standing near top) & Ghost Companion Shrines
@@ -1840,7 +1938,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 	if near_outpost_guide(p2):
 		return {"action":"E  向守夜学徒打听北面的旧路", "detail":"", "cat":"living_npc", "short":"E  问路"}
 	for npc in npcs:
-		if npc.state == "done":
+		if npc.state in ["done", "rewarding"]:
 			continue
 		if area_unlocked and npc.state == "active":
 			var qkind := str(npc.quest)
@@ -1866,7 +1964,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 	if not area_unlocked:
 		return {}
 	for cr in creatures:
-		if cr.done:
+		if cr.done or cr.state == "farewell":
 			continue
 		var kind := str(cr.kind)
 		if kind == "raven" and cr.state == "landed" and p2.distance_to(cr.target_xz as Vector2) <= 4.0:
@@ -1923,7 +2021,7 @@ func map_markers() -> Array[Dictionary]:
 				if not sub.done:
 					out.append({"world": sub.xz, "kind": "npc_target", "title": npc.title, "done": false})
 	for cr in creatures:
-		if cr.done or cr.state in ["calming", "fading"]:
+		if cr.done or cr.state in ["calming", "fading", "farewell"]:
 			continue
 		if cr.kind == "wisp" and cr.state == "following":
 			out.append({"world": cr.target_xz, "kind": "npc_target", "title": "暗灯龛", "done": false})
@@ -1939,11 +2037,13 @@ func map_markers() -> Array[Dictionary]:
 func reset_all() -> void:
 	for npc in npcs:
 		npc.state = "idle"
+		npc.reward_elapsed = 0.0
 		(npc.ring as Node3D).show()
 		(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【靠近交谈接委托】"
 		var qkind := str(npc.quest)
 		for sub: Dictionary in npc.subs:
 			sub.done = false
+			sub.erase("strike_left")
 			sub.outline.show()
 			if qkind == "bell" or qkind == "mud_tags":
 				(sub.node as Node3D).hide()
@@ -1957,6 +2057,7 @@ func reset_all() -> void:
 				(sub.post as Node3D).rotation.z = 0.24
 				(sub.badge as Label3D).text = "松动石桩\n【按 E 敲紧】"
 	for cr in creatures:
+		_reset_creature_opacity(cr)
 		if cr.kind == "stag": _reset_stag_touch(cr)
 		cr.done = false
 		if cr.has("extra_outline"):
@@ -1984,6 +2085,7 @@ func reset_all() -> void:
 	for act in actions:
 		act.done = false
 		act.hits = 0
+		act.erase("strike_left")
 		act.outline.show()
 		if is_instance_valid(act.visual):
 			(act.visual as Node3D).show()
@@ -1999,12 +2101,15 @@ func snapshot() -> Dictionary:
 	var result := {"npcs":{}, "creatures":{}, "actions":{}}
 	for npc in npcs:
 		var parts: Array = npc.subs.map(func(part): return part.done)
-		result.npcs[npc.id] = {"state":npc.state, "parts":parts}
+		# Rewards are granted as the NPC starts their thank-you gesture. A load
+		# during that brief presentation therefore resumes safely as completed.
+		var state: String = "done" if npc.state == "rewarding" else npc.state
+		result.npcs[npc.id] = {"state":state, "parts":parts}
 	for animal in creatures:
 		# An interrupted touch can be retried. The fade begins after the reward.
 		var state: String = animal.state
 		if state == "calming": state = "idle"
-		if state == "fading": state = "done"
+		if state in ["fading", "farewell"]: state = "done"
 		result.creatures[animal.id] = {"state":state, "timer":animal.timer, "xz":animal.xz,
 			"home":animal.home_xz, "target":animal.target_xz}
 	for act in actions:
@@ -2040,13 +2145,22 @@ func restore_snapshot(data: Dictionary) -> void:
 	for animal in creatures:
 		var saved: Dictionary = data.creatures.get(animal.id, {})
 		if saved.is_empty(): continue
+		var migrated_wisp: bool = animal.id == "wisp_r4" and (saved.home as Vector2).distance_to(WISP_R4_PREVIOUS_HOME) < 2.5
+		var new_home: Vector2 = animal.spawn_xz
+		var new_target: Vector2 = animal.target_xz
 		animal.state = saved.state
-		animal.done = saved.state == "done"
+		animal.done = saved.state in ["done", "farewell"]
 		animal.timer = saved.timer
 		animal.home_xz = saved.home
 		animal.xz = saved.xz
-		animal.target_xz = saved.target
-		if animal.id == "stag_r6" and (not _stag_in_range(animal, animal.xz) or not _stag_in_range(animal, animal.target_xz) or not _stag_in_range(animal, animal.home_xz)):
+		animal.target_xz = new_target if animal.kind == "raven" else saved.target
+		if animal.kind == "raven" and animal.state == "landed": animal.xz = new_target
+		if migrated_wisp:
+			animal.home_xz = new_home
+			animal.xz = new_home
+			animal.target_xz = new_target
+			animal.timer = 0.0
+		if animal.kind == "stag" and (not _stag_in_range(animal, animal.xz) or not _stag_in_range(animal, animal.target_xz) or not _stag_in_range(animal, animal.home_xz)):
 			animal.home_xz = animal.spawn_xz
 			animal.xz = animal.spawn_xz
 			animal.target_xz = animal.spawn_xz
@@ -2099,7 +2213,7 @@ func sync_region_locks(trail) -> void:
 	for animal: Dictionary in creatures:
 		var ok: bool = allow and (true if trail == null else trail.point_unlocked(animal.xz))
 		if is_instance_valid(animal.badge):
-			animal.badge.visible = ok and not animal.done and animal.state not in ["calming", "fading"]
+			animal.badge.visible = ok and not animal.done and animal.state not in ["calming", "fading", "farewell"]
 		if is_instance_valid(animal.ring):
 			animal.ring.visible = ok and animal.state == "idle"
 		if animal.has("shrine_badge") and is_instance_valid(animal.shrine_badge):

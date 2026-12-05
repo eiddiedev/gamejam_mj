@@ -1,0 +1,47 @@
+extends SceneTree
+## NPC rewards must read as a short exchange before their completion card opens.
+
+var failures := 0
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+func run() -> void:
+	OS.set_environment("NIGHTWATCH_PROFILE", OS.get_cache_dir().path_join("npc-rewards-%d.save" % OS.get_process_id()))
+	var world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
+	root.add_child(world)
+	if not world.startup_ready:
+		await world.startup_prepared
+	world.set_process(false)
+	world.set_physics_process(false)
+	world.walker.set_physics_process(false)
+	var living = world.living_world
+	var campaign = world.campaign
+	var walker = world.walker
+	walker.place_at_world(Vector3(9999.0, 0.0, 9999.0))
+	for npc: Dictionary in living.npcs:
+		campaign.dismiss_tip_card()
+		var before_bone := int(campaign.run.bone)
+		var before_embers := int(campaign.run.embers)
+		living._complete_npc_quest(npc, campaign)
+		check(npc.state == "rewarding", "%s enters the thank-you performance" % npc.id)
+		check(int(campaign.run.bone) == before_bone + int(npc.bone) and int(campaign.run.embers) == before_embers + int(npc.embers), "%s reward is granted once at completion" % npc.id)
+		living._complete_npc_quest(npc, campaign)
+		check(int(campaign.run.bone) == before_bone + int(npc.bone), "%s cannot grant a second reward during its gesture" % npc.id)
+		living.step(.54, walker.global_position, false, false, false, campaign)
+		check(npc.state == "rewarding" and not is_instance_valid(campaign.tip_overlay), "%s has no early completion dialog" % npc.id)
+		var rig: Dictionary = (npc.model as Node3D).get_meta("pose_rig")
+		check(absf((rig.head as Node3D).rotation.x) > .02, "%s nods during the thank-you performance" % npc.id)
+		living.step(.56, walker.global_position, false, false, false, campaign)
+		check(npc.state == "done" and is_instance_valid(campaign.tip_overlay), "%s opens its completion dialog after the gesture" % npc.id)
+		var saved: Dictionary = living.snapshot()
+		check(saved.npcs[npc.id].state == "done", "%s snapshot converts an interrupted reward safely to done" % npc.id)
+		campaign.dismiss_tip_card()
+	world.queue_free()
+	print("NPC reward performances: %d failures" % failures)
+	quit(1 if failures else 0)

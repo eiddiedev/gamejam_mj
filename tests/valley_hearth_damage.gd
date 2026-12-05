@@ -43,8 +43,11 @@ func run() -> void:
 
 	var field = campaign.current
 	field.fire_hp = 100.0
+	world.walker.figure.pickup_left = 0.0
 	campaign.discoveries.accept(5, "relic")
 	check(field.fire_hp == 80.0 and hit_count == 0, "The agreed relic price must not trigger the attack alarm")
+	check(world.walker.figure.pickup_left > 0.0, "Taking a physical discovery reward gives the watcher a short reach animation")
+	check(campaign.notice_key == "quest/discovery/5" or campaign.notice_queue.any(func(item): return item.key == "quest/discovery/5"), "A completed discovery supersedes its own investigation notice")
 	field.begin_guard(1)
 	field.fire_hp = 100.0
 	campaign._clear_announcements()

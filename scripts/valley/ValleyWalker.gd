@@ -494,7 +494,9 @@ func animate(step: Vector2, delta: float) -> void:
 var free_aim_enabled := false
 
 func _free_aim() -> bool:
-	return not stag_stand.is_finite() and free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and not figure.look_direction.is_zero_approx()
+	# Daytime tool swings have a deliberate target bearing. Keep mouse aim from
+	# turning the actor away until the contact frame has passed.
+	return not stag_stand.is_finite() and free_aim_enabled and input_enabled and not reading_atlas and not figure.reading_map and figure.work_time < 0.0 and figure.pickup_left <= 0.0 and figure.relic_swing_left <= 0.0 and not figure.look_direction.is_zero_approx()
 
 func _pelvis_yaw(travel_yaw: float) -> float:
 	if climbing.state != Climbing.State.FREE:
@@ -510,6 +512,10 @@ func _pelvis_yaw(travel_yaw: float) -> float:
 func end_stag_touch() -> void:
 	stag_stand = Vector2.INF
 	figure.set_stag_touch(Vector3.ZERO, 0.0)
+
+func reach_for(point: Vector3) -> void:
+	face_point(point)
+	figure.pickup_left = .44
 
 func face_point(point: Vector3) -> void:
 	var offset := point - global_position

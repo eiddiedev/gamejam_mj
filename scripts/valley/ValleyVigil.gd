@@ -534,7 +534,6 @@ func unlock_side_clue(index: int) -> bool:
 	if current.field_point(world.walker.global_position).length() > HEARTH_REACH and not at_clue:
 		return false
 	_record_side_clue(index)
-	notice("发现营火", Sites.SIDE_CLUES[index][3], "")
 	return true
 
 func ask_outpost_guide() -> bool:
@@ -554,6 +553,7 @@ func _record_side_clue(index: int) -> void:
 	mark_hint_used("side_clue")
 	_refresh_map_access()
 	Checkpoint.write(self, "march" if next_camp else "day")
+	quest_notice("side/%d" % index, "支线线索已记录 · " + str(Sites.SIDE_CLUES[index][2]), str(Sites.SIDE_CLUES[index][3]), true)
 
 func hard_available(index: int) -> bool:
 	return is_site_unlocked(index) and legacy.challenges.has(Sites.CAMPS[index].id)
@@ -895,7 +895,6 @@ func step(delta: float) -> void:
 				var walk_reg: int = world.trail_guide.region_at(Vector2(world.walker.global_position.x, world.walker.global_position.z))
 				if walk_reg >= Sites.MAIN_COUNT and can_discover_side(walk_reg) and walk_reg not in world.trail_guide.open_ground:
 					_record_side_clue(walk_reg)
-					notice("发现营火", Sites.SIDE_CLUES[walk_reg][3], "")
 			var now_locked: bool = not _pos_unlocked(world.walker.global_position)
 			if now_locked and not _in_locked_zone and _locked_tip_cd <= 0.0:
 				_locked_tip_cd = 4.5
@@ -1005,8 +1004,7 @@ func collect(index: int) -> bool:
 	var first_fence: bool = current.manifest.id == "fallen_king" and run.cycle == 1 and current.combat.towers[0].level == 0
 	var fence_price: int = current.combat.tower_sys.cost("barricade",1,0).y if first_fence else 0
 	var bone_before: int = run.bone
-	world.walker.face_point(pickup.node.global_position)
-	world.walker.figure.pickup_left = .44
+	world.walker.reach_for(pickup.node.global_position)
 	pickup.available = false
 	pickup.node.hide()
 	_refresh_map_access()
@@ -2139,7 +2137,8 @@ func handle(event: InputEvent) -> bool:
 			if work_site >= 0 and current.night and not current.ended and not modal_open() and not world.in_overview and _near_fixture() == work_site:
 				# A tap still operates a device that shares the construction input.
 				if not _operate_machine() and current.combat.tower_sys.service_action(work_site) != &"repair":
-					current.combat.service_slot(work_site)
+					if current.combat.service_slot(work_site):
+						world.walker.reach_for(works[active].sites[work_site].anchor.global_position)
 			held_interact = 0
 			_end_cooking()
 			_end_relic_holds(true)
@@ -2440,11 +2439,14 @@ func _fuel_price() -> String:
 
 func _operate_machine() -> bool:
 	if current.operate_industry() or current.ring_jaw():
+		# The bellows, wheel and jaw are operated by hand at the fixture.
+		world.walker.reach_for(works[active].sites[0].anchor.global_position)
 		return true
 	if current.biome==2 and current.manifest.has("lever"):
 		var lever := current.to_field(current.manifest.lever)
 		if current.player.distance_to(lever)<HEARTH_REACH and has_part("吊桥铁链"):
 			if current.toggle_crossing():
+				world.walker.reach_for(current.floor_at(lever))
 				current.play_cue("wall")
 				announce("东桥已升起 · 怪潮绕走外环" if current.detour_open else "东桥已重新放下")
 				return true
@@ -2476,6 +2478,7 @@ func pick_up() -> bool:
 	var area_unlocked := _pos_unlocked(feet)
 	var installation := _near_fixture() if area_unlocked else -1
 	if current.night and installation >= 0 and current.manifest.sites[installation][0] == "snow_kiln" and current.combat.towers[installation].level > 0 and wood_left > 0:
+		world.walker.reach_for(works[active].sites[installation].anchor.global_position)
 		wood_left -= 1
 		wood_carried += 1
 		chronicle.gain_label.record(0,0,1)
@@ -2515,7 +2518,8 @@ func interact() -> void:
 	if _try_collect_giant_stash() or next_camp: return
 	if installation < 0: return
 	if current.night and not current.combat.tower_sys.service_hint(installation).is_empty():
-		current.combat.service_slot(installation)
+		if current.combat.service_slot(installation):
+			world.walker.reach_for(works[active].sites[installation].anchor.global_position)
 	else:
 		_start_work(installation)
 
@@ -2862,6 +2866,9 @@ func _reward_night(field: Field) -> void:
 			result += "%s有支线线索。" % Sites.SIDE_CLUES[index][2]
 	var unlocks_region := march_on or (first_clear and id in ["sandstone", "obsidian_wall"])
 	notice("黎明 · " + str(field.manifest.title), result, "" if unlocks_region else "dawn", 4, "camp_settlement")
+	for index: int in Sites.SIDE_CLUES:
+		if first_clear and Sites.SIDE_CLUES[index][0] == active:
+			quest_notice("side/%d" % index, "支线线索 · " + str(Sites.SIDE_CLUES[index][2]), "白天靠近标记位置后按 E 调查。")
 	if unlocked_ghost:
 		show_once_tip("ghost_companion_unlock", "新同伴结伴 · 烛影小灵", "一团暖融融的小灯灵从旧圆塔飞了出来，认出了父亲的提灯！\n白天它会一直浮在你肩旁同行，夜晚会自动向附近来敌发射灵火助战。\n\n可在「守夜手册 → 随身行囊 → 特殊材料」更换配色。")
 	else:
@@ -3142,8 +3149,13 @@ func notice(title: String, body: String, cue: String, priority := 2, category :=
 	if title in ["守住了","营火失守","危急警钟","营火将熄"]: priority = 4
 	var key := category if not category.is_empty() else title
 	var item := {"title":title,"body":body,"cue":cue,"priority":priority,"key":key}
+	for i in notice_queue.size():
+		if notice_queue[i].key == key:
+			notice_queue.remove_at(i)
+			break
 	if notice_left > 0. and key == notice_key:
 		if notice_title != title or notice_body != body:
+			notice_priority = priority
 			notice_title = title
 			notice_body = body
 			_render_bulletin()
@@ -3154,10 +3166,6 @@ func notice(title: String, body: String, cue: String, priority := 2, category :=
 		if notice_left <= 0. or notice_priority == 0:
 			_display_notice(item)
 		return
-	for i in notice_queue.size():
-		if notice_queue[i].key == key:
-			notice_queue.remove_at(i)
-			break
 	if notice_left <= 0. or priority > notice_priority:
 		# A crucial warning can interrupt without losing a queued wave instruction.
 		if notice_left > 0. and notice_priority >= 1 and notice_priority < 4:
@@ -3165,6 +3173,13 @@ func notice(title: String, body: String, cue: String, priority := 2, category :=
 		_display_notice(item)
 	else:
 		_queue_notice(item)
+
+# Success supersedes every stage of this task, including an interrupted instruction.
+func quest_notice(id: String, title: String, body: String, complete := false) -> void:
+	var key := "quest/" + id
+	notice(title, body, "", 3 if complete else 1, key)
+	if complete:
+		interaction_feedback(title, body)
 
 func _queue_notice(item: Dictionary, interrupted := false) -> void:
 	var i := 0

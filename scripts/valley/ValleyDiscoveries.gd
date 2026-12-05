@@ -190,6 +190,7 @@ func open(i: int, blueprints := false) -> void:
 	if i < 0 or i != nearest():
 		return
 	close(false)
+	campaign.quest_notice("discovery/%d" % i, "调查遗迹 · " + str(PLACES[i][0]), "在遗迹前选择一项行动。")
 	campaign.cancel_pointer_charge()
 	campaign.current.play_cue("page_turn")
 	var shade := ColorRect.new()
@@ -338,8 +339,12 @@ func receive_oath(id: String,i: int) -> void:
 
 func finish(i: int, words: String) -> void:
 	spent[i] = true
+	# Every discovery resolves at a tangible landmark; let the watcher acknowledge it
+	# before the choice panel closes and the reward receipt replaces the interaction.
+	var xz := Layout.pixels_to_world(PLACES[i][1])
+	campaign.world.walker.reach_for(Vector3(xz.x, Relief.height_at(xz) + 0.72, xz.y))
 	signs[i].hide()
 	close(false)
 	campaign.current.play_cue("fuel")
 	campaign.Checkpoint.write(campaign,"day")
-	campaign.announce(words)
+	campaign.quest_notice("discovery/%d" % i, "遗迹已完成 · " + str(PLACES[i][0]), words, true)

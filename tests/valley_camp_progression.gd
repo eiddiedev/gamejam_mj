@@ -145,6 +145,7 @@ func run() -> void:
 					check(not c.ask_outpost_guide() and npc.state == "done", "Directions are recorded once without restarting the quest")
 			else:
 				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
+			check(c.notice_key == "quest/side/%d" % side or c.notice_queue.any(func(item): return item.key == "quest/side/%d" % side), "Recording a side clue replaces its matching lead notice")
 			check(c.travel_to_site(side), "Discovered side camp can be visited")
 			if side == 9:
 				verify_outpost_fixtures()

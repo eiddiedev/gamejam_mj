@@ -8,6 +8,7 @@ const Watcher := preload("res://scripts/valley/watcher/lantern_guard.glb")
 const Layer := preload("res://scripts/valley/watcher/WatcherActionLayer.gd")
 const GuardPose := preload("res://scripts/valley/watcher/LanternGuardPose.gd")
 const Cape := preload("res://scripts/valley/watcher/WatcherCape.gd")
+const Footwork := preload("res://scripts/valley/watcher/WatcherFootwork.gd")
 const GUARD_STRIDES := preload("res://scripts/valley/watcher/lantern_strides.res")
 const STRIDES := preload("res://scripts/valley/watcher/directional_strides.res")
 # In this rig +X is the left hand and +Z is forward.
@@ -60,6 +61,12 @@ var _presented_distance := 0.0
 var _cycle_distance := 0.0
 var _stag_touch_target := Vector3.ZERO
 var _stag_touch_weight := 0.0
+var _departure_subject: Node3D
+var _departure_focus := Vector3.ZERO
+var _departure_remaining := 0.0
+var _departure_duration := 0.0
+var _departure_hand: StringName = &""
+var _departure_world_target := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -170,6 +177,8 @@ func _tint_injury(strength: float) -> void:
 
 
 func set_swimming(active: bool, speed_ratio: float, hold_lantern := false) -> void:
+	if active:
+		_clear_departure()
 	pose.swimming = active
 	pose.swim_speed = speed_ratio
 	pose.swim_hold_lantern = hold_lantern
@@ -244,6 +253,8 @@ func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction
 ## A retargeted sparse or full-body clip sampled on the traversal controller's clock.
 ## Pass null to release back to normal locomotion and actions.
 func set_traversal_action(clip: Animation, time := 0.0) -> void:
+	if clip:
+		_clear_departure()
 	_traversal_clip = clip
 	_traversal_time = time
 
@@ -267,10 +278,34 @@ func set_stag_touch(target_world: Vector3, weight: float) -> void:
 		set_limb_target(&"Hand.L", Transform3D.IDENTITY, 0.0)
 
 
+## Track a departing creature, then wave with the hand free of the lantern.
+## The focus is stored in subject-local space so it follows flying creatures.
+func watch_departure(subject: Node3D, local_focus: Vector3, duration: float) -> void:
+	if not is_instance_valid(subject) or duration <= 0.0:
+		_clear_departure()
+		return
+	if _departure_subject != subject or _departure_remaining <= 0.0:
+		_departure_subject = subject
+		_departure_duration = duration
+		_departure_remaining = duration
+	_departure_focus = local_focus
+
+
+func _clear_departure() -> void:
+	if not _departure_hand.is_empty():
+		set_limb_target(_departure_hand, Transform3D.IDENTITY, 0.0)
+	_departure_hand = &""
+	_departure_subject = null
+	_departure_remaining = 0.0
+	_departure_duration = 0.0
+	_departure_world_target = Vector3.ZERO
+
+
 func reset_motion() -> void:
 	if not _player:
 		return
 	_stag_touch_weight = 0.0
+	_clear_departure()
 	pose.set_limb_target(&"Hand.L", Transform3D.IDENTITY, 0.0)
 	pose.reset()
 	_stride_changed = false
@@ -297,6 +332,7 @@ func reset_motion() -> void:
 
 
 func trigger_relic_swing(tool_kind: StringName = &"hammer", duration := 0.52) -> void:
+	_clear_departure()
 	relic_swing_tool = tool_kind
 	relic_swing_duration = maxf(0.25, duration)
 	relic_swing_left = relic_swing_duration
@@ -304,6 +340,8 @@ func trigger_relic_swing(tool_kind: StringName = &"hammer", duration := 0.52) ->
 	pickup_left = 0.0
 
 func set_battle_pose(night: bool, fight: Node2D) -> void:
+	if night:
+		_clear_departure()
 	if in_combat != night:
 		pickup_left = 0.0
 	in_combat = night
@@ -357,6 +395,7 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 	var previous_action := layer.clip
 	_select_action(delta)
 	_present_stag_touch()
+	_present_departure(delta)
 	pose.transition = _stride_changed or previous_action != layer.clip
 	_stride_changed = false
 	var paused_on_contact := in_combat and _fight != null and _fight.hit_pause > 0.0 and not reading_map
@@ -390,6 +429,7 @@ func present_pose(delta: float, in_place_velocity := Vector3.INF) -> void:
 	skeleton.advance(motion_delta)
 	# Resolve the hand socket before this frame's blade trail samples it.
 	skeleton.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+	_present_departure_look()
 	var hammer_swing := relic_swing_left > 0.0 and relic_swing_tool == &"hammer"
 	var sword_swing := relic_swing_left > 0.0 and relic_swing_tool == &"sword"
 	_hammer.visible = layer.action in [&"RepairStart", &"Repair", &"RepairEnd"] or relic_charge >= 0.0 or hammer_swing
@@ -411,6 +451,71 @@ func _present_stag_touch() -> void:
 	# Use the empty left hand. The daytime stag encounter has no lantern or sword
 	# in that hand, and the target lies at the soft bridge above the stag's nose.
 	set_limb_target(&"Hand.L", Transform3D(Basis.IDENTITY, _stag_touch_target), _stag_touch_weight)
+
+
+func _present_departure(delta: float) -> void:
+	if _departure_remaining <= 0.0:
+		return
+	# Modal pages set the owning Walker's reading_atlas flag, while the atlas
+	# itself sets reading_map.  Either one returns the body to normal control.
+	var walker_reading := is_instance_valid(get_parent()) and bool(get_parent().get("reading_atlas"))
+	if not is_instance_valid(_departure_subject) or in_combat or reading_map or walker_reading or _traversal_clip or relic_swing_left > 0.0 or relic_charge >= 0.0 or work_time >= 0.0 or pickup_left > 0.0 or _stag_touch_weight > 0.0 or pose.swimming:
+		_clear_departure()
+		return
+	_departure_remaining = maxf(0.0, _departure_remaining - delta)
+	if _departure_remaining <= 0.0:
+		_clear_departure()
+		return
+	_departure_world_target = _departure_subject.to_global(_departure_focus)
+	var progress := 1.0 - _departure_remaining / _departure_duration
+	var wave_weight := smoothstep(0.36, 0.56, progress) * (1.0 - smoothstep(0.90, 1.0, progress))
+	if wave_weight <= 0.001:
+		return
+	var next_hand: StringName = &"Hand.R" if wick and wick.visible else &"Hand.L"
+	if not _departure_hand.is_empty() and _departure_hand != next_hand:
+		# A lantern state change switches the free hand. Release the former IK
+		# target first so it cannot retain a raised-arm pose.
+		set_limb_target(_departure_hand, Transform3D.IDENTITY, 0.0)
+	_departure_hand = next_hand
+	var arm_name := &"Arm.R" if _departure_hand == &"Hand.R" else &"Arm.L"
+	var arm := skeleton.find_bone(arm_name)
+	if arm < 0:
+		_clear_departure()
+		return
+	var shoulder := skeleton.to_global(skeleton.get_bone_global_pose(arm).origin)
+	var rig_basis := skeleton.global_transform.basis.orthonormalized()
+	var side := -1.0 if _departure_hand == &"Hand.R" else 1.0
+	var waggle := sin(progress * TAU * 3.0)
+	var target := shoulder + rig_basis.x.normalized() * side * (.20 + .06 * waggle) + Vector3.UP * (.30 + .10 * waggle) + rig_basis.z.normalized() * .15
+	set_limb_target(_departure_hand, Transform3D(Basis.IDENTITY, target), wave_weight)
+
+
+func _present_departure_look() -> void:
+	if _departure_remaining <= 0.0 or _departure_world_target == Vector3.ZERO:
+		return
+	var neck := skeleton.find_bone("Neck")
+	var head := skeleton.find_bone("Head")
+	if head < 0:
+		return
+	var head_pos := skeleton.to_global(skeleton.get_bone_global_pose(head).origin)
+	var to_subject := _departure_world_target - head_pos
+	var flat := Vector2(to_subject.x, to_subject.z)
+	if flat.length_squared() < .001:
+		return
+	var body_forward := skeleton.global_transform.basis.z.normalized()
+	var body_yaw := atan2(body_forward.x, body_forward.z)
+	var target_yaw := atan2(flat.x, flat.y)
+	var twist := clampf(angle_difference(body_yaw, target_yaw), -deg_to_rad(60.0), deg_to_rad(60.0))
+	var elapsed := _departure_duration - _departure_remaining
+	var scan := sin(elapsed * 7.0) * deg_to_rad(6.0)
+	var elevation := clampf(atan2(to_subject.y, flat.length()), -deg_to_rad(12.0), deg_to_rad(24.0))
+	var up_turn := Basis(Vector3.UP, twist)
+	var up_pitch := Basis(skeleton.global_transform.basis.x.normalized(), -elevation)
+	if neck >= 0:
+		var neck_pose := skeleton.get_bone_global_pose(neck)
+		Footwork.set_bone_basis(skeleton, neck, (up_pitch * Basis(Vector3.UP, twist * .32 + scan * .35) * neck_pose.basis).orthonormalized())
+	var head_pose := skeleton.get_bone_global_pose(head)
+	Footwork.set_bone_basis(skeleton, head, (up_pitch * up_turn * Basis(Vector3.UP, scan * .65) * head_pose.basis).orthonormalized())
 
 
 func _select_action(delta: float) -> void:
