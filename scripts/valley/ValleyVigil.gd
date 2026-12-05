@@ -1348,7 +1348,6 @@ const TIP_CATALOG := [
 	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "营火火势低于 40！快回到营火旁按 I 添火，按 O 补充提灯灯油。\n火势与灯油数值可在顶部火势条及右下角图标悬停查看。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
-	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人可交谈接取委托，按 E 继续。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"],
 	["atlas_double_click_teleport", "大地图自由传送", "已守住第三座营火，河谷大片区域已经点亮。\n白天打开大地图后，双击已点亮地图上的任意位置，即可直接光柱传送至该处，无需长途跑图。"],
@@ -2250,8 +2249,6 @@ func handle(event: InputEvent) -> bool:
 				current.lantern_on = not current.lantern_on
 				current.play_cue("burn" if current.lantern_on else "fuel")
 				_sync_lantern_immediately()
-				if not current.night and show_catalog_tip("lantern_living"):
-					return true
 				interaction_feedback("提灯已点亮" if current.lantern_on else "提灯已熄灭")
 			return true
 		KEY_R:
@@ -3367,7 +3364,6 @@ func _refresh_hud() -> void:
 	_sync_side_clue_signs()
 	var side := _near_side() if area_unlocked else -1
 	var discovery := discoveries.nearest()
-	var near_living_npc := false
 	var progress := _active_hud_progress()
 	if failed:
 		phase = "失守"
@@ -3722,7 +3718,6 @@ func _refresh_hud() -> void:
 			var l_prompt: Dictionary = world.living_world.get_prompt(world.walker.global_position, current.lantern_on, current.night, area_unlocked)
 			if not l_prompt.is_empty():
 				has_world_target = true
-				near_living_npc = true
 				var full := str(l_prompt.action)
 				var l_cat := str(l_prompt.get("cat", "living"))
 				var l_short := str(l_prompt.get("short", full))
@@ -3774,7 +3769,7 @@ func _refresh_hud() -> void:
 				else:
 					var fuel_sub := _fuel_price() if not guide.seen("used/hearth_fuel") else ""
 					chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), "I  添火   O  补油", fuel_sub, -1.0, Vector2(0, 16))
-	_check_first_tips(discovery, near_living_npc)
+	_check_first_tips(discovery)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
 	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,"",progress,_onboarding_step())
@@ -4631,15 +4626,12 @@ func _onboarding_step() -> String:
 		return world.trail_guide.lesson_title
 	return ""
 
-func _check_first_tips(discovery: int, near_living := false) -> void:
+func _check_first_tips(discovery: int) -> void:
 	if survey or failed or finished or walking_to_stele or modal_open():
 		return
 	if discovery >= 0 and _can_choose_camp() and not tips_shown.has("discovery"):
 		tips_shown["discovery"] = true
 		show_catalog_tip("discovery")
-	elif near_living and _can_choose_camp() and not tips_shown.has("lantern_living"):
-		tips_shown["lantern_living"] = true
-		show_catalog_tip("lantern_living")
 	elif current.night and current.fire_hp < 40. and not tips_shown.has("low_fire"):
 		tips_shown["low_fire"] = true
 		show_catalog_tip("low_fire")
