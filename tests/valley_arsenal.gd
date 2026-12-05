@@ -40,7 +40,7 @@ func run() -> void:
 	hooks()
 	bolts()
 	oil()
-	boots()
+	for rank in [6, 7, 10]: boots(rank)
 	frost()
 	check(gear.active(),"Weapons produce marks for a real combat render")
 	world.campaign.lighting.step(.016)
@@ -115,8 +115,8 @@ func oil() -> void:
 	check(is_equal_approx(hp-victim.health,11.),"Overlapping oil fields have one damage tick")
 	field.combat.clear_enemies()
 
-func boots() -> void:
-	book.levels = {"step":6}
+func boots(rank: int) -> void:
+	book.levels = {"step":rank}
 	field.oil = 10.
 	field.dash_hits.clear()
 	gear.start_dash()

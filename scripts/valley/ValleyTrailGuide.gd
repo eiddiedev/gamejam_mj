@@ -214,9 +214,7 @@ func _build_atlas_sidebar() -> void:
 	zoom_label.text = "100%"
 	zoom_row.add_child(zoom_label)
 	challenge_button = _make_sidebar_btn("", GOLD, func():
-		difficulty_tier = (difficulty_tier + 1) % 3
-		challenge_button.set_pressed_no_signal(difficulty_tier >= 1)
-		_refresh_sidebar_buttons()
+		set_difficulty_tier((difficulty_tier + 1) % 3)
 		filters_changed.emit())
 	challenge_button.toggle_mode = true
 	box.add_child(challenge_button)
@@ -282,12 +280,13 @@ func _make_sidebar_btn(txt: String, col: Color, cb: Callable) -> Button:
 	btn.pressed.connect(cb)
 	return btn
 
+func set_difficulty_tier(tier: int) -> void:
+	difficulty_tier = tier
+	challenge_button.set_pressed_no_signal(tier >= 1)
+	_refresh_sidebar_buttons()
+
 func _refresh_sidebar_buttons() -> void:
 	if challenge_button:
-		if not challenge_button.button_pressed and difficulty_tier > 0:
-			difficulty_tier = 0
-		elif challenge_button.button_pressed and difficulty_tier == 0:
-			difficulty_tier = 1
 		var mode_txt := "极困难" if difficulty_tier == 2 else ("困难" if difficulty_tier == 1 else "普通")
 		challenge_button.text = "守夜难度　" + mode_txt
 		challenge_button.add_theme_color_override("font_color", Color("#ff8870") if difficulty_tier == 2 else GOLD)
@@ -315,7 +314,7 @@ func set_camp_access(open: Array[int], history: Array[int], hard: Array[int], te
 	difficulty_hint.visible = challenge_button.visible
 	if hard.is_empty():
 		difficulty_tier = 0
-		challenge_button.button_pressed = false
+		challenge_button.set_pressed_no_signal(false)
 	_update_access_mask()
 	apply_map_access(atlas_style)
 	_refresh_sidebar_buttons()

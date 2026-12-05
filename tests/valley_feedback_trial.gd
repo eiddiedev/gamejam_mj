@@ -189,7 +189,7 @@ func run() -> void:
 		if scenario == 0:
 			for foe in c.current.combat.enemies.duplicate():
 				c.current.combat.damage_enemy(foe, 500., false, true)
-			check(c.legacy.pending == 0 and c.legacy.xp == 12, "Opening west-road triplet banks experience without interrupting combat")
+			check(c.legacy.pending == 0 and c.legacy.xp == 15, "Three outer-ring kills each bank five XP without interrupting combat")
 		if scenario == 2:
 			check(c.current.ring_count() == 2 and c.current.combat.towers[1].level == 1, "Crowd fights against the late rings and ballista")
 		if scenario == 3:

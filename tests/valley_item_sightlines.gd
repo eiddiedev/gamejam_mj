@@ -54,18 +54,9 @@ func target(label: String, point: Vector3, radius: float, height: float) -> void
 			var x := lerpf(-radius,radius,float(column)/columns)
 			var y := lerpf(.06,height,float(row)/rows)
 			rays.append(point + Vector3.UP*y + side*x)
-	var directions := PackedVector3Array([eye*world.FOLLOW_DISTANCE])
-	# The outpost camera steepens as the walker approaches. Check the range of
-	# pitches from which the same prop can be seen, including the approach.
-	var distance_to_outpost: float = location.distance_to(world.outpost_center)
-	if distance_to_outpost < 38.:
-		for distance: float in [7.,12.,16.,20.,24.]:
-			var other: Vector3 = world.field_view_direction(world.outpost_center + Vector2.RIGHT*distance)
-			if absf(distance_to_outpost - distance) < 16. and not directions.has(other*world.FOLLOW_DISTANCE):
-				directions.append(other*world.FOLLOW_DISTANCE)
 	var center := rays[0].lerp(rays[-1], .5)
 	targets.append({"label":label, "center":center, "extent":center.distance_to(rays[0]),
-		"rays":rays, "directions":directions})
+		"rays":rays, "ray":eye*world.FOLLOW_DISTANCE})
 
 func collect_targets() -> void:
 	for works in world.campaign.works:
@@ -145,14 +136,14 @@ func blocked_targets(pieces: Array) -> Array[String]:
 	return blocked
 
 func intersects_tree(entry: Dictionary, pieces: Array) -> bool:
-	for ray: Vector3 in entry.directions:
-		for part: Dictionary in pieces:
-			var bounds: AABB = part.box
-			if not bounds.grow(entry.extent).intersects_segment(entry.center, entry.center + ray):
-				continue
-			for end: Vector3 in entry.rays:
-				var start := end + ray
-				if bounds.intersects_segment(start,end) and world.occlusion_view.picker._hits_mesh(
-						part.mesh, part.inv * start, part.inv * end, part.mask, part.cut):
-					return true
+	var ray: Vector3 = entry.ray
+	for part: Dictionary in pieces:
+		var bounds: AABB = part.box
+		if not bounds.grow(entry.extent).intersects_segment(entry.center, entry.center + ray):
+			continue
+		for end: Vector3 in entry.rays:
+			var start := end + ray
+			if bounds.intersects_segment(start,end) and world.occlusion_view.picker._hits_mesh(
+					part.mesh, part.inv * start, part.inv * end, part.mask, part.cut):
+				return true
 	return false

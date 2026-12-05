@@ -412,6 +412,9 @@ func _build_tangent_corridor() -> void:
 		var angle := float(step_ang) * (PI / 12.0)
 		var axis := Vector2(cos(angle), sin(angle))
 		for side_sign: float in [-1.0, 1.0]:
+			# Cliffside camps have surveyed entrances wide enough for a full column.
+			var heading := step_ang * 15 + (180 if side_sign < 0.0 else 0)
+			if manifest.has("corridor_heading") and heading != manifest.corridor_heading: continue
 			var normal := axis.orthogonal() * side_sign
 			var turn := fire_point + normal * turn_dist
 			if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
@@ -1235,7 +1238,7 @@ func outer_tip(which: int, time: float) -> Vector2:
 	var inner := count>=4 and which%2==0
 	var radius := 62. if inner else 113. if count>=4 else 80.
 	var phase := spoke_phase(time)
-	var orbit_time := minf(fposmod(time,RING_LAP+RING_BURST),RING_LAP) if rank==6 else time
+	var orbit_time := minf(fposmod(time,RING_LAP+RING_BURST),RING_LAP) if rank>=6 else time
 	var angle := TAU*which/maxi(count,1) + orbit_time*2.75*(-1. if inner and rank>=5 else 1.)
 	if phase>=0.:
 		radius += 156.*sin(PI*phase)
@@ -1337,7 +1340,7 @@ func return_ring() -> void:
 
 func advance_pursuit(before: Vector2, delta: float) -> void:
 	if chase_phase == 0:
-		if night_age < chase_next or skill("ring")==6 and fposmod(night_age,RING_LAP+RING_BURST)>RING_LAP-1.1: return
+		if night_age < chase_next or skill("ring")>=6 and fposmod(night_age,RING_LAP+RING_BURST)>RING_LAP-1.1: return
 		chase_next = night_age + .19
 		var best := 68. * 68.
 		for foe in combat.enemies:
@@ -1387,7 +1390,7 @@ func dash_sweep(start: Vector2, end: Vector2) -> void:
 			oil = minf(100., oil + 4.)
 		dash_hits[foe] = true
 		foe.provoke()
-		if rank == 6 and dash_hits.size() == 3: arsenal.ignite_dash()
+		if rank >= 6 and dash_hits.size() == 3: arsenal.ignite_dash()
 		combat.add_shot(start, foe.position, Color("#bbd9c9"), .20)
 		damage_from_weapon(foe, (48. if rank >= 4 else 18.)*(1.40 if "嗜血断刃" in run.relics else 1.))
 

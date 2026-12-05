@@ -506,7 +506,7 @@ func _plant_landmarks() -> void:
 		"sandstone": [Vector2(414,512),Vector2(474,488),Vector2(390,501)],
 		"root_keep": [Vector2(1152,686),Vector2(1136,652),Vector2(1196,658)],
 		"obsidian_wall": [Vector2(870,236),Vector2(968,210),Vector2(936,185),Vector2(944,258)],
-		"wreck": [Vector2(475,927),Vector2(435,923),Vector2(434,884)],
+		"wreck": [Vector2(481,927),Vector2(438,932),Vector2(434,884)],
 		"wood_outpost": [Vector2(352,109),Vector2(426,138),Vector2(416,155)],
 		"ossuary_hunt": [Vector2(344,780),Vector2(350,827),Vector2(305,798)],
 		"high_bridge": [Vector2(1140,459),Vector2(1146,414),Vector2(1132,384)],
@@ -565,7 +565,7 @@ func set_activity(is_open: bool,can_interact: bool) -> void:
 		var serviceable: bool = (machine_ready or not field.night and (slot.level < 3 or slot.health <= 0.)
 			or field.night and (field.combat.slot_hint(i,true).begins_with("E") or
 			(field.manifest.sites[i][0] == "snow_kiln" and slot.level > 0 and field.stage.campaign.wood_left > 0)))
-		if is_ring and slot.level == 0 and not build_mode:
+		if is_ring and slot.level == 0 and not build_mode and not (field.night and slot.is_destroyed()):
 			serviceable = false
 		var focus_show_site: bool = (not focus_active) or (active_work == i)
 		var distance: float = field.player.distance_squared_to(slot.position)

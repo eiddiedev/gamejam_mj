@@ -310,6 +310,10 @@ func falcon_flight() -> void:
 			mounts = [Vector2(-53,14),Vector2(-20,40),Vector2(16,-1),Vector2(50,26)]
 			headings = [-.20,-.20,-.20,-.20]
 		unit = .35
+	elif count == 5:
+		mounts = [Vector2(-51,28), Vector2(-29,0), Vector2(0,-22), Vector2(29,0), Vector2(51,28)]
+		headings = [-.32,-.16,0.,.16,.32]
+		unit = .29
 	for i in count:
 		# Emit from the beak, so the visible shot belongs to a particular iron wing.
 		var muzzle := mounts[i] + Vector2(14,-32).rotated(headings[i]) * unit

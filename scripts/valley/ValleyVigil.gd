@@ -13,6 +13,8 @@ const Chronicle := preload("res://scripts/valley/ValleyVigilHUD.gd")
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Forge := preload("res://scenes/ui/OathForgeUI.tscn")
 const Audio := preload("res://scripts/valley/BattleAudio.gd")
+const FieldScore := preload("res://scripts/valley/VigilFieldScore.gd")
+const EndingScore := preload("res://scripts/valley/VigilEndingScore.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := PlayerCombat.CAMP_HEAL_RADIUS
 const HEARTH_HIT_PRIORITY := 5
@@ -63,7 +65,7 @@ var current: Field
 var lighting := Look.new()
 var chronicle := Chronicle.new()
 var audio := Audio.new()
-var field_score := preload("res://scripts/valley/VigilFieldScore.gd").new()
+var field_score: FieldScore
 var forge: Control
 var chapter := 0
 var active := 0
@@ -86,7 +88,7 @@ var tip_overlay_id := ""
 var _confirm_origin := "saves"
 var failed := false
 var finished := false
-var ending_score := preload("res://scripts/valley/VigilEndingScore.gd").new()
+var ending_score: EndingScore
 var walking_to_stele := false
 var ending_seen := false
 var ending: Epilogue
@@ -123,7 +125,9 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 		legacy.setup()
 		run.start_valley_expedition(1, {})
 	run.set_volume("music", legacy.music_volume)
+	ending_score = EndingScore.new()
 	add_child(ending_score)
+	field_score = FieldScore.new()
 	add_child(field_score)
 	add_child(lighting)
 	add_child(audio)
@@ -385,7 +389,8 @@ func _ensure_ghost_companion() -> void:
 
 func _ghost_perch_pos() -> Vector3:
 	if encounters.size() > 9 and is_instance_valid(encounters[9]):
-		return encounters[9].floor_at(Vector2(2.2 * Field.UNITS, 1.4 * Field.UNITS), 0.62)
+		var outpost := encounters[9]
+		return outpost.floor_at(outpost.to_field(outpost.manifest.ghost_perch), 0.62)
 	return Vector3.ZERO
 
 func _near_perched_ghost() -> bool:
@@ -1100,7 +1105,7 @@ func _near_fixture() -> int:
 	for i in current.slot_points.size():
 		if i < current.manifest.sites.size() and str(current.manifest.sites[i][4]) == "ring_gate":
 			var slot = current.combat.towers[i]
-			if slot.level == 0 and not build_mode:
+			if slot.level == 0 and not build_mode and not (current.night and slot.is_destroyed()):
 				continue
 		var d_sq: float = current.player.distance_squared_to(current.slot_points[i])
 		if d_sq < best:
@@ -2971,6 +2976,7 @@ func _new_expedition(_next_cycle: bool) -> void:
 	run.start_valley_expedition(1, {})
 	legacy.start_expedition()
 	reset_land()
+	world.trail_guide.set_difficulty_tier(0)
 	sync_ghost_companion(true)
 	announce("全新流派远征已从锈剑营火出发（图鉴、手记与小灵外观已保留）。")
 
@@ -3319,7 +3325,7 @@ func _refresh_hud() -> void:
 			detail = "%s · 按 B 归营" % lock_info.reason
 		var fixture := _near_fixture() if area_unlocked else -1
 		if fixture >= 0 and fixture < current.manifest.sites.size() and str(current.manifest.sites[fixture][4]) == "ring_gate":
-			if current.player.length() < 1.85 * Field.UNITS:
+			if current.player.length() < 1.85 * Field.UNITS and not (current.night and current.combat.towers[fixture].is_destroyed()):
 				fixture = -1
 		var supply := -1 if (current.night or not area_unlocked) else _near_supply()
 		var tower = current.combat.tower_sys

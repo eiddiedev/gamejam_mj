@@ -55,7 +55,7 @@ const NPC_SPECS := [
 
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
-	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(22.0, -10.0)},
+	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(19.0, -12.0)},
 	{"id":"raven_nw","kind":"raven","title":"北林渡鸦","pixel":Vector2(493,251),"biome":1,"flight_off":Vector2(20.0, 12.0)},
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
 	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},

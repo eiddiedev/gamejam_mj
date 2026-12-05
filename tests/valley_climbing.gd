@@ -227,8 +227,8 @@ func oil_jar_contact_mesh() -> void:
 		walker.heading = PI if side > 0.0 else 0.0
 		walker.request_jump_or_climb()
 		await tick()
-		check(walker.climbing.state == Climb.State.WALL, "Space attaches to the oil jar's concave contact mesh")
-		var mantled := false
+		var mantled := walker.climbing.state == Climb.State.MANTLING
+		check(mantled or walker.climbing.state == Climb.State.WALL, "Space starts a mantle or attaches to the oil jar wall")
 		for i in 180:
 			await tick(Vector2.UP)
 			mantled = mantled or walker.climbing.state == Climb.State.MANTLING

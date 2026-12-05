@@ -81,8 +81,8 @@ func run() -> void:
 	check(not approach.is_zero_approx(), "Open approach to giant-bone camp")
 	var front := measure_light_hits(false)
 	var back := measure_light_hits(true)
-	check(front >= 18 and front <= 30, "A fresh boss withstands several full combos at its shield")
-	check(back >= 9 and back <= 16 and back < front, "Rear attacks reward positioning without ending the fight in one combo")
+	check(front >= 30 and front <= 40, "A fresh boss withstands several full combos at its shield")
+	check(back >= 15 and back <= 21 and back <= front * 0.6, "Rear attacks reward positioning without ending the fight in one combo")
 	var foe = champion()
 	if foe != null:
 		await verify_counterplay(foe)
@@ -183,11 +183,14 @@ func verify_early_loadout() -> void:
 	for tick in 1800:
 		var towards: Vector2 = foe.position - field.player
 		field.aim = towards.normalized()
+		if foe.attack_target == foe.TARGET_PLAYER and foe.tell > 0.0 and foe.tell <= .20 and actor.dash_left <= 0.0:
+			fight.dash()
 		if towards.length() > 74.:
 			field.player = field.move_watcher_in_world(field.player, field.aim * 90. * FRAME, 12.)
 		if towards.length() <= 94. and actor.slash_left <= 0. and actor.strike_clock < 0.:
 			fight.slash()
 		field.step_guard(FRAME)
+		if field.ended or not field.night: break
 		if foe.removed:
 			var elapsed := (tick + 1) * FRAME
 			print("Early ring + flint duel: %.2fs, %d connected light swings, watcher hp %.1f" % [elapsed, melee_contacts, fight.player_hp])

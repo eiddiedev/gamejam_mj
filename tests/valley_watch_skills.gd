@@ -211,7 +211,8 @@ func verify_early_packs(field, challenge: bool) -> void:
 	var expected := Vector2i(34,45) if challenge else Vector2i(24,31)
 	if not opening: expected = Vector2i(21,28) if challenge else Vector2i(16,21)
 	check(budget == expected, "Early pack salvage budget stays fixed for this difficulty")
-	check(lanes.size() == 3 and longest_gap < 17., "Early packs rotate through all approaches without a long pause")
+	var fronts: int = field.corridor_paths.size() if field.has_tangent_corridor else field.paths.size()
+	check(lanes.size() == fronts and longest_gap < 17., "Early packs use every active approach without a long pause")
 	if not challenge:
 		check(arrivals.size() >= (58 if opening else 180) and arrivals.size() <= (62 if opening else 220),
 			"The first two watches have their intended troop density")

@@ -38,7 +38,7 @@ var frost_splash_unlocked := false
 var soul_siphon_unlocked := false
 var _siphon_kills := 0
 
-var active_skin_id := "default"
+var active_skin_id := ""
 var phase := 0.0
 var twirl_left := 0.0
 var twirl_cooldown := 5.5
@@ -68,7 +68,7 @@ func _ready() -> void:
 	bolt_root.name = "GhostBolts"
 	bolt_root.top_level = true
 	add_child(bolt_root)
-	apply_skin(active_skin_id)
+	apply_skin("default")
 
 func _build_visual() -> void:
 	rig = Node3D.new()
@@ -261,6 +261,8 @@ func _build_visual() -> void:
 	rig.add_child(glow_light)
 
 func apply_skin(skin_id: String) -> void:
+	if active_skin_id == skin_id:
+		return
 	active_skin_id = skin_id
 	var skin: Dictionary = Specials.skin_data(skin_id)
 	var f_col: Color = skin.get("ghost_flame", Color("#ffd873"))

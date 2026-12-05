@@ -131,12 +131,14 @@ func run() -> void:
 	scene.open_button.pressed.emit()
 	var menu = campaign.training
 	var reachable := {}
-	for page in 3:
+	var gear_count: int = menu.Lessons.FORMS.size()
+	var page_count := ceili(gear_count / 3.)
+	for page in page_count:
 		while menu.presenting: await process_frame
 		check(menu.order.size() == 3, "Each initial page offers three choices")
 		for id in menu.order: reachable[id] = true
 		menu._input(key_event(KEY_TAB))
-	check(reachable.size() == 9 and reachable.has("vitality"), "All nine upgrade lines reachable through three-card pages")
+	check(reachable.size() == gear_count and reachable.has_all(menu.Lessons.FORMS.keys()), "Every upgrade line is reachable through the card pages")
 	while menu.presenting or Time.get_ticks_msec() <= menu.accept_click_at: await process_frame
 	var card: Button = menu.cards["ring"]
 	var midpoint := card.get_global_rect().get_center()
@@ -152,19 +154,19 @@ func run() -> void:
 	scene._unhandled_input(key_event(KEY_U))
 	menu = campaign.training
 	for gear in ["ring","lamp","spark","blade","vitality"]:
-		while campaign.legacy.strength(gear) < 6:
-			for page in 3:
+		while campaign.legacy.strength(gear) < menu.Lessons.MAX_RANK:
+			for page in page_count:
 				if menu.order.has(gear): break
 				menu.cycle_page()
 			if not menu.order.has(gear):
-				check(false, "Card unavailable before reaching sixth rank: " + gear)
+				check(false, "Card unavailable before reaching maximum rank: " + gear)
 				break
 			menu.choose(gear)
-	check(campaign.legacy.fully_trained() and campaign.legacy.levels.size() == 5 and campaign.training == null, "Five of nine items can reach rank six together")
-	check(is_equal_approx(field.combat.player_hp_max,160.), "The court applies the pendant's health cap to the watcher")
+	check(campaign.legacy.fully_trained() and campaign.legacy.levels.size() == 5 and campaign.training == null, "Five items can reach maximum rank together")
+	check(is_equal_approx(field.combat.player_hp_max,280.), "The court applies the pendant's health cap to the watcher")
 	await process_frame
 	scene.reset_gear()
-	check(campaign.legacy.levels.is_empty() and campaign.legacy.eligible().size() == 9, "Can start a different build")
+	check(campaign.legacy.levels.is_empty() and campaign.legacy.eligible().size() == gear_count, "Can start a different build")
 	check(is_equal_approx(field.combat.player_hp_max,100.), "Resetting the practice loadout restores the starting health cap")
 	for id in field.occupants: field.combat.damage_enemy(id,99999,true,true)
 	for tick in 60: field.step_guard(FRAME)
@@ -174,7 +176,7 @@ func run() -> void:
 	scene.queue_free()
 	await process_frame
 	await process_frame
-	if failures == 0: print("Practice court: 10 stations, independent 1s respawns, native sword and mouse upgrade, 9x5x6 build and reset passed.")
+	if failures == 0: print("Practice court: 10 stations, independent 1s respawns, native sword and mouse upgrade, full-rank build and reset passed.")
 	quit(1 if failures > 0 else 0)
 
 func check_herald_size(scene) -> void:

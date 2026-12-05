@@ -27,7 +27,7 @@ static func build_snapshot(c, phase: String) -> Dictionary:
 		relics[item.id] = [item.collected, item.hits]
 	var jars: Array = giants.cracked_jars.map(func(jar): return 4 if jar.detonated else int(jar.hits))
 	return {"ending_seen":c.ending_seen,"phase":phase,"active":c.current.manifest.id,"chapter":c.Sites.CAMPS[c.chapter].id,
-		"hard":c.hard_mode,"watch_serial":c.watch_serial,"cleared":c.cleared_sites,"completed":c.completed_watches,"gained_oath":c.gained_oath,
+		"difficulty":2 if c.extreme_mode else int(c.hard_mode),"watch_serial":c.watch_serial,"cleared":c.cleared_sites,"completed":c.completed_watches,"gained_oath":c.gained_oath,
 		"expedition":c.legacy.expedition_snapshot(),"elapsed":c.run_elapsed,"buffs":buffs,"giants":relics,"jars":jars,
 		"living":c.world.living_world.snapshot(),"feet":c.world.walker.global_position,"spent":ids(c,c.side_spent),"sites":sites,"state":state,
 		"wood":Vector2i(c.wood_left,c.wood_carried),"gear":c.gear,"discoveries":c.discoveries.spent,
@@ -107,6 +107,7 @@ static func restore(c, rebuild := false) -> void:
 			var t = f.combat.towers[i]
 			if row.is_empty() or row[1] == 0:
 				t.clear()
+				t.max_health = 0.0 if row.is_empty() else row[3]
 				continue
 			t.install(row[0],row[1],row[3])
 			t.health = row[2]
@@ -125,7 +126,8 @@ static func restore(c, rebuild := false) -> void:
 	c.wood_left = s.wood.x
 	c.wood_carried = s.wood.y
 	c.chapter = clampi(c.Sites.index_of(s.chapter), 0, c.Sites.MAIN_COUNT - 1)
-	c.hard_mode = s.hard
+	c.hard_mode = s.difficulty >= 1
+	c.extreme_mode = s.difficulty == 2
 	c.watch_serial = s.watch_serial
 	c.gained_oath = s.gained_oath
 	c.cleared_sites = s.cleared.duplicate()
@@ -199,5 +201,7 @@ static func restore(c, rebuild := false) -> void:
 		if not is_instance_valid(c.discoveries.overlay): phase = "day"
 	c._apply_camp_state(c.active)
 	c._refresh_map_access()
+	c.world.trail_guide.set_difficulty_tier(s.difficulty)
+	c.sync_ghost_companion(true)
 	c.restoring = false
 	write(c, phase)

@@ -32,12 +32,13 @@ func run() -> void:
 		field.hearth_damaged.connect(count_hit)
 		field.begin_guard(1)
 		field.spawner.schedule.clear()
-		# One remaining point makes even slow passive losses noticeable.
-		field.fire_hp = 1.0
-		while field.night:
-			field.step_guard(1.0)
-		check(field.fire_hp == 1.0 and field.night_age == field.watch_length,
-			"%s must last the full empty watch at one fire, including weather and relics" % field.manifest.id)
+		field.fire_hp = 2.0
+		field.step_guard(1.0)
+		check(is_equal_approx(field.fire_hp, 2.0 - field.CAMP_FIRE_BURN[field.manifest.id]),
+			"%s loses fire at its normal watch rate" % field.manifest.id)
+		field.step_guard(2.0)
+		check(field.ended and not field.night and field.fire_hp == 0.0,
+			"%s falls when passive fire burn reaches zero" % field.manifest.id)
 	check(hit_count == 0, "A quiet watch must produce zero attack warnings")
 
 	var field = campaign.current

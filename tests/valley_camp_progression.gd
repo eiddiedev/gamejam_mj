@@ -143,11 +143,26 @@ func run() -> void:
 			else:
 				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
 			check(c.travel_to_site(side), "Discovered side camp can be visited")
-			if side == 9: verify_outpost_fixtures()
+			if side == 9:
+				verify_outpost_fixtures()
+				check(c.save_at_campfire(), "Save before rescuing the companion")
 			check(c.begin_night() and await clear_watch(), "Side watch grants its own first-clear reward")
 			var side_receipt: Dictionary = c.rewarded[c.night_key()]
 			if side == 8: check("二阶围栏图纸" in side_receipt.summary, "Wreck receipt names the newly acquired blueprint")
-			if side == 9: check("巡夜油芯" in side_receipt.summary, "Outpost receipt names the acquired relic")
+			if side == 9:
+				check("巡夜油芯" in side_receipt.summary and c.legacy.ghost_companion, "The outpost grants the relic and companion")
+				check(c.load_manual_save() and not c.legacy.ghost_companion and c.ghost_companion.cage_root.visible,
+					"Loading a pre-rescue save returns the companion to its cage")
+				check(c.legacy.has_special_material("sakura_blush"), "Earned appearances survive a checkpoint rewind")
+				check(c.begin_night() and await clear_watch() and c.legacy.ghost_companion, "The companion can be rescued again")
+				var ghost = c.ghost_companion
+				ghost.apply_skin("sakura_blush")
+				await process_frame
+				var face = ghost.face_root.get_child(0)
+				var costume = ghost.costume_root.get_child(0)
+				ghost.apply_skin("sakura_blush")
+				check(not face.is_queued_for_deletion() and not costume.is_queued_for_deletion(), "An unchanged skin reuses its meshes")
+				c.apply_active_skin()
 			check(c.active == side and c.chapter == mini(index+1,7), "Completing a branch keeps the main itinerary")
 			check(c.travel_to_site(index), "Return to prepared main camp")
 	check(c.cycle_complete() and not c.finished, "The north wall opens a new cycle while the expedition remains playable")
