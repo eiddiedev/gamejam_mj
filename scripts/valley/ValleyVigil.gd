@@ -1035,6 +1035,9 @@ func collect(index: int) -> bool:
 	guide.update_route()
 	mark_hint_used("pickup")
 	announce("已拾取  " + "  ·  ".join(receipt))
+	if gained_potion:
+		show_once_tip("first_potion_pickup", "获得疗伤药水",
+			"你在补给中拾取了「疗伤药水」（最多随身携带 3 瓶）。\n夜晚守夜血量危急时，按 [Q] 键或点击右下角药水按钮，可立刻回复约 40% 最大生命（冷却 5 秒）。\n继续探索营地补给堆与野外物资可补充药水。")
 	callout_time = 0.0
 	callout_text = ""
 	if not tracked_kind.is_empty():
@@ -2303,10 +2306,14 @@ func _use_potion() -> bool:
 	if failed or finished or next_camp or current == null or current.ended:
 		return false
 	if run.potions <= 0:
+		if not current.night:
+			return false
 		current.play_cue("refused")
 		announce("没有疗伤药水了 · 探索营地补给堆或野外物资可拾取")
 		return false
 	if current.combat.player_hp >= current.combat.player_hp_max - 0.1:
+		if not current.night:
+			return false
 		announce("生命已满，无需饮用药水")
 		return false
 	if current.combat.player_sys.potion_cooldown > 0.0:

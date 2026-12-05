@@ -35,6 +35,12 @@ var _targets: Dictionary[StringName, Transform3D] = {}
 var _weights: Dictionary[StringName, float] = {}
 var _body_weight := 1.0
 var _previous_origin := Vector3.INF
+var swimming := false
+var swim_speed := 0.0
+var swim_hold_lantern := false
+var swim_blend := 0.0
+var swim_phase := 0.0
+var _swim_move_smooth := 0.0
 
 
 func _ready() -> void:
@@ -61,6 +67,12 @@ func reset() -> void:
 	footwork.reset()
 	_body_weight = 1.0
 	_previous_origin = Vector3.INF
+	swimming = false
+	swim_speed = 0.0
+	swim_hold_lantern = false
+	swim_blend = 0.0
+	swim_phase = 0.0
+	_swim_move_smooth = 0.0
 	transition = false
 	supports = 0
 	_targets.clear()
@@ -122,7 +134,13 @@ func _process_modification_with_delta(delta: float) -> void:
 	var ankles: Array[Transform3D] = []
 	for boot in _boots:
 		ankles.append(rig.get_bone_global_pose(boot.bone))
-	_body_weight = move_toward(_body_weight, 0.0 if layer.owns_legs else 1.0, 8.0 * delta)
+	var swim_target := 1.0 if (swimming and not layer.owns_legs) else 0.0
+	swim_blend = move_toward(swim_blend, swim_target, 5.5 * delta)
+	_swim_move_smooth = lerpf(_swim_move_smooth, clampf(swim_speed, 0.0, 1.0) if swimming else 0.0, 1.0 - exp(-7.5 * delta))
+	if swim_blend > 0.001:
+		swim_phase = fmod(swim_phase + delta * lerpf(2.4, 5.6, _swim_move_smooth), TAU)
+	var body_goal := 0.0 if (layer.owns_legs or swimming) else 1.0
+	_body_weight = move_toward(_body_weight, body_goal, 8.0 * delta)
 	dynamics.apply(rig, delta, _body_weight)
 	layer.apply_aim(rig)
 	var solve_feet := false
@@ -140,7 +158,7 @@ func _process_modification_with_delta(delta: float) -> void:
 			ankles[i] = _target_pose(rig, tip, ankles[i])
 		boot.local_ankle = ankles[i].origin
 		solve_feet = solve_feet or not ankles[i].is_equal_approx(rig.get_bone_global_pose(boot.bone))
-	if solve_feet:
+	if solve_feet and swim_blend < 0.99:
 		footwork.place_feet(rig, ankles, true)
 	for tip: StringName in _targets:
 		if tip == &"Hand.L" or tip == &"Hand.R":
@@ -153,6 +171,89 @@ func _process_modification_with_delta(delta: float) -> void:
 			var bend := Footwork.bend_direction(rig, arm, fore, hand)
 			pole = bend.lerp(pole, _weights[tip])
 			Footwork.solve_chain(rig, arm, fore, hand, target.origin, pole, target.basis.orthonormalized())
+	if swim_blend > 0.001:
+		_apply_swim_pose(rig)
+
+
+func _apply_swim_pose(rig: Skeleton3D) -> void:
+	var w := swim_blend
+	var m := _swim_move_smooth
+	var p := swim_phase
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	# Buoyantly lower pelvis so chest & shoulders sit naturally at the waterline, with gentle wave bobbing
+	var h_pos := rig.get_bone_pose_position(hips)
+	var bob := sin(p * 1.0) * 0.042
+	h_pos.y -= (lerpf(0.24, 0.34, m) + bob) * w
+	h_pos.z += 0.06 * m * w
+	rig.set_bone_pose_position(hips, h_pos)
+
+	# Pitch body forward into prone swimming posture (sleek ~58 deg when moving, ~22 deg treading in place)
+	var pitch := lerpf(0.38, 1.02, m) * w
+	var roll := sin(p) * 0.14 * m * w
+	var pelvis := rig.get_bone_global_pose(hips)
+	var swim_rot := Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch)
+	rig.set_bone_pose_rotation(hips, (swim_rot * pelvis.basis).orthonormalized().get_rotation_quaternion())
+
+	# Lift chest slightly & keep head/hood cleanly above water looking forward
+	var chest := rig.find_bone("Chest")
+	if chest >= 0:
+		var cb := rig.get_bone_global_pose(chest).basis
+		Footwork.set_bone_basis(rig, chest, (Basis(Vector3.RIGHT, -0.18 * m * w) * cb).orthonormalized())
+	var head := rig.find_bone("Head")
+	if head >= 0:
+		var hb := rig.get_bone_global_pose(head).basis
+		Footwork.set_bone_basis(rig, head, (Basis(Vector3.RIGHT, -lerpf(0.22, 0.80, m) * w) * hb).orthonormalized())
+
+	# Breaststroke arm sweeps (super legible from top-down camera!) + gentle sculling when treading water
+	var attack_busy := layer.action != &""
+	for side: String in Footwork.SIDES:
+		if attack_busy and side == "R":
+			continue
+		var sx := 1.0 if side == "L" else -1.0
+		var arm := rig.find_bone("Arm." + side)
+		var fore := rig.find_bone("Fore." + side)
+		var hand := rig.find_bone("Hand." + side)
+		if arm < 0 or fore < 0 or hand < 0:
+			continue
+		var sh := rig.get_bone_global_pose(arm).origin
+		var hand_pose := rig.get_bone_global_pose(hand)
+		# Symmetrical breaststroke sweep when swimming; soft side-scull when treading
+		var reach_z := lerpf(0.14 + cos(p) * 0.06, 0.22 + cos(p) * 0.30, m)
+		var sweep_x := sx * lerpf(0.28 + sin(p) * 0.10, 0.30 + maxf(0.0, sin(p)) * 0.26, m)
+		var stroke_y := lerpf(-0.22, -0.06 - sin(p) * 0.10, m)
+		if side == "L" and swim_hold_lantern:
+			# Keep glowing lantern held slightly higher so it illuminates the water clearly
+			stroke_y += 0.14
+			sweep_x *= 0.82
+		var goal := sh + Vector3(sweep_x, stroke_y, reach_z)
+		var blended := hand_pose.origin.lerp(goal, w)
+		var pole := Vector3(sx * 0.85, -0.35, -0.45)
+		Footwork.solve_chain(rig, arm, fore, hand, blended, pole, hand_pose.basis.orthonormalized())
+		if side == "L":
+			var lamp := rig.find_bone("Lamp")
+			if lamp >= 0:
+				var hanging := rig.get_bone_global_rest(lamp).basis
+				Footwork.set_bone_basis(rig, lamp, hanging.slerp(rig.get_bone_global_pose(lamp).basis, 0.15))
+
+	# Trailing alternating flutter-kick legs behind prone body (or gentle cycling kick when treading)
+	for side: String in Footwork.SIDES:
+		var sx := 1.0 if side == "L" else -1.0
+		var thigh := rig.find_bone("Thigh." + side)
+		var calf := rig.find_bone("Calf." + side)
+		var foot := rig.find_bone("Foot." + side)
+		if thigh < 0 or calf < 0 or foot < 0:
+			continue
+		var hip := rig.get_bone_global_pose(thigh).origin
+		var f_pose := rig.get_bone_global_pose(foot)
+		var kick := sin(p * 2.0 + (0.0 if side == "L" else PI))
+		var tread_goal := hip + Vector3(sx * 0.08, -0.66 + kick * 0.11, -0.18 + kick * 0.10)
+		var swim_goal := hip + Vector3(sx * 0.09, -0.18 + kick * 0.15, -0.68 - absf(kick) * 0.05)
+		var target_foot := tread_goal.lerp(swim_goal, m)
+		var blended_foot := f_pose.origin.lerp(target_foot, w)
+		var knee_pole := Vector3(sx * 0.14, -0.65, 0.72)
+		Footwork.solve_chain(rig, thigh, calf, foot, blended_foot, knee_pole, f_pose.basis.orthonormalized())
 
 
 # Retract the shoulder girdle if a close wall hold falls inside the folded

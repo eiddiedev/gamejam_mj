@@ -162,6 +162,11 @@ func _tint_injury(strength: float) -> void:
 		red.emission = light.lerp(Color("#a62b2a"), strength)
 
 
+func set_swimming(active: bool, speed_ratio: float, hold_lantern := false) -> void:
+	pose.swimming = active
+	pose.swim_speed = speed_ratio
+	pose.swim_hold_lantern = hold_lantern
+
 func animate_walk(distance_m: float, delta: float, depth := 0.0, local_direction := Vector2.DOWN, stopping := false, motion_yaw := NAN) -> void:
 	if not _player or delta <= 0.0:
 		return

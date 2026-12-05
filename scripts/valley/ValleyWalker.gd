@@ -20,6 +20,7 @@ var camera_yaw := 0.0
 var travel := Vector2.ZERO
 var water: Water
 var wading_depth := 0.0
+var swimming := false
 var input_enabled := true
 var reading_atlas := false
 var speed_multiplier := 1.0
@@ -105,7 +106,7 @@ func _ready() -> void:
 	add_child(climbing)
 
 func _on_boot_planted(speed: float) -> void:
-	if is_on_floor() and taking_step and not reading_atlas and climbing.state == Climbing.State.FREE:
+	if is_on_floor() and taking_step and not swimming and not reading_atlas and climbing.state == Climbing.State.FREE:
 		footsteps.play_contact(self, wading_depth, speed)
 
 func place_at(pixel: Vector2) -> void:
@@ -127,6 +128,8 @@ func place_at_world(feet: Vector3) -> void:
 	global_position = feet
 	velocity = Vector3.ZERO
 	wading_depth = 0.0
+	swimming = false
+	figure.set_swimming(false, 0.0, false)
 	if water:
 		water.reset_contact()
 	safe_position = global_position
@@ -176,6 +179,9 @@ func _physics_process(delta: float) -> void:
 		air_grab_buffer = maxf(0.0, air_grab_buffer - delta)
 	if climbing.state != Climbing.State.FREE:
 		taking_step = false
+		if swimming:
+			swimming = false
+			figure.set_swimming(false, 0.0, false)
 		var axes := travel.rotated(camera_yaw).limit_length(1.0)
 		if climb_now and climbing.state == Climbing.State.WALL:
 			facility_approach.clear()
@@ -191,7 +197,8 @@ func _physics_process(delta: float) -> void:
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
 	var speed := 6.7 if allow_sprint and Input.is_key_pressed(KEY_SHIFT) else 4.25
-	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth)
+	var swim_boost := 1.24 if swimming else 1.0
+	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth) * swim_boost
 	var at := Vector2(position.x,position.z)
 	var limit := Climbing.MAP_LIMIT
 	var next := (at+wish*delta).clamp(-limit,limit)
@@ -270,6 +277,9 @@ func _physics_process(delta: float) -> void:
 		safe_position = position
 		if jump_buffer <= 0.0:
 			_ledge_on_approach = false
+	var swim_enter := 0.30 if swimming else 0.36
+	swimming = climbing.state == Climbing.State.FREE and not reading_atlas and wading_depth >= swim_enter
+	figure.set_swimming(swimming, clampf(Vector2(velocity.x, velocity.z).length() / 3.2, 0.0, 1.0), figure.in_combat or figure.lantern_focus)
 	if plunge_active and is_on_floor():
 		plunge_active = false
 		plunge_landed.emit(global_position)

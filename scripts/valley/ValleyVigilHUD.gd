@@ -60,7 +60,7 @@ var _last_oil_tip := ""
 var _last_ember_tip := ""
 var _last_bone_tip := ""
 var rank: Label
-var skills: HBoxContainer
+var skills: GridContainer
 var auto_attack_btn: Button
 var auto_attack_head_btn: Button
 var auto_attack_follow_btn: Button
@@ -162,11 +162,13 @@ func _receipt(pack: Control, y: float, color: Color) -> MaterialReceipt:
 	return line
 
 func show_gain(embers: int, bones: int) -> void:
-	gain_label.start_y = -97. if skills.visible else -55.
+	var rows := ceili(float(displayed_levels.size()) / 6.0) if skills.visible else 0
+	gain_label.start_y = -(54.0 + float(rows) * 40.0) if rows > 0 else -32.0
 	if gain_label.record(embers,bones): gain_sound_requested.emit()
 
 func show_spend(embers: int, bones: int) -> void:
-	spend_label.start_y = -129. if skills.visible else -87.
+	var rows := ceili(float(displayed_levels.size()) / 6.0) if skills.visible else 0
+	spend_label.start_y = -(82.0 + float(rows) * 40.0) if rows > 0 else -60.0
 	spend_label.record(-embers,-bones)
 
 func _ready() -> void:
@@ -211,16 +213,16 @@ func _ready() -> void:
 	watcher.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	watcher.offset_left = -218
 	watcher.offset_right = -24
-	watcher.offset_top = -94
+	watcher.offset_top = -64
 	watcher.offset_bottom = -22
 
-	healing = Atlas.label(watcher,"护心坠回血",Rect2(104,-8,88,20),12,Color("#a9e7c6"))
+	healing = Atlas.label(watcher,"护心坠回血",Rect2(104,-14,88,20),12,Color("#a9e7c6"))
 	healing.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	outline(healing)
 	healing.hide()
 
 	hp_row = Control.new()
-	hp_row.position = Vector2(0, 14)
+	hp_row.position = Vector2(0, 8)
 	hp_row.size = Vector2(194, 24)
 	hp_row.mouse_filter = Control.MOUSE_FILTER_STOP
 	hp_row.mouse_default_cursor_shape = Control.CURSOR_HELP
@@ -275,6 +277,7 @@ func _ready() -> void:
 	fire_bar_br = gauge(fire_row,"营火",Rect2(25,7,128,10),Color("#ffae51"))
 	fire_num_lbl = Atlas.label(fire_row,"100",Rect2(158,2,36,20),14,PAPER,true)
 	outline(fire_num_lbl)
+	fire_row.hide()
 
 	# Keep hidden legacy ProgressBar ref for compatibility while showing Lantern Oil as a crisp circular ring!
 	oil_row = Control.new()
@@ -396,11 +399,12 @@ func _ready() -> void:
 	RunState.materials_gained.connect(show_gain)
 	rank = Atlas.label(self,"",Rect2(),13,PAPER,true)
 	rank.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	rank.offset_left = 24
-	rank.offset_right = 186
-	rank.offset_top = -84
-	rank.offset_bottom = -62
+	rank.offset_left = 172
+	rank.offset_right = 336
+	rank.offset_top = -50
+	rank.offset_bottom = -26
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	rank.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	outline(rank)
 	hud_tooltip = plate(Control.PRESET_TOP_LEFT, Rect2(0, 0, 200, 32))
 	hud_tooltip.z_index = 14
@@ -410,16 +414,18 @@ func _ready() -> void:
 	hud_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	for chip_id in ["object", "departing_object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
 		world_chips[chip_id] = _make_world_chip(chip_id)
-	skills = HBoxContainer.new()
+	skills = GridContainer.new()
 	skills.name = "LearnedSkills"
+	skills.columns = 6
 	skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	skills.add_theme_constant_override("separation", 4)
+	skills.add_theme_constant_override("h_separation", 4)
+	skills.add_theme_constant_override("v_separation", 4)
 	add_child(skills)
 	skills.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	skills.offset_left = 20
-	skills.offset_top = -142
-	skills.offset_right = 320
-	skills.offset_bottom = -102
+	skills.offset_top = -98
+	skills.offset_right = 296
+	skills.offset_bottom = -62
 	skills.hide()
 	auto_attack_btn = Atlas.button(self, "自动攻击：关  [V]", Rect2(-220, -124, 196, 38), func(): auto_attack_toggled.emit(), false, 15)
 	auto_attack_btn.name = "AutoAttackToggle"
@@ -803,6 +809,10 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 	if not skills.visible or displayed_levels == levels:
 		return
 	displayed_levels = levels.duplicate()
+	var rows := maxi(1, ceili(float(levels.size()) / 6.0))
+	var grid_h := rows * 36 + (rows - 1) * 4
+	skills.offset_bottom = -62
+	skills.offset_top = -62 - grid_h
 	for child in skills.get_children():
 		skills.remove_child(child)
 		child.queue_free()
