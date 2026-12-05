@@ -1162,6 +1162,13 @@ func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text 
 	chip.offset = screen_offset
 	chip.active = true
 
+func show_corner_hint(id: String, text: String, location: Label, bearing: Label) -> void:
+	set_world_chip(id, Vector3.ZERO, text)
+	var panel: Panel = world_chips[id].panel
+	panel.global_position = Vector2(location.get_global_rect().position.x, bearing.get_global_rect().end.y + 8.)
+	if id == "hearth_build" and world_chips.hearth_save.active:
+		panel.global_position.y = world_chips.hearth_save.panel.get_global_rect().end.y + 6.
+
 func _project_chip(chip: Dictionary, cam: Camera3D) -> bool:
 	var panel: Panel = chip.panel
 	if not chip.active and not panel.visible:
@@ -1179,37 +1186,24 @@ func sync_world_chips(cam: Camera3D) -> void:
 	var campfire_rect := Rect2(campfire_plate.position, campfire_plate.size) if has_campfire_bar else Rect2()
 	if has_campfire_bar:
 		placed.append(campfire_rect)
-	# Tier 1 (Canopy layer, z_index=11): Enter (start night) & H (save) sit side-by-side directly above the campfire.
-	var canopy_ids: Array[String] = []
-	for cid in ["hearth_night", "hearth_save"]:
-		var c: Dictionary = world_chips[cid]
-		if _project_chip(c, cam):
-			canopy_ids.append(cid)
-	if not canopy_ids.is_empty():
-		var anchor_world: Vector3 = world_chips[canopy_ids[0]].world_pos
-		var sp := cam.unproject_position(anchor_world)
-		var gap := 12.0
-		var total_w := 0.0
-		var max_h := 0.0
-		for cid in canopy_ids:
-			var sz: Vector2 = world_chips[cid].size
-			total_w += sz.x
-			max_h = maxf(max_h, sz.y)
-		total_w += gap * float(canopy_ids.size() - 1)
-		var start_x := clampf(sp.x - total_w * 0.5, 14.0, maxf(14.0, vp.x - total_w - 14.0))
-		var base_y := clampf(sp.y - max_h - 14.0, 96.0, maxf(96.0, vp.y - max_h - 24.0))
-		if has_campfire_bar and Rect2(Vector2(start_x, base_y), Vector2(total_w, max_h)).grow(6.0).intersects(campfire_rect):
-			base_y = maxf(96.0, campfire_rect.position.y - max_h - 8.0)
-		var cursor_x := start_x
-		for cid in canopy_ids:
-			var c: Dictionary = world_chips[cid]
-			var sz: Vector2 = c.size
-			var pos := Vector2(cursor_x, base_y + (max_h - sz.y) * 0.5)
-			c.panel.position = pos
-			placed.append(Rect2(pos, sz))
-			cursor_x += sz.x + gap
+	for id in ["hearth_save", "hearth_build"]:
+		var chip: Dictionary = world_chips[id]
+		_set_prompt_visible(chip.panel, chip.active and visible, not chip.active)
+		if chip.panel.visible:
+			placed.append(Rect2(chip.panel.position, chip.size))
+	var night: Dictionary = world_chips.hearth_night
+	if _project_chip(night, cam):
+		var screen := cam.unproject_position(night.world_pos)
+		var sz: Vector2 = night.size
+		var pos := Vector2(
+			clampf(screen.x - sz.x * .5, 14., maxf(14., vp.x - sz.x - 14.)),
+			clampf(screen.y - sz.y - 14., 96., maxf(96., vp.y - sz.y - 24.)))
+		if has_campfire_bar and Rect2(pos, sz).grow(6.).intersects(campfire_rect):
+			pos.y = maxf(96., campfire_rect.position.y - sz.y - 8.)
+		night.panel.position = pos
+		placed.append(Rect2(pos, sz))
 	# Tier 2 (Object/world interaction layer, z_index=6): stays clear of Tier 1 canopy chips.
-	for chip_id in ["object", "hearth_build", "hearth_fuel", "departing_object"]:
+	for chip_id in ["object", "hearth_fuel", "departing_object"]:
 		var chip: Dictionary = world_chips[chip_id]
 		var panel: Panel = chip.panel
 		if not _project_chip(chip, cam):

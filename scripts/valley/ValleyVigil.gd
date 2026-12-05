@@ -3672,7 +3672,8 @@ func _refresh_hud() -> void:
 				canonical_prompt = f_full if not f_full.is_empty() else f_short
 				canonical_detail = f_sub_full if not f_sub_full.is_empty() else f_sub
 				var chip_txt := f_short if f_missing else hint_for(f_cat, f_full, f_short)
-				chronicle.set_world_chip("object", fpos, chip_txt, "" if f_missing else f_sub, -1.0, Vector2(28, -28))
+				if f_cat != "hearth_build":
+					chronicle.set_world_chip("object", fpos, chip_txt, "" if f_missing else f_sub, -1.0, Vector2(28, -28))
 		elif discovery >= 0:
 			has_world_target = true
 			var full := "G  调查" + str(discoveries.PLACES[discovery][0])
@@ -3810,16 +3811,16 @@ func _refresh_hud() -> void:
 					n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
 				chronicle.set_world_chip("hearth_night", canopy_anchor, hint_for("hearth_night", n_full, "Enter  守夜"), n_sub, -1.0, Vector2.ZERO)
 			if not legacy.fresh_start:
-				chronicle.set_world_chip("hearth_save", canopy_anchor, "H  存档", "", -1.0, Vector2.ZERO)
+				chronicle.show_corner_hint("hearth_save", "H  存档", world.location_name, world.trail_guide.bearing)
 
-		# Tier 2 Campfire secondary actions: build appears when not focusing an object;
-		# I 添火 and O 补油 ALWAYS appear whenever standing near the campfire so players can refuel instantly.
+		if area_unlocked and _can_choose_camp() and not world.in_overview and not is_focus_mode() and not current.ring_slot_indices.is_empty() and not current.ring_fully_upgraded():
+			var rp: Vector2i = current.ring_progress()
+			var build_text := hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T  建造")
+			if rp.x == rp.y: build_text = "T  升级围栏"
+			chronicle.show_corner_hint("hearth_build", build_text, world.location_name, world.trail_guide.bearing)
+
 		if area_unlocked and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
-			if not has_world_target and not current.night and not current.ring_slot_indices.is_empty():
-				var rp: Vector2i = current.ring_progress()
-				if rp.x < rp.y:
-					chronicle.set_world_chip("hearth_build", fire_world + Vector3(-1.75, 0.95, 0.95), hint_for("hearth_build", "T  建造围栏（%d/%d）" % [rp.x, rp.y], "T  建造"), "", -1.0, Vector2(-18, 0))
 			if current.night or ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
 				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
 				if not can_fuel and (ceili(current.fire_hp) < 100 or ceili(current.oil) < 100):
