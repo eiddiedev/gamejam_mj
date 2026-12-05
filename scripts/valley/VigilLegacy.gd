@@ -143,7 +143,9 @@ func threshold() -> int:
 	var selections := expedition_picks + pending
 	if selections == 0:
 		return 40
-	return mini(160, 74 + 8 * selections)
+	if selections == 1:
+		return 82
+	return mini(520, 76 + 15 * selections + int(selections * selections * 0.50))
 
 func bank_experience() -> void:
 	if fully_trained():

@@ -109,9 +109,22 @@ func is_healing_at_camp() -> bool:
 		and battle.fire_hp > 0.0 and (battle.player as Vector2).distance_squared_to(battle.fire_point) <= CAMP_HEAL_RADIUS ** 2)
 
 
+static func _vitality_hp_bonus(r: int) -> float:
+	if r <= 0:
+		return 0.0
+	if r <= 3:
+		return float(r) * 20.0
+	if r <= 6:
+		return 60.0
+	match r:
+		7: return 85.0
+		8: return 110.0
+		9: return 140.0
+		_: return 180.0
+
 func set_vitality_rank(rank: int) -> void:
-	rank = clampi(rank, 0, 6)
-	var bonus := float(mini(3, rank) - mini(3, vitality_rank)) * 20.0
+	rank = clampi(rank, 0, 10)
+	var bonus := _vitality_hp_bonus(rank) - _vitality_hp_bonus(vitality_rank)
 	if rank == vitality_rank:
 		return
 	vitality_rank = rank
@@ -460,9 +473,9 @@ func hurt_player(amount: float, attacker: Vector2) -> bool:
 	vitality_hp_before_hit = player_hp
 	player_hp = maxf(0.0, player_hp - amount)
 	if vitality_rank >= 4 and player_hp > 0.0:
-		vitality_wait = 2.0 if vitality_rank == 6 else 4.0
+		vitality_wait = 2.0 if vitality_rank >= 6 else 4.0
 		vitality_time_left = VITALITY_HEAL_SECONDS
-		var fraction := 0.25 * (vitality_rank - 3)
+		var fraction := minf(0.95, 0.25 * (mini(6, vitality_rank) - 3) + maxf(0.0, float(vitality_rank - 6) * 0.05))
 		vitality_rate = (vitality_hp_before_hit - player_hp) * fraction / VITALITY_HEAL_SECONDS
 	injury = INJURY_TIME
 	injured.emit()

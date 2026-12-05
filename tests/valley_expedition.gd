@@ -602,7 +602,7 @@ func verify_mastery() -> void:
 	var book=c.legacy
 	book.levels.clear()
 	for gear: String in ["blade","ring","lamp","step","bolt"]:
-		book.levels[gear]=6
+		book.levels[gear]=book.Lessons.MAX_RANK
 	book.pending=0
 	book.xp=book.threshold()-1
 	book.award("test/full",1)

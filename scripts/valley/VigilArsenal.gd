@@ -1,6 +1,7 @@
 extends RefCounted
 ## Night-local moving hooks, crossbow bolts, flasks and burning ground, in field units.
 const Enemy := preload("res://scripts/entities/EnemyController.gd")
+const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 var field: Node2D
 var hooks: Array[Dictionary] = []
 var bolts: Array[Dictionary] = []
@@ -61,7 +62,7 @@ func target_along(direction: Vector2, reach: float, excluded: Array, forward_onl
 	return best
 
 func cast_hooks(rank: int) -> bool:
-	var count := 3 if rank == 6 else (2 if rank >= 3 else 1)
+	var count := 3 if rank >= 6 else (2 if rank >= 3 else 1)
 	var taken: Array = []
 	for i in count:
 		var angle := (i - (count-1)*.5)*.78
@@ -89,7 +90,7 @@ func reel_hooks(delta: float) -> void:
 			line.attached = true
 			if field.consume_skill_debut("hook"):
 				field.combat.add_shot(field.player,foe.position,Color("#9bafb6"),.18)
-			field.damage_from_weapon(foe,23.+line.rank*3.)
+			field.damage_from_weapon(foe, (23. + line.rank * 3.) * Lessons.rank_power_scale(line.rank), false, "hook", line.rank)
 			if foe.removed or is_boss(foe):
 				hooks.remove_at(i)
 				continue
@@ -115,8 +116,8 @@ func reel_hooks(delta: float) -> void:
 func shoot_volley(rank: int) -> void:
 	volley += 1
 	var heavy := rank >= 5 and volley % 3 == 0
-	var giant := rank == 6 and heavy
-	var count := 2 if rank >= 3 and not giant else 1
+	var giant := rank >= 6 and heavy
+	var count := 3 if rank >= 8 and not giant else (2 if rank >= 3 and not giant else 1)
 	for i in count:
 		var dir: Vector2 = field.aim
 		var at: Vector2 = field.player + dir*12. + dir.orthogonal()*(i*6.-3.)
@@ -153,7 +154,8 @@ func advance_bolts(delta: float) -> void:
 				bolt.hit[foe.get_instance_id()] = true
 				if field.consume_skill_debut("bolt"):
 					field.combat.add_shot(start-bolt.dir*24.,foe.position,Color("#e1f4ff"),.19)
-				field.damage_from_weapon(foe,104. if bolt.giant else 42.)
+				var b_base := (104. if bolt.giant else 42.) * Lessons.rank_power_scale(bolt.rank)
+				field.damage_from_weapon(foe, b_base, false, "bolt", bolt.rank)
 				if bolt.rank >= 4 and not foe.removed and not is_boss(foe) and foe.kind not in [Enemy.COLOSSUS,Enemy.BELL]:
 					foe.position = field.motion_against_world(foe.position,bolt.dir*22.,foe.radius)
 				bolt.pierce -= 1
@@ -176,17 +178,18 @@ func splinter(at: Vector2, dir: Vector2, pending_impact: bool) -> void:
 			if pending_impact:
 				pending_impact = false
 				field.weapon_impact.emit(dir, 8.6)
-			field.damage_from_weapon(foe,34.)
+			var b_rank: int = field.skill("bolt")
+			field.damage_from_weapon(foe, 34. * Lessons.rank_power_scale(b_rank), false, "bolt", b_rank)
 
 func toss_flasks(rank: int) -> bool:
 	var target := target_along(-field.aim,310.,[],false)
 	if target == null: return false
 	var toward: Vector2 = field.player.direction_to(target.position)
 	var landing: Vector2 = target.position.move_toward(field.player,24.)
-	var count := 3 if rank==6 else (2 if rank>=3 else 1)
+	var count := 3 if rank >= 6 else (2 if rank>=3 else 1)
 	for i in count:
 		var at := landing+toward.orthogonal()*((i-(count-1)*.5)*48.)
-		if rank == 6: at = landing+toward*((i-1)*58.)
+		if rank >= 6: at = landing+toward*((i-1)*58.)
 		flasks.append({"from":field.player,"to":at,"age":-i*.12,"rank":rank,"index":i})
 	return true
 
@@ -254,7 +257,8 @@ func advance_fire(delta: float) -> void:
 				for foe in field.combat.enemies:
 					if foe.removed or foe.position.distance_squared_to(mark.at)>32.**2 or foe.get_meta("boot_flame_id",-1) == mark.id: continue
 					foe.set_meta("boot_flame_id",mark.id)
-					field.damage_from_weapon(foe,52.,true)
+					var st_rank: int = field.skill("step")
+					field.damage_from_weapon(foe, 52. * Lessons.rank_power_scale(st_rank), true, "step", st_rank)
 		if mark.left <= 0.: prints.remove_at(i)
 	ground_wait -= delta
 	if ground_wait > 0.: return
@@ -277,7 +281,8 @@ func advance_fire(delta: float) -> void:
 				ignitions += 1
 				ignition_center += foe.position
 			foe.burned = maxf(foe.burned,.45)
-			field.damage_from_weapon(foe,damage,true)
+			var o_rank: int = field.skill("oil")
+			field.damage_from_weapon(foe, damage * Lessons.rank_power_scale(o_rank), true, "oil", o_rank)
 	if ignitions >= 3:
 		field.weapon_impact.emit(field.player.direction_to(ignition_center/ignitions), 6.4)
 

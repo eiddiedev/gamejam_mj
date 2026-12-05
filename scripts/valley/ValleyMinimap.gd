@@ -29,6 +29,7 @@ var open_camps: Array[int] = []
 var tracked_materials: Array[Dictionary] = []
 var giant_pois: Array[Dictionary] = []
 var living_pois: Array[Dictionary] = []
+var boss_world := Vector2.INF
 var show_progress := false
 var coordinates := Vector2.ZERO
 var heading := 0.
@@ -388,6 +389,11 @@ func set_living_pois(items: Array[Dictionary]) -> void:
 	living_pois = items
 	queue_redraw()
 
+func set_boss_world(pos: Vector2) -> void:
+	if boss_world != pos:
+		boss_world = pos
+		queue_redraw()
+
 func focus_filter() -> void:
 	_filter_btn.grab_focus()
 
@@ -475,6 +481,7 @@ func _draw() -> void:
 	_draw_giant_pois()
 	_draw_living_pois()
 	_draw_tracked_materials()
+	_draw_boss_marker()
 
 	var mark := PackedVector2Array()
 	for point: Vector2 in PLAYER_MARK:
@@ -656,6 +663,27 @@ func _draw_tracked_materials() -> void:
 		draw_colored_polygon(arrow, nearest_outside_col)
 		arrow.append(arrow[0])
 		draw_polyline(arrow, INK, 1.3, true)
+
+func _draw_boss_marker() -> void:
+	if not boss_world.is_finite():
+		return
+	var radial := (boss_world - coordinates) * pixels_per_meter
+	var lim := RADIUS - 9.0
+	if radial.length_squared() <= lim * lim:
+		var at := MID + radial
+		draw_circle(at, 11.5, Color("#ff3b3b44"), true, -1, true)
+		draw_circle(at, 7.6, Color("#240d0de8"), true, -1, true)
+		draw_arc(at, 7.6, 0.0, TAU, 20, Color("#ff5a4a"), 2.0, true)
+		draw_arc(at, 4.6, 0.0, TAU, 16, Color("#ffe082"), 1.3, true)
+		draw_string(font, at + Vector2(-4.5, 3.5), "首", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#fff2cc"))
+	else:
+		var dir := radial.normalized()
+		var tip := MID + dir * (RADIUS - 4.0)
+		var side := Vector2(-dir.y, dir.x)
+		var arrow := PackedVector2Array([tip, tip - dir * 10.5 + side * 5.8, tip - dir * 10.5 - side * 5.8])
+		draw_colored_polygon(arrow, Color("#ff5247"))
+		arrow.append(arrow[0])
+		draw_polyline(arrow, Color("#ffe082"), 1.6, true)
 
 func _project_world(point: Vector3) -> Vector2:
 	return MID + (Vector2(point.x,point.z)-coordinates)*pixels_per_meter

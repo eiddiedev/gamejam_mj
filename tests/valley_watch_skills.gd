@@ -250,7 +250,7 @@ func verify_late_packs(field, challenge: bool) -> void:
 			wings += 1
 	if field.CampWaves.LATE_INFANTRY.has(field.manifest.id):
 		var previous_totals: Array = {"root_keep":[228,250], "high_bridge":[221,241], "obsidian_wall":[251,271]}[field.manifest.id]
-		var chiefs := int(field.manifest.id != "high_bridge")
+		var chiefs := 1
 		var previous_troops := int(previous_totals[int(challenge)]) - chiefs
 		check(absf(float(schedule.size() - chiefs) / previous_troops - .70) < .015, "Late watches retain about seventy percent of their previous regular troops")
 		var slots := hammers + bells + light_foot
@@ -315,7 +315,7 @@ func run() -> void:
 				if name_id == "watermill" and t >= .435 and t < .62:
 					check(event[1] == 2, "Only moths after the mill warning")
 					pure += 1
-			check(bosses == int(name_id in ["ossuary_hunt","sandstone","root_keep","obsidian_wall"]), name_id+" owns its scheduled boss")
+			check(bosses == int(name_id in ["ossuary_hunt","sandstone","root_keep","high_bridge","obsidian_wall"]), name_id+" owns its scheduled boss")
 			if name_id in ["ossuary_hunt","watermill"]: check(pure >= 9,name_id+" has a full exclusive wave")
 			if name_id == "ossuary_hunt": check(late_giants == (2 if challenge else 1),"Hard hunt adds a second colossus")
 			check(xp == field.CampWaves.WATCH_XP[name_id],name_id+" encounter budget")

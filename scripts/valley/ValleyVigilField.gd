@@ -21,9 +21,9 @@ const SWORD_THROUGH_RAIL := &"sword_through_rail"
 const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":120., "watermill":120., "sandstone":120., "root_keep":120.,
 	"high_bridge":150., "obsidian_wall":180., "wreck":120., "wood_outpost":125., "snow_stele":140.}
 # Fixed by camp so extra exploration and stronger equipment keep their advantage.
-const LATE_HEALTH := {"sandstone":1.12, "watermill":1.20, "root_keep":2.25, "high_bridge":2.55, "obsidian_wall":2.85}
+const LATE_HEALTH := {"sandstone":1.15, "watermill":1.24, "root_keep":2.35, "high_bridge":2.75, "obsidian_wall":3.10}
 # These named bosses have their own base health before the normal biome and cycle scaling.
-const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "obsidian_wall":18000.}
+const LATE_BOSS_BASE_HEALTH := {"root_keep":6900., "high_bridge":10500., "obsidian_wall":18000.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -876,9 +876,33 @@ func _blade_debut(at: Vector2, facing: Vector2, heavy: bool) -> void:
 func skill(id: String) -> int:
 	return stage.campaign.legacy.strength(id)
 
-func damage_from_weapon(foe, amount: float, flame := false) -> void:
+func damage_from_weapon(foe, amount: float, flame := false, weapon_tag := "", rank := 0) -> void:
 	foe.provoke()
-	combat.damage_enemy(foe, amount, flame)
+	var final_dmg := amount
+	var ignore_armor := false
+	if not weapon_tag.is_empty() and is_instance_valid(foe):
+		var Enemy = combat.Enemy
+		var is_heavy: bool = foe.kind in [Enemy.COLOSSUS, Enemy.BELL, Enemy.HERALD] or not str(foe.boss_title).is_empty()
+		var is_air_or_shadow: bool = foe.kind in [Enemy.MOTH, Enemy.SHADE, Enemy.HEXER]
+		var is_swarm: bool = foe.kind in [Enemy.CRAWLER, Enemy.SHADE]
+		if weapon_tag in ["blade", "bolt", "hook"]:
+			if is_heavy:
+				final_dmg *= 1.32
+				if rank >= 7:
+					ignore_armor = true
+			elif foe.kind == Enemy.MOTH:
+				final_dmg *= 0.82
+		elif weapon_tag in ["ring", "oil", "step"]:
+			if is_swarm and rank >= 7:
+				final_dmg *= 1.30
+			elif foe.kind in [Enemy.COLOSSUS, Enemy.MOTH]:
+				final_dmg *= 0.74
+		elif weapon_tag in ["spark", "lamp"]:
+			if is_air_or_shadow:
+				final_dmg *= 1.38
+			elif foe.kind == Enemy.COLOSSUS:
+				final_dmg *= 0.76
+	combat.damage_enemy(foe, final_dmg, flame, ignore_armor)
 
 func record_defeat(foe, amount: int) -> void:
 	if ended or not night: return
@@ -898,6 +922,8 @@ func record_defeat(foe, amount: int) -> void:
 			echo = "鸣钟沙主铜钟碎裂（+16 余烬 / +10 骨材）：「雾散了……听见归乡的钟声了吗……」"
 		elif "渡潮影魁" in foe.boss_title:
 			echo = "渡潮影魁沉归河底（+16 余烬 / +10 骨材）：「水门开了……别再困在黑水里了……」"
+		elif "双像断桥铁卫" in foe.boss_title:
+			echo = "双像断桥铁卫轰然崩裂（+16 余烬 / +10 骨材）：「北桥通行……去点亮最后的长墙吧……」"
 		announce(echo)
 	if foe.receipt != "":
 		var legacy = stage.campaign.legacy
@@ -1013,6 +1039,12 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			foe.armor = 0.12
 			foe.elite = true
 			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
+		elif manifest.id == "high_bridge" and kind == combat.Enemy.COLOSSUS:
+			stage_boss_spawned = true
+			foe.boss_title = "高桥守关首领 · 双像断桥铁卫"
+			foe.armor = 0.28
+			foe.elite = true
+			announce("高桥首领「双像断桥铁卫」踏桥逼近 · 重甲极厚，用破甲长剑/重弩或链闸拦截！")
 
 	return true
 

@@ -36,7 +36,7 @@ func check_pool() -> void:
 	book.levels = {"blade": 1, "ring": 1, "spark": 1, "step": 1, "lamp": 1}
 	check(book.eligible().size() == 5 and "vitality" not in book.eligible(), "a sixth item cannot enter a full rack")
 	book.levels.erase("lamp")
-	book.levels["vitality"] = 5
+	book.levels["vitality"] = 9
 	check("vitality" not in book.eligible() and "lamp" not in book.eligible(), "fifth slot occupied, final rank gated")
 	book.finale_unlocked = true
 	check(book.eligible().size() == 5 and "vitality" in book.lesson_offers(), "final rank offered in a full rack")
@@ -72,7 +72,9 @@ func check_growth() -> void:
 	leave_hearth()
 	for rank in range(1, 7):
 		if rank == 6:
-			check("vitality" not in campaign.legacy.eligible(), "rank six blocked before reaching camp five")
+			campaign.legacy.levels["vitality"] = 9
+			check("vitality" not in campaign.legacy.eligible(), "final rank blocked before reaching camp five")
+			campaign.legacy.levels["vitality"] = 5
 			field.night = false
 			campaign.select_site(4, true)
 			world.walker.place_at_world(campaign.current.floor_at(Vector2.ZERO, 0.11))

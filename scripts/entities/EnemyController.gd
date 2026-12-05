@@ -16,7 +16,7 @@ var is_boss: bool:
 	get: return not boss_title.is_empty()
 var summons := 0
 var rallied := 0.
-var ring_ready := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
+var ring_ready := PackedFloat32Array([0.,0.,0.,0.,0.,0.,0.,0.])
 const TARGET_NONE := 0
 const TARGET_PLAYER := 1
 const TARGET_FIRE := 2

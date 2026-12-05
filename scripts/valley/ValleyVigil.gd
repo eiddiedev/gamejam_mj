@@ -928,6 +928,13 @@ func present(delta: float) -> void:
 					works[active].set_build_hover(hover_idx, can_afford)
 				else:
 					works[active].set_build_hover(-1, true)
+		var boss = current.active_boss() if (current.night and not current.ended) else null
+		if is_instance_valid(world.minimap):
+			if boss != null and not boss.removed:
+				var bp: Vector3 = current.floor_at(boss.position, 0.0)
+				world.minimap.set_boss_world(Vector2(bp.x, bp.z))
+			else:
+				world.minimap.set_boss_world(Vector2.INF)
 		chronicle.sync_world_chips(world.guide_camera)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0

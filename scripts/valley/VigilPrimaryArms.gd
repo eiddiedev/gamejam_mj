@@ -4,7 +4,7 @@ const SPARK_WINDUP := .22
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 const HAWK_TURN_RATE := TAU * 3.6
 const HAWK_FOLLOW_THROUGH := .10
-const FLINT_OFFSETS := [Vector2(21,-8),Vector2(-21,-8),Vector2(40,-24),Vector2(-40,-24)]
+const FLINT_OFFSETS := [Vector2(21,-8),Vector2(-21,-8),Vector2(40,-24),Vector2(-40,-24),Vector2(0,-34)]
 var field: Node2D
 var waves: Array[Dictionary] = []
 var bolts: Array[Dictionary] = []
@@ -25,14 +25,16 @@ func _init(owner_field: Node2D) -> void:
 
 func blade_cut(origin: Vector2, dir: Vector2, rank: int, combo: int, heavy: bool, connected: bool, damage: float) -> void:
 	if heavy and rank < 4 or not heavy and (rank < 3 or combo != 3): return
-	var count := 3 if not heavy and rank >= 5 else 1
-	var terminal := heavy and rank == 6
+	var count := 3 if not heavy and rank >= 5 else (2 if heavy and rank >= 8 else 1)
+	var terminal := heavy and rank >= 6
+	var scale := Lessons.rank_power_scale(rank)
 	for i in count:
-		var forward := dir.rotated((i-(count-1)*.5)*.43)
-		waves.append({"origin":origin,"dir":forward,"age":0.,"heavy":heavy,"terminal":terminal,
-			"width":92. if terminal else 58. if heavy else 35.,
-			"distance":320. if terminal else 248. if heavy else 196.,
-			"damage":damage*(.94 if terminal else .63 if heavy else .45),
+		var spread := .22 if heavy else .43
+		var forward := dir.rotated((i-(count-1)*.5)*spread)
+		waves.append({"origin":origin,"dir":forward,"age":0.,"heavy":heavy,"terminal":terminal,"rank":rank,
+			"width":(92. if terminal else 58. if heavy else 35.) * (1.15 if rank >= 8 else 1.0),
+			"distance":(320. if terminal else 248. if heavy else 196.) * (1.12 if rank >= 9 else 1.0),
+			"damage":damage*(.94 if terminal else .63 if heavy else .45)*scale,
 			"accent":heavy and not connected,"hit":{}})
 
 static func front(wave: Dictionary, fraction: float, side: float) -> Vector2:
@@ -61,7 +63,7 @@ func step_waves(delta: float) -> void:
 			foe.velocity_hit = dir
 			if not foe.is_boss:
 				foe.knock += dir*(35. if wave.heavy else 16.)
-			field.damage_from_weapon(foe,wave.damage)
+			field.damage_from_weapon(foe, wave.damage, false, "blade", int(wave.get("rank", field.skill("blade"))))
 			if wave.accent:
 				wave.accent = false
 				field.blade_wave_impact.emit(dir,wave.terminal)
@@ -193,7 +195,9 @@ func step_bolts(delta: float) -> void:
 			bolt.impact = victim.position
 			if not bolt.branch:
 				field.missile_contact.emit(victim.position,bolt.dir,true,bolt.salvo)
-			field.damage_from_weapon(victim,17. if bolt.branch else 32. if bolt.salvo else 24.,true)
+			var s_rank: int = field.skill("spark")
+			var s_base := (17. if bolt.branch else 32. if bolt.salvo else 24.) * Lessons.rank_power_scale(s_rank)
+			field.damage_from_weapon(victim, s_base, true, "spark", s_rank)
 			field.consume_skill_debut("spark")
 			if bolt.pierce <= 0:
 				done = true
