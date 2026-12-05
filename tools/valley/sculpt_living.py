@@ -7,6 +7,7 @@ from collections import defaultdict
 from math import cos, pi, sin, tau
 from pathlib import Path
 import random
+import sys
 
 import bpy
 import bmesh
@@ -782,6 +783,7 @@ def traveller():
 
 
 def stag():
+    global group
     # One tapered chest and flank. The raised withers lead into the mane.
     stem(
         [
@@ -846,6 +848,10 @@ def stag():
         x = s * 0.17
         for hind in [False, True]:
             y = (0.44 if hind else -0.38) + s * (0.06 if hind else 0.037)
+            # Each leg is its own mesh, rooted at the hip.  The game animates
+            # these four pivots in alternating pairs while the stag runs.
+            group = ("LegHind" if hind else "LegFront") + ("Right" if s > 0 else "Left")
+            pivots[group] = (x, y, 1.10)
             pts = [
                 (x, y, 1.10),
                 (x * 1.03, y + (-0.13 if hind else 0.035), 0.81),
@@ -867,6 +873,7 @@ def stag():
                     ebony,
                     10,
                 )
+        group = "Silhouette"
         ant = [
             (s * 0.089, -0.731, 1.83),
             (s * 0.144, -0.677, 1.99),
@@ -1039,7 +1046,7 @@ def moths():
             )
 
 
-for filename, sculpt in [
+SCULPTS = [
     ("sandstone_quarry_arch", arch),
     ("canal_village_ruin", house),
     ("river_reef_platform", reef),
@@ -1051,5 +1058,9 @@ for filename, sculpt in [
     ("valley_stag", stag),
     ("watch_raven", bird),
     ("lantern_wisp", moths),
-]:
+]
+requested = set(sys.argv[sys.argv.index("--") + 1 :]) if "--" in sys.argv else set()
+for filename, sculpt in SCULPTS:
+    if requested and filename not in requested:
+        continue
     export(filename, sculpt)

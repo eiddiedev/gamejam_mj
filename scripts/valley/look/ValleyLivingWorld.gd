@@ -55,6 +55,9 @@ const NPC_SPECS := [
 	 "bone":10,"embers":14,"xp":15}
 ]
 
+# Open strip along the bank, surveyed from the gameplay camera.
+const RIVER_STAG_HALF_RANGE := Vector2(2.1, 5.4)
+
 const CREATURE_SPECS := [
 	# 4 Watch Ravens (Approach / Lit Lantern -> flies 24m to reveal hidden bone+ember cache!)
 	{"id":"raven_south","kind":"raven","title":"南岸守夜渡鸦","pixel":Vector2(262,900),"biome":0,"flight_off":Vector2(23.5, -12.0)},
@@ -62,7 +65,7 @@ const CREATURE_SPECS := [
 	{"id":"raven_canal","kind":"raven","title":"东岸寻宝渡鸦","pixel":Vector2(961,691),"biome":2,"flight_off":Vector2(-20.0, -12.0)},
 	{"id":"raven_bridge","kind":"raven","title":"桥南守夜渡鸦","pixel":Vector2(1092,479),"biome":2,"flight_off":Vector2(-18.0, -16.0)},
 	# 3 Pale Valley Stags (Turn Lantern OFF + Walk slowly -> bows & sheds antler bone!)
-	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(601,772),"biome":0},
+	{"id":"stag_r6","kind":"stag","title":"河谷白鹿","pixel":Vector2(660,717),"biome":0},
 	{"id":"stag_west","kind":"stag","title":"砂谷白鹿","pixel":Vector2(331,419),"biome":1},
 	{"id":"stag_loop","kind":"stag","title":"北径白鹿","pixel":Vector2(425,349),"biome":1},
 	# 3 Lantern Wisp Swarms (Turn Lantern ON -> follow player 15m to light unlit roadside shrine!)
@@ -720,6 +723,14 @@ func _build_creature(spec: Dictionary) -> void:
 		stash.add_child(_make_badge("渡鸦指路暗匣\n【靠近按 E 拾取】", Color("#ffe48c"), 1.30))
 		stash.hide()
 		rec.extra_node = stash
+	elif kind == "stag":
+		rec.legs = [
+			model.get_node_or_null("LegFrontLeft"),
+			model.get_node_or_null("LegFrontRight"),
+			model.get_node_or_null("LegHindLeft"),
+			model.get_node_or_null("LegHindRight"),
+		]
+		_pose_stag(rec, 0.0)
 	elif kind == "wisp":
 		var sx := _safe_world_point(xz + (spec.shrine_off as Vector2), 1.6, 5.5)
 		rec.target_xz = sx
@@ -1230,6 +1241,12 @@ func _path_clear_3d(from_xz: Vector2, to_xz: Vector2, trail) -> bool:
 			return false
 	return true
 
+func _stag_in_range(cr: Dictionary, point: Vector2) -> bool:
+	var offset: Vector2 = point - cr.spawn_xz
+	if cr.id == "stag_r6":
+		return absf(offset.x) <= RIVER_STAG_HALF_RANGE.x and absf(offset.y) <= RIVER_STAG_HALF_RANGE.y
+	return offset.length_squared() <= 26.0 * 26.0
+
 func _pick_stag_flee_target(cr: Dictionary, cur_xz: Vector2, away: Vector2, trail) -> Vector2:
 	var spawn_xz: Vector2 = cr.get("spawn_xz", cr.home_xz)
 	var base_dir := away.normalized() if not away.is_zero_approx() else Vector2.RIGHT
@@ -1238,7 +1255,7 @@ func _pick_stag_flee_target(cr: Dictionary, cur_xz: Vector2, away: Vector2, trai
 		for deg: float in [0.0, 25.0, -25.0, 50.0, -50.0, 75.0, -75.0, 105.0, -105.0, 135.0, -135.0, 165.0, -165.0, 180.0]:
 			var ang := base_ang + deg_to_rad(deg)
 			var cand := cur_xz + Vector2(cos(ang), sin(ang)) * dist
-			if cand.distance_to(spawn_xz) > 26.0:
+			if not _stag_in_range(cr, cand):
 				continue
 			if not _point_unlocked_with_margin(cand, trail, 4.5):
 				continue
@@ -1253,7 +1270,7 @@ func _pick_stag_flee_target(cr: Dictionary, cur_xz: Vector2, away: Vector2, trai
 		for step in 12:
 			var ang := base_ang + float(step) * (TAU / 12.0)
 			var cand := cur_xz + Vector2(cos(ang), sin(ang)) * dist
-			if cand.distance_to(spawn_xz) > 26.0:
+			if not _stag_in_range(cr, cand):
 				continue
 			if (trail == null or trail.point_unlocked(cand)) and _spot_clear_3d(cand, 0.85, true) and _path_clear_3d(cur_xz, cand, trail):
 				return cand
@@ -1277,7 +1294,7 @@ func _rescue_stag_if_needed(cr: Dictionary, trail) -> void:
 			for i in 12:
 				var a := float(i) * (TAU / 12.0)
 				var cand := anchor + Vector2(cos(a), sin(a)) * radius
-				if _point_unlocked_with_margin(cand, trail, 3.0) and _spot_clear_3d(cand, 0.90, true):
+				if _stag_in_range(cr, cand) and _point_unlocked_with_margin(cand, trail, 3.0) and _spot_clear_3d(cand, 0.90, true):
 					safe = cand
 					found = true
 					break
@@ -1404,6 +1421,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				cur_xz = cr.xz
 				d_p = p2.distance_to(cur_xz)
 				(cr.model as Node3D).position.y = 0.0
+				_pose_stag(cr, 0.0)
 				if not is_night:
 					if d_p <= 7.2 and (lantern_on or sprinting):
 						# Spooked! Flees along a 3D-clear path strictly inside unlocked territory.
@@ -1443,7 +1461,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					if move_dir.length_squared() > 0.01:
 						(cr.model as Node3D).rotation.y = atan2(move_dir.x, move_dir.y)
 					root.position = Vector3(next_xz.x, Relief.height_at(next_xz), next_xz.y)
-					(cr.model as Node3D).position.y = absf(sin(_clock * 11.0)) * 0.19
+					_pose_stag(cr, sin(_clock * 18.0))
 					cr.xz = next_xz
 				if blocked or next_xz.distance_to(dest) < 0.4 or float(cr.timer) > 2.2:
 					cr.state = "idle"
@@ -1451,6 +1469,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					_seat_ring(cr.ring, next_xz)
 					(cr.ring as Node3D).show()
 					(cr.model as Node3D).position.y = 0.0
+					_pose_stag(cr, 0.0)
 					_markers_dirty = true
 		elif kind == "wisp":
 			if cr.state == "idle":
@@ -1514,6 +1533,17 @@ func _pose_raven(cr: Dictionary, stroke: float, flying := false) -> void:
 		var lift := 0.88 * stroke if flying else -0.38
 		left.rotation = Vector3(0.0, -sweep, -lift)
 		right.rotation = Vector3(0.0, sweep, lift)
+
+func _pose_stag(cr: Dictionary, stride: float) -> void:
+	var legs: Array = cr.get("legs", [])
+	if legs.size() != 4:
+		return
+	# Diagonal pairs alternate so the hooves read as a four-legged run at field zoom.
+	for index in legs.size():
+		var leg := legs[index] as Node3D
+		if leg:
+			var phase := 1.0 if index in [0, 3] else -1.0
+			leg.rotation.x = phase * stride * 0.46
 
 func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	if npc.state == "done":
@@ -1917,7 +1947,12 @@ func restore_snapshot(data: Dictionary) -> void:
 		animal.home_xz = saved.home
 		animal.xz = saved.xz
 		animal.target_xz = saved.target
-		animal.node.position = Vector3(saved.xz.x, Relief.height_at(saved.xz), saved.xz.y)
+		if animal.id == "stag_r6" and (not _stag_in_range(animal, animal.xz) or not _stag_in_range(animal, animal.target_xz) or not _stag_in_range(animal, animal.home_xz)):
+			animal.home_xz = animal.spawn_xz
+			animal.xz = animal.spawn_xz
+			animal.target_xz = animal.spawn_xz
+			if not animal.done: animal.state = "idle"
+		animal.node.position = Vector3(animal.xz.x, Relief.height_at(animal.xz), animal.xz.y)
 		animal.node.visible = not animal.done
 		animal.ring.visible = animal.state == "idle"
 		if animal.kind == "raven" and is_instance_valid(animal.extra_node):

@@ -99,6 +99,13 @@ func collect_targets() -> void:
 		target(quest.id,quest.node.global_position,.4,1.7)
 		for sub in quest.subs: target(quest.id,sub.node.global_position,.35,.6)
 	for animal in world.living_world.creatures:
+		if animal.id == "stag_r6":
+			# Include room for the player to approach on either side.
+			var extent: Vector2 = world.living_world.RIVER_STAG_HALF_RANGE + Vector2.ONE
+			for x in range(-ceili(extent.x), ceili(extent.x) + 1):
+				for z in range(-ceili(extent.y), ceili(extent.y) + 1):
+					var at: Vector2 = animal.spawn_xz + Vector2(x, z).clamp(-extent, extent)
+					target("河谷白鹿 %s" % at, Vector3(at.x, Relief.height_at(at), at.y), .7, 2.45)
 		if animal.extra_node: target(animal.id,animal.extra_node.global_position,.4,1.)
 	for action in world.living_world.actions:
 		target(action.id, action.visual.global_position,.5,.9)
