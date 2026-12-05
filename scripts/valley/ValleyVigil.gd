@@ -4238,21 +4238,16 @@ func _refresh_tracked_markers() -> int:
 		var scored: Array[Dictionary] = []
 		for m: Dictionary in markers:
 			var wp: Vector2 = m.get("world", Vector2.ZERO)
+			var same_region: bool = world.trail_guide.region_at(wp) == active
 			var d := minf(wp.distance_to(anchor_p), wp.distance_to(anchor_h))
-			scored.append({"dist": d, "item": m})
+			if same_region and d <= 55.0:
+				scored.append({"dist": d, "item": m})
 		scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.dist) < float(b.dist))
 		var near_marks: Array[Dictionary] = []
 		for row: Dictionary in scored:
-			if float(row.dist) <= 68.0:
-				near_marks.append(row.item)
-				if near_marks.size() >= 4:
-					break
-		if near_marks.is_empty():
-			for row: Dictionary in scored:
-				if float(row.dist) <= 110.0:
-					near_marks.append(row.item)
-					if near_marks.size() >= 3:
-						break
+			near_marks.append(row.item)
+			if near_marks.size() >= 4:
+				break
 		markers = near_marks
 	if is_instance_valid(world) and is_instance_valid(world.minimap):
 		world.minimap.set_tracked_materials(markers)
