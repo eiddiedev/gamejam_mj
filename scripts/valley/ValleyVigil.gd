@@ -1446,10 +1446,10 @@ func _manual_sheet(id: String, title: String) -> Panel:
 	var sections := [
 		["preferences","设置",_open_settings], ["tips","教学回顾",_open_tips_archive],
 		["bag","随身行囊",_open_loadout], ["codex","图鉴",_open_codex],
-		["journal","巡夜记录",_open_journal], ["saves","营火存档",_open_saves]]
+		["journal","巡夜记录",_open_journal]]
 	for index in sections.size():
 		var nav: Array = sections[index]
-		var chosen: bool = nav[0] == id or (id == "confirm" and _confirm_origin == "saves" and nav[0] == "saves")
+		var chosen: bool = nav[0] == id or ((id == "saves" or (id == "confirm" and _confirm_origin == "saves")) and nav[0] == "preferences")
 		var button := Atlas.button(sheet,nav[1],Rect2(28,92+index*50,152,38),nav[2],chosen)
 		if chosen: button.grab_focus()
 	Atlas.fill(sheet,Rect2(28,468,152,1),Atlas.EDGE.darkened(.4))
@@ -1501,7 +1501,7 @@ func _open_tips_archive() -> void:
 	camp_hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	camp_hints.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	camp_hints.custom_minimum_size.x = 780.0
-	camp_hints.set_hint("回到营火旁可按 H 手动存档、按 I 添火、按 O 补灯油；悬停界面图标可随时查看数值与含义。", 780.0)
+	camp_hints.set_hint("白天在营火旁可打开设置保存游戏。按 I 添火、按 O 补灯油；悬停界面图标可随时查看数值与含义。", 780.0)
 	list.add_child(camp_hints)
 	_book_line(list, "交互极简提示规则", true)
 	var rule_hints := chronicle.InputHints.new()
@@ -1565,6 +1565,7 @@ func _open_settings() -> void:
 		elif channel[1] == "sfx":
 			slider.drag_ended.connect(func(changed: bool):
 				if changed: current.play_cue("ui_confirm"))
+	Atlas.button(panel,"营火存档",Rect2(646,190,204,38),_open_saves)
 	var auto_btn := CheckButton.new()
 	auto_btn.text = "夜间自动攻击（快捷键 V）"
 	auto_btn.button_pressed = legacy.auto_attack
@@ -1593,7 +1594,7 @@ func _open_settings() -> void:
 	_key_group(right,"营地与探索",[
 		[["E"],"通关后在归魂碑重选流派，返还八成能力点"], [["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["E","/","右键"],"使用机关，长按修缮"],
 		[["I"],"在营火旁添火"], [["O"],"在营火旁补灯油"],
-		[["Enter"],"在营火旁开始守夜"], [["T"],"环营建造"], [["B"],"白天返回营地"], [["H"],"在营火旁存档"]])
+		[["Enter"],"在营火旁开始守夜"], [["T"],"环营建造"], [["B"],"白天返回营地"]])
 
 func _controls_column(parent: HBoxContainer) -> VBoxContainer:
 	var column := VBoxContainer.new()
@@ -1633,14 +1634,14 @@ func _open_saves() -> void:
 	var save := _manual_button(panel,"保存游戏",92,func():
 		if save_at_campfire(): _open_saves())
 	save.disabled = not can_manual_save()
-	var msg := "白天在营火旁按 H 保存。抵达营地、开始守夜前和守夜成功后会自动存档。"
+	var msg := "白天靠近营火时可保存游戏。抵达营地、开始守夜前和守夜成功后会自动存档。"
 	if legacy.fresh_start: msg = "当前试玩使用临时进度，手动存档不可用。"
 	Atlas.label(panel,msg,Rect2(30,143,520,54),15,Atlas.MUTED)
 	var load_btn := _manual_button(panel,"读取手动存档",208,func():
 		if load_manual_save(): _close_settings())
 	load_btn.disabled = not legacy.has_manual_save()
 	var recent := "%s　%s" % [legacy.manual_save.get("camp_title","营火"),legacy.manual_save.get("saved_at","")]
-	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。白天在营火旁按 H 保存。",Rect2(30,262,520,50),15,Atlas.MUTED)
+	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。白天靠近营火时可保存游戏。",Rect2(30,262,520,50),15,Atlas.MUTED)
 	Atlas.label(panel,"重新开始远征",Rect2(30,340,800,38),20,Atlas.GOLD,true)
 	Atlas.label(panel,"从锈剑营火零起点重开一局，体验全新流派。局内战力（技能、物资、药水、图纸、誓言、遗物、小灵协同）全部清零；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,385,815,62),16,Atlas.CREAM)
 	_manual_button(panel,"从第一关重新开始",462,_confirm_expedition.bind(false))
@@ -2265,10 +2266,6 @@ func handle(event: InputEvent) -> bool:
 					mark_hint_used("discovery")
 					discoveries.open(disc)
 			return true
-		KEY_H:
-			if work_site < 0 and _active_relic_poi() < 0:
-				save_at_campfire()
-			return true
 		KEY_ENTER:
 			if failed:
 				retry()
@@ -2704,11 +2701,6 @@ func begin_night(_from_trial := false) -> bool:
 		current.cauldron_regen_active = true
 		pending_cauldron_regen = false
 	current.begin_guard(night_number)
-	if current.manifest.has("combat_stand"):
-		world.walker.place_at_world(current.floor_at(current.to_field(current.manifest.combat_stand), .11))
-		current.player = current.field_point(world.walker.global_position)
-		world.focus = world.walker.global_position
-		world.update_camera(1.)
 	_apply_camp_state(active)
 	guide.night_started()
 	return true
@@ -3812,8 +3804,6 @@ func _refresh_hud() -> void:
 					var reward := Sites.oath_for(active, true)
 					n_sub = Sites.challenge_title(active) + (" · " + str(OathDatabase.get_oath(reward).title) if not reward.is_empty() else "")
 				chronicle.set_world_chip("hearth_night", canopy_anchor, hint_for("hearth_night", n_full, "Enter  守夜"), n_sub, -1.0, Vector2.ZERO)
-			if not legacy.fresh_start:
-				chronicle.show_corner_hint("hearth_save", "H  存档", world.location_name, world.trail_guide.bearing)
 
 		if area_unlocked and _can_choose_camp() and not world.in_overview and not is_focus_mode() and not current.ring_slot_indices.is_empty() and not current.ring_fully_upgraded():
 			var rp: Vector2i = current.ring_progress()
@@ -4518,8 +4508,7 @@ func save_at_campfire() -> bool:
 	if snap.is_empty():
 		return false
 	current.play_cue("fuel")
-	mark_hint_used("hearth_save")
-	announce("游戏已保存 · %s。可在 Esc 手册中读档。" % str(current.manifest.title))
+	announce("游戏已保存 · %s。可在设置中读档。" % str(current.manifest.title))
 	return true
 
 func load_manual_save() -> bool:

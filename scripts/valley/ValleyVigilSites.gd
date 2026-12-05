@@ -128,7 +128,7 @@ const CAMPS := [
 	 "cache":[[Vector2(463,885),"船板",7,6],[Vector2(505,840),"散落货箱",0,15],
 		[Vector2(392,883),"骨材和军粮",10,5]],
 	 "mud":[[Vector2(453,904),Vector2(5,3.0)]]},
-	{"id":"wood_outpost","title":"旧烽火台","biome":1,"optional":true,"nights":1,"fire":Vector2(400,139),"ghost_perch":Vector2(401,154),"combat_stand":Vector2(425,154),
+	{"id":"wood_outpost","title":"旧烽火台","biome":1,"optional":true,"nights":1,"fire":Vector2(400,139),"ghost_perch":Vector2(401,154),
 	 "flag_posts":[Vector2(1.503, 0.549), Vector2(-1.227, 1.027), Vector2(-0.276, -1.576)],
 	 "entries":[Vector2(452,171),Vector2(451,102)],
 	 "approaches":{

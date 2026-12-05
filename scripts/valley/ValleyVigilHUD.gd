@@ -408,7 +408,7 @@ func _ready() -> void:
 	hud_tooltip_label = Atlas.label(hud_tooltip, "", Rect2(10, 4, 180, 24), 13, PAPER, true)
 	hud_tooltip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hud_tooltip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	for chip_id in ["object", "departing_object", "hearth_night", "hearth_build", "hearth_save", "hearth_fuel"]:
+	for chip_id in ["object", "departing_object", "hearth_night", "hearth_build", "hearth_fuel"]:
 		world_chips[chip_id] = _make_world_chip(chip_id)
 	skills = GridContainer.new()
 	skills.name = "LearnedSkills"
@@ -1055,7 +1055,7 @@ func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) 
 	_set_prompt_visible(local_callout, true)
 
 func _make_world_chip(chip_id: String) -> Dictionary:
-	var is_canopy := chip_id in ["hearth_night", "hearth_save"]
+	var is_canopy := chip_id == "hearth_night"
 	var panel := Panel.new()
 	panel.name = "WorldChip_" + chip_id
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1068,7 +1068,7 @@ func _make_world_chip(chip_id: String) -> Dictionary:
 	add_child(panel)
 	var hint := InputHints.new()
 	panel.add_child(hint)
-	hint.configure(16 if is_canopy else 15, GOLD if chip_id != "hearth_save" else Color("#fff4db"))
+	hint.configure(16 if is_canopy else 15, GOLD)
 	hint.position = Vector2(10, 5)
 	var sub := Atlas.label(panel, "", Rect2(10, 31, 200, 18), 12, Color("#dfd1b4"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1166,8 +1166,6 @@ func show_corner_hint(id: String, text: String, location: Label, bearing: Label)
 	set_world_chip(id, Vector3.ZERO, text)
 	var panel: Panel = world_chips[id].panel
 	panel.global_position = Vector2(location.get_global_rect().position.x, bearing.get_global_rect().end.y + 8.)
-	if id == "hearth_build" and world_chips.hearth_save.active:
-		panel.global_position.y = world_chips.hearth_save.panel.get_global_rect().end.y + 6.
 
 func _project_chip(chip: Dictionary, cam: Camera3D) -> bool:
 	var panel: Panel = chip.panel
@@ -1196,11 +1194,10 @@ func sync_world_chips(cam: Camera3D, feet := Vector3.INF) -> void:
 	if feet.is_finite(): placed.append(_watcher_screen_rect(cam, feet, has_campfire_bar))
 	if has_campfire_bar:
 		placed.append(campfire_rect)
-	for id in ["hearth_save", "hearth_build"]:
-		var chip: Dictionary = world_chips[id]
-		_set_prompt_visible(chip.panel, chip.active and visible, not chip.active)
-		if chip.panel.visible:
-			placed.append(Rect2(chip.panel.position, chip.size))
+	var build: Dictionary = world_chips.hearth_build
+	_set_prompt_visible(build.panel, build.active and visible, not build.active)
+	if build.panel.visible:
+		placed.append(Rect2(build.panel.position, build.size))
 	var night: Dictionary = world_chips.hearth_night
 	if _project_chip(night, cam):
 		var screen := cam.unproject_position(night.world_pos)

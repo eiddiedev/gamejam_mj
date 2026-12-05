@@ -1,5 +1,5 @@
 extends SceneTree
-## Verify the old beacon's night opens on the visible fighting apron while
+## Verify the old beacon's night preserves the player’s chosen position while
 ## every assault reaches it through one of the two right-side approaches.
 
 var failures := 0
@@ -24,13 +24,12 @@ func run() -> void:
 	world.update_camera(1.0)
 	campaign.select_site(index)
 	field = campaign.current
+	var start: Transform3D = world.walker.global_transform
 	check(campaign.begin_night(), "Campfire start enters the old beacon night")
 	check(field.manifest.entries.size() == 2, "Old beacon has only the road-right and rear-hill-right entrances")
 	check(not field.has_tangent_corridor, "Old beacon uses its authored right-side roads instead of a tangent corridor")
-	check(field.player.distance_to(field.fire_point) >= 8.5 * field.UNITS, "Watcher opens night on an apron away from the hearth")
-	check(world.camera.is_position_in_frustum(field.floor_at(field.player, 1.0)), "Opening fighting apron stays visible in the field camera")
-	check(camera_has_clear_view(world.camera, world.walker, field.floor_at(field.player, .2)), "Opening apron boots stay clear of foreground terrain")
-	check(camera_has_clear_view(world.camera, world.walker, field.floor_at(field.player, 1.35)), "Opening apron torso stays clear of foreground terrain")
+	check(world.walker.global_transform.is_equal_approx(start), "Entering night preserves player position and facing")
+	check(field.player.is_equal_approx(field.field_point(start.origin)), "Combat starts at the player’s actual position")
 	for row: Array in field.spawner.schedule:
 		check(int(row[2]) >= 0 and int(row[2]) < 2, "Every authored assault uses a right-side entrance")
 	spawn_each_kind(field, world.camera)
@@ -80,10 +79,3 @@ func check_spawn(field, camera: Camera3D, kind: int, lane: int, label: String) -
 	check(field.outside_spawn_view(foe.position), label + " enters beyond camera view")
 	check(field.light_manager.strength_at(foe.position) <= 0.0, label + " enters from darkness")
 	print("%s lane %d: atlas %s, screen %s, route %d points" % [label, lane, pixel, screen, foe.path.size()])
-
-func camera_has_clear_view(camera: Camera3D, walker: Node3D, target: Vector3) -> bool:
-	var ray_start := target + camera.global_basis.z * 35.0
-	var ray := PhysicsRayQueryParameters3D.create(ray_start, target, 1)
-	ray.exclude = [walker.get_rid()]
-	var hit: Dictionary = camera.get_world_3d().direct_space_state.intersect_ray(ray)
-	return hit.is_empty()
