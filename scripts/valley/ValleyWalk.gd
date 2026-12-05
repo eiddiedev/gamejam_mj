@@ -235,9 +235,12 @@ func capture_map() -> void:
 	ink.position.z = -2.
 	survey.cull_mask |= ink.layers
 	survey.add_child(ink)
+	var mark_cls := preload("res://scripts/valley/look/VigilMark.gd")
+	mark_cls.set_capture_hidden(true)
 	await RenderingServer.frame_post_draw
 	# Freeze a mipmapped copy on the GPU so the temporary 3D buffers can be freed.
 	var page := preload("res://scripts/valley/ValleyMapTexture.gd").snapshot(viewport.get_texture(),viewport.size)
+	mark_cls.set_capture_hidden(false)
 	viewport.queue_free()
 	minimap.set_map_texture(page)
 	trail_guide.set_map_texture(page)

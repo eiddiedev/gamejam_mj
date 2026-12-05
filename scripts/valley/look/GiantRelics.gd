@@ -951,10 +951,10 @@ func set_focus_filter(hide_all: bool, keep_idx := -1, trail = null) -> void:
 	_focus_keep_idx = keep_idx
 	sync_region_locks(trail)
 
-func sync_region_locks(trail) -> void:
+func sync_region_locks(trail, is_night := false) -> void:
 	for jar in cracked_jars:
 		var pos: Vector3 = jar.position
-		jar.outline.visible = not _focus_hide_all and (trail == null or trail.point_unlocked(Vector2(pos.x, pos.z)))
+		jar.outline.visible = is_night and not jar.detonated and not _focus_hide_all and (trail == null or trail.point_unlocked(Vector2(pos.x, pos.z)))
 	for i in pois.size():
 		var item: Dictionary = pois[i]
 		var ok: bool = true if trail == null else trail.point_unlocked(item.world_xz)

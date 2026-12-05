@@ -43,6 +43,11 @@ static func _prepare_materials() -> void:
 		cache_icon = preload("res://scripts/valley/look/salvage_mark.svg")
 		site_icon = preload("res://scripts/valley/look/ruin_mark.svg")
 
+static func set_capture_hidden(hidden: bool) -> void:
+	_prepare_materials()
+	if white_rim:
+		white_rim.set_shader_parameter("ink", Color(1.0, 1.0, 1.0, 0.0 if hidden else 1.0))
+
 static func set_field_lighting(feet: Vector3, night: float, mist: float) -> void:
 	var lighting := Vector4(feet.x, feet.z, night, mist) if night > 0.0 else Vector4.ZERO
 	if lighting == _field_lighting:

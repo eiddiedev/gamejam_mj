@@ -51,6 +51,83 @@ func setup(owner: Node3D) -> void:
 	deserter.hide()
 	deserter.process_mode = Node.PROCESS_MODE_DISABLED
 	campaign.add_child(deserter)
+	_build_discovery_props()
+
+func _build_discovery_props() -> void:
+	# Place grounded 3D landmarks for discovery spots that sit on open ground (e.g. 余烬营地, 无名篝火冢).
+	var wood_mat := StandardMaterial3D.new()
+	wood_mat.albedo_color = Color("#6c4b2c")
+	wood_mat.roughness = 0.90
+	var bark_mat := StandardMaterial3D.new()
+	bark_mat.albedo_color = Color("#4d3520")
+	bark_mat.roughness = 0.94
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color("#34393e")
+	iron_mat.metallic = 0.55
+	iron_mat.roughness = 0.52
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color("#ffd57a")
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color("#ffaa44")
+	glow_mat.emission_energy_multiplier = 2.0
+	# PLACES[1]: 余烬营地 — weathered timber crate + stacked dry firewood logs + warm brass lantern
+	var ember_xz := Layout.pixels_to_world(PLACES[1][1])
+	var ember_root := Node3D.new()
+	ember_root.name = "EmberCampStash"
+	ember_root.position = Vector3(ember_xz.x, Relief.height_at(ember_xz), ember_xz.y)
+	campaign.add_child(ember_root)
+	var crate := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.15, 0.72, 0.85)
+	crate.mesh = cm; crate.material_override = wood_mat
+	crate.position = Vector3(-0.25, 0.36, -0.10); crate.rotation.y = 0.25
+	ember_root.add_child(crate)
+	var strap := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(1.18, 0.10, 0.88)
+	strap.mesh = sm; strap.material_override = iron_mat
+	strap.position = Vector3(-0.25, 0.42, -0.10); strap.rotation.y = 0.25
+	ember_root.add_child(strap)
+	for row_cfg in [[Vector3(0.45, 0.14, 0.12), 0.1], [Vector3(0.45, 0.14, -0.14), -0.05], [Vector3(0.45, 0.32, -0.02), 0.04]]:
+		var log_m := MeshInstance3D.new()
+		var lm := CylinderMesh.new()
+		lm.top_radius = 0.11; lm.bottom_radius = 0.12; lm.height = 1.05; lm.radial_segments = 10
+		log_m.mesh = lm; log_m.material_override = bark_mat
+		log_m.position = row_cfg[0]
+		log_m.rotation = Vector3(0.0, float(row_cfg[1]), PI * 0.5)
+		ember_root.add_child(log_m)
+	var lan := MeshInstance3D.new()
+	var lmesh := CylinderMesh.new()
+	lmesh.top_radius = 0.10; lmesh.bottom_radius = 0.12; lmesh.height = 0.28
+	lan.mesh = lmesh; lan.material_override = glow_mat
+	lan.position = Vector3(-0.22, 0.86, -0.08)
+	ember_root.add_child(lan)
+	var lan_light := OmniLight3D.new()
+	lan_light.light_color = Color("#ffba66"); lan_light.light_energy = 1.3; lan_light.omni_range = 4.5
+	lan_light.position = Vector3(-0.22, 1.05, -0.08)
+	ember_root.add_child(lan_light)
+	# PLACES[6]: 无名篝火冢 — charred memorial cairn + warm ember core
+	var cairn_xz := Layout.pixels_to_world(PLACES[6][1])
+	var cairn_root := Node3D.new()
+	cairn_root.name = "NamelessHearthCairn"
+	cairn_root.position = Vector3(cairn_xz.x, Relief.height_at(cairn_xz), cairn_xz.y)
+	campaign.add_child(cairn_root)
+	var stone_mat := StandardMaterial3D.new()
+	stone_mat.albedo_color = Color("#5a6063"); stone_mat.roughness = 0.92
+	for si in 6:
+		var ang := float(si) * TAU / 6.0
+		var st := MeshInstance3D.new()
+		var stm := SphereMesh.new()
+		stm.radius = 0.30; stm.height = 0.38
+		st.mesh = stm; st.material_override = stone_mat
+		st.position = Vector3(cos(ang) * 0.52, 0.16, sin(ang) * 0.52)
+		cairn_root.add_child(st)
+	var core := MeshInstance3D.new()
+	var cmesh := SphereMesh.new()
+	cmesh.radius = 0.20; cmesh.height = 0.24
+	core.mesh = cmesh; core.material_override = glow_mat
+	core.position = Vector3(0.0, 0.22, 0.0)
+	cairn_root.add_child(core)
 
 func _home_unlocked(i: int) -> bool:
 	var idx: int = campaign.Sites.index_of(HOME[i])

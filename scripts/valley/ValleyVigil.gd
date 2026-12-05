@@ -641,6 +641,8 @@ func _play_teleport_fx(pos: Vector3) -> void:
 	tw.chain().tween_callback(fx.queue_free)
 
 func _teleport_to_world_point(xz: Vector2) -> bool:
+	if not cleared_sites.has("charcoal_kilns"):
+		return false
 	if not _can_choose_camp() or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
 		return false
 	if not world.trail_guide.point_unlocked(xz):
@@ -712,6 +714,7 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 	world.trail_guide.set_destination(index)
 	next_hud_tick = 0.
 	_apply_camp_state(previous)
+	_ensure_camp_baseline_supplies(index)
 	if march:
 		world.walker.reading_atlas = false
 		world.walker.velocity = Vector3.ZERO
@@ -1337,7 +1340,8 @@ const TIP_CATALOG := [
 	["lantern_living", "提灯与河谷生灵", "按 F 开关提灯：亮灯可引灯蛾入龛、炙热战号与石灶；熄灯慢行靠近可安抚白鹿获赠物资。\n白天 长按 R 可聚光探查隐藏线索，靠近路人可交谈接取委托，按 E 继续。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"],
-	["atlas_double_click_teleport", "大地图自由传送", "已守住第三座营火，河谷大片区域已经点亮。\n白天打开大地图后，双击已点亮地图上的任意位置，即可直接光柱传送至该处，无需长途跑图。"]
+	["atlas_double_click_teleport", "大地图自由传送", "已守住第三座营火，河谷大片区域已经点亮。\n白天打开大地图后，双击已点亮地图上的任意位置，即可直接光柱传送至该处，无需长途跑图。"],
+	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
 ]
 
 func show_catalog_tip(id: String, body_override := "") -> bool:
@@ -2610,6 +2614,8 @@ func _start_work(index: int) -> void:
 		_show_missing_callout(index, "缺 %s · %s" % [" / ".join(need_parts), hint])
 		return
 	if not _leaves_first_repair_material(index,price): return
+	if not current.night and active <= 1 and slot.level >= 1 and slot.health > 0.0 and not guide.seen("tip/supply_budget"):
+		show_catalog_tip("supply_budget")
 	world.walker.face_point(works[active].sites[index].anchor.global_position)
 	work_site = index
 	callout_time = 0.0
@@ -2648,6 +2654,8 @@ func begin_night(_from_trial := false) -> bool:
 	if is_instance_valid(world.trail_guide) and world.trail_guide.difficulty_tier > 0:
 		hard_mode = true
 		extreme_mode = world.trail_guide.difficulty_tier == 2
+	if is_instance_valid(world.giant_relics):
+		world.giant_relics.sync_region_locks(world.trail_guide, true)
 	mark_hint_used("hearth_night")
 	_clear_announcements()
 	gained_oath = ""
@@ -3082,6 +3090,7 @@ func reset_land() -> void:
 	wood_left = 3
 	wood_carried = 0
 	gear.clear()
+	baseline_granted.clear()
 	visited_camps.clear()
 	place_at_campaign_spawn()
 	world.focus = world.walker.position
@@ -3232,6 +3241,48 @@ func nearest_open_bones() -> Vector3:
 			nearest = point
 	return nearest
 
+var baseline_granted: Dictionary = {}
+
+func _ensure_camp_baseline_supplies(index: int) -> void:
+	if survey or index <= 0 or index >= encounters.size():
+		return
+	var field: Field = encounters[index]
+	var cid := str(field.manifest.id)
+	if cleared_sites.has(cid) or baseline_granted.has(cid):
+		return
+	var need_bone := 0
+	var need_embers := 14
+	for s_i in field.manifest.sites.size():
+		var slot = field.combat.towers[s_i]
+		if slot.level >= 1 and slot.health > 0.0:
+			continue
+		var p: Vector2i = field.combat.tower_sys.cost(field.support_kind[s_i], 1, s_i)
+		need_bone += p.y
+		need_embers += p.x
+	var local_bone: int = run.bone
+	var local_embers: int = run.embers
+	var camp_origin := field.xz_origin
+	for c: Dictionary in works[index].caches:
+		if c.get("available", false):
+			local_bone += int(c.get("bone", 0))
+			local_embers += int(c.get("embers", 0))
+	for w: Dictionary in wild_supplies:
+		if not w.get("available", false):
+			continue
+		var wp: Vector3 = w.node.global_position
+		if Vector2(wp.x, wp.z).distance_to(camp_origin) <= 55.0:
+			local_bone += int(w.get("bone", 0))
+			local_embers += int(w.get("embers", 0))
+	var add_bone := maxi(0, need_bone - local_bone)
+	var add_embers := maxi(0, need_embers - local_embers)
+	if add_bone > 0 or add_embers > 0:
+		baseline_granted[cid] = true
+		run.gain_materials(add_embers, add_bone)
+		var parts := PackedStringArray()
+		if add_bone > 0: parts.append("骨材 +%d" % add_bone)
+		if add_embers > 0: parts.append("余烬 +%d" % add_embers)
+		announce("前哨旧存应急补给已启封（%s）· 足够修好本关一阶围栏与基础工事，后续请留意物资分配" % " / ".join(parts))
+
 func _refresh_map_access() -> void:
 	if survey or not world or works.size() != Sites.CAMPS.size(): return
 	var open: Array[int] = []
@@ -3249,15 +3300,18 @@ func _refresh_map_access() -> void:
 	var open_ground: Array[int] = []
 	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
 	if cycle_complete(): open_ground.append(Sites.index_of("snow_stele"))
+	var tp_ready: bool = cleared_sites.has("charcoal_kilns")
+	trail.set_teleport_unlocked(tp_ready)
 	trail.set_camp_access(open, history, hard, open_ground)
 	trail.update_camp_preview(active)
 	trail.apply_map_access(world.minimap.illustration)
+	world.minimap.set_teleport_unlocked(tp_ready)
 	world.minimap.set_open_camps(open)
 	if is_instance_valid(world.living_world):
 		world.living_world.outpost_clue_available = can_discover_side(Sites.index_of("wood_outpost"))
 		world.living_world.sync_region_locks(trail)
 	if is_instance_valid(world.giant_relics):
-		world.giant_relics.sync_region_locks(trail)
+		world.giant_relics.sync_region_locks(trail, current.night)
 		world.giant_relics.step_drums(current.night)
 	# Preserve local and wild pickup indices used by interactions, then add other open main camps.
 	for pickup in field_supplies: pickup.node.hide()
