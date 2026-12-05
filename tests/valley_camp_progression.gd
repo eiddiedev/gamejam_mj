@@ -25,6 +25,7 @@ func run() -> void:
 	verify_starter_stores()
 	var spawn: Vector3 = world.walker.position
 	c.step(3600.)
+	check(c.elapsed_day_number() == 1 and c.chronicle.phase_text.text == "第 1 天 · 白天", "Expedition starts on elapsed day 1")
 	check(not c.current.night and world.walker.position.is_equal_approx(spawn), "Daylight has no time limit or recall")
 	check(not c.travel_to_site(1) and not c.unlock_side_clue(8), "The second camp and first side clue are initially locked")
 	check(not c.begin_night(), "Cannot light the night while exploring")
@@ -60,6 +61,7 @@ func run() -> void:
 			c.run.bone = 37
 			c.legacy.xp = 11
 			c.current.combat.towers[0].install("barricade",1,134.)
+			var day_before_fail: int = c.elapsed_day_number()
 			check(c.begin_night(), "Begin the hunt from its campfire")
 			c.legacy.pending += 1
 			check(c.legacy.learn("vitality") and c.current.combat.player_hp_max == 180., "A watch upgrade stacks with the iron heart")
@@ -73,6 +75,7 @@ func run() -> void:
 			retry_key.keycode = KEY_ENTER
 			retry_key.pressed = true
 			root.push_input(retry_key, true)
+			check(c.elapsed_day_number() == day_before_fail, "Failed watch retry does not advance the elapsed day counter")
 			check(c.active == 1 and c.run.bone == 37 and c.legacy.xp == 11 and c.legacy.pending == 0 and c.current.combat.towers[0].health == 134., "Retry uses the current camp's pre-watch snapshot, including in a temporary editor session")
 			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
@@ -146,7 +149,9 @@ func run() -> void:
 			if side == 9:
 				verify_outpost_fixtures()
 				check(c.save_at_campfire(), "Save before rescuing the companion")
+			var day_before_side: int = c.elapsed_day_number()
 			check(c.begin_night() and await clear_watch(), "Side watch grants its own first-clear reward")
+			check(c.elapsed_day_number() == day_before_side + 1 and c.chronicle.phase_text.text == "第 %d 天 · 支线" % c.elapsed_day_number(), "Clearing a side camp advances elapsed days in the HUD")
 			var side_receipt: Dictionary = c.rewarded[c.night_key()]
 			if side == 8: check("二阶围栏图纸" in side_receipt.summary, "Wreck receipt names the newly acquired blueprint")
 			if side == 9:
@@ -169,7 +174,9 @@ func run() -> void:
 	check(c.run.blueprints.get("barricade",0) == 2 and "巡夜油芯" in c.run.relics, "Side branches grant their unique equipment")
 	var materials: int = c.run.bone
 	var owned: int = c.run.oaths.size()
-	check(c.travel_to_site(0) and c.begin_night(), "Won camp accepts a normal replay")
+	var day_before_return: int = c.elapsed_day_number()
+	check(c.travel_to_site(0) and day_before_return > 1 and c.chronicle.phase_text.text == "第 %d 天 · 白天" % day_before_return, "Returning to an earlier camp keeps the actual elapsed day in HUD")
+	check(c.begin_night(), "Won camp accepts a normal replay")
 	c.current.finish_guard(true)
 	c.step(c.RETREAT_SECONDS)
 	check(not c.forge and c.dawn_left > 0., "No repeated normal engraving")

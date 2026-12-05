@@ -3349,6 +3349,12 @@ func _refresh_map_access() -> void:
 	if is_instance_valid(world.minimap):
 		world.minimap.queue_redraw()
 
+func elapsed_day_number() -> int:
+	var nights := 0
+	for count in completed_watches.values():
+		nights += maxi(0, int(count))
+	return nights + 1
+
 func _refresh_hud() -> void:
 	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
 	chronicle.clear_world_chips()
@@ -3356,7 +3362,7 @@ func _refresh_hud() -> void:
 	var detail := ""
 	var canonical_prompt := ""
 	var canonical_detail := ""
-	var day_no: int = active + 1 if active < Sites.MAIN_COUNT else clampi(chapter + 1, 1, Sites.MAIN_COUNT)
+	var day_no: int = elapsed_day_number()
 	var phase := ("第 %d 天 · 白天" % day_no) if active < Sites.MAIN_COUNT else ("第 %d 天 · 支线" % day_no)
 	var area_unlocked := _pos_unlocked(world.walker.global_position)
 	_sync_side_clue_signs()

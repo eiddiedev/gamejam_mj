@@ -83,6 +83,7 @@ func run() -> void:
 		block(Vector3(3, h, 2), Vector3(x, GROUND+h/2, -1))
 		await low_ledge(x, h)
 	await prohibited_surfaces()
+	await thin_bridge_railing_vault()
 	await night_hit()
 	print("Climbing: %d checks, %d failures; worst planted hand/foot wall distance %.1f mm; maximum IK target error %.2f mm." % [checks, failures, worst_wall_error*1000, worst_target_error*1000])
 	fixtures.free()
@@ -559,6 +560,55 @@ func prohibited_surfaces() -> void:
 		check(not walker.climbing.try_grab(Vector3.FORWARD), "Submerged feet cannot grab a channel wall")
 		walker.place_at_world(feet + Vector3.UP * 1.8)
 		check(not walker.climbing.try_grab(Vector3.FORWARD), "An airborne approach over an unsupported deep channel also rejects the wall")
+
+func _thin_quad_shape(half_width: float, height: float) -> ConcavePolygonShape3D:
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	var a := Vector3(-half_width, 0.0, 0.0)
+	var b := Vector3(half_width, 0.0, 0.0)
+	var c := Vector3(half_width, height, 0.0)
+	var d := Vector3(-half_width, height, 0.0)
+	shape.set_faces(PackedVector3Array([a, c, b, a, d, c]))
+	return shape
+
+func thin_bridge_railing_vault() -> void:
+	var x := -38.0
+	var lower := block(Vector3(8, 1, 8), Vector3(x, GROUND - .5, 0))
+	var deck := block(Vector3(6, .2, 3), Vector3(x, GROUND + 2.3, 1.5))
+	var rail := obstacle(_thin_quad_shape(3.0, .81), Vector3(x, GROUND + 2.4, .12))
+	walker.place_at_world(Vector3(x, GROUND + 2.45, .65))
+	for i in 10:
+		await tick()
+	walker.heading = PI
+	walker.request_jump_or_climb()
+	await tick(Vector2.UP)
+	check(walker.climbing.state == Climb.State.MANTLING and walker.figure.layer.clip == Climb.rail_stride,
+		"Space at a zero-thickness 0.81m bridge railing starts a vault instead of wall-climbing")
+	var ever_wall := false
+	for i in 120:
+		await tick()
+		ever_wall = ever_wall or walker.climbing.state == Climb.State.WALL
+		if walker.climbing.state == Climb.State.FREE and walker.is_on_floor():
+			break
+	await tick(Vector2.ZERO, 8)
+	check(not ever_wall and walker.is_on_floor() and walker.position.z < -.15 and absf(walker.position.y - GROUND) < .05,
+		"Vaulting a zero-thickness bridge railing clears the deck drop and lands below")
+	lower.queue_free()
+	deck.queue_free()
+	rail.queue_free()
+
+	var orphan_deck := block(Vector3(6, .2, 3), Vector3(x - 10.0, GROUND + 2.3, 1.5))
+	var orphan_rail := obstacle(_thin_quad_shape(3.0, .81), Vector3(x - 10.0, GROUND + 2.4, .12))
+	walker.place_at_world(Vector3(x - 10.0, GROUND + 2.45, .65))
+	for i in 10:
+		await tick()
+	walker.heading = PI
+	walker.request_jump_or_climb()
+	for i in 15:
+		await tick(Vector2.UP)
+		check(walker.climbing.state != Climb.State.WALL, "Waist-high zero-thickness rail without a landing never traps the walker in WALL climb")
+	orphan_deck.queue_free()
+	orphan_rail.queue_free()
 
 func night_hit() -> void:
 	var stage = load("res://scenes/valley/ValleyVigil.tscn").instantiate()

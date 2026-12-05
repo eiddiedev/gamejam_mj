@@ -47,10 +47,61 @@ func run() -> void:
 	for item: Dictionary in world.giant_relics.pois:
 		if item.verb in ["climb", "drum"]:
 			await check_facility(item, item.position, item.marker.get_parent())
+	await check_bridge_railing_vaults()
 	check(runs >= 72, "Exercise the four reefs, both drums, both wheels and both jar caches")
 	print("Assisted climbing: %d approaches, %d failures" % [runs, failures])
 	world.free()
 	quit(1 if failures else 0)
+
+func check_bridge_railing_vaults() -> void:
+	const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+	const Climb := preload("res://scripts/valley/ValleyClimbing.gd")
+	var mill_mid := Layout.pixels_to_world((Layout.MILL_BRIDGE[1] + Layout.MILL_BRIDGE[2]) * 0.5)
+	var high_mid := Layout.pixels_to_world(Layout.HIGH_BRIDGE[2])
+	var bridges := [
+		["mill_bridge", Vector3(mill_mid.x, 30.0, mill_mid.y), Vector3(0.0, 0.0, 1.0), Layout.MILL_BRIDGE_HALF_WIDTH],
+		["high_bridge", Vector3(high_mid.x, 30.0, high_mid.y), Vector3(0.45, 0.0, -0.89).normalized(), Layout.HIGH_BRIDGE_WALK_HALF],
+	]
+	for spec: Array in bridges:
+		var name_id: String = spec[0]
+		var center_xz: Vector3 = spec[1]
+		var outward: Vector3 = spec[2]
+		var half_w: float = spec[3]
+		var deck_hit: Dictionary = walker.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(center_xz + Vector3.UP * 40.0, center_xz - Vector3.UP * 30.0, walker.collision_mask, [walker.get_rid()]))
+		check(not deck_hit.is_empty(), "%s deck surface found" % name_id)
+		if deck_hit.is_empty():
+			continue
+		var stand: Vector3 = deck_hit.position - outward * 0.12 + Vector3.UP * 0.05
+		var to_rail := outward
+		var rail_probe: Dictionary = walker.get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(deck_hit.position + Vector3.UP * 0.45, deck_hit.position + Vector3.UP * 0.45 + outward * (half_w + 0.5), walker.collision_mask, [walker.get_rid()]))
+		check(not rail_probe.is_empty(), "%s side railing found" % name_id)
+		if rail_probe.is_empty():
+			continue
+		to_rail = -Vector3(rail_probe.normal.x, 0.0, rail_probe.normal.z).normalized()
+		stand = Vector3(rail_probe.position.x, deck_hit.position.y + 0.05, rail_probe.position.z) - to_rail * 0.52
+		walker.place_at_world(stand)
+		walker.heading = atan2(to_rail.x, to_rail.z)
+		for i in 10:
+			walker._physics_process(DT)
+		walker.request_jump_or_climb()
+		walker.travel = Vector2(to_rail.x, to_rail.z)
+		walker._physics_process(DT)
+		walker.figure.present_pose(DT)
+		var entered_vault: bool = walker.climbing.state == Climb.State.MANTLING and walker.climbing._vaulting and walker.figure.layer.clip == Climb.rail_stride
+		var saw_wall: bool = walker.climbing.state == Climb.State.WALL
+		check(entered_vault and not saw_wall, "%s railing triggers rail vault instead of wall climb" % name_id)
+		walker.travel = Vector2.ZERO
+		for frame in 180:
+			walker._physics_process(DT)
+			if frame % 8 == 0:
+				await physics_frame
+			saw_wall = saw_wall or walker.climbing.state == Climb.State.WALL
+			if walker.climbing.state == Climb.State.FREE and walker.is_on_floor() and walker.global_position.y < deck_hit.position.y - 0.8:
+				break
+		check(not saw_wall and walker.is_on_floor() and walker.global_position.y < deck_hit.position.y - 0.8,
+			"%s vault clears railing and lands below deck (feet=%s, deck_y=%.2f)" % [name_id, walker.global_position, deck_hit.position.y])
 
 func check_facility(item: Dictionary, goal: Vector3, facility: Node3D) -> void:
 	if item.kind == "cart_wheel":

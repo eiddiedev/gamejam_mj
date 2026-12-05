@@ -27,6 +27,8 @@ const MIN_LEDGE_RISE := .28
 const MAX_STEP_UP := .92
 const MAX_VAULT_HEIGHT := 1.48
 const MAX_VAULT_THICKNESS := .74
+const MAX_VAULT_DROP := 8.5
+const VAULT_DROP_RELEASE_HEIGHT := 1.65
 const RELEASE_COOLDOWN := .26
 const LANDING_CLEARANCE := .06
 const AUTO_TURN_ANGLES := [30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 120.0, -120.0, 150.0, -150.0, 180.0]
@@ -74,6 +76,8 @@ var _lip := Vector3.ZERO
 var _landing := Vector3.ZERO
 var _duration := 1.0
 var _vaulting := false
+var _vault_drop := false
+var _vault_inward := Vector3.ZERO
 var _stepping := false
 var _raised_y := 0.0
 var _lateral_sign := 1.0
@@ -128,6 +132,8 @@ func release(kick := false, clean_finish := false) -> void:
 			_weights.erase(tip)
 	state = State.FREE
 	_vaulting = false
+	_vault_drop = false
+	_vault_inward = Vector3.ZERO
 	_stepping = false
 	_stuck_time = 0.0
 	_mantle_stuck_time = 0.0
@@ -430,6 +436,8 @@ func _commit_plan(plan: Dictionary) -> bool:
 		_raised_y = plan.raised_y
 		_duration = plan.duration
 		_vaulting = plan.kind == &"vault"
+		_vault_drop = bool(plan.get("vault_drop", false))
+		_vault_inward = plan.get("inward", Vector3.ZERO)
 		_stepping = plan.kind == &"step"
 		_mantle_stuck_time = 0.0
 		state = State.MANTLING
@@ -494,12 +502,59 @@ func _plan_obstacle(face: Dictionary, reach: float, allow_wall: bool, rails_only
 			var mantle := _try_plan_mantle_top(face, top, rise, inward)
 			if not mantle.is_empty():
 				return mantle
+	var thin_vault := _try_plan_thin_vault(face, base_edge, inward, min_rise)
+	if not thin_vault.is_empty():
+		return thin_vault
 	return _wall_plan(face, allow_wall)
 
 func _wall_plan(face: Dictionary, allow_wall: bool) -> Dictionary:
 	if not allow_wall or face.position.y - body.global_position.y < .50 or face.normal.y < -.55:
 		return {}
+	var horiz_n := Vector3(face.normal.x, 0.0, face.normal.z)
+	if horiz_n.length_squared() > 0.001:
+		var inward := -horiz_n.normalized()
+		var high := Vector3(face.position.x, body.global_position.y + 1.25, face.position.z)
+		if _face(high - inward * .28, inward, .86).is_empty():
+			return {}
 	return {"kind": &"wall", "normal": face.normal, "face": face}
+
+func _try_plan_thin_vault(face: Dictionary, base_edge: Vector3, inward: Vector3, min_rise: float) -> Dictionary:
+	var feet := body.global_position
+	if not _face(Vector3(base_edge.x, feet.y + MAX_VAULT_HEIGHT + .08, base_edge.z) - inward * .18, inward, .42).is_empty():
+		return {}
+	var lo := maxf(min_rise, face.position.y - feet.y)
+	var hi := MAX_VAULT_HEIGHT + .08
+	for _i in 7:
+		var mid := (lo + hi) * .5
+		if _face(Vector3(base_edge.x, feet.y + mid, base_edge.z) - inward * .18, inward, .42).is_empty():
+			hi = mid
+		else:
+			lo = mid
+	var rise := lo
+	if rise < min_rise or rise > MAX_VAULT_HEIGHT:
+		return {}
+	var lip := Vector3(base_edge.x, feet.y + rise, base_edge.z)
+	if not _allowed(lip, false):
+		return {}
+	var probe := Vector3(base_edge.x, lip.y - minf(.20, rise * .5), base_edge.z)
+	var far_face := _ray(probe + inward * (MAX_VAULT_THICKNESS + .35), probe - inward * .08)
+	if far_face.is_empty() or far_face.collider != face.collider or far_face.normal.dot(inward) < .48:
+		return {}
+	var thickness: float = (far_face.position - base_edge).dot(inward)
+	if thickness < -0.04 or thickness > MAX_VAULT_THICKNESS:
+		return {}
+	for over: float in [STANDOFF + .24, STANDOFF + .44, STANDOFF + .68]:
+		var behind := base_edge + inward * (maxf(0.0, thickness) + over)
+		behind.y = lip.y
+		var support := _ray(behind + Vector3.UP * .05, behind - Vector3.UP * MAX_VAULT_DROP)
+		if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
+			continue
+		if support.position.y > lip.y - .26:
+			continue
+		var plan := _plan_transfer(body.global_transform, face, lip, support.position, inward, rise, true)
+		if not plan.is_empty():
+			return plan
+	return {}
 
 func _try_plan_vault(face: Dictionary, base_edge: Vector3, top: Dictionary, rise: float, inward: Vector3) -> Dictionary:
 	var probe := Vector3(base_edge.x, top.position.y - minf(.20, rise * .6), base_edge.z)
@@ -511,7 +566,7 @@ func _try_plan_vault(face: Dictionary, base_edge: Vector3, top: Dictionary, rise
 		return {}
 	var behind: Vector3 = far_face.position + inward * (STANDOFF + .17)
 	behind.y = top.position.y
-	var support := _ray(behind + Vector3.UP * .05, behind - Vector3.UP * (MAX_LEDGE + .35))
+	var support := _ray(behind + Vector3.UP * .05, behind - Vector3.UP * MAX_VAULT_DROP)
 	if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
 		return {}
 	if support.position.y > top.position.y - .26 or not _allowed(top.position):
@@ -570,6 +625,8 @@ func _plan_transfer(from: Transform3D, face: Dictionary, lip: Vector3, landing: 
 				"brace": brace.origin,
 				"raised_y": raised_y,
 				"duration": (.39 + rise * .13 if vault else (.24 + rise * .14 if step_up else .63 + rise * .24)) + backoff * .55,
+				"vault_drop": vault and (lip.y - landing.y) > VAULT_DROP_RELEASE_HEIGHT,
+				"inward": inward,
 			}
 	return {}
 
@@ -757,7 +814,8 @@ func _mantle_tick(delta: float) -> void:
 		goal = _start.lerp(_brace, smoothstep(0.0, .15, t))
 		goal = goal.lerp(_landing, smoothstep(.33, .72, t))
 		goal.y = lerpf(_start.y, _raised_y, smoothstep(lift_start, .33, t))
-		goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.72, 1.0, t))
+		if not _vault_drop:
+			goal.y = lerpf(goal.y, _landing.y + LANDING_CLEARANCE, smoothstep(.72, 1.0, t))
 	elif _stepping:
 		var backed_off := not _brace.is_equal_approx(_start)
 		var lift_start := .10 if backed_off else 0.0
@@ -791,6 +849,11 @@ func _mantle_tick(delta: float) -> void:
 	else:
 		figure.set_traversal_action(mantle_pose, t * mantle_pose.length)
 		_probe_limbs(t, delta)
+	if _vault_drop and t >= .72:
+		var drop_dir := _vault_inward
+		release(false, true)
+		body.velocity = Vector3(drop_dir.x * 1.4, -1.6, drop_dir.z * 1.4)
+		return
 	if t >= 1.0:
 		var landed := body.global_position.distance_to(_landing) < .08
 		release(false, landed)
