@@ -253,8 +253,9 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	return result
 
 
-static func _unify_phase_lanes(field, schedule: Array, _hard: bool) -> void:
-	var lane_count: int = field.paths.size()
+static func _unify_phase_lanes(field, schedule: Array, hard: bool) -> void:
+	var use_corridor: bool = field.get("has_tangent_corridor") == true
+	var lane_count: int = 2 if use_corridor else field.paths.size()
 	var wl: float = float(field.watch_length)
 	var phases: Array[Dictionary] = []
 	if lane_count <= 1:
@@ -271,44 +272,49 @@ static func _unify_phase_lanes(field, schedule: Array, _hard: bool) -> void:
 		field.wave_phases = phases
 		return
 	var cuts: Array[float] = [0.0, wl * 0.34, wl * 0.66, wl * 0.88]
-	var phase_lanes: Array[int] = [0, 1 % lane_count, 2 % lane_count]
-	for p in range(3):
-		var start_t: float = cuts[p]
-		var end_t: float = cuts[p + 1]
-		var votes: Dictionary[int, int] = {}
-		for row: Array in schedule:
-			var t: float = float(row[0])
-			if t >= start_t and t < end_t and not (row.size() > 3 and row[3]):
-				var ln: int = posmod(int(row[2]), lane_count)
-				votes[ln] = int(votes.get(ln, 0)) + 1
-		var best_lane := p % lane_count
-		var best_count := -1
-		for ln in range(lane_count):
-			var c: int = int(votes.get(ln, 0))
-			if p > 0 and ln == phase_lanes[p - 1] and lane_count >= 2:
-				c -= 999
-			if c > best_count:
-				best_count = c
-				best_lane = ln
-		if camp == "ossuary_hunt" and p == 1 and lane_count > 1:
-			best_lane = 1
-		elif camp == "watermill" and p == 1 and lane_count > 2:
-			best_lane = 2
-		phase_lanes[p] = best_lane
+	var phase_lanes: Array[int] = [0, 1 % lane_count, 0 if use_corridor else 2 % lane_count]
+	if not use_corridor:
+		for p in range(3):
+			var start_t: float = cuts[p]
+			var end_t: float = cuts[p + 1]
+			var votes: Dictionary[int, int] = {}
+			for row: Array in schedule:
+				var t: float = float(row[0])
+				if t >= start_t and t < end_t and not (row.size() > 3 and row[3]):
+					var ln: int = posmod(int(row[2]), lane_count)
+					votes[ln] = int(votes.get(ln, 0)) + 1
+			var best_lane := p % lane_count
+			var best_count := -1
+			for ln in range(lane_count):
+				var c: int = int(votes.get(ln, 0))
+				if p > 0 and ln == phase_lanes[p - 1] and lane_count >= 2:
+					c -= 999
+				if c > best_count:
+					best_count = c
+					best_lane = ln
+			if camp == "ossuary_hunt" and p == 1 and lane_count > 1:
+				best_lane = 1
+			elif camp == "watermill" and p == 1 and lane_count > 2:
+				best_lane = 2
+			phase_lanes[p] = best_lane
 	var extreme: bool = is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
 	var idx := 0
 	for row: Array in schedule:
 		idx += 1
 		if row.size() > 3 and row[3]:
+			if use_corridor:
+				row[2] = posmod(int(row[2]), 2)
 			continue
 		var t: float = float(row[0])
 		if t >= cuts[3]:
+			if use_corridor:
+				row[2] = idx % 2
 			continue
 		var p := 0 if t < cuts[1] else (1 if t < cuts[2] else 2)
 		var main_ln: int = phase_lanes[p]
-		# Keep watermill moth wave on its authored bridge lane; unify all other non-boss squads onto the active front.
+		# Keep watermill moth wave on its authored bridge lane; unify all other non-boss squads onto the active straight-corridor front.
 		if not (camp == "watermill" and int(row[1]) == M):
-			if extreme and (idx % 4 == 0):
+			if (extreme or (hard and p == 2)) and (idx % 4 == 0):
 				row[2] = (main_ln + 1) % lane_count
 			else:
 				row[2] = main_ln

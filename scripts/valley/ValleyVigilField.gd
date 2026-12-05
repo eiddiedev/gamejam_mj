@@ -77,6 +77,9 @@ var watch_xp := PackedInt32Array()
 var watch_defeats := 0
 var wave_warned := false
 var wave_phases: Array[Dictionary] = []
+var has_tangent_corridor := false
+var corridor_turn := Vector2.ZERO
+var corridor_paths: Array[PackedVector2Array] = []
 const OUTER_RING_RADIUS := 165.0
 var bone_drops: Array[Dictionary] = []
 var hard_giants_slain := 0
@@ -391,11 +394,81 @@ func install_lanes() -> void:
 				nearest = i
 		mill_channel = paths[0].slice(nearest)
 	navigation.setup(self)
+	_build_tangent_corridor()
+
+func _build_tangent_corridor() -> void:
+	has_tangent_corridor = false
+	corridor_paths.clear()
+	corridor_turn = Vector2.ZERO
+	if high_bridge or manifest.has("mill_intake") or manifest.id == "fallen_king" or paths.size() < 2:
+		return
+	var turn_dist := (ASSAULT_APPROACH_END_M + 0.75) * UNITS
+	var best_score := -1.0
+	var best_a := PackedVector2Array()
+	var best_b := PackedVector2Array()
+	var best_turn := Vector2.ZERO
+	# Test 12 orientations around the campfire to find the cleanest straight tangent line beside it.
+	for step_ang in 12:
+		var angle := float(step_ang) * (PI / 12.0)
+		var axis := Vector2(cos(angle), sin(angle))
+		for side_sign: float in [-1.0, 1.0]:
+			var normal := axis.orthogonal() * side_sign
+			var turn := fire_point + normal * turn_dist
+			if not navigation.region.has_point(navigation.cell_at(turn)) or not navigation.walkable(turn, 15.0):
+				continue
+			var leg_in := navigation.path(turn, fire_point, 15.0, true)
+			if leg_in.is_empty():
+				continue
+			var pts_a := PackedVector2Array()
+			var pts_b := PackedVector2Array()
+			for dir_sign: float in [-1.0, 1.0]:
+				var far := turn
+				var prev := turn
+				var valid_steps := 0
+				for s in range(1, 16):
+					var cand := turn + axis * (dir_sign * float(s) * UNITS)
+					if not navigation.region.has_point(navigation.cell_at(cand)):
+						break
+					if not navigation.walkable(cand, 15.0) or not navigation.clear_segment(prev, cand, 15.0):
+						break
+					far = cand
+					prev = cand
+					valid_steps = s
+				if valid_steps < 6:
+					break
+				var leg_out := navigation.path(far, turn, 15.0, true)
+				if leg_out.is_empty():
+					break
+				var built := PackedVector2Array()
+				var seg_steps := maxi(3, valid_steps)
+				for k in range(seg_steps + 1):
+					built.append(far.lerp(turn, float(k) / float(seg_steps)))
+				built.append(fire_point)
+				if dir_sign < 0.0:
+					pts_a = built
+				else:
+					pts_b = built
+			if pts_a.size() >= 3 and pts_b.size() >= 3:
+				var span := pts_a[0].distance_to(turn) + pts_b[0].distance_to(turn)
+				var balance := minf(pts_a[0].distance_to(turn), pts_b[0].distance_to(turn))
+				# Prefer open camera-facing corridors (positive Y / south-west open side) with balanced A/B span.
+				var score := span + balance * 0.6
+				if score > best_score:
+					best_score = score
+					best_a = pts_a
+					best_b = pts_b
+					best_turn = turn
+	if best_score > 0.0:
+		has_tangent_corridor = true
+		corridor_turn = best_turn
+		corridor_paths = [best_a, best_b]
 
 func machine_channel(lane: int) -> PackedVector2Array:
 	return paths[lane] if mill_channel.is_empty() else mill_channel
 
 func enemy_path(lane: int) -> PackedVector2Array:
+	if has_tangent_corridor and not (detour_open and lane > 0):
+		return corridor_paths[posmod(lane, corridor_paths.size())]
 	var index := posmod(lane, paths.size())
 	return detours[index] if detour_open and index > 0 else paths[index]
 
@@ -1021,9 +1094,10 @@ func prepare_sign(number: int) -> void:
 	threat = print_on_trail.y
 
 func lane_bearing(lane: int) -> String:
-	if paths.is_empty():
+	var road := enemy_path(lane)
+	if road.is_empty():
 		return "前"
-	var offset: Vector2 = paths[posmod(lane, paths.size())][0]
+	var offset: Vector2 = road[0]
 	return ("东" if offset.x > 0.0 else "西") if absf(offset.x) > absf(offset.y) else ("南" if offset.y > 0.0 else "北")
 
 func _step_wave_phase_notices() -> void:
@@ -1038,17 +1112,22 @@ func _step_wave_phase_notices() -> void:
 			phase["warned"] = true
 			var ln: int = int(phase.lane)
 			if ln < 0:
-				stage.campaign.notice("总攻将至", "夜色最深处，各路余孽即将合围营火！", "wave", 3, "phase_climax")
+				if has_tangent_corridor:
+					var b0 := lane_bearing(0)
+					var b1 := lane_bearing(1)
+					stage.campaign.notice("走廊双端总攻", "夜色最深处，敌群正沿走廊【%s端】与【%s端】双向夹击！" % [b0, b1], "wave", 3, "phase_climax")
+				else:
+					stage.campaign.notice("总攻将至", "夜色最深处，各路余孽即将合围营火！", "wave", 3, "phase_climax")
 			else:
 				var bearing := lane_bearing(ln)
 				var road := enemy_path(ln)
 				if not road.is_empty():
-					var marker := road[mini(road.size() - 1, maxi(0, road.size() / 3))]
+					var marker := corridor_turn if has_tangent_corridor else road[mini(road.size() - 1, maxi(0, road.size() / 3))]
 					combat.add_ring(marker, 46.0, Color("#ff6b4a"), 1.2)
 				if i == 0:
-					announce("第一波主攻来自【%s侧】· 可主动迎前举灯引怪。" % bearing)
+					announce("第一波主攻来自【%s侧】· 可沿走廊迎前举灯引怪。" % bearing)
 				else:
-					stage.campaign.notice("敌潮转向 · %s侧来袭" % bearing, "下一波主攻将从【%s侧】压境，可提前布防或迎前引怪。" % bearing, "wave", 3, "phase_%d" % i)
+					stage.campaign.notice("敌潮转向 · %s端来袭" % bearing, "下一波主攻将从走廊【%s侧】压境，先经营火外侧拐入。" % bearing, "wave", 3, "phase_%d" % i)
 
 func _step_lantern_taunt() -> void:
 	var reach := lamp_reach()
