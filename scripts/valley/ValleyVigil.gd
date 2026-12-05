@@ -3437,7 +3437,21 @@ func _refresh_hud() -> void:
 			var rp: Vector2i = current.ring_progress()
 			action.append(_ring_build_instruction())
 			action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
-			if supply >= 0:
+			var b_hover := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
+			var b_slot_idx := b_hover if b_hover >= 0 else fixture
+			if b_slot_idx >= 0 and b_slot_idx < current.manifest.sites.size():
+				var b_slot = tower.towers[b_slot_idx]
+				if b_slot.level >= tower.MAX_LEVEL and b_slot.health > 0.0:
+					var b_pos: Vector3 = works[active].sites[b_slot_idx].anchor.global_position + Vector3.UP * 1.15
+					var b_row: Array = current.manifest.sites[b_slot_idx]
+					var b_txt := ""
+					if str(b_row[4]) == "ring_gate":
+						var mx: Vector2i = current.ring_maxed_count()
+						b_txt = "整圈围栏已全部满级 Lv.3（%d/%d 段）" % [mx.x, mx.y] if current.ring_fully_upgraded() else "本段围栏已满级 Lv.3（整圈满级 %d/%d 段）" % [mx.x, mx.y]
+					else:
+						b_txt = "%s · 已满级 Lv.%d" % [b_row[3], tower.MAX_LEVEL]
+					chronicle.set_world_chip("object", b_pos, b_txt, "", -1.0, Vector2(0, -30))
+			elif supply >= 0:
 				var sup_b := _supply_at(supply)
 				chronicle.set_world_chip("object", sup_b.node.global_position + Vector3.UP * 0.85, "如要拾取，请先按 T 退出建造模式", "", -1.0, Vector2(22, -26))
 			elif world.giant_relics != null and area_unlocked:
