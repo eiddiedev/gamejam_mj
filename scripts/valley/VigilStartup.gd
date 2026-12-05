@@ -25,6 +25,7 @@ const SCRIPT_BRANCHES := [
 	"res://scripts/valley/ValleyDiscoveries.gd",
 	"res://scripts/valley/VigilCheckpoint.gd",
 	"res://scripts/valley/look/VigilGhostCompanion.gd",
+	"res://scripts/valley/VigilGhostPortrait.gd",
 	"res://scripts/valley/ValleyVigil.gd",
 ]
 
