@@ -1362,11 +1362,6 @@ func show_catalog_tip(id: String, body_override := "") -> bool:
 			return show_once_tip(id, str(row[1]), body)
 	return false
 
-func _on_atlas_opened() -> void:
-	if not survey and not failed and not finished:
-		if not _offer_teleport_tip():
-			show_catalog_tip("atlas_travel")
-
 func show_once_tip(id: String, title: String, body: String) -> bool:
 	if survey or id.is_empty() or guide.seen("tip/" + id) or modal_open():
 		return false
@@ -4626,6 +4621,7 @@ func _onboarding_step() -> String:
 	return ""
 
 func _offer_teleport_tip() -> bool:
+	if world.in_overview: return false
 	if not cleared_sites.has("charcoal_kilns") or guide.seen("tip/atlas_double_click_teleport") or not _can_choose_camp():
 		return false
 	return show_catalog_tip("atlas_double_click_teleport")

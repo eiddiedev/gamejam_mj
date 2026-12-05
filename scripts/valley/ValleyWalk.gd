@@ -469,8 +469,6 @@ func set_atlas_open(open: bool, sound := true) -> void:
 	if open: trail_guide.close_button.grab_focus()
 	update_hints()
 	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
-	if open and campaign and not campaign.survey:
-		campaign._on_atlas_opened()
 
 func make_hud(fires: Node3D) -> void:
 	# macOS can deliver the activating click before the world resumes on focus_entered.
