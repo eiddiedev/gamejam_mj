@@ -419,18 +419,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if minimap.handle_gesture(event, mini_at):
 				get_viewport().set_input_as_handled()
 				return
-		if event is InputEventMagnifyGesture:
-			var factor := clampf(event.factor, 0.25, 4.0)
-			if not is_equal_approx(factor, 1.0):
-				target_zoom = clampf(target_zoom / factor, MIN_ZOOM, MAX_ZOOM)
-				get_viewport().set_input_as_handled()
-			return
-		if event is InputEventPanGesture:
-			var dy := clampf(event.delta.y, -6.0, 6.0)
-			if absf(dy) > 0.001:
-				target_zoom = clampf(target_zoom * pow(0.88, -dy * 0.25), MIN_ZOOM, MAX_ZOOM)
-				get_viewport().set_input_as_handled()
-			return
 	if event is InputEventMouseButton:
 		if not in_overview and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var steps: float = event.factor if event.factor > .0 else 1.0

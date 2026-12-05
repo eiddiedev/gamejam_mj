@@ -75,6 +75,16 @@ func check_map_input() -> void:
 	pan_mini.delta = Vector2(0.,2.0)
 	root.push_input(pan_mini,true)
 	check(mini.view_meters > after_pinch and is_equal_approx(world.target_zoom,camera_zoom),"Minimap trackpad scroll zooms out without changing camera zoom")
+	var view_before_field_gesture: float = mini.view_meters
+	var pinch_field := InputEventMagnifyGesture.new()
+	pinch_field.position = Vector2(80., 80.)
+	pinch_field.factor = 1.5
+	root.push_input(pinch_field,true)
+	var pan_field := InputEventPanGesture.new()
+	pan_field.position = Vector2(80., 80.)
+	pan_field.delta = Vector2(0., -3.0)
+	root.push_input(pan_field,true)
+	check(is_equal_approx(world.target_zoom,camera_zoom) and is_equal_approx(mini.view_meters,view_before_field_gesture),"Trackpad gestures outside the minimap do not zoom the 3D scene or minimap")
 	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,true)
 	mouse_button(wheel_at,MOUSE_BUTTON_LEFT,false)
 	check(world.in_overview,"Clicking the minimap opens the atlas")
