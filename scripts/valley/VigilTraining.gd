@@ -63,7 +63,7 @@ func refresh(first := false) -> void:
 	for i in order.size():
 		add_offer(order[i], i)
 	if not campaign.legacy.journal.has("upgrade"):
-		var tip := Atlas.label(panel, "可同时习得全部 %d 件本领，最高升级至 %d 级。" % [Lessons.SLOT_COUNT, Lessons.MAX_RANK], Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
+		var tip := Atlas.label(panel, "每次远征最多可选 %d 件装备。" % Lessons.SLOT_COUNT, Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
 	presenting = not original
@@ -89,15 +89,15 @@ func reveal_cards() -> void:
 
 func draw_slots() -> void:
 	var book = campaign.legacy
-	var rack := Atlas.panel(panel, Rect2(94, 56, 640, 48), Color("#18201c"), Color("#71674d"))
+	var rack := Atlas.panel(panel, Rect2(234, 56, 360, 48), Color("#18201c"), Color("#71674d"))
 	rack.name = "Equipment"
-	var title := Atlas.label(rack, "已习得", Rect2(10, 6, 62, 36), 15, Atlas.MUTED, true)
+	var title := Atlas.label(rack, "已习得", Rect2(11, 6, 70, 36), 16, Atlas.MUTED, true)
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var owned: Array = book.levels.keys()
 	for index in Lessons.SLOT_COUNT:
 		var gear: String = owned[index] if index < owned.size() else ""
 		var total: int = book.strength(gear)
-		var slot := Atlas.panel(rack, Rect2(76 + 46 * index, 5, 42, 38), Color("#111714"), Color("#514c3c"))
+		var slot := Atlas.panel(rack, Rect2(88 + 52 * index, 5, 46, 38), Color("#111714"), Color("#514c3c"))
 		slot.name = gear if total > 0 else "Empty%d" % index
 		if total > 0:
 			slot.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -106,9 +106,9 @@ func draw_slots() -> void:
 			icon.equipment = gear
 			icon.rank = total
 			icon.small = true
-			icon.position = Vector2(16, 17)
+			icon.position = Vector2(18, 17)
 			slot.add_child(icon)
-			var level := Atlas.label(slot, str(total), Rect2(25, 21, 14, 14), 11, Atlas.CREAM, true)
+			var level := Atlas.label(slot, str(total), Rect2(29, 21, 14, 14), 11, Atlas.CREAM, true)
 			level.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 

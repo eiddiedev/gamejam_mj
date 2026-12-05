@@ -1,6 +1,6 @@
 extends RefCounted
 
-const SLOT_COUNT := 12
+const SLOT_COUNT := 5
 const MAX_RANK := 10
 const NAMES := {"blade":"长剑", "ring":"巡火环", "lamp":"提灯", "spark":"飞烬", "step":"守夜靴", "hook":"猎钩", "bolt":"随身重弩", "oil":"火油瓶", "vitality":"护心坠", "quake":"震地重锤", "frost":"凛冬霜环", "reaper":"噬魂镰影"}
 const BOLT_TRIGGER := "每 1.65 秒自动朝瞄准方向发射"
