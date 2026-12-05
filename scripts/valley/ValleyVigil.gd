@@ -30,6 +30,7 @@ var side_clue_signs: Dictionary = {}
 var auto_attack_head_elapsed := 0.0
 var _low_fire_warn_cd := 0.0
 var _low_oil_warn_cd := 0.0
+var _last_fixture_sig := ""
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -131,6 +132,9 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	world.hud.add_child(chronicle)
 	chronicle.gain_sound_requested.connect(audio.play_cue.bind("pickup"))
 	chronicle.auto_attack_toggled.connect(toggle_auto_attack)
+	if is_instance_valid(world) and is_instance_valid(world.trail_guide):
+		if not world.trail_guide.teleport_requested.is_connected(_teleport_to_world_point):
+			world.trail_guide.teleport_requested.connect(_teleport_to_world_point)
 	if not world.walker.plunge_landed.is_connected(_on_plunge_landed):
 		world.walker.plunge_landed.connect(_on_plunge_landed)
 	var skiff := world.get_node_or_null("RiverAndCrossings/MooringRowboat") as Node3D
@@ -559,6 +563,77 @@ func mark_hint_used(cat: String) -> void:
 	if not guide.seen("used/" + cat):
 		guide.remember("used/" + cat)
 		next_hud_tick = 0.0
+
+func _play_teleport_fx(pos: Vector3) -> void:
+	if not is_instance_valid(world):
+		return
+	var fx := Node3D.new()
+	fx.position = pos
+	world.add_child(fx)
+	var ring := MeshInstance3D.new()
+	var rm := TorusMesh.new()
+	rm.inner_radius = 0.55
+	rm.outer_radius = 0.72
+	rm.rings = 24
+	rm.ring_segments = 8
+	ring.mesh = rm
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color("#ffe07d", 0.92)
+	ring.material_override = rmat
+	ring.position.y = 0.14
+	fx.add_child(ring)
+	var pillar := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.42
+	pm.bottom_radius = 0.62
+	pm.height = 3.2
+	pm.radial_segments = 16
+	pillar.mesh = pm
+	var pmat := StandardMaterial3D.new()
+	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	pmat.albedo_color = Color("#ffd56b", 0.48)
+	pillar.material_override = pmat
+	pillar.position.y = 1.6
+	fx.add_child(pillar)
+	var light := OmniLight3D.new()
+	light.light_color = Color("#ffd97a")
+	light.light_energy = 4.2
+	light.omni_range = 8.5
+	light.position.y = 1.2
+	fx.add_child(light)
+	var tw := fx.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(2.8, 1.0, 2.8), 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.46)
+	tw.tween_property(pillar, "scale", Vector3(1.55, 1.35, 1.55), 0.44).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pmat, "albedo_color:a", 0.0, 0.44)
+	tw.tween_property(light, "light_energy", 0.0, 0.46)
+	tw.chain().tween_callback(fx.queue_free)
+
+func _teleport_to_world_point(xz: Vector2) -> bool:
+	if not _can_choose_camp() or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
+		return false
+	if not world.trail_guide.point_unlocked(xz):
+		return false
+	var relief = preload("res://scripts/valley/ValleyRelief.gd")
+	var dest := Vector3(xz.x, relief.height_at(xz) + 0.14, xz.y)
+	world.set_atlas_open(false, false)
+	world.walker.place_at_world(dest)
+	world.focus = world.walker.position
+	world.update_camera(1.0)
+	if is_instance_valid(ghost_companion) and legacy.ghost_companion:
+		ghost_companion.snap_to_walker(world.walker)
+	_recognize_nearby_camp()
+	_play_teleport_fx(dest)
+	if is_instance_valid(current):
+		current.play_cue("fuel")
+	announce("✦ 已传送至指定位置")
+	next_hud_tick = 0.0
+	return true
 
 func travel_to_site(index: int, hard := false) -> bool:
 	if not is_site_unlocked(index) or not _can_choose_camp():
@@ -2997,10 +3072,12 @@ func _refresh_map_access() -> void:
 	field_supplies.append_array(wild_supplies)
 	var marks: Array[Dictionary] = []
 	for i in open:
-		for fixture: Dictionary in works[i].sites:
+		for s_idx in works[i].sites.size():
+			var fixture: Dictionary = works[i].sites[s_idx]
 			if fixture.get("ring", false): continue
 			var pos: Vector3 = fixture.anchor.global_position
-			marks.append({"layer":"fixtures","world":Vector2(pos.x,pos.z)})
+			var slot = encounters[i].combat.towers[s_idx] if s_idx < encounters[i].combat.towers.size() else null
+			marks.append({"layer":"fixtures","world":Vector2(pos.x,pos.z),"_slot":slot})
 		if i != active:
 			if i >= Sites.MAIN_COUNT: continue
 			field_supplies.append_array(works[i].caches)
@@ -3908,9 +3985,12 @@ func _sync_live_loot_markers() -> void:
 	var trail = world.trail_guide
 	var minimap = world.minimap
 	var dirty_local := false
+	var f_sig := ""
 	if not trail.local_markers.is_empty():
 		var kept_local: Array[Dictionary] = []
 		for item: Dictionary in trail.local_markers:
+			if item.has("_slot"):
+				f_sig += "1" if trail.loot_marker_alive(item) else "0"
 			if item.has("_pickup"):
 				var p: Dictionary = item._pickup
 				if not trail.loot_marker_alive(item) or p.get("watch", night_number) != night_number:
@@ -3919,6 +3999,11 @@ func _sync_live_loot_markers() -> void:
 			kept_local.append(item)
 		if dirty_local:
 			trail.local_markers = kept_local
+			trail._redraw_maps()
+			if is_instance_valid(minimap):
+				minimap.queue_redraw()
+		elif f_sig != _last_fixture_sig:
+			_last_fixture_sig = f_sig
 			trail._redraw_maps()
 			if is_instance_valid(minimap):
 				minimap.queue_redraw()
@@ -4235,19 +4320,6 @@ func _refresh_tracked_markers() -> int:
 			var p: Vector3 = pickup.node.global_position
 			if world.trail_guide.point_unlocked(Vector2(p.x,p.z)):
 				markers.append({"world": Vector2(p.x, p.z), "label": tag, "kind": item_kind, "bone":pickup.bone, "_pickup": pickup})
-	if tracked_kind in ["bone", "embers", "both"] and is_instance_valid(world.giant_relics):
-		for relic: Dictionary in world.giant_relics.pois:
-			if bool(relic.get("collected", false)):
-				continue
-			var rb: int = int(relic.get("bone", 0))
-			var re: int = int(relic.get("embers", 0))
-			var want := (tracked_kind == "bone" and rb > 0) or (tracked_kind == "embers" and re > 0) or (tracked_kind == "both" and (rb > 0 or re > 0))
-			if not want:
-				continue
-			var rxz: Vector2 = relic.get("world_xz", Vector2.ZERO)
-			if world.trail_guide.point_unlocked(rxz):
-				var rkind := "embers" if (tracked_kind == "embers" or (tracked_kind == "both" and re > 0)) else "bone"
-				markers.append({"world": rxz, "label": "余烬" if rkind == "embers" else "骨材", "kind": rkind, "bone": rb, "_relic": relic})
 	if tracked_kind != "part" and not markers.is_empty():
 		var anchor_p := Vector2(world.walker.global_position.x, world.walker.global_position.z)
 		var hearth_v3: Vector3 = current.floor_at(Vector2.ZERO, 0.0) if is_instance_valid(current) else world.walker.global_position

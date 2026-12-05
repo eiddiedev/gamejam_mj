@@ -4,6 +4,7 @@ signal zoom_changed
 signal close_requested
 signal filters_changed
 signal travel_requested(index: int, hard: bool)
+signal teleport_requested(world_pos: Vector2)
 
 ## Field bearings and the atlas ink follow the same surveyed, walkable roads.
 const Layout = preload("res://scripts/valley/ValleyLayout.gd")
@@ -230,6 +231,14 @@ func _build_atlas_sidebar() -> void:
 	camp_preview.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
 	camp_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(camp_preview)
+	var tp_hint := Label.new()
+	tp_hint.text = "✦ 已解锁区域双击某处可传送"
+	tp_hint.add_theme_font_override("font", atlas_font)
+	tp_hint.add_theme_font_size_override("font_size", 13)
+	tp_hint.add_theme_color_override("font_color", GOLD)
+	tp_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	tp_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(tp_hint)
 	for spec in [
 		["◆ 焰　余烬", tracked_style("embers").text],
 		["◆ 骨　骨材", tracked_style("bone").text],
@@ -428,6 +437,11 @@ func _redraw_maps() -> void:
 	queue_redraw()
 	atlas_ink.queue_redraw()
 
+func _atlas_screen_to_world(at: Vector2) -> Vector2:
+	var frame := atlas_rect()
+	var uv := atlas_center + (at - frame.get_center()) / (frame.size * atlas_zoom)
+	return Layout.pixels_to_world(uv * Layout.MAP_SIZE)
+
 func _atlas_input(event: InputEvent) -> void:
 	var frame := atlas_rect()
 	if event is InputEventMouseButton:
@@ -435,7 +449,17 @@ func _atlas_input(event: InputEvent) -> void:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			zoom_at(at, pow(1.35 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1./1.35,maxf(0.15,event.factor)))
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed:
+			if event.pressed and event.double_click and campaign_map:
+				dragging = false
+				if not travel_available:
+					camp_preview.text = "仅白天自由行动时可传送"
+				else:
+					var wxz := _atlas_screen_to_world(at)
+					if point_unlocked(wxz):
+						teleport_requested.emit(wxz)
+					else:
+						camp_preview.text = "该处尚未解锁，仅已点亮区域可双击传送"
+			elif event.pressed:
 				dragging = true
 				drag_distance = 0.
 			else:
@@ -1009,6 +1033,10 @@ func _draw_atlas() -> void:
 
 
 static func loot_marker_alive(item: Dictionary) -> bool:
+	if item.has("_slot"):
+		var slot = item._slot
+		if slot != null and int(slot.level) >= 3 and float(slot.health) >= float(slot.max_health) - 0.05:
+			return false
 	if item.has("_pickup"):
 		var p: Dictionary = item._pickup
 		if p.is_empty() or not bool(p.get("available", false)) or not is_instance_valid(p.get("node")):

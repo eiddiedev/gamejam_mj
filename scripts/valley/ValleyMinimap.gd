@@ -57,7 +57,7 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	pivot_offset = Vector2(DIAMETER, 0.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "点击打开总图 · 在小地图上滚轮调整范围"
+	tooltip_text = "点击打开总图（已解锁区域双击某处可传送）· 滚轮调整范围"
 
 	var map_face := ColorRect.new()
 	map_face.position = Vector2.ONE*FRAME
@@ -70,6 +70,18 @@ func setup(navigation: TrailGuide, hearths: Node3D, hud_font: Font) -> void:
 	map_face.material = illustration
 	add_child(map_face)
 	_build_minimap_controls()
+	var tp_note := Label.new()
+	tp_note.text = "点开总图 · 已解锁区双击传送"
+	tp_note.add_theme_font_override("font", font)
+	tp_note.add_theme_font_size_override("font_size", 11)
+	tp_note.add_theme_color_override("font_color", Color("#e5d7b4cc"))
+	tp_note.add_theme_color_override("font_outline_color", Color("#121715e6"))
+	tp_note.add_theme_constant_override("outline_size", 3)
+	tp_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tp_note.position = Vector2(-12.0, DIAMETER + 34.0)
+	tp_note.size = Vector2(DIAMETER + 24.0, 18.0)
+	tp_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tp_note)
 	get_viewport().size_changed.connect(_fit_to_hud)
 	_fit_to_hud()
 	if not guide.filters_changed.is_connected(_on_filters_changed):
