@@ -151,6 +151,7 @@ static func restore(c, rebuild := false) -> void:
 		var hits: int = s.jars[i]
 		giants.cracked_jars[i].hits = hits
 		if hits == 4: giants.detonate_jar(i, false)
+	c.grant_main_clear_training()
 	c.world.living_world.restore_snapshot(s.living)
 	c.world.minimap.set_giant_pois(giants.poi_markers())
 	c.world.trail_guide.set_giant_pois(giants.poi_markers())

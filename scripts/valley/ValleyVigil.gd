@@ -1587,7 +1587,7 @@ func _open_settings() -> void:
 		[["M"],"打开地图，Esc 返回"], [["滚轮"],"调整视角或地图缩放"]])
 	var right := _controls_column(columns)
 	_key_group(right,"营地与探索",[
-		[["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["E","/","右键"],"使用机关，长按修缮"],
+		[["E"],"通关后在归魂碑重选流派，返还八成能力点"], [["E"],"拾取、交谈或开匣"], [["G"],"调查遗迹"], [["E","/","右键"],"使用机关，长按修缮"],
 		[["I"],"在营火旁添火"], [["O"],"在营火旁补灯油"],
 		[["Enter"],"在营火旁开始守夜"], [["T"],"环营建造"], [["B"],"白天返回营地"], [["H"],"在营火旁存档"]])
 
@@ -1637,14 +1637,14 @@ func _open_saves() -> void:
 	load_btn.disabled = not legacy.has_manual_save()
 	var recent := "%s　%s" % [legacy.manual_save.get("camp_title","营火"),legacy.manual_save.get("saved_at","")]
 	Atlas.label(panel,recent if legacy.has_manual_save() else "尚无手动存档。白天在营火旁按 H 保存。",Rect2(30,262,520,50),15,Atlas.MUTED)
-	Atlas.label(panel,"开启全新流派远征",Rect2(30,340,800,38),20,Atlas.GOLD,true)
+	Atlas.label(panel,"重新开始远征",Rect2(30,340,800,38),20,Atlas.GOLD,true)
 	Atlas.label(panel,"从锈剑营火零起点重开一局，体验全新流派。局内战力（技能、物资、药水、图纸、誓言、遗物、小灵协同）全部清零；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,385,815,62),16,Atlas.CREAM)
-	_manual_button(panel,"开启全新流派远征（重开一局）",462,_confirm_expedition.bind(false))
-	Atlas.label(panel,"提示：若想补探支线或打困难挑战夜，直接点开大地图双击已解锁区传送即可，无需重开。",Rect2(30,524,815,48),15,Atlas.MUTED)
+	_manual_button(panel,"从第一关重新开始",462,_confirm_expedition.bind(false))
+	Atlas.label(panel,"通关后可在东北归魂碑旁按 E 重选流派，返还八成能力点并保留当前进度。",Rect2(30,524,815,48),15,Atlas.MUTED)
 
 func _confirm_expedition(_next: bool) -> void:
 	_confirm_origin = "saves"
-	var panel := _manual_sheet("confirm","开启全新流派远征？")
+	var panel := _manual_sheet("confirm","重新开始远征？")
 	Atlas.label(panel,"确认后将清空本局所有局内战力（技能、物资、图纸、誓言、遗物与小灵协同），从锈剑营火零起点重开；图鉴、手记、地图历史与已解锁外观永久保留。",Rect2(30,115,780,78),17)
 	_manual_button(panel,"确认重开新局",213,restart_run,true)
 	_manual_button(panel,"取消",272,_manual_back).grab_focus()
@@ -2421,8 +2421,28 @@ func _operate_machine() -> bool:
 				return true
 	return false
 
+func _at_respec_stele() -> bool:
+	return ending_seen and not current.night and not next_camp and not build_mode and not legacy.levels.is_empty() and world.walker.global_position.distance_to(_stele_point()) <= 4.5
+
+func _confirm_stele_respec() -> void:
+	var panel := _manual_sheet("stele_respec","归魂碑 · 重选流派")
+	Atlas.label(panel,"现有 %d 点能力。重选将卸下所有装备，返还 %d 点自由分配；零散经验也保留八成。地图和通关进度保留。" % [legacy.total_ranks(),legacy.refund_points()],Rect2(30,115,780,85),18)
+	_manual_button(panel,"确认重选",220,_apply_stele_respec)
+	_manual_button(panel,"保留当前流派",280,_close_settings).grab_focus()
+
+func _apply_stele_respec() -> void:
+	if manual_page != "stele_respec" or not _at_respec_stele(): return
+	_close_settings(false)
+	legacy.respec()
+	skill_debuts.clear()
+	Checkpoint.write(self,"day")
+	open_training()
+
 func pick_up() -> bool:
 	if failed or (finished and not ending_seen): return false
+	if _at_respec_stele():
+		_confirm_stele_respec()
+		return true
 	var feet: Vector3 = world.walker.global_position
 	var area_unlocked := _pos_unlocked(feet)
 	var installation := _near_fixture() if area_unlocked else -1
@@ -2701,9 +2721,16 @@ func grant_main_clear_training() -> int:
 	for i in Sites.MAIN_COUNT:
 		if cleared_sites.has(Sites.CAMPS[i].id):
 			target = Sites.MAIN_CLEAR_RANKS[i]
-	var ranks := legacy.pending
-	for rank: int in legacy.levels.values(): ranks += rank
-	var missing := maxi(0, target - ranks)
+	var relics_found := 0
+	for relic: Dictionary in world.giant_relics.pois:
+		if relic.collected: relics_found += 1
+	var bonus_watches := 0
+	for id: String in completed_watches:
+		var main_first := int(Sites.index_of(id) < Sites.MAIN_COUNT and cleared_sites.has(id))
+		bonus_watches += maxi(0, int(completed_watches[id]) - main_first)
+	target += mini(6, floori(relics_found / 4.0)) + 2 * mini(2, bonus_watches)
+	target = mini(legacy.Lessons.SLOT_COUNT * legacy.Lessons.MAX_RANK, target)
+	var missing := maxi(0, target - legacy.respec_cost - legacy.total_ranks())
 	legacy.pending += missing
 	return missing
 
@@ -2721,7 +2748,7 @@ func _reward_night(field: Field) -> void:
 	completed_watches[id] = watch_serial
 	if not hard_mode:
 		cleared_sites[id] = int(cleared_sites.get(id,0)) + 1
-	var growth := grant_main_clear_training() if first_clear and not field.optional else 0
+	var growth := grant_main_clear_training()
 	var best: Dictionary = legacy.challenges.get(id, {})
 	if hard_mode and met_goal:
 		best["fire"] = maxf(float(best.get("fire", 0.)), surviving_fire)
@@ -2778,7 +2805,7 @@ func _reward_night(field: Field) -> void:
 		bullets.append("骨材 +%d" % supplies.y)
 	else:
 		bullets.append("守成补给已领取")
-	if growth > 0: bullets.append("首通补足 %d 次装备升级" % growth)
+	if growth > 0: bullets.append("守成补足 %d 次装备升级" % growth)
 	if learned_plan: bullets.append("取得二阶围栏图纸")
 	for relic: String in run.relics:
 		if relic not in previous_relics: bullets.append("取得" + relic)
@@ -3378,7 +3405,11 @@ func _refresh_hud() -> void:
 		var supply := -1 if (current.night or not area_unlocked) else _near_supply()
 		var tower = current.combat.tower_sys
 		var has_world_target := false
-		if work_site >= 0:
+		if _at_respec_stele():
+			has_world_target = true
+			canonical_prompt = "E  重选流派"
+			chronicle.set_world_chip("object",_stele_point() + Vector3.UP * 2.2,canonical_prompt)
+		elif work_site >= 0:
 			has_world_target = true
 			var wpos: Vector3 = works[active].sites[work_site].anchor.global_position + Vector3.UP * 1.15
 			var working = tower.towers[work_site]
@@ -4103,6 +4134,7 @@ func _resolve_giant_poi(idx: int) -> bool:
 	var gp: Dictionary = world.giant_relics.consume_poi(idx)
 	if gp.is_empty():
 		return false
+	grant_main_clear_training()
 	var kind := str(gp.kind)
 	var title := str(gp.title)
 	mark_hint_used("relic_" + str(gp.get("verb", kind)))

@@ -158,6 +158,7 @@ func run() -> void:
 	await verify_sixth_clear_growth()
 	verify_duel_pacing("root_keep", {"spark":2,"ring":6,"blade":4,"bolt":3,"oil":1}, 0, 20., 48.)
 	verify_duel_pacing("obsidian_wall", {"spark":4,"ring":6,"blade":6,"bolt":6,"oil":6}, 2, 48., 85.)
+	verify_final_growth()
 	print("Expedition checks finished with %d errors"%failures)
 	world.free()
 	DirAccess.remove_absolute(profile)
@@ -218,6 +219,8 @@ func verify_sixth_clear_growth() -> void:
 	camp("root_keep")
 	var old: Dictionary = c.Checkpoint.build_snapshot(c, "day")
 	old.cleared.clear()
+	old.completed.clear()
+	for id in old.giants: old.giants[id] = [false, 0]
 	for i in 6: old.cleared[c.Sites.CAMPS[i].id] = 1
 	old.expedition.levels = {"blade":5,"ring":1,"bolt":1,"hook":1,"lamp":1}
 	old.expedition.expedition_picks = 9
@@ -227,17 +230,49 @@ func verify_sixth_clear_growth() -> void:
 	old.expedition.pending = 0
 	c.legacy.checkpoint = old
 	c.Checkpoint.restore(c, true)
-	c.grant_main_clear_training()
+	check(c.grant_main_clear_training() == 0, "Loading an old checkpoint already reconciles its earned ranks")
 	c.Checkpoint.write(c, "day")
 	await reload_world()
-	check(c.legacy.pending == 11 and c.legacy.xp == 17 and c.legacy.strength("blade") == 5, "Six cleared camps top a nine-rank expedition up to twenty total ranks")
+	check(c.legacy.pending == 21 and c.legacy.xp == 17 and c.legacy.strength("blade") == 5, "Six cleared camps top a nine-rank expedition up to thirty total ranks")
 	c.step(.3)
 	check(is_instance_valid(c.training), "The player can spend the catch-up choices in daylight")
 	if is_instance_valid(c.training):
 		while c.training.presenting: await process_frame
 		c.training.choose("blade")
 		await reload_world()
-		check(c.legacy.strength("blade") == 6 and c.legacy.pending == 10 and c.legacy.xp == 17, "A chosen sixth rank and remaining choices persist without duplicate compensation")
+		check(c.legacy.strength("blade") == 6 and c.legacy.pending == 20 and c.legacy.xp == 17, "A chosen sixth rank and remaining choices persist without duplicate compensation")
+
+func verify_final_growth() -> void:
+	c.legacy.start_expedition()
+	c.cleared_sites.clear()
+	c.completed_watches.clear()
+	for i in 7:
+		var id: String = c.Sites.CAMPS[i].id
+		c.cleared_sites[id] = 1
+		c.completed_watches[id] = 1
+	for poi in world.giant_relics.pois: poi.collected = false
+	c.grant_main_clear_training()
+	check(c.legacy.total_ranks() == 40, "Seven main clears fund forty ranks before the last night")
+	for poi in world.giant_relics.pois: poi.collected = true
+	c.completed_watches[c.Sites.CAMPS[3].id] += 1
+	c.completed_watches[c.Sites.CAMPS[4].id] += 1
+	c.grant_main_clear_training()
+	check(c.legacy.total_ranks() == 50, "Full exploration and two extra watches fund fifty ranks")
+	c.legacy.pending = 0
+	c.legacy.levels = {"blade":10,"ring":10,"lamp":10,"spark":10,"step":10}
+	camp("obsidian_wall")
+	c.ending_seen = true
+	c.next_camp = false
+	world.walker.place_at_world(c._stele_stand())
+	check(c.pick_up() and c.manual_page == "stele_respec", "The postgame monument offers a build reset")
+	c._close_settings(false)
+	check(c.legacy.total_ranks() == 50, "Cancelling keeps every equipped rank")
+	c.pick_up()
+	c._apply_stele_respec()
+	check(is_instance_valid(c.training) and c.ending_seen, "Confirming at the monument opens the new build without restarting")
+	var snap: Dictionary = c.legacy.expedition_snapshot()
+	c.legacy.restore_expedition(snap)
+	check(c.legacy.levels.is_empty() and c.legacy.refund_left == 40 and c.legacy.pending == 40 and c.grant_main_clear_training() == 0, "The stele refunds forty choices and loading cannot refund the cost twice")
 
 func verify_ending() -> void:
 	check(c.ending_score.player.playing and c.ending_score.player.stream.loop, "The restored walk carries the dawn music until arrival")

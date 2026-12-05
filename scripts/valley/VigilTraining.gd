@@ -62,7 +62,12 @@ func refresh(first := false) -> void:
 	order = campaign.legacy.lesson_offers()
 	for i in order.size():
 		add_offer(order[i], i)
-	if not campaign.legacy.journal.has("upgrade"):
+	if campaign.legacy.refund_left > 0:
+		Atlas.label(panel, "归魂碑 · 可分配 %d 点" % campaign.legacy.refund_left, Rect2(22,429,320,36), 18, Atlas.GOLD)
+		var pages := ceili(campaign.legacy.eligible().size() / 3.0)
+		if pages > 1:
+			Atlas.button(panel,"换一组  %d / %d" % [campaign.legacy.offer_page + 1, pages],Rect2(605,429,190,36),_next_refund_page)
+	elif not campaign.legacy.journal.has("upgrade"):
 		var tip := Atlas.label(panel, "每次远征最多可选 %d 件装备。" % Lessons.SLOT_COUNT, Rect2(104, 435, 620, 25), 15, Atlas.MUTED)
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var original := bool(Engine.get_meta("vigil_original_feedback", false))
@@ -82,6 +87,11 @@ func refresh(first := false) -> void:
 	reveal.tween_property(panel, "modulate:a", 1.0, .13)
 	reveal.parallel().tween_property(self, "entrance_zoom", 1., .13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	reveal.tween_callback(func(): presenting = false)
+
+func _next_refund_page() -> void:
+	if presenting or locked: return
+	campaign.legacy.offer_page += 1
+	refresh()
 
 func reveal_cards() -> void:
 	campaign.current.play_cue("level_up")
@@ -137,8 +147,8 @@ func add_offer(id: String, index: int) -> void:
 	description.add_theme_constant_override("line_spacing", 0)
 	Atlas.fill(b, Rect2(32, 271, CARD_W-64, 1), Color("#8f805955"))
 	var rank_text := "第 %d 级" % rank
-	if rank == 5:
-		var preview := "%s · %s" % [Lessons.card(id, 6)[0], "终阶已开放" if campaign.legacy.finale_unlocked else "解锁第五关后可选"]
+	if rank == Lessons.MAX_RANK - 1:
+		var preview := "%s · %s" % [Lessons.card(id, Lessons.MAX_RANK)[0], "终阶已开放" if campaign.legacy.finale_unlocked else "解锁第五关后可选"]
 		centered(b, preview, 252, 18, 12, Atlas.GOLD)
 	var rank_line := centered(b, rank_text, 272, 26, 16, Atlas.GOLD, true)
 	rank_line.name = "Rank"

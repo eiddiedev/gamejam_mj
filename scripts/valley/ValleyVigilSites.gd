@@ -151,7 +151,7 @@ const CAMPS := [
 	 "cache":[[Vector2(1093,118),"旧誓匣",8,14],[Vector2(1068,124),"锁冻木柴",0,24],[Vector2(1036,130),"碑脚旧军骨",18,4]]}
 ]
 
-const MAIN_CLEAR_RANKS := [2, 5, 8, 12, 16, 20, 24, 28]
+const MAIN_CLEAR_RANKS := [2, 5, 9, 15, 22, 30, 40, 43]
 const STARTER_STORES := {
 	"fallen_king": [
 		[Vector2(377,815),"西路修栅料箱",18,20],

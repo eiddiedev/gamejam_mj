@@ -21,6 +21,9 @@ var camp_id := ""
 var expedition_picks := 0
 var xp := 0
 var learned := 0
+var respec_cost := 0
+var refund_left := 0
+var offer_page := 0
 var pending := 0
 var seed_value := 0
 var claims := {}
@@ -94,6 +97,9 @@ func new_seed() -> void:
 	credits = 0
 	expedition_picks = 0
 	last_family = ""
+	respec_cost = 0
+	refund_left = 0
+	offer_page = 0
 
 const EXPEDITION_KEYS := ["ghost_companion", "finale_unlocked", "levels", "last_family", "expedition_picks", "xp", "learned", "pending", "seed_value", "claims", "credits"]
 
@@ -101,11 +107,17 @@ func expedition_snapshot() -> Dictionary:
 	var result := {}
 	for key: String in EXPEDITION_KEYS:
 		result[key] = get(key)
+	result["respec_cost"] = respec_cost
+	result["refund_left"] = refund_left
 	return result.duplicate(true)
 
 func restore_expedition(data: Dictionary) -> void:
 	for key: String in EXPEDITION_KEYS:
 		set(key, data[key].duplicate(true) if data[key] is Dictionary else data[key])
+	respec_cost = int(data.get("respec_cost", 0))
+	refund_left = int(data.get("refund_left", 0))
+	offer_page = 0
+	bank_experience()
 	vitality_changed.emit(strength("vitality"))
 
 func remember_blueprints(learned_plans: Dictionary) -> void:
@@ -133,16 +145,20 @@ func threshold() -> int:
 		return 40
 	if selections == 1:
 		return 82
-	return mini(520, 76 + 15 * selections + int(selections * selections * 0.50))
+	return mini(108, 76 + selections)
 
 func bank_experience() -> void:
 	if fully_trained():
 		xp = 0
 		pending = 0
 		return
-	while xp >= threshold():
+	var capacity := Lessons.SLOT_COUNT * Lessons.MAX_RANK - total_ranks()
+	while capacity > 0 and xp >= threshold():
+		capacity -= 1
 		xp -= threshold()
 		pending += 1
+	if capacity <= 0:
+		xp = 0
 
 func award(identity: String, amount: int, persist := true) -> void:
 	if identity.is_empty() or claims.has(identity):
@@ -154,6 +170,28 @@ func award(identity: String, amount: int, persist := true) -> void:
 
 func strength(id: String) -> int:
 	return levels.get(id, 0)
+
+func total_ranks() -> int:
+	var total := pending
+	for rank: int in levels.values():
+		total += rank
+	return total
+
+func refund_points() -> int:
+	return floori(total_ranks() * 0.8)
+
+func respec() -> void:
+	var returned := refund_points()
+	respec_cost += total_ranks() - returned
+	levels.clear()
+	last_family = ""
+	expedition_picks = 0
+	learned = 0
+	pending = returned
+	refund_left = returned
+	offer_page = 0
+	xp = floori(xp * 0.8)
+	vitality_changed.emit(0)
 
 func fully_trained() -> bool:
 	if levels.size() < Lessons.SLOT_COUNT: return false
@@ -175,6 +213,9 @@ func can_train() -> bool:
 
 func lesson_offers() -> Array[String]:
 	var pool := eligible()
+	if refund_left > 0:
+		offer_page %= maxi(1, ceili(pool.size() / 3.0))
+		return pool.slice(offer_page * 3, offer_page * 3 + 3)
 	var rng := stream("lessons/%d" % learned)
 	for i in range(pool.size()-1, 0, -1):
 		var j := rng.randi_range(0, i)
@@ -212,6 +253,7 @@ func learn(id: String) -> bool:
 	levels[id] = strength(id) + 1
 	last_family = id
 	pending -= 1
+	refund_left = maxi(0, refund_left - 1)
 	learned += 1
 	expedition_picks += 1
 	if fully_trained():
