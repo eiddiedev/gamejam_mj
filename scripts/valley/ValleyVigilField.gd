@@ -893,11 +893,13 @@ func damage_from_weapon(foe, amount: float, flame := false, weapon_tag := "", ra
 		var is_heavy: bool = foe.kind in [Enemy.COLOSSUS, Enemy.BELL, Enemy.HERALD] or not str(foe.boss_title).is_empty()
 		var is_air_or_shadow: bool = foe.kind in [Enemy.MOTH, Enemy.SHADE, Enemy.HEXER]
 		var is_swarm: bool = foe.kind in [Enemy.CRAWLER, Enemy.SHADE]
-		if weapon_tag in ["blade", "bolt", "hook"]:
+		if weapon_tag in ["blade", "bolt", "hook", "quake"]:
 			if is_heavy:
-				final_dmg *= 1.32
-				if rank >= 7:
+				final_dmg *= 1.40 if weapon_tag == "quake" else 1.32
+				if rank >= 7 or (weapon_tag == "quake" and rank >= 4):
 					ignore_armor = true
+				if weapon_tag == "quake" and rank >= 4:
+					foe.sundered = maxf(foe.sundered, 3.5)
 			elif foe.kind == Enemy.MOTH:
 				final_dmg *= 0.82
 		elif weapon_tag in ["ring", "oil", "step"]:
@@ -905,11 +907,18 @@ func damage_from_weapon(foe, amount: float, flame := false, weapon_tag := "", ra
 				final_dmg *= 1.30
 			elif foe.kind in [Enemy.COLOSSUS, Enemy.MOTH]:
 				final_dmg *= 0.74
-		elif weapon_tag in ["spark", "lamp"]:
+		elif weapon_tag in ["spark", "lamp", "frost"]:
 			if is_air_or_shadow:
-				final_dmg *= 1.38
+				final_dmg *= 1.45 if weapon_tag == "frost" else 1.38
 			elif foe.kind == Enemy.COLOSSUS:
 				final_dmg *= 0.76
+		elif weapon_tag == "reaper":
+			if foe.kind in [Enemy.HEXER, Enemy.BELL]:
+				final_dmg *= 1.45
+			elif foe.kind == Enemy.CRAWLER:
+				final_dmg *= 0.85
+			if rank >= 4 and foe.health < foe.max_health * 0.40:
+				final_dmg *= 1.35
 	combat.damage_enemy(foe, final_dmg, flame, ignore_armor)
 
 func record_defeat(foe, amount: int) -> void:
@@ -1028,21 +1037,24 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true
 			foe.boss_title = "第一境首领 · 断剑骸将"
-			foe.max_health *= 4.65
+			foe.max_health *= 5.8
 			foe.health = foe.max_health
+			foe.power *= 1.45
 			foe.elite = true
 			announce("首领「断剑骸将」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。")
 		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
 			stage_boss_spawned = true
 			foe.boss_title = "第二境首领 · 鸣钟沙主"
-			foe.max_health *= 1.95
+			foe.max_health *= 2.8
 			foe.health = foe.max_health
+			foe.power *= 1.45
 			foe.elite = true
 			announce("第二境首领「鸣钟沙主」现身沙暴 · 留意钟声催动的兵群")
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
 			foe.boss_title = "第三境首领 · 渡潮影魁"
 			foe.armor = 0.12
+			foe.power *= 1.55
 			foe.elite = true
 			announce("第三境首领「渡潮影魁」潜入水门 · 点亮火盆或开闸泄水逼出真身")
 

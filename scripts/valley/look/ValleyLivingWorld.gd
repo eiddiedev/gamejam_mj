@@ -1337,9 +1337,8 @@ func consume_dirty() -> bool:
 func map_markers() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for npc in npcs:
-		if npc.state == "done" and not (npc.id == "npc_apprentice" and outpost_clue_available):
-			continue
-		out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
+		if npc.state == "idle" or (npc.state == "done" and npc.id == "npc_apprentice" and outpost_clue_available):
+			out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
 		if npc.state == "active":
 			for sub: Dictionary in npc.subs:
 				if not sub.done:
@@ -1347,10 +1346,11 @@ func map_markers() -> Array[Dictionary]:
 	for cr in creatures:
 		if cr.done:
 			continue
-		var wp: Vector2 = cr.target_xz if (cr.kind == "raven" and cr.state == "landed") else cr.xz
-		out.append({"world": wp, "kind": "creature", "title": cr.title, "done": false})
 		if cr.kind == "wisp" and cr.state == "following":
 			out.append({"world": cr.target_xz, "kind": "npc_target", "title": "暗灯龛", "done": false})
+		else:
+			var wp: Vector2 = cr.target_xz if (cr.kind == "raven" and cr.state == "landed") else cr.xz
+			out.append({"world": wp, "kind": "creature", "title": cr.title, "done": false})
 	for act in actions:
 		if act.done:
 			continue

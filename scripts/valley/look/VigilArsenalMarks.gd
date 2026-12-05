@@ -68,6 +68,37 @@ static func draw(look) -> void:
 		draw_ground_fire(field,look.marks.elements,pool,pool.radius,hot,false)
 	for mark in gear.prints:
 		draw_ground_fire(field,look.marks.elements,mark,9.0,true,true)
+	for q in gear.quakes:
+		var frac := clampf(float(q.age) / float(q.duration), 0.0, 1.0)
+		var cur_r := float(q.radius) * frac
+		var spikes := 10 if int(q.rank) >= 6 else 6
+		var col := Color("#f2b65a", 1.0 - frac * 0.7)
+		var tip_col := Color("#ffe6a3", 1.0 - frac * 0.65)
+		for s_i in spikes:
+			var ang := TAU * float(s_i) / float(spikes) + float(q.age) * 0.8
+			var pt: Vector2 = q.at + Vector2.from_angle(ang) * cur_r
+			var base: Vector3 = look.screen_floor(pt, 0.04)
+			var h := (0.95 if int(q.rank) >= 6 else 0.62) * sin(frac * PI)
+			var side := Vector3(-sin(ang), 0.0, cos(ang)) * 0.16
+			look.effect_triangle(base - side, base + side, base + Vector3.UP * h, tip_col)
+			look.stroke(base, base + Vector3.UP * h, 0.05, col)
+	for fs in gear.frost_shards:
+		var tip: Vector3 = look.screen_floor(fs.at, 0.92)
+		var axis := Vector3(fs.dir.x, 0.0, fs.dir.y).normalized()
+		var side := axis.cross(Vector3.UP)
+		look.effect_triangle(tip + axis * 0.36, tip - axis * 0.24 + side * 0.14, tip - axis * 0.24 - side * 0.14, Color("#a8f0ff", 0.95))
+		look.stroke(tip - axis * 0.45, tip + axis * 0.36, 0.045, Color("#e8fbff", 0.92))
+	for rp in gear.reapers:
+		var center: Vector3 = look.screen_floor(rp.at, 0.88)
+		var spin := float(rp.age) * 14.0
+		for seg in 5:
+			var a0 := spin + float(seg) * 0.52
+			var a1 := a0 + 0.52
+			var p0 := center + Vector3(cos(a0), 0.0, sin(a0)) * 0.68
+			var p1 := center + Vector3(cos(a1), 0.0, sin(a1)) * 0.68
+			var p_in := center + Vector3(cos(a0 + 0.26), 0.0, sin(a0 + 0.26)) * 0.38
+			look.effect_triangle(p0, p1, p_in, Color("#c084fc", 0.92))
+			look.stroke(p0, p1, 0.055, Color("#ffe4a0", 0.95))
 
 static func draw_ground_fire(field, elements, mark: Dictionary, radius: float, hot: bool, boot: bool) -> void:
 	if not mark.has("scorch_mesh"):

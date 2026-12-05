@@ -32,7 +32,7 @@ func hit(damage: float) -> bool:
 
 func check_pool() -> void:
 	var book := Legacy.new()
-	check(book.eligible().size() == 9 and "vitality" in book.eligible(), "nine equipment families")
+	check(book.eligible().size() == 12 and "vitality" in book.eligible(), "twelve equipment families")
 	book.levels = {"blade": 1, "ring": 1, "spark": 1, "step": 1, "lamp": 1}
 	check(book.eligible().size() == 5 and "vitality" not in book.eligible(), "a sixth item cannot enter a full rack")
 	book.levels.erase("lamp")

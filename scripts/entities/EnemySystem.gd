@@ -441,6 +441,8 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 				reach = OSSUARY_SLAM_REACH
 			if attack_reaches(foe, origin, reach):
 				var damage := 11.0 if foe.kind <= Enemy.SHADE else 19.0
+				if foe.is_boss:
+					damage = 34.0 if foe.kind == Enemy.HERALD else (24.0 if foe.kind == Enemy.SHADE else 28.0)
 				if combat.hurt_player(damage * (1.0 + 0.08 * float(battle.run.cycle - 1)), foe.position):
 					combat.enemy_contact.emit(origin, foe.facing, heavy)
 		Enemy.TARGET_FIRE:

@@ -421,49 +421,53 @@ func _try_plan_vault(face: Dictionary, base_edge: Vector3, top: Dictionary, rise
 func _try_plan_mantle_top(face: Dictionary, top: Dictionary, rise: float, inward: Vector3) -> Dictionary:
 	if not _allowed(top.position, false):
 		return {}
-	for land_in: float in [.32, .46, .22, .60]:
-		var tread: Vector3 = top.position + inward * land_in
-		var support := _ray(tread + Vector3.UP * .42, tread - Vector3.UP * .42)
-		if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
-			continue
-		if support.position.y < top.position.y - .35:
-			continue
-		var plan := _plan_transfer(face, top.position, support.position, inward, rise, false)
-		if not plan.is_empty():
-			return plan
+	var right := Vector3.UP.cross(inward).normalized()
+	for side: float in [0.0, 0.45, -0.45, 0.85, -0.85]:
+		for land_in: float in [.32, .46, .22, .60]:
+			var tread: Vector3 = top.position + inward * land_in + right * side
+			var support := _ray(tread + Vector3.UP * .48, tread - Vector3.UP * .45)
+			if support.is_empty() or support.normal.y < cos(body.floor_max_angle):
+				continue
+			if support.position.y < top.position.y - .35:
+				continue
+			var plan := _plan_transfer(face, top.position + right * (side * 0.5), support.position, inward, rise, false)
+			if not plan.is_empty():
+				return plan
 	return {}
 
 func _plan_transfer(face: Dictionary, lip: Vector3, landing: Vector3, inward: Vector3, rise: float, vault: bool) -> Dictionary:
 	if not _allowed(landing):
 		return {}
-	var raised_y := maxf(landing.y, lip.y) + LANDING_CLEARANCE
+	var base_raised_y := maxf(landing.y, lip.y) + LANDING_CLEARANCE
 	if vault:
-		raised_y += .22 * rise
+		base_raised_y += .22 * rise
 	# These are the same segments followed by _mantle_tick. Test the actual player capsule.
-	for backoff: float in [0.0, .12, .24, .36]:
-		var back := -inward * backoff
-		if backoff > 0.0 and body.test_move(body.global_transform, back):
-			continue
-		var brace := body.global_transform.translated(back)
-		var lift := Vector3.UP * (raised_y - brace.origin.y)
-		if body.test_move(brace, lift):
-			continue
-		var raised := brace.translated(lift)
-		var cross := Vector3(landing.x - raised.origin.x, 0.0, landing.z - raised.origin.z)
-		if body.test_move(raised, cross):
-			continue
-		if body.test_move(raised.translated(cross), Vector3.UP * (landing.y + LANDING_CLEARANCE - raised_y)):
-			continue
-		return {
-			"kind": &"vault" if vault else &"mantle",
-			"normal": face.normal,
-			"face": face,
-			"lip": lip,
-			"landing": landing,
-			"brace": brace.origin,
-			"raised_y": raised_y,
-			"duration": (.39 + rise * .13 if vault else .63 + rise * .24) + backoff * .55,
-		}
+	for extra_lift: float in ([0.0] if vault else [0.0, 0.18]):
+		var raised_y := base_raised_y + extra_lift
+		for backoff: float in [0.0, .12, .24, .36]:
+			var back := -inward * backoff
+			if backoff > 0.0 and body.test_move(body.global_transform, back):
+				continue
+			var brace := body.global_transform.translated(back)
+			var lift := Vector3.UP * (raised_y - brace.origin.y)
+			if body.test_move(brace, lift):
+				continue
+			var raised := brace.translated(lift)
+			var cross := Vector3(landing.x - raised.origin.x, 0.0, landing.z - raised.origin.z)
+			if body.test_move(raised, cross):
+				continue
+			if body.test_move(raised.translated(cross), Vector3.UP * (landing.y + LANDING_CLEARANCE - raised_y)):
+				continue
+			return {
+				"kind": &"vault" if vault else &"mantle",
+				"normal": face.normal,
+				"face": face,
+				"lip": lip,
+				"landing": landing,
+				"brace": brace.origin,
+				"raised_y": raised_y,
+				"duration": (.39 + rise * .13 if vault else .63 + rise * .24) + backoff * .55,
+			}
 	return {}
 
 func _plan_mantle_from_wall(face: Dictionary, reach: float) -> bool:

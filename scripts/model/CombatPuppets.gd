@@ -251,7 +251,7 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	rig["boss_crowned"] = true
 	_equip_regional_champion(enemy,rig)
 	var root: Node3D = rig.root
-	var boost := 1.56 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else 1.42)
+	var boost := 2.25 if enemy.kind == Enemy.SHADE else (1.16 if enemy.kind == Enemy.HERALD else (1.85 if enemy.kind == Enemy.BELL else 1.72))
 	root.scale *= boost
 	if not boss_aura_template:
 		boss_aura_template = _build_boss_aura()
@@ -259,6 +259,32 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	root.add_child(aura)
 	aura.show()
 	rig["boss_aura"] = aura
+	if enemy.kind != Enemy.HERALD and rig.has("head"):
+		var halo_b := Builder.new()
+		var h_col := Color("#ffd97d")
+		var h_red := Color("#ff5b36")
+		for i in 12:
+			var a0 := TAU * float(i) / 12.0
+			var a1 := TAU * float(i + 1) / 12.0
+			var r0 := 0.17
+			var r1 := 0.22
+			var y0 := 0.28
+			var p0 := Vector3(cos(a0) * r0, y0, sin(a0) * r0)
+			var p1 := Vector3(cos(a0) * r1, y0, sin(a0) * r1)
+			var p2 := Vector3(cos(a1) * r1, y0, sin(a1) * r1)
+			var p3 := Vector3(cos(a1) * r0, y0, sin(a1) * r0)
+			halo_b.quad(p0, p1, p2, p3, h_col if i % 2 == 0 else h_red)
+			if i % 3 == 0:
+				var mid := (a0 + a1) * 0.5
+				halo_b.triangle(p1, Vector3(cos(mid) * 0.21, y0 + 0.16, sin(mid) * 0.21), p2, h_col, Vector3.UP)
+		var h_mat := StandardMaterial3D.new()
+		h_mat.vertex_color_use_as_albedo = true
+		h_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		h_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		h_mat.emission_enabled = true
+		h_mat.emission = Color("#ff7c3a")
+		h_mat.emission_energy_multiplier = 2.0
+		part(rig.head, "BossCrownHalo", halo_b, h_mat)
 
 func _build_boss_aura() -> Node3D:
 	var aura := Node3D.new()
@@ -266,35 +292,35 @@ func _build_boss_aura() -> Node3D:
 	aura.hide()
 	add_child(aura)
 	var ring_builder := Builder.new()
-	var inner_r := 0.38
-	var outer_r := 0.45
-	var col_main := Color("#ff8a42")
-	var col_bright := Color("#ffd584")
+	var inner_r := 0.46
+	var outer_r := 0.57
+	var col_main := Color("#ff6833")
+	var col_bright := Color("#ffe08a")
 	var segs := 16
 	for i in segs:
 		var a0 := TAU * float(i) / float(segs)
 		var a1 := TAU * float(i + 1) / float(segs)
-		var p0 := Vector3(cos(a0) * inner_r, 0.028, sin(a0) * inner_r)
-		var p1 := Vector3(cos(a0) * outer_r, 0.028, sin(a0) * outer_r)
-		var p2 := Vector3(cos(a1) * outer_r, 0.028, sin(a1) * outer_r)
-		var p3 := Vector3(cos(a1) * inner_r, 0.028, sin(a1) * inner_r)
+		var p0 := Vector3(cos(a0) * inner_r, 0.032, sin(a0) * inner_r)
+		var p1 := Vector3(cos(a0) * outer_r, 0.032, sin(a0) * outer_r)
+		var p2 := Vector3(cos(a1) * outer_r, 0.032, sin(a1) * outer_r)
+		var p3 := Vector3(cos(a1) * inner_r, 0.032, sin(a1) * inner_r)
 		ring_builder.quad(p0, p1, p2, p3, col_main if i % 2 == 0 else col_bright)
 		if i % 4 == 0:
 			var mid := (a0 + a1) * 0.5
-			var tip := Vector3(cos(mid) * 0.58, 0.035, sin(mid) * 0.58)
+			var tip := Vector3(cos(mid) * 0.74, 0.042, sin(mid) * 0.74)
 			ring_builder.triangle(p1, tip, p2, col_bright, Vector3.UP)
 	var aura_mat := StandardMaterial3D.new()
 	aura_mat.vertex_color_use_as_albedo = true
 	aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	aura_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	aura_mat.emission_enabled = true
-	aura_mat.emission = Color("#ff5e2b")
-	aura_mat.emission_energy_multiplier = 1.6
+	aura_mat.emission = Color("#ff5022")
+	aura_mat.emission_energy_multiplier = 2.2
 	part(aura, "BossGroundCrest", ring_builder, aura_mat)
 	var glow := OmniLight3D.new()
-	glow.light_color = Color("#ffaa72")
-	glow.light_energy = 0.56
-	glow.omni_range = 2.8
+	glow.light_color = Color("#ff8d52")
+	glow.light_energy = 0.95
+	glow.omni_range = 4.2
 	glow.shadow_enabled = false
 	glow.position = Vector3(0.0, 0.68, 0.0)
 	aura.add_child(glow)

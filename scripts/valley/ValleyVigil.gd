@@ -3123,6 +3123,8 @@ func _refresh_map_access() -> void:
 			if fixture.get("ring", false): continue
 			var pos: Vector3 = fixture.anchor.global_position
 			var slot = encounters[i].combat.towers[s_idx] if s_idx < encounters[i].combat.towers.size() else null
+			if i != active and i in cleared and slot != null and float(slot.health) >= float(slot.max_health) - 0.05:
+				continue
 			marks.append({"layer":"fixtures","world":Vector2(pos.x,pos.z),"_slot":slot})
 		if i != active:
 			if i >= Sites.MAIN_COUNT: continue
@@ -3148,7 +3150,7 @@ func _refresh_map_access() -> void:
 	for side_i: int in Sites.SIDE_CLUES:
 		if can_discover_side(side_i):
 			var cp: Vector3 = side_clue_target(side_i)
-			marks.append({"layer":"side_clue","world":Vector2(cp.x, cp.z),"label":"支线线索 · " + str(Sites.SIDE_CLUES[side_i][2])})
+			marks.append({"layer":"side_clue","world":Vector2(cp.x, cp.z),"label":"支线线索 · " + str(Sites.SIDE_CLUES[side_i][2]),"_side_idx":side_i})
 	_sync_side_clue_signs()
 	_apply_camp_state(active)
 	trail.local_markers = marks
@@ -4037,6 +4039,10 @@ func _sync_live_loot_markers() -> void:
 		for item: Dictionary in trail.local_markers:
 			if item.has("_slot"):
 				f_sig += "1" if trail.loot_marker_alive(item) else "0"
+			if item.has("_side_idx"):
+				if not can_discover_side(int(item._side_idx)):
+					dirty_local = true
+					continue
 			if item.has("_pickup"):
 				var p: Dictionary = item._pickup
 				if not trail.loot_marker_alive(item) or p.get("watch", night_number) != night_number:
@@ -4053,6 +4059,15 @@ func _sync_live_loot_markers() -> void:
 			trail._redraw_maps()
 			if is_instance_valid(minimap):
 				minimap.queue_redraw()
+	if is_instance_valid(world.giant_relics) and is_instance_valid(minimap):
+		var live_giants: Array[Dictionary] = world.giant_relics.poi_markers()
+		if live_giants.size() != minimap.giant_pois.size():
+			minimap.set_giant_pois(live_giants)
+			trail.set_giant_pois(live_giants)
+	if is_instance_valid(world.living_world) and world.living_world.consume_dirty() and is_instance_valid(minimap):
+		var live_living: Array[Dictionary] = world.living_world.map_markers()
+		minimap.set_living_pois(live_living)
+		trail.set_living_pois(live_living)
 	if is_instance_valid(minimap) and not minimap.tracked_materials.is_empty():
 		var dirty_tracked := false
 		for item: Dictionary in minimap.tracked_materials:

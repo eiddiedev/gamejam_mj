@@ -33,6 +33,9 @@ func _draw() -> void:
 		"bolt": crossbow()
 		"oil": oil_flask()
 		"vitality": heart_pendant()
+		"quake": war_hammer()
+		"frost": frost_nova()
+		"reaper": soul_scythe()
 
 # Everything below shares a 152-unit drawing area. Slots have larger solid shapes
 # and omit etching so they still read at a glance beside a rank number.
@@ -609,3 +612,45 @@ func oil_tongue(base: Vector2, factor: float) -> void:
 	place(base,0.,factor)
 	face([-12,0,-15,-10,-11,-21,-8,-15,-2,-24,0,-32,6,-41,8,-29,6,-20,10,-24,13,-12,9,-3,0,2], FIRE)
 	face([-6,-1,-6,-11,0,-16,3,-24,5,-16,2,-10,5,-11,5,-5,0,0],IVORY)
+
+func war_hammer() -> void:
+	# Forged seismic warhammer + golden shockwave arcs.
+	place(Vector2.ZERO, 0.0, 1.0)
+	if rank >= 2:
+		draw_arc(Vector2(0, 36), 44., -2.55, -.58, 22, GOLD, 3.6, true)
+	if rank >= 5:
+		draw_arc(Vector2(0, 36), 58., -2.65, -.48, 26, FIRE, 2.8, true)
+	# Handle
+	face([-6,-46, 6,-46, 8,54, -8,54], LEATHER)
+	stroke([-5,-44, -5,52], GOLD, 2.0)
+	# Heavy iron-gold hammerhead
+	face([-46,-42, 46,-42, 52,-22, 44,-4, -44,-4, -52,-22], BRONZE)
+	face([-38,-36, 38,-36, 42,-22, 36,-10, -36,-10, -42,-22], BRASS)
+	face([-18,-36, 18,-36, 14,-10, -14,-10], GOLD)
+	jewel(0, -23, 10., IVORY if rank >= 7 else FIRE)
+
+func frost_nova() -> void:
+	# Six-pointed winter crystal star with orbiting ice shards.
+	place(Vector2.ZERO, 0.0, 1.0)
+	var spokes := 6 if rank < 5 else 8
+	var outer := 54.0 if rank >= 3 else 46.0
+	for i in spokes:
+		var ang := TAU * float(i) / float(spokes) - PI * 0.5
+		var tip := Vector2.from_angle(ang) * outer
+		var left := Vector2.from_angle(ang - 0.24) * 18.0
+		var right := Vector2.from_angle(ang + 0.24) * 18.0
+		face([0, 0, left.x, left.y, tip.x, tip.y, right.x, right.y], FROST if i % 2 == 0 else ICE)
+		stroke([0, 0, tip.x, tip.y], IVORY, 2.2)
+	draw_arc(Vector2.ZERO, 30.0, 0.0, TAU, 24, ICE, 2.6, true)
+	jewel(0, 0, 13., IVORY)
+
+func soul_scythe() -> void:
+	# Curved amethyst-and-gold spectral reaper crescent.
+	place(Vector2.ZERO, 0.0, 1.0)
+	ribbon(Vector2(6, 4), 52., -2.45, .65, 22., AMETHYST)
+	ribbon(Vector2(6, 4), 52., -2.35, .55, 8., LILAC)
+	stroke([-34, 48, 22, -40], BRONZE, 6.5)
+	stroke([-34, 48, 22, -40], GOLD, 2.6)
+	if rank >= 3:
+		ribbon(Vector2(-8, 12), 40., .55, 2.65, 13., AMETHYST)
+	jewel(18, -34, 9.5, LILAC if rank >= 6 else GOLD)

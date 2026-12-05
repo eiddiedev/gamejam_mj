@@ -8,9 +8,15 @@ var bolts: Array[Dictionary] = []
 var flasks: Array[Dictionary] = []
 var pools: Array[Dictionary] = []
 var prints: Array[Dictionary] = []
+var quakes: Array[Dictionary] = []
+var frost_shards: Array[Dictionary] = []
+var reapers: Array[Dictionary] = []
 var hook_wait := .35
 var bolt_wait := .2
 var oil_wait := .5
+var quake_wait := .8
+var frost_wait := .9
+var reaper_wait := .6
 var ground_wait := 0.
 var volley := 0
 var dash_serial := 0
@@ -21,12 +27,15 @@ func _init(owner_field: Node2D) -> void:
 	field = owner_field
 
 func active() -> bool:
-	return not (hooks.is_empty() and bolts.is_empty() and flasks.is_empty() and pools.is_empty() and prints.is_empty())
+	return not (hooks.is_empty() and bolts.is_empty() and flasks.is_empty() and pools.is_empty() and prints.is_empty() and quakes.is_empty() and frost_shards.is_empty() and reapers.is_empty())
 
 func advance(delta: float) -> void:
 	var hook_rank: int = field.skill("hook")
 	var bolt_rank: int = field.skill("bolt")
 	var oil_rank: int = field.skill("oil")
+	var quake_rank: int = field.skill("quake")
+	var frost_rank: int = field.skill("frost")
+	var reaper_rank: int = field.skill("reaper")
 	if hook_rank:
 		hook_wait -= delta
 		if hook_wait <= 0.:
@@ -40,10 +49,28 @@ func advance(delta: float) -> void:
 		oil_wait -= delta
 		if oil_wait <= 0.:
 			oil_wait = (3.1 if oil_rank >= 5 else 3.9) if toss_flasks(oil_rank) else .35
+	if quake_rank:
+		quake_wait -= delta
+		if quake_wait <= 0.:
+			var q_cd := maxf(2.0, 3.4 - 0.14 * float(quake_rank - 1))
+			quake_wait = q_cd if trigger_quake(quake_rank) else .30
+	if frost_rank:
+		frost_wait -= delta
+		if frost_wait <= 0.:
+			var f_cd := maxf(1.75, 2.8 - 0.11 * float(frost_rank - 1))
+			frost_wait = f_cd if trigger_frost(frost_rank) else .28
+	if reaper_rank:
+		reaper_wait -= delta
+		if reaper_wait <= 0.:
+			var r_cd := maxf(1.35, 2.25 - 0.09 * float(reaper_rank - 1))
+			reaper_wait = r_cd if launch_reapers(reaper_rank) else .25
 	if not hooks.is_empty(): reel_hooks(delta)
 	if not bolts.is_empty(): advance_bolts(delta)
 	if not flasks.is_empty(): advance_flasks(delta)
 	if not pools.is_empty() or not prints.is_empty(): advance_fire(delta)
+	if not quakes.is_empty(): advance_quakes(delta)
+	if not frost_shards.is_empty(): advance_frost_shards(delta)
+	if not reapers.is_empty(): advance_reapers(delta)
 
 func target_along(direction: Vector2, reach: float, excluded: Array, forward_only: bool) -> Node2D:
 	var best: Node2D
@@ -304,3 +331,154 @@ func shatter(foe) -> void:
 
 static func is_boss(foe) -> bool:
 	return foe.kind == Enemy.HERALD or not foe.boss_title.is_empty()
+
+func trigger_quake(rank: int) -> bool:
+	var radius := 105.0 + 10.0 * float(rank - 1)
+	var has_target := false
+	for foe in field.combat.enemies:
+		if not foe.removed and foe.position.distance_squared_to(field.player) <= (radius + 45.0) ** 2:
+			has_target = true
+			break
+	if not has_target:
+		return false
+	quakes.append({"at": field.player, "radius": radius, "rank": rank, "age": 0.0, "duration": 0.42, "hit": {}, "aftershock": rank >= 5})
+	field.combat.add_ring(field.player, radius, Color("#f2b65a"), 0.42)
+	field.play_cue("hammer")
+	return true
+
+func advance_quakes(delta: float) -> void:
+	for i in range(quakes.size() - 1, -1, -1):
+		var q: Dictionary = quakes[i]
+		q.age += delta
+		var frac := clampf(float(q.age) / float(q.duration), 0.0, 1.0)
+		var cur_r := float(q.radius) * frac
+		var dmg := (46.0 + 6.0 * float(q.rank)) * Lessons.rank_power_scale(int(q.rank))
+		for foe in field.combat.enemies:
+			if foe.removed or q.hit.has(foe.get_instance_id()):
+				continue
+			var d := float(q.at.distance_to(foe.position))
+			if d <= cur_r + foe.radius:
+				q.hit[foe.get_instance_id()] = true
+				field.damage_from_weapon(foe, dmg, false, "quake", int(q.rank))
+				if not foe.removed and not is_boss(foe) and foe.kind != Enemy.MOTH:
+					var push: Vector2 = q.at.direction_to(foe.position)
+					if not push.is_zero_approx():
+						foe.position = field.motion_against_world(foe.position, push * 26.0, foe.radius)
+		if q.age >= q.duration:
+			var do_after: bool = bool(q.get("aftershock", false))
+			var origin: Vector2 = q.at
+			var rad: float = float(q.radius) * 1.22
+			var rnk: int = int(q.rank)
+			quakes.remove_at(i)
+			if do_after:
+				quakes.append({"at": origin, "radius": rad, "rank": rnk, "age": 0.0, "duration": 0.38, "hit": {}, "aftershock": false})
+				field.combat.add_ring(origin, rad, Color("#ff8f45"), 0.38)
+
+func trigger_frost(rank: int) -> bool:
+	var radius := 130.0 + 10.0 * float(rank - 1)
+	var targets: Array = []
+	for foe in field.combat.enemies:
+		if not foe.removed and foe.position.distance_squared_to(field.player) <= (radius + 130.0) ** 2:
+			targets.append(foe)
+	if targets.is_empty():
+		return false
+	# Prioritize airborne moths and shades for frost shards!
+	targets.sort_custom(func(a, b):
+		var pa := 0 if a.kind in [Enemy.MOTH, Enemy.SHADE] else 1
+		var pb := 0 if b.kind in [Enemy.MOTH, Enemy.SHADE] else 1
+		if pa != pb: return pa < pb
+		return field.player.distance_squared_to(a.position) < field.player.distance_squared_to(b.position))
+	var nova_dmg := (26.0 + 4.0 * float(rank)) * Lessons.rank_power_scale(rank)
+	field.combat.add_ring(field.player, radius, Color("#8ce0ff"), 0.44)
+	for foe in field.combat.enemies:
+		if foe.removed or foe.position.distance_squared_to(field.player) > radius * radius:
+			continue
+		if foe.kind == Enemy.SHADE:
+			foe.revealed_left = maxf(foe.revealed_left, 2.5 if rank >= 6 else 1.8)
+		field.chill(foe, 0.45, 2.4 if rank >= 6 else 1.8)
+		if rank >= 4 and not is_boss(foe) and foe.frost_immunity <= 0.0:
+			foe.frozen_left = maxf(foe.frozen_left, 1.15)
+			foe.frost_immunity = 3.2
+		field.damage_from_weapon(foe, nova_dmg, false, "frost", rank)
+	var shard_count := 5 if rank >= 8 else (4 if rank >= 5 else (3 if rank >= 2 else 2))
+	for i in shard_count:
+		var tgt = targets[i % targets.size()]
+		var dir: Vector2 = field.player.direction_to(tgt.position)
+		if dir.is_zero_approx(): dir = Vector2.RIGHT.rotated(TAU * float(i) / float(shard_count))
+		frost_shards.append({"at": field.player + dir * 10.0, "target": tgt, "dir": dir, "rank": rank, "left": 1.1})
+	field.play_cue("crystal")
+	return true
+
+func advance_frost_shards(delta: float) -> void:
+	for i in range(frost_shards.size() - 1, -1, -1):
+		var s: Dictionary = frost_shards[i]
+		s.left -= delta
+		if s.left <= 0.0:
+			frost_shards.remove_at(i)
+			continue
+		if is_instance_valid(s.target) and not s.target.removed:
+			var want: Vector2 = s.at.direction_to(s.target.position)
+			if not want.is_zero_approx():
+				s.dir = s.dir.lerp(want, minf(1.0, delta * 9.0)).normalized()
+		s.at = s.at + s.dir * (520.0 * delta)
+		var hit_foe = null
+		for foe in field.combat.enemies:
+			if not foe.removed and foe.position.distance_squared_to(s.at) <= (foe.radius + 14.0) ** 2:
+				hit_foe = foe
+				break
+		if hit_foe != null:
+			var sdmg := (30.0 + 4.5 * float(s.rank)) * Lessons.rank_power_scale(int(s.rank))
+			if hit_foe.kind == Enemy.SHADE:
+				hit_foe.revealed_left = maxf(hit_foe.revealed_left, 2.2)
+			field.chill(hit_foe, 0.45, 2.0)
+			field.damage_from_weapon(hit_foe, sdmg, false, "frost", int(s.rank))
+			frost_shards.remove_at(i)
+
+func launch_reapers(rank: int) -> bool:
+	var reach := 315.0 if rank >= 2 else 235.0
+	var candidates: Array = []
+	for foe in field.combat.enemies:
+		if not foe.removed and foe.position.distance_squared_to(field.player) <= reach * reach:
+			candidates.append(foe)
+	if candidates.is_empty():
+		return false
+	# Prioritize backline hexers, bell-bearers, and wounded targets!
+	candidates.sort_custom(func(a, b):
+		var pa := 0 if a.kind in [Enemy.HEXER, Enemy.BELL] else (1 if a.health < a.max_health * 0.45 else 2)
+		var pb := 0 if b.kind in [Enemy.HEXER, Enemy.BELL] else (1 if b.health < b.max_health * 0.45 else 2)
+		if pa != pb: return pa < pb
+		return field.player.distance_squared_to(a.position) < field.player.distance_squared_to(b.position))
+	var count := 3 if rank >= 6 else (2 if rank >= 3 else 1)
+	var base_dir: Vector2 = field.player.direction_to(candidates[0].position)
+	if base_dir.is_zero_approx(): base_dir = field.aim
+	for i in count:
+		var spread := (float(i) - (float(count) - 1.0) * 0.5) * 0.38
+		var dir := base_dir.rotated(spread)
+		reapers.append({"at": field.player + dir * 12.0, "origin": field.player, "dir": dir, "reach": reach, "rank": rank, "age": 0.0, "duration": 1.15, "hit_out": {}, "hit_back": {}})
+	field.play_cue("shear")
+	return true
+
+func advance_reapers(delta: float) -> void:
+	for i in range(reapers.size() - 1, -1, -1):
+		var r: Dictionary = reapers[i]
+		r.age += delta
+		var t := clampf(float(r.age) / float(r.duration), 0.0, 1.0)
+		var out_dist := sin(t * PI) * float(r.reach)
+		var curve := sin(t * TAU) * 34.0
+		var side: Vector2 = r.dir.orthogonal()
+		var anchor: Vector2 = r.origin.lerp(field.player, smoothstep(0.5, 1.0, t))
+		r.at = anchor + r.dir * out_dist + side * curve
+		var returning := t >= 0.5
+		var hit_map: Dictionary = r.hit_back if returning else r.hit_out
+		var dmg := (38.0 + 5.0 * float(r.rank)) * Lessons.rank_power_scale(int(r.rank))
+		for foe in field.combat.enemies:
+			if foe.removed or hit_map.has(foe.get_instance_id()):
+				continue
+			if foe.position.distance_squared_to(r.at) <= (foe.radius + 22.0) ** 2:
+				hit_map[foe.get_instance_id()] = true
+				var was_alive: bool = not foe.removed
+				field.damage_from_weapon(foe, dmg, false, "reaper", int(r.rank))
+				if was_alive and foe.removed and int(r.rank) >= 5:
+					field.combat.player_sys.player_hp = minf(field.combat.player_sys.player_hp_max, field.combat.player_sys.player_hp + 3.0)
+		if t >= 1.0:
+			reapers.remove_at(i)
