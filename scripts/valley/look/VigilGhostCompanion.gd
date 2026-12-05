@@ -26,6 +26,7 @@ var collar_mat := StandardMaterial3D.new()
 var accent_mat := StandardMaterial3D.new()
 var glow_light := OmniLight3D.new()
 var badge: Label3D
+var cage_root: Node3D
 
 var active_skin_id := "default"
 var phase := 0.0
@@ -52,6 +53,7 @@ func _ready() -> void:
 	badge.position = Vector3(0.0, 0.82, 0.0)
 	badge.visible = false
 	add_child(badge)
+	_build_cage()
 	bolt_root = Node3D.new()
 	bolt_root.name = "GhostBolts"
 	bolt_root.top_level = true
@@ -437,6 +439,108 @@ func clear_bolts() -> void:
 			b.mesh.queue_free()
 	bolts.clear()
 
+func _build_cage() -> void:
+	cage_root = Node3D.new()
+	cage_root.name = "GhostCage"
+	cage_root.top_level = true
+	cage_root.visible = false
+	add_child(cage_root)
+
+	var iron_mat := StandardMaterial3D.new()
+	iron_mat.albedo_color = Color("#262220")
+	iron_mat.metallic = 0.65
+	iron_mat.roughness = 0.45
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("#7a6240")
+	trim_mat.metallic = 0.55
+	trim_mat.roughness = 0.38
+
+	var lock_mat := StandardMaterial3D.new()
+	lock_mat.albedo_color = Color("#ffb85c")
+	lock_mat.emission_enabled = true
+	lock_mat.emission = Color("#ff9d3b")
+	lock_mat.emission_energy_multiplier = 1.8
+
+	# Base plate
+	var base := MeshInstance3D.new()
+	var base_m := CylinderMesh.new()
+	base_m.top_radius = 0.58
+	base_m.bottom_radius = 0.62
+	base_m.height = 0.08
+	base_m.radial_segments = 16
+	base.mesh = base_m
+	base.material_override = iron_mat
+	base.position = Vector3(0.0, 0.04, 0.0)
+	cage_root.add_child(base)
+
+	# 8 vertical wrought-iron bars
+	var bar_m := CylinderMesh.new()
+	bar_m.top_radius = 0.022
+	bar_m.bottom_radius = 0.022
+	bar_m.height = 1.06
+	bar_m.radial_segments = 8
+	for i in 8:
+		var ang := float(i) * (TAU / 8.0)
+		var bar := MeshInstance3D.new()
+		bar.mesh = bar_m
+		bar.material_override = iron_mat
+		bar.position = Vector3(cos(ang) * 0.52, 0.58, sin(ang) * 0.52)
+		cage_root.add_child(bar)
+
+	# Mid & top decorative hoops
+	for y_ring: float in [0.56, 1.08]:
+		var hoop := MeshInstance3D.new()
+		var hoop_m := TorusMesh.new()
+		hoop_m.inner_radius = 0.50
+		hoop_m.outer_radius = 0.54
+		hoop_m.rings = 20
+		hoop_m.ring_segments = 8
+		hoop.mesh = hoop_m
+		hoop.material_override = trim_mat
+		hoop.position = Vector3(0.0, y_ring, 0.0)
+		cage_root.add_child(hoop)
+
+	# Domed roof ribs + top hanging ring
+	var cap := MeshInstance3D.new()
+	var cap_m := CylinderMesh.new()
+	cap_m.top_radius = 0.14
+	cap_m.bottom_radius = 0.53
+	cap_m.height = 0.28
+	cap_m.radial_segments = 8
+	cap.mesh = cap_m
+	cap.material_override = iron_mat
+	cap.position = Vector3(0.0, 1.24, 0.0)
+	cage_root.add_child(cap)
+
+	var top_ring := MeshInstance3D.new()
+	var tr_m := TorusMesh.new()
+	tr_m.inner_radius = 0.07
+	tr_m.outer_radius = 0.10
+	tr_m.rings = 14
+	tr_m.ring_segments = 8
+	top_ring.mesh = tr_m
+	top_ring.material_override = trim_mat
+	top_ring.position = Vector3(0.0, 1.44, 0.0)
+	top_ring.rotation.x = PI * 0.5
+	cage_root.add_child(top_ring)
+
+	# Glowing rune padlock on the front
+	var lock := MeshInstance3D.new()
+	var lock_m := BoxMesh.new()
+	lock_m.size = Vector3(0.14, 0.17, 0.07)
+	lock.mesh = lock_m
+	lock.material_override = lock_mat
+	lock.position = Vector3(0.0, 0.54, 0.54)
+	cage_root.add_child(lock)
+
+func set_caged(caged: bool, perch_pos := Vector3.ZERO) -> void:
+	if not is_instance_valid(cage_root):
+		return
+	cage_root.visible = caged and visible
+	if caged and perch_pos != Vector3.ZERO:
+		cage_root.global_position = perch_pos - Vector3.UP * 0.58
+
 func set_perch_badge(text: String) -> void:
 	if not is_instance_valid(badge):
 		return
@@ -451,8 +555,10 @@ func step_perch(delta: float, perch_pos: Vector3, walker: Node3D) -> void:
 	if not visible:
 		return
 	phase += delta
-	var bob := Vector3(sin(phase * 1.35) * 0.28, sin(phase * 3.0) * 0.16, cos(phase * 1.15) * 0.28)
+	var bob := Vector3(sin(phase * 1.35) * 0.08, sin(phase * 3.0) * 0.09, cos(phase * 1.15) * 0.08)
 	global_position = perch_pos + bob
+	if is_instance_valid(cage_root) and cage_root.visible:
+		cage_root.global_position = perch_pos - Vector3.UP * 0.58
 	velocity = Vector3.ZERO
 	var face_dir := Vector3.BACK
 	if is_instance_valid(walker):

@@ -1057,6 +1057,7 @@ func sync_auto_attack_follow(cam: Camera3D, walker_pos: Vector3, active_night: b
 			auto_attack_follow_btn.modulate = Color(0.84, 0.84, 0.84, 0.72)
 			auto_attack_follow_btn.tooltip_text = "自动攻击：已关闭（按 V 或点击开启）"
 		auto_attack_follow_btn.show()
+		auto_attack_follow_btn.queue_redraw()
 	else:
 		auto_attack_head_btn.hide()
 		auto_attack_follow_btn.hide()

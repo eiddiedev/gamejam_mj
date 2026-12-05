@@ -27,6 +27,7 @@ const GhostCompanion := preload("res://scripts/valley/look/VigilGhostCompanion.g
 var legacy := preload("res://scripts/valley/VigilLegacy.gd").new()
 var ghost_companion: Node3D = null
 var side_clue_signs: Dictionary = {}
+var auto_attack_head_elapsed := 0.0
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
 var notice_priority := -1
@@ -375,7 +376,7 @@ func _ensure_ghost_companion() -> void:
 
 func _ghost_perch_pos() -> Vector3:
 	if encounters.size() > 9 and is_instance_valid(encounters[9]):
-		return encounters[9].floor_at(Vector2(2.2 * Field.UNITS, 1.4 * Field.UNITS), 1.35)
+		return encounters[9].floor_at(Vector2(2.2 * Field.UNITS, 1.4 * Field.UNITS), 0.62)
 	return Vector3.ZERO
 
 func _near_perched_ghost() -> bool:
@@ -388,13 +389,13 @@ func _talk_perched_ghost() -> bool:
 	if not _near_perched_ghost():
 		return false
 	if is_site_unlocked(9):
-		return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂围着你的提灯转了个圈，似乎认出了父亲的灯火！\n\n在旁边的「旧烽火台」营火按 Enter 守过一夜，它就会永远随你同行，夜晚自动发射追踪灵火助战。")
+		return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂正被锁在暗铁小笼里，隔着铁栅栏朝你的提灯轻轻招手！\n\n它现在还出不来——在旁边的「旧烽火台」营火按 Enter 守过一夜，破开铁笼解救它后，它就会永远随你同行，夜晚自动发射追踪灵火助战。")
 	if can_discover_side(9):
-		if not show_npc_dialog("烛影小灵", "小鬼魂欢快地晃着头顶火苗，替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜，它就会永远浮在你肩旁同行助战。"):
+		if not show_npc_dialog("被困的烛影小灵", "铁笼里的小鬼魂欢快地晃着头顶火苗，隔着栅栏替你点亮了「旧烽火台」的地图标记！\n\n在旁边的旧烽火台按 Enter 守过一夜破笼解救后，它就能永远浮在你肩旁协同作战。"):
 			return false
 		_record_side_clue(9)
 		return true
-	return show_npc_dialog("烛影小灵", "一团暖融融的小鬼魂好奇地凑近你的提灯，歪头打量着你。\n\n旧烽火台还沉睡在寒雾里——先守过第 3 站「灰炭窑场」（按 B 可快速归营），再回到这里点亮营火守成一夜，就能带它结伴同行！")
+	return show_npc_dialog("被困的烛影小灵", "一团暖融融的小鬼魂被困在暗雾铁笼里，透过铁栅栏好奇地打量着你的提灯。\n\n旧烽火台还沉睡在寒雾里——先守过第 3 站「灰炭窑场」（按 B 可快速归营），再回来守成此营破笼解救它，就能带它结伴同行！")
 
 func sync_ghost_companion(snap := false) -> void:
 	_ensure_ghost_companion()
@@ -409,13 +410,15 @@ func sync_ghost_companion(snap := false) -> void:
 				legacy.grant_special_material(sk, false)
 	ghost_companion.apply_skin(legacy.active_skin)
 	if unlocked:
+		ghost_companion.set_caged(false)
 		ghost_companion.set_perch_badge("")
 		if (snap or not was_visible) and is_instance_valid(world) and is_instance_valid(world.walker):
 			ghost_companion.snap_to_walker(world.walker)
 	else:
-		var badge_txt := "★ 烛影小灵\n【E 交谈 · 守成此营即可结伴】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 烛影小灵\n【E 交谈 · 守过第3站可结伴】"
+		var badge_txt := "★ 被困的烛影小灵\n【E 交谈 · 守成此营破笼解救】" if (is_site_unlocked(9) or can_discover_side(9)) else "★ 被困的烛影小灵\n【E 交谈 · 过第3站可破笼解救】"
 		ghost_companion.set_perch_badge(badge_txt)
 		var perch := _ghost_perch_pos()
+		ghost_companion.set_caged(true, perch)
 		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
 			ghost_companion.snap_to_perch(perch)
 
@@ -836,7 +839,13 @@ func present(delta: float) -> void:
 		chronicle.sync_world_chips(world.guide_camera)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
-		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
+		var choice_done: bool = _auto_attack_prompt_done()
+		if auto_night and has_foes and not choice_done:
+			auto_attack_head_elapsed += delta
+			if auto_attack_head_elapsed >= 5.0:
+				mark_hint_used("auto_attack_choice")
+				choice_done = true
+		chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, choice_done, legacy.auto_attack)
 		lighting.step(delta)
 	else:
 		chronicle.clear_world_chips(true)
@@ -2093,6 +2102,9 @@ func _sync_lantern_immediately() -> void:
 	lighting._update_lantern(world.walker.figure.wick, world.walker.figure.lantern_focus)
 	next_hud_tick = 0.0
 	_refresh_hud()
+
+func _auto_attack_prompt_done() -> bool:
+	return guide.seen("used/auto_attack_choice") or not cleared_sites.is_empty() or auto_attack_head_elapsed >= 5.0
 
 func toggle_auto_attack() -> void:
 	legacy.auto_attack = not legacy.auto_attack
@@ -3429,7 +3441,7 @@ func _refresh_hud() -> void:
 	chronicle.sync_world_chips(world.guide_camera)
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
-	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, guide.seen("used/auto_attack_choice"), legacy.auto_attack)
+	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack)
 
 func _unlocked_loot_progress() -> Vector2i:
 	if survey or not is_instance_valid(world) or not is_instance_valid(world.trail_guide):
