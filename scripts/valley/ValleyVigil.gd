@@ -3303,7 +3303,8 @@ func reset_land() -> void:
 	for item in encounters:
 		item.queue_free()
 	for item in works:
-		item.hide()
+		# Navigation samples the new camp before queued nodes are freed.
+		item.get_parent().remove_child(item)
 		item.queue_free()
 	current = null
 	encounters.clear()

@@ -24,7 +24,7 @@ func run() -> void:
 	world.walker.set_physics_process(false)
 	field = world.campaign.current
 	await physics_frame
-	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_mill_bridge, test_bridge, test_all_camps, test_northern_herald]:
+	for test in [test_spawns, test_closed_entrance, test_navigation, test_targets, test_moths, test_water, test_mill_bridge, test_bridge, test_all_camps, test_northern_herald, test_root_keep_retry]:
 		check(await test.call() == true, "%s finished" % test.get_method())
 	world.queue_free()
 	await process_frame
@@ -550,4 +550,38 @@ func test_northern_herald() -> bool:
 		check(field.combat.player_hp < hp_before and field.fire_hp == fire_before,
 			"Herald's committed attack damages the player instead of the hearth")
 		field.combat.clear_enemies()
+	return true
+
+func test_root_keep_retry() -> bool:
+	var campaign = world.campaign
+	var index: int = campaign.Sites.index_of("root_keep")
+	campaign.chapter = index
+	campaign.hard_mode = false
+	campaign.extreme_mode = false
+	world.trail_guide.set_difficulty_tier(0)
+	campaign.select_site(index)
+	field = campaign.current
+	if index not in campaign.visited_camps:
+		campaign.visited_camps.append(index)
+	world.walker.place_at_world(campaign.safe_camp_stand(field))
+	focus_camera(field.field_point(world.walker.global_position))
+	var old_works: Node3D = campaign.works[index]
+	for slot_index: int in field.ring_slot_indices:
+		field.combat.towers[slot_index].install("barricade", 1, 100.0)
+	old_works.sync()
+	await physics_frame
+	if not campaign.begin_night():
+		return false
+	field.step_guard(1.0)
+	check(field.combat.count_enemies() > 0, "Water gate first watch releases its opening enemies")
+	field.hurt_fire(1000.0)
+	campaign.retry()
+	check(not old_works.is_inside_tree(), "Retry removes old camp colliders before rebuilding navigation")
+	await process_frame
+	await physics_frame
+	field = campaign.current
+	if not campaign.begin_night():
+		return false
+	field.step_guard(1.0)
+	check(field.combat.count_enemies() > 0 and field.spawner.cursor > 0, "Water gate second watch releases its opening enemies")
 	return true

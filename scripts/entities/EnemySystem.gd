@@ -276,9 +276,6 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	if foe.kind == Enemy.MOTH:
 		move_moth(foe, speed, motion_delta)
 		return
-	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision:
-		choose_camp_target(foe)
-		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	if foe.kind == Enemy.HEXER and cast_haze(foe, motion_delta):
 		return
 	if foe.kind == Enemy.BELL and toll(foe,motion_delta): return
@@ -293,8 +290,8 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 	if update_enemy_attack(foe, delta):
 		return
 	var player_reach := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 40.0
-	var at_player: bool = can_see_player(foe, player_reach) \
-			and foe.position.distance_squared_to(battle.player) <= player_reach * player_reach \
+	var player_in_reach: bool = combat.player_hp > 0.0 and foe.position.distance_squared_to(battle.player) <= player_reach * player_reach
+	var at_player: bool = player_in_reach and can_see_player(foe, player_reach) \
 			and combat.move_in_world(foe.position, battle.player - foe.position, 1.5).is_equal_approx(battle.player)
 	if at_player:
 		foe.objective = Enemy.TARGET_PLAYER
@@ -309,22 +306,24 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		choose_camp_target(foe)
 		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	var chase := foe.objective == Enemy.TARGET_PLAYER
-	var focus: Vector2 = battle.player if chase else battle.fire_point
-	var fire_reach := maxf(24.0, foe.radius + 12.0) if foe.is_boss else 24.0
+	var fire: Vector2 = battle.fire_point
 	if not chase:
+		# A rail can intercept melee against the watcher. Enemies headed for
+		# the hearth still use an open detour when their next leg is clear.
+		if player_in_reach:
+			var cover: int = battle.navigation.wall_on_segment(foe.position, battle.player, 1.5)
+			if attack_rail_in_reach(foe, cover):
+				return
 		var clear_detour: bool = speed > 0.0 and foe.waypoint < foe.path.size() \
-				and int(battle.navigation.wall_on_segment(foe.position, foe.path[foe.waypoint], foe.radius)) < 0
+				and battle.navigation.wall_on_segment(foe.position, foe.path[foe.waypoint], foe.radius) < 0
 		if not clear_detour:
-			var barrier: int = battle.navigation.wall_on_segment(foe.position, focus, foe.radius)
-			if barrier >= 0:
-				var contact := tower_sys.towers[barrier].rail_contact(foe.position)
-				if foe.position.distance_squared_to(contact) <= (foe.radius + 24.0) ** 2:
-					if foe.cooldown <= 0.0:
-						prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
-					return
-	if not chase and foe.position.distance_squared_to(focus) <= fire_reach * fire_reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
+			var barrier: int = battle.navigation.wall_on_segment(foe.position, fire, foe.radius)
+			if attack_rail_in_reach(foe, barrier):
+				return
+	var fire_reach := maxf(24.0, foe.radius + 12.0) if foe.is_boss else 24.0
+	if not chase and foe.position.distance_squared_to(fire) <= fire_reach * fire_reach and combat.move_in_world(foe.position, fire - foe.position, 1.5).is_equal_approx(fire):
 		if foe.cooldown <= 0.0:
-			prepare_enemy_attack(foe, foe.objective, focus)
+			prepare_enemy_attack(foe, foe.objective, fire)
 		return
 	if speed <= 0.0 or foe.waypoint >= foe.path.size():
 		return
@@ -369,6 +368,17 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		var after := foe.path[foe.waypoint + 1]
 		if battle.navigation.wall_on_segment(moved, after, foe.radius) < 0 and battle.navigation.clear_segment(moved, after, foe.radius):
 			foe.waypoint += 1
+
+
+func attack_rail_in_reach(foe: Enemy, index: int) -> bool:
+	if index < 0:
+		return false
+	var contact := tower_sys.towers[index].rail_contact(foe.position)
+	if foe.position.distance_squared_to(contact) > (foe.radius + 24.0) ** 2:
+		return false
+	if foe.cooldown <= 0.0:
+		prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, index)
+	return true
 
 
 func choose_camp_target(foe: Enemy) -> void:
