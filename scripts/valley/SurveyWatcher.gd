@@ -497,6 +497,8 @@ func _present_departure(delta: float) -> void:
 			target = shoulder + forward * .44 - Vector3.UP * .16
 		"hearth": # Accept the bowl, then bring it up for a sip.
 			target = shoulder + forward * lerpf(.43, .18, progress) - across * .15 + Vector3.UP * lerpf(-.30, .15, progress)
+		"crystals": # Return the apprentice's wave after the path is cleared.
+			target = shoulder + forward * .20 + across * .22 + Vector3.UP * (.22 + .11 * waggle)
 		"pilings":
 			target = shoulder + forward * .48 - Vector3.UP * .10
 		"mud_tags": # Answer the veteran with a salute at the brow.

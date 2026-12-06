@@ -120,6 +120,49 @@ func check_night_plunge() -> void:
 		return
 	check(false, "The valley has a war drum for the nighttime plunge")
 
+func check_ordinary_drum_jump() -> void:
+	var campaign = world.campaign
+	var field = campaign.current
+	var walker = world.walker
+	for index in world.giant_relics.pois.size():
+		var drum: Dictionary = world.giant_relics.pois[index]
+		if drum.verb != "drum":
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(drum.position + Vector3.UP * 7.0, drum.position - Vector3.UP * 7.0, 1, [walker.get_rid()])
+		var hit: Dictionary = walker.get_world_3d().direct_space_state.intersect_ray(ray)
+		if hit.is_empty():
+			continue
+		field.night = false
+		drum.collected = false
+		drum.hits = 0
+		drum.cooldown = 0.0
+		walker.set_physics_process(true)
+		walker.place_at_world(hit.position + Vector3.RIGHT * 4.0)
+		await physics_frame
+		check(walker.request_jump(), "A regular jump can start beside a war drum")
+		for frame in 75:
+			await physics_frame
+		check(drum.hits == 0 and drum.cooldown == 0.0, "An ordinary jump away from the drum never rings it")
+		walker.place_at_world(hit.position)
+		await physics_frame
+		check(campaign._standing_drum(walker.global_position) == index, "The ordinary jump test starts on the drum head")
+		check(walker.request_jump(), "A regular jump can start on the drum head")
+		for frame in 75:
+			await physics_frame
+		check(drum.hits == 1 and is_equal_approx(drum.cooldown, 2.0), "A regular jump landing on the drum rings it once and starts a two-second cooldown")
+		world.giant_relics.step_drums(false, 2.0)
+		walker.place_at_world(hit.position)
+		await physics_frame
+		check(walker.request_jump(), "A second regular jump starts after the drum cooldown")
+		for frame in 75:
+			await physics_frame
+		check(drum.collected, "A regular jump can ring the drum again after its cooldown")
+		walker.set_physics_process(false)
+		world.set_physics_process(false)
+		world.giant_relics.reset_all_pois()
+		return
+	check(false, "The valley has a war drum for ordinary jump landing")
+
 func run() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
@@ -185,16 +228,20 @@ func run() -> void:
 		c.step(2.)
 		check(not pot.collected, "Walking out and back while holding E cannot cook")
 		right_click(false)
+		var supplies_before := Vector2i(c.wood_carried, c.run.embers)
 		right_click(true)
 		c.step(1.55)
 		right_click(false)
-		check(pot.collected and f.oil == 55. and c.legacy.claims.has("giant_practice/" + str(pot.id)) and c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Lighting the stove grants the soup and installs flame and steam")
+		check(pot.collected and f.oil == 55. and c.legacy.claims.has("giant_practice/" + str(pot.id)) and not c.pending_cauldron_regen and is_instance_valid(pot.get("stove")),"Cooking grants experience and installs flame and steam")
+		var expected := supplies_before + Vector2i(1, int(pot.embers))
+		check(Vector2i(c.wood_carried, c.run.embers) == expected, "The pot pays immediate firewood and embers")
+		check(c.legacy.checkpoint.giants[pot.id][0] and c.legacy.checkpoint.wood.y == c.wood_carried, "The checkpoint stores the claimed pot and its firewood")
 		while c.legacy.can_train(): c.legacy.learn(c.legacy.lesson_offers()[0])
 		f.oil = 68.
 		right_click(true)
 		c.step(2.)
 		right_click(false)
-		check(f.oil == 68., "A cooked pot cannot grant a second recovery")
+		check(f.oil == 68. and Vector2i(c.wood_carried, c.run.embers) == expected, "A cooked pot cannot pay twice")
 	check(pots == 2, "Both campsite cooking pots verified")
 	for oar: Dictionary in relics.pois:
 		if oar.id != "mill_oar": continue
@@ -218,17 +265,26 @@ func run() -> void:
 		move_to(npc.model.global_position)
 		c.step(.1)
 		check(c.modal_open() and npc.state == "active" and npc.intro not in c.chronicle.dispatch.text, "An NPC introduces the quest in a dialogue")
-		key(KEY_E, true)
-		key(KEY_E, false)
+		c.dismiss_tip_card()
 		var stove_xz: Vector2 = npc.subs[0].xz
 		move_to(Vector3(stove_xz.x, 0., stove_xz.y))
 		f.lantern_on = true
 		var wood_before: int = c.wood_carried
-		c.step(2.1)
-		check(npc.state == "done" and c.wood_carried == wood_before + 1 and not c.pending_cauldron_regen, "The woman's cold hearth has its own lamp quest and firewood reward")
-		check(c.modal_open() and npc.done_text not in c.chronicle.dispatch.text, "Quest completion opens a dialogue")
+		world.living_world.step(2.1, world.walker.global_position, true, false, false, c)
+		check(npc.state == "turn_in" and c.wood_carried == wood_before and not c.pending_cauldron_regen, "Lighting the cold hearth requires a return to the woman before its reward")
+		move_to(npc.model.global_position + Vector3.RIGHT * 2.0)
+		c.step(.1)
+		check(npc.state == "returning" and not world.walker.input_enabled and c.wood_carried == wood_before, "Returning to the woman automatically starts the locked hand-in scene without paying early")
+		c.step(3.2)
+		check(npc.state == "rewarding" and c.wood_carried == wood_before and not c.pending_cauldron_regen, "The woman waits for the full paired thanks before granting firewood")
+		c.step(2.3)
+		check(npc.state == "done" and c.wood_carried == wood_before + 1 and c.modal_open(), "The finished hand-in grants firewood once and opens its completion dialogue")
 		key(KEY_ENTER, true)
 		key(KEY_ENTER, false)
+		if c.modal_open():
+			key(KEY_ENTER, true)
+			key(KEY_ENTER, false)
+		check(not c.modal_open(), "The acknowledged hand-in dialogue releases gameplay input")
 		for item: Dictionary in relics.pois:
 			if item.kind == "cauldron": check(not item.collected, "The quest cannot use up a campsite pot")
 	for kind in ["mouse_light","mouse_heavy","key"]:
@@ -289,6 +345,7 @@ func run() -> void:
 		check(close_foe.health < 100. and close_foe.burned > 0. and far_foe.burned == 0., "Jar flame only ignites enemies inside the blast radius")
 	while c.legacy.can_train(): c.legacy.learn(c.legacy.lesson_offers()[0])
 	await check_assisted_drum_climb()
+	await check_ordinary_drum_jump()
 	check_drums()
 	check_night_plunge()
 	world.free()
@@ -362,14 +419,14 @@ func check_drums() -> void:
 		world.walker.place_at_world(hit.position)
 		f.player = f.field_point(hit.position)
 		check(c._standing_drum(hit.position) == idx, "Feet on the drum head enable daytime strikes")
-		world.walker.plunge_landed.emit(hit.position)
-		check(drum.hits == 1 and not drum.collected and not drum.outline.visible, "A daytime plunge counts once and extinguishes the rim")
-		relics.step_drums(false, 6.)
+		world.walker.jump_landed.emit(hit.position)
+		check(drum.hits == 1 and not drum.collected and not drum.outline.visible, "An ordinary jump landing on the drum counts once and extinguishes the rim")
+		relics.step_drums(false, 2.)
 		check(drum.outline.is_visible_in_tree(), "The unlooted drum regains its outline when ready")
 		drum_cut(false)
 		check(drum.collected, "The second daytime hit awards the supplies")
 		var bone: int = c.run.bone
-		relics.step_drums(false, 6.)
+		relics.step_drums(false, 2.)
 		drum_cut(false)
 		check(not drum.outline.visible and drum.cooldown == 0. and c.run.bone == bone, "An emptied drum stays dark through the day")
 
@@ -389,15 +446,15 @@ func check_drums() -> void:
 		victim.position = f.field_point(hit.position) + Vector2.DOWN * 7. * f.UNITS
 		world.walker.travel = Vector2.LEFT
 		drum_cut(false)
-		check(drum.cooldown == 6. and victim.health < 200. and victim.knock.length() > 0., "A ground-level J strike rings the drum and repels foes")
+		check(drum.cooldown == 2. and victim.health < 200. and victim.knock.length() > 0., "A ground-level J strike rings the drum and repels foes")
 		check(not drum.outline.is_visible_in_tree(), "The cooling drum loses its outline immediately")
 		c.step(.5)
 		var left: float = drum.cooldown
 		drum_cut(true)
-		check(left > 0. and left < 6. and drum.cooldown == left, "Cooldown blocks another hit")
-		for tick in 60: c.step(.1)
+		check(left > 0. and left < 2. and drum.cooldown == left, "Cooldown blocks another hit")
+		for tick in 20: c.step(.1)
 		check(drum.outline.is_visible_in_tree(), "The rim returns when the drum is ready to strike")
 		move_to(side)
 		world.walker.travel = Vector2.LEFT
 		drum_cut(true)
-		check(drum.cooldown == 6. and c.run.bone == bone, "A ground-level mouse strike rings the drum again without duplicating supplies")
+		check(drum.cooldown == 2. and c.run.bone == bone, "A ground-level mouse strike rings the drum again without duplicating supplies")

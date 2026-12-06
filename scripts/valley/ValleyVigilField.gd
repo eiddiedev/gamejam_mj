@@ -1392,6 +1392,10 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 				foe.armor = minf(0.68, foe.armor + 0.12)
 			elif foe.affliction == 3:
 				foe.power *= 1.22
+	elif stage.campaign.hard_mode:
+		foe.max_health *= 1.06
+		foe.health = foe.max_health
+		foe.power *= 1.06
 	var is_ext_boss: bool = stage.campaign.extreme_mode
 	var is_hard_boss: bool = stage.campaign.get("hard_mode") == true
 	if kind == combat.Enemy.HERALD:

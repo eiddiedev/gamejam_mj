@@ -102,13 +102,11 @@ func run() -> void:
 	check(hit_count == 2 and field.fire_hp == previous_fire - 15 * 1.25,
 		"The fire moth's collision must use the same damage event and the relic cost")
 	field.hurt_fire(20.0, true)
-	field.hurt_fire(20.0, true)
+	field.hurt_fire(26.0, true)
 	field.hurt_fire(0.0, true)
-	check(hit_count == 4 and campaign.chronicle.headline.text.contains("即将熄灭")
-			and campaign.chronicle.dispatch.text.contains("%d/100" % ceili(field.fire_hp)),
-		"Grouped hits refresh the live total and change the warning at low fire")
-	check(campaign.notice_key == "hearth_hit"
-			and campaign.notice_left <= 3.0, "Rapid hits keep only the newest short hearth warning")
+	campaign._sync_campfire_overhead(.016)
+	check(hit_count == 4 and field.fire_hp <= 20. and not campaign.chronicle.bulletin.visible,
+		"Grouped hits leave the low-fire warning on the hearth and screen edges only")
 	check(audio.cue_pool.filter(func(voice): return voice.playing and voice.stream == stream).size() == 1,
 		"A group hitting together plays only one warning sound")
 	field.heal_fire(90.0)
@@ -125,36 +123,22 @@ func run() -> void:
 			and hud.campfire_value.text == "75 / 100" and not hud.campfire_alert.visible,
 		"Overhead campfire bar shows live fire health during night")
 	campaign._clear_announcements()
-	field.fire_hp = 38.
-	campaign.notice("营火火势危急", "请回营火旁按 I 添火。", "", 3, "low_fire")
-	var reading_time: float = campaign.notice_left
-	field.fire_hp = 31.6
+	field.fire_hp = 21.
 	campaign._sync_campfire_overhead(.016)
-	check(hud.dispatch.text.contains("32/100") and hud.fire_emergency_label.text.contains("32%")
-			and hud.campfire_value.text == "32 / 100" and campaign.notice_left == reading_time,
-		"Passive burn refreshes all visible fire totals together without restarting the bulletin")
-	field.fire_hp = 19.
+	check(not hud.fire_danger_edges.visible and not hud.campfire_alert.visible, "21 fire stays quiet")
+	field.fire_hp = 20.
 	campaign._sync_campfire_overhead(.016)
-	check(hud.headline.text.contains("即将熄灭") and hud.dispatch.text.contains("19/100"),
-		"A visible warning escalates as the hearth reaches critical fire")
-	campaign.notice("测试优先提示", "", "", 6, "test_priority")
-	field.fire_hp = 29.6
-	campaign.notice("营火火势危急", "", "", 3, "low_fire")
+	campaign._check_first_tips(-1)
+	check(hud.fire_danger_edges.visible and hud.campfire_alert.visible and not hud.bulletin.visible
+			and hud.get_node_or_null("FireEmergencyBanner") == null and campaign.tip_overlay_id != "low_fire",
+		"At 20 fire only the edges and overhead warn")
+	field.fire_hp = 15.6
 	campaign._sync_campfire_overhead(.016)
-	check(campaign.notice_key == "low_fire"
-			and hud.dispatch.text.contains("30/100"),
-		"The newest warning immediately replaces an earlier bulletin with the current fire value")
-	field.heal_fire(55.)
+	check(hud.campfire_value.text == "16 / 100", "The hearth shows live rounded health")
+	field.heal_fire(6.)
 	campaign._sync_campfire_overhead(.016)
-	check(campaign.notice_left == 0. and not hud.fire_emergency_banner.visible,
-		"Refueling clears the active low-fire warning")
-	campaign._clear_announcements()
-	field.fire_hp = 37.
-	campaign.notice("营火火势危急", "", "", 3, "low_fire")
-	field.heal_fire(55.)
-	campaign._sync_campfire_overhead(.016)
-	check(not hud.bulletin.visible, "Refueling also dismisses a warning already on screen")
-	field.fire_hp = 35.0
+	check(not hud.fire_danger_edges.visible and not hud.campfire_alert.visible, "Refueling above 20 clears both immediately")
+	field.fire_hp = 15.0
 	campaign._sync_campfire_overhead(0.05)
 	var low_accent_a: Color = hud._campfire_style.accent
 	campaign._sync_campfire_overhead(0.25)
@@ -162,12 +146,12 @@ func run() -> void:
 	check(hud.campfire_plate.visible and hud.campfire_alert.visible
 			and hud.campfire_alert.text.contains("火势偏低") and low_accent_a != low_accent_b,
 		"Low fire shows the refuel prompt and pulses the overhead bar")
-	field.fire_hp = 18.0
+	field.fire_hp = 8.0
 	campaign._sync_campfire_overhead(0.10)
 	check(hud.campfire_alert.visible and hud.campfire_alert.text.contains("即将熄灭"),
 		"Critical fire switches the overhead alert to urgent extinguish warning")
 	var far_behind: Vector3 = world.guide_camera.global_position + world.guide_camera.global_basis.z * 30.0
-	hud.sync_campfire_overhead(world.guide_camera, far_behind, 18.0, true, true, 0.05, field.get_instance_id())
+	hud.sync_campfire_overhead(world.guide_camera, far_behind, 8.0, true, true, 0.05, field.get_instance_id())
 	check(hud.campfire_plate.visible and hud.campfire_title.text != "营火",
 		"Off-screen critical fire stays clamped to the viewport edge with a direction arrow")
 	hud.sync_campfire_overhead(world.guide_camera, far_behind, 80.0, true, true, 0.05, field.get_instance_id())

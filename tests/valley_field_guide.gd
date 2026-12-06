@@ -590,6 +590,43 @@ func test() -> void:
 	check_restart_watch()
 	check_auto_attack_badge_first_night_only()
 	check_zcool_glyphs()
+	c.select_site(2)
+	c.next_camp = true
+	c.failed = false
+	c.finished = false
+	c.retreat_left = 0.
+	c.dawn_left = 0.
+	c.walking_to_stele = false
+	c._refresh_hud()
+	check(c.chronicle.prompt.source == "B  抵达", "Later marches show the compact B shortcut")
+	check(c.hint_for("pickup", "full", "short") == "short", "Later camps skip basic pickup teaching")
+	check("WASD 自行探索" in c.TIP_CATALOG[0][2] and "按 B 抵达营火" in c.TIP_CATALOG[0][2], "First-camp teaching and its replay include movement and camp travel")
+	c.select_site(4)
+	c.chapter = 4
+	var fifth_camp = c.current
+	c._begin_retreat()
+	check(c.chronicle.bulletin.visible and c.chronicle.headline.text == "守住了", "Victory appears on the fifth camp immediately")
+	c.retreat_left = 0.
+	c._begin_dawn()
+	c.dawn_left = 0.
+	c.select_site(5, true)
+	check(c.notice_left == 0.0 and not c.chronicle.bulletin.visible, "Marching to camp six removes camp five's notice")
+	c._finish_march_at_fire()
+	var picked := false
+	for i in c.field_supplies.size():
+		var supply: Dictionary = c.field_supplies[i]
+		if supply.get("camp", "") != c.current.manifest.id or not c._supply_ready(supply): continue
+		world.walker.place_at_world(supply.node.global_position)
+		picked = c.collect(i)
+		if picked: break
+	check(picked and c.chronicle.headline.text.begins_with("已拾取"), "Collecting at camp six immediately shows the pickup")
+	fifth_camp.report.emit("过期的第五关提示")
+	check(c.chronicle.headline.text.begins_with("已拾取"), "A report from camp five cannot overwrite the pickup")
+	c.show_commission_complete()
+	check(c.chronicle.headline.text == "委托完成" and not c.chronicle.dispatch.visible and not c.chronicle.bulletin_folio.visible and c.chronicle.bulletin.self_modulate.a == 0., "A completed commission shows only the four-character caption")
+	check(is_equal_approx(c.notice_left, 1.6), "A commission caption expires in 1.6 seconds")
+	c.interaction_feedback("下一次拾取")
+	check(c.chronicle.bulletin_folio.visible and c.chronicle.bulletin.self_modulate.a == 1.0, "A new interaction immediately restores the normal bulletin")
 	world.free()
 	var saved := Legacy.new()
 	saved.setup()

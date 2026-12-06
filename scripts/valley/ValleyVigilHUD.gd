@@ -10,15 +10,10 @@ const GOLD := Color("#edc27d")
 const PAPER := Color("#fff2da")
 const MOON := Color("#bed7ef")
 const LOW_HEALTH_RATIO := 0.30
-const CAMPFIRE_LOW_HP := 38.0
-const CAMPFIRE_CRIT_HP := 22.0
+const CAMPFIRE_LOW_HP := 20.0
+const CAMPFIRE_CRIT_HP := 10.0
 var danger_edges: ColorRect
 var fire_danger_edges: ColorRect
-var fire_emergency_banner: Panel
-var _fire_banner_style: Atlas.InkPlate
-var _fire_banner_glow: Control
-var _fire_banner_glow_col := Color.TRANSPARENT
-var fire_emergency_label: Label
 var _fire_warn_phase := 0.0
 var phase_text: Label
 var chapter: Label
@@ -73,6 +68,7 @@ var _auto_attack_btn_style_off: Atlas.InkPlate
 var displayed_levels := {}
 var note: Panel
 var bulletin: Panel
+var bulletin_folio: Control
 var headline: Label
 var dispatch: Label
 var guide_plate: Panel
@@ -80,8 +76,6 @@ var guide_label: Label
 var boss_plate: Panel
 var boss_label: Label
 var boss_bar: ProgressBar
-var local_callout: Panel
-var local_callout_label: Label
 var campfire_plate: Panel
 var _campfire_style: Atlas.InkPlate
 var _campfire_glow: Control
@@ -485,6 +479,7 @@ func _ready() -> void:
 	auto_attack_follow_btn.hide()
 	add_child(auto_attack_follow_btn)
 	bulletin = plate(Control.PRESET_CENTER_TOP,Rect2(-294,103,588,92))
+	bulletin_folio = bulletin.get_child(0)
 	headline = Atlas.label(bulletin,"",Rect2(15,6,558,36),25,GOLD,true,true)
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dispatch = Atlas.label(bulletin,"",Rect2(14,46,560,43),16,PAPER,true)
@@ -500,52 +495,6 @@ func _ready() -> void:
 	boss_label = Atlas.label(boss_plate,"",Rect2(14,4,412,22),15,Color("#ffd296"),true)
 	boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_bar = gauge(boss_plate,"",Rect2(18,32,404,7),Color("#d9574a"))
-	fire_emergency_banner = Panel.new()
-	fire_emergency_banner.name = "FireEmergencyBanner"
-	fire_emergency_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fire_emergency_banner.z_index = 22
-	_fire_banner_style = Atlas.InkPlate.new()
-	_fire_banner_style.fill = Color("#4f0d0ef5")
-	_fire_banner_style.accent = Color("#ff5030")
-	_fire_banner_style.chamfer = 8.0
-	fire_emergency_banner.add_theme_stylebox_override("panel", _fire_banner_style)
-	add_child(fire_emergency_banner)
-	fire_emergency_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	fire_emergency_banner.offset_left = -248
-	fire_emergency_banner.offset_right = 248
-	fire_emergency_banner.offset_top = 74
-	fire_emergency_banner.offset_bottom = 116
-	_fire_banner_glow = Control.new()
-	_fire_banner_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_fire_banner_glow.show_behind_parent = true
-	_fire_banner_glow.position = Vector2(-7, -7)
-	_fire_banner_glow.size = Vector2(510, 56)
-	_fire_banner_glow.draw.connect(func():
-		if _fire_banner_glow_col.a <= 0.01: return
-		var r := Rect2(Vector2.ZERO, _fire_banner_glow.size)
-		_fire_banner_glow.draw_rect(r, Color(_fire_banner_glow_col, _fire_banner_glow_col.a * 0.34), true)
-		_fire_banner_glow.draw_rect(r.grow(-1.5), _fire_banner_glow_col, false, 3.0))
-	fire_emergency_banner.add_child(_fire_banner_glow)
-	fire_emergency_label = Atlas.label(fire_emergency_banner, "", Rect2(14, 6, 468, 30), 19, Color("#fff5c2"), true, true)
-	fire_emergency_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fire_emergency_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	outline(fire_emergency_label)
-	fire_emergency_banner.hide()
-	local_callout = Panel.new()
-	local_callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	local_callout.size = Vector2(280, 34)
-	var callout_style := Atlas.InkPlate.new()
-	callout_style.fill = Color("#241514f0")
-	callout_style.accent = Color("#f09a78")
-	callout_style.chamfer = 6.0
-	local_callout.add_theme_stylebox_override("panel", callout_style)
-	add_child(local_callout)
-	local_callout_label = Atlas.label(local_callout, "", Rect2(10, 4, 260, 26), 14, Color("#ffd8c4"), true)
-	local_callout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	local_callout_label.language = "zh_CN"
-	local_callout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	local_callout_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	local_callout.hide()
 	_build_campfire_overhead()
 	epilogue_plate = plate(Control.PRESET_CENTER, Rect2(-320, -150, 640, 286))
 	epilogue_plate.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -569,7 +518,9 @@ func _ready() -> void:
 
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
-func set_notice(title: String, body: String) -> void:
+func set_notice(title: String, body: String, text_only := false) -> void:
+	bulletin.self_modulate.a = 0.0 if text_only else 1.0
+	bulletin_folio.visible = not text_only
 	headline.language = "zh_CN"
 	dispatch.language = "zh_CN"
 	headline.text = title
@@ -919,7 +870,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		guide_plate.offset_top = 102.
 		guide_plate.offset_bottom = 140.
 		guide_label.size = Vector2(span-32.,28.)
-	var top_stack_y := 124.0 if (is_instance_valid(fire_emergency_banner) and fire_emergency_banner.visible) else 103.0
+	var top_stack_y := 103.0
 	if active_boss != null:
 		boss_plate.show()
 		boss_plate.offset_top = top_stack_y
@@ -988,24 +939,6 @@ func advance_prompt_fades(delta: float) -> void:
 		if panel.modulate.a == float(wanted):
 			panel.visible = wanted
 			fading_prompts.erase(panel)
-
-func update_local_callout(screen_pos: Vector2, text: String, visible_now: bool) -> void:
-	if not visible_now or text.is_empty():
-		_set_prompt_visible(local_callout, false)
-		return
-	local_callout_label.text = text
-	var measured := Atlas.HEADER.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	var w := clampf(measured + 36.0, 148.0, 380.0)
-	local_callout_label.size = Vector2(w - 20., 0.)
-	var h := maxf(34., local_callout_label.get_minimum_size().y + 10.)
-	local_callout.size = Vector2(w,h)
-	local_callout_label.size.y = h - 8.
-	var vp := get_viewport_rect().size
-	var clamped := Vector2(
-		clampf(screen_pos.x + 26.0, 14.0, maxf(14.0, vp.x - w - 14.0)),
-		clampf(screen_pos.y - h - 8., 96.0, maxf(96.0, vp.y - 156.0)))
-	local_callout.position = clamped
-	_set_prompt_visible(local_callout, true)
 
 func _make_world_chip(chip_id: String) -> Dictionary:
 	var is_canopy := chip_id == "hearth_night"
@@ -1360,24 +1293,6 @@ func _sync_fire_emergency(fire_hp: float, enabled: bool, delta: float) -> void:
 			else:
 				fire_danger_edges.color = Color("#e83814").lerp(Color("#ff7b24"), f_wave)
 				fire_danger_edges.modulate.a = lerpf(0.28, 0.58, f_wave)
-	if is_instance_valid(fire_emergency_banner):
-		fire_emergency_banner.visible = fire_low_active
-		if fire_low_active:
-			var pct := ceili(fire_hp)
-			if fire_crit_active:
-				fire_emergency_label.text = "⚠ 营火即将熄灭（仅剩 %d%%）！立刻回营按 I 添火！" % pct
-				_fire_banner_style.fill = Color("#5a0b0cf8").lerp(Color("#a81c14fc"), f_wave)
-				_fire_banner_style.accent = Color("#ff3824").lerp(Color("#fff28c"), f_wave)
-				fire_emergency_label.add_theme_color_override("font_color", Color("#ffcf8a").lerp(Color("#ffffff"), f_wave))
-				_fire_banner_glow_col = Color("#ff3020", lerpf(0.45, 0.98, f_wave))
-			else:
-				fire_emergency_label.text = "⚠ 营火火势危急（仅剩 %d%%）· 请回营火旁按 I 添火" % pct
-				_fire_banner_style.fill = Color("#3d160ef2").lerp(Color("#6b2612f6"), f_wave)
-				_fire_banner_style.accent = Color("#e8662c").lerp(Color("#ffe07d"), f_wave)
-				fire_emergency_label.add_theme_color_override("font_color", Color("#ffd699").lerp(Color("#fff8d6"), f_wave))
-				_fire_banner_glow_col = Color("#ff7828", lerpf(0.22, 0.68, f_wave))
-			fire_emergency_banner.queue_redraw()
-			_fire_banner_glow.queue_redraw()
 	if is_instance_valid(fire_bar_br):
 		fire_bar_br.value = fire_hp
 		fire_num_lbl.text = "%d" % ceili(fire_hp)

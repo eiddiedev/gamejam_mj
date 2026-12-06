@@ -19,41 +19,45 @@ const LABEL_FONT: Font = preload("res://heading.tres")
 const LIVING_DIR := "res://assets/maps/valley/living/"
 
 const NPC_THANKS_REACH := 2.1
+const NPC_TURNIN_TRIGGER := 2.45
+const NPC_TURNIN_STAND_DISTANCE := 1.45
+const NPC_TURNIN_APPROACH_TIMEOUT := 3.0
+var _cinematic_walker: Node3D
 const NPC_SPECS := [
 	{"id":"npc_ferryman","title":"老渡船匠","pixel":Vector2(554,810),"biome":0,"quest":"bell",
 	 "cloak":Color("#4b7385"),"target_off":Vector2(12.0, 0.0),
 	 "intro":"老渡船匠朝你挥手：「帮我把东侧浅水河滩里的沉水铜钟捞回来，我把旧骨材和关于你父亲渡河的事告诉你！对了，听说守完第 3 站灰炭窑场后，去西北角旧烽火台能遇到认得你父亲提灯的小鬼魂。」",
 	 "hint":"去东侧金色菱形标记的浅水河滩捞取沉水铜钟（靠近按 E）",
-	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。西北角旧烽火台那只小灯灵还等着你呢。」（+10 骨材 / +6 余烬）",
+	 "done_text":"老渡船匠接过铜钟：「十年前你父亲渡河时也披着这身雨衣——他临走说，北墙灯若黑了，定要顺西路一路点过去。西北角旧烽火台那只小灯灵还等着你呢。」（骨材 +10 / 余烬 +6 / 经验 +8）",
 	 "locked_line":"老渡船匠朝西边扬了扬下巴：「河面风浪还没稳，等你守住前面的营火再来帮我捞钟吧。对了，守完第 1 站就能去南岸「废渡口」拿围栏图纸，守完第 3 站「灰炭窑场」还能去西北角找小鬼魂『烛影小灵』！」",
 	 "bone":10,"embers":6,"xp":8},
 	{"id":"npc_soupwoman","title":"熬汤妇人","pixel":Vector2(759,818),"biome":1,"quest":"hearth",
 	 "cloak":Color("#8b5446"),"target_off":Vector2(3.0, -1.5),
 	 "intro":"熬汤妇人护着冷灶叹息：「炭潮了点不着……守夜人，请你开着提灯（F）靠在石灶边替我引燃炭火吧。」",
 	 "hint":"保持提灯开启（F），站在妇人旁的冷石灶边 2 秒引燃炉火",
-	 "done_text":"滚烫麦汤盛入陶碗，你瞬间恢复满血满油！「三百年前寒冬全靠那口巨裔铁釜活命。这捆柏木柴你带上！」（满血满油 / +8 余烬 / +1 捆干柴）",
-	 "locked_line":"熬汤妇人缩了缩袖子：「这片荒台还没通烽火，我先守着冷灶等你。守住前面的主营火再过来替我引火吧（按 B 可快速归营）。」",
+	 "done_text":"滚烫麦汤盛入陶碗，你瞬间恢复满血满油！「三百年前寒冬全靠那口巨裔铁釜活命。这捆柏木柴你带上！」（满血满油 / 干柴 +1 / 骨材 +4 / 余烬 +8 / 经验 +8）",
+	 "locked_line":"熬汤妇人缩了缩袖子：「这片荒台还没通烽火，我先守着冷灶等你。守住前面的主营火再过来替我引火吧。」",
 	 "bone":4,"embers":8,"xp":8},
 	{"id":"npc_apprentice","title":"受困守夜学徒","pixel":Vector2(438,298),"biome":1,"quest":"crystals",
 	 "cloak":Color("#536f57"),"target_off":Vector2(4.6, 2.0),
 	 "intro":"年轻守夜学徒被寒晶堵在岩棚下：「前辈！快帮我敲碎挡住棚口的两簇寒晶！顺路再往西北走就是旧烽火台，那只小鬼魂『烛影小灵』一直在塔边飘着呢。」",
 	 "hint":"按 E 敲碎挡在学徒身旁的 2 簇发光寒晶",
-	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。西北角旧烽火台的小鬼魂若肯随行，夜里能替你挡不少怪。」（+18 传承经验 / +10 骨材）",
+	 "done_text":"学徒松了口气递上旧笔记：「谢前辈解围！北墙主烽台已经黑了三天，寒潮正顺北坡往下压。西北角旧烽火台的小鬼魂若肯随行，夜里能替你挡不少怪。」（骨材 +10 / 余烬 +4 / 经验 +18）",
 	 "locked_line":"受困学徒隔着寒晶喊道：「前辈！再往左上角走就是旧烽火台，父亲留下的小鬼魂『烛影小灵』就在营火旁飘着！先守过第 3 站「灰炭窑场」就能点亮旧烽火台带走它；这边等前面营火打通了再来帮我破冰！」",
 	 "bone":10,"embers":4,"xp":18},
 	{"id":"npc_mason","title":"落单老石匠","pixel":Vector2(630,316),"biome":2,"quest":"pilings",
 	 "cloak":Color("#786b52"),"target_off":Vector2(6.5, -2.5),
 	 "intro":"老石匠扶着裂开的石桥墩喊道：「守夜的小伙子，帮我把旁边三根松动的桥桩砸紧，送你祖传围栏图谱！」",
 	 "hint":"靠近后按 E 敲紧老石匠附近的 3 根松动石桩",
-	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / +12 骨材 / +8 余烬）",
-	 "locked_line":"老石匠敲了敲石锤：「桥东这片还没点起烽火，先回当前营火守夜推进路线（按 B 归营）。听说过了第 4 站「风口驿营」，还能顺着驿营高台的石刻去东北角寻那座「雪盆孤碑」！」",
+	 "done_text":"老石匠收锤大笑：「这手劲真像你爹！围栏蓝图已升至二阶，北墙石基绝不会垮。」（围栏蓝图升阶 / 骨材 +12 / 余烬 +8 / 经验 +12）",
+	 "locked_line":"老石匠敲了敲石锤：「桥东这片还没点起烽火，先回当前营火守夜推进路线。听说过了第 4 站「风口驿营」，还能顺着驿营高台的石刻去东北角寻那座「雪盆孤碑」！」",
 	 "bone":12,"embers":8,"xp":12},
 	{"id":"npc_veteran","title":"河岸拾荒老兵","pixel":Vector2(898,680),"biome":2,"quest":"mud_tags",
 	 "cloak":Color("#675574"),"target_off":Vector2(7.0, 4.0),
-	 "intro":"独臂老兵指着昏暗河滩：「西路老兄弟的守夜铜牌埋在泥滩里，开提灯（F）走过三处微光泥点帮我寻出来吧。」",
-	 "hint":"开启提灯（F）依次走过河岸 3 处泛光泥点寻回守夜铜牌",
-	 "done_text":"老兵摩挲着三枚铜牌低声道：「你父亲把西路老兄弟的牌子都托付在这儿。带着他们的灯油往北去吧。」（+14 余烬 / +10 骨材 / +15 经验）",
-	 "locked_line":"独臂老兵朝河雾望了一眼：「东岸这边夜里还没压住阵脚，等你沿着西路点亮前面的营火再来帮我寻铜牌吧（按 B 可快速归营）。」",
+	 "intro":"独臂老兵指着昏暗河滩：「西路老兄弟的守夜铜牌埋在泥滩里，提灯照一照河滩，认准旧红绳和牌上的灯纹，把三枚铜牌带回来吧。」",
+	 "hint":"按 F 开启提灯，靠近泥滩上系着旧红绳的三枚铜牌",
+	 "done_text":"老兵摩挲着三枚铜牌低声道：「你父亲把西路老兄弟的牌子都托付在这儿。带着他们的灯油往北去吧。」（骨材 +10 / 余烬 +14 / 经验 +15）",
+	 "locked_line":"独臂老兵朝河雾望了一眼：「东岸这边夜里还没压住阵脚，等你沿着西路点亮前面的营火再来帮我寻铜牌吧。」",
 	 "bone":10,"embers":14,"xp":15}
 ]
 
@@ -614,16 +618,11 @@ func _build_npc(spec: Dictionary) -> void:
 			var mn := Node3D.new()
 			mn.position = Vector3(mx.x, my, mx.y)
 			add_child(mn)
-			var glint := MeshInstance3D.new()
-			var gm := SphereMesh.new()
-			gm.radius = 0.20
-			gm.height = 0.20
-			glint.mesh = gm
-			glint.material_override = _mat_gold
-			glint.position.y = 0.22
-			mn.add_child(glint)
-			var outline := Mark.mark_prop(mn,mn)
-			mn.add_child(_make_badge("泥中微光\n【开灯(F)走过寻牌】", Color("#ffe48c"), 1.25))
+			var token := preload("res://scenes/valley/WatchToken.tscn").instantiate() as Node3D
+			token.rotation.y = [-0.55, 0.38, -0.12][k]
+			mn.add_child(token)
+			var outline := Mark.mark_prop(token.get_node("StampedToken"), mn)
+			mn.add_child(_make_badge("守夜铜牌\n【开灯靠近寻回】", Color("#e5ca94"), 1.15))
 			mn.hide()
 			sub_nodes.append({"node": mn, "outline": outline, "xz": mx, "done": false})
 
@@ -1335,35 +1334,11 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				orb.position.y = float(act.get("spin_y", 1.85)) + sin(_clock * 2.6) * 0.08
 	for npc in npcs:
 		var m: Node3D = npc.model
+		if npc.state == "returning":
+			_step_npc_return(npc, campaign, delta, is_night)
+			continue
 		if npc.state == "rewarding":
-			var elapsed := float(npc.reward_elapsed)
-			var distance: float = real_p2.distance_to(npc.xz)
-			if is_night or distance > (NPC_THANKS_REACH if elapsed == 0. else 4.6):
-				if elapsed > 0.:
-					npc.reward_elapsed = 0.
-					CharacterArt.pose_villager_reward(m, CharacterArt.THANKS_SECONDS, str(npc.quest))
-					npc.badge.visible = not _focus_hidden
-					_markers_dirty = true
-				continue
-			if elapsed == 0.:
-				_markers_dirty = true
-				(npc.badge as Label3D).hide()
-			npc.reward_elapsed += delta
-			if elapsed < .48 and npc.reward_elapsed >= .48:
-				var watcher = campaign.world.walker
-				watcher.face_point(m.global_position)
-				watcher.figure.watch_departure(m, Vector3.UP * 1.18, CharacterArt.THANKS_SECONDS - .48, str(npc.quest))
-			if is_instance_valid(m):
-				CharacterArt.pose_villager_reward(m, float(npc.reward_elapsed), str(npc.quest))
-				var toward := real_p2 - (npc.xz as Vector2)
-				if toward.length_squared() > 0.01:
-					m.rotation.y = lerp_angle(m.rotation.y, atan2(toward.x, toward.y), clampf(delta * 4.5, 0.0, 1.0))
-			if float(npc.reward_elapsed) >= CharacterArt.THANKS_SECONDS and campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge):
-				npc.state = "done"
-				(npc.badge as Label3D).hide()
-				if npc.has("outline"):
-					(npc.outline as Node3D).hide()
-				_markers_dirty = true
+			_step_npc_thanks(npc, campaign, delta, is_night)
 			continue
 		if is_instance_valid(m):
 			var to_p := real_p2 - (npc.xz as Vector2)
@@ -1373,10 +1348,13 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 				m.rotation.y = lerp_angle(m.rotation.y, desired_yaw, clampf(delta * 4.5, 0.0, 1.0))
 		if is_night or npc.state == "done":
 			continue
+		var d_npc := p2.distance_to(npc.xz as Vector2)
+		if npc.state == "turn_in" and d_npc <= NPC_TURNIN_TRIGGER:
+			_begin_npc_return(npc, campaign)
+			continue
 		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
 		if not npc_open:
 			continue
-		var d_npc := p2.distance_to(npc.xz as Vector2)
 		if npc.state == "idle" and d_npc <= 4.4 and campaign.show_npc_dialog(str(npc.title), str(npc.intro), npc.badge):
 			_begin_npc_quest(npc, campaign)
 		elif npc.state == "active":
@@ -1384,6 +1362,8 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 			if qkind == "hearth":
 				var sub: Dictionary = npc.subs[0]
 				if not sub.done and lantern_on and p2.distance_to(sub.xz as Vector2) <= 4.0:
+					if float(sub.heat) == 0.0:
+						campaign.world.walker.reach_for(sub.node.global_position)
 					sub.heat = float(sub.heat) + delta
 					var pct := mini(100, roundi(float(sub.heat) / 2.0 * 100.0))
 					(sub.badge as Label3D).text = "引燃石灶 %d%%" % pct
@@ -1392,13 +1372,14 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 						(sub.flame as Node3D).show()
 						(sub.outline as Node3D).hide()
 						(sub.badge as Label3D).text = "石灶已燃"
-						_complete_npc_quest(npc, campaign)
+						_ready_npc_turnin(npc, campaign)
 			elif qkind == "mud_tags":
 				var all_found := true
 				for sub: Dictionary in npc.subs:
 					if sub.done:
 						continue
 					if lantern_on and p2.distance_to(sub.xz as Vector2) <= 3.1:
+						campaign.world.walker.reach_for(sub.node.global_position)
 						sub.done = true
 						(sub.node as Node3D).hide()
 						campaign.current.play_cue("fuel")
@@ -1412,7 +1393,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					else:
 						all_found = false
 				if all_found:
-					_complete_npc_quest(npc, campaign)
+					_ready_npc_turnin(npc, campaign)
 
 	# 2) Animate & advance 10 Non-Hostile Creatures
 	for cr in creatures:
@@ -1721,13 +1702,100 @@ func _pose_stag(cr: Dictionary, stride: float) -> void:
 			var phase := 1.0 if index in [0, 3] else -1.0
 			leg.rotation.x = phase * stride * 0.46
 
-func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
-	if npc.state in ["done", "rewarding"]:
+func _ready_npc_turnin(npc: Dictionary, campaign: Node) -> void:
+	if npc.state in ["done", "returning", "rewarding", "turn_in"]:
 		return
+	npc.state = "turn_in"
+	npc.reward_elapsed = 0.0
+	npc.turnin_elapsed = 0.0
+	(npc.ring as Node3D).show()
+	(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【回去交付委托】"
+	campaign.quest_notice(str(npc.id), "回去复命", "回到%s身边。" % npc.title)
+	_markers_dirty = true
+
+func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
+	if npc.state != "turn_in":
+		return
+	var watcher = campaign.world.walker
+	if Vector2(watcher.global_position.x, watcher.global_position.z).distance_to(npc.xz) > NPC_THANKS_REACH:
+		return
+	_begin_npc_return(npc, campaign)
+
+
+func _begin_npc_return(npc: Dictionary, campaign: Node) -> void:
+	if npc.state != "turn_in" or not is_instance_valid(campaign.world.walker):
+		return
+	var walker = campaign.world.walker
+	var host: Node3D = npc.node
+	var side := Vector2(1.0, 0.6).normalized()
+	var stand_xz := (npc.xz as Vector2) + side * NPC_TURNIN_STAND_DISTANCE
+	var stand := Vector3(stand_xz.x, Relief.height_at(stand_xz) + 0.11, stand_xz.y)
+	npc.turnin_stand = stand
+	npc.turnin_elapsed = 0.0
+	npc.state = "returning"
+	if campaign.notice_key == "quest/" + str(npc.id):
+		campaign._clear_announcements()
+	_cinematic_walker = walker
+	(npc.ring as Node3D).hide()
+	(npc.badge as Label3D).hide()
+	if npc.has("outline") and is_instance_valid(npc.outline):
+		(npc.outline as Node3D).hide()
+	walker.begin_scripted_approach(stand)
+	campaign.cancel_pointer_charge()
+	_set_npc_cinematic_focus(campaign, walker, host)
+	_markers_dirty = true
+
+
+func _step_npc_return(npc: Dictionary, campaign: Node, delta: float, is_night: bool) -> void:
+	if is_night or not is_instance_valid(campaign.world.walker):
+		_cancel_npc_cinematic(npc, campaign)
+		return
+	var walker = campaign.world.walker
+	var host: Node3D = npc.node
+	var stand: Vector3 = npc.get("turnin_stand", walker.global_position)
+	npc.turnin_elapsed = float(npc.get("turnin_elapsed", 0.0)) + delta
+	_set_npc_cinematic_focus(campaign, walker, host)
+	if Vector2(walker.global_position.x, walker.global_position.z).distance_to(Vector2(stand.x, stand.z)) > 0.16 and float(npc.turnin_elapsed) < NPC_TURNIN_APPROACH_TIMEOUT:
+		return
+	if Vector2(walker.global_position.x, walker.global_position.z).distance_to(Vector2(stand.x, stand.z)) > 0.16:
+		walker.global_position = stand
+		walker.velocity = Vector3.ZERO
+	walker.face_point(host.global_position)
+	if is_instance_valid(npc.model):
+		(npc.model as Node3D).rotation.y = atan2(walker.global_position.x - host.global_position.x, walker.global_position.z - host.global_position.z)
 	npc.state = "rewarding"
 	npc.reward_elapsed = 0.0
-	(npc.ring as Node3D).hide()
-	(npc.badge as Label3D).text = str(npc.title) + "\n【靠近交谈】"
+	(npc.badge as Label3D).text = str(npc.title) + "\n【正在致谢】"
+	walker.figure.watch_departure(npc.model, Vector3.UP * 1.18, CharacterArt.THANKS_SECONDS, str(npc.quest))
+
+
+func _step_npc_thanks(npc: Dictionary, campaign: Node, delta: float, is_night: bool) -> void:
+	if is_night or not is_instance_valid(campaign.world.walker):
+		_cancel_npc_cinematic(npc, campaign)
+		return
+	var walker = campaign.world.walker
+	var host: Node3D = npc.node
+	_set_npc_cinematic_focus(campaign, walker, host)
+	walker.face_point(host.global_position)
+	var model: Node3D = npc.model
+	if is_instance_valid(model):
+		model.rotation.y = atan2(walker.global_position.x - host.global_position.x, walker.global_position.z - host.global_position.z)
+		CharacterArt.pose_villager_reward(model, float(npc.reward_elapsed), str(npc.quest))
+	npc.reward_elapsed = float(npc.reward_elapsed) + delta
+	if float(npc.reward_elapsed) < CharacterArt.THANKS_SECONDS:
+		return
+	_finish_npc_quest(npc, campaign)
+
+
+func _finish_npc_quest(npc: Dictionary, campaign: Node) -> void:
+	if npc.state != "rewarding":
+		return
+	# Commit the state before the side effects: a save after this point cannot replay a payout.
+	npc.state = "done"
+	npc.reward_elapsed = CharacterArt.THANKS_SECONDS
+	(npc.badge as Label3D).hide()
+	if npc.has("outline") and is_instance_valid(npc.outline):
+		(npc.outline as Node3D).hide()
 	campaign.run.gain_materials(int(npc.embers), int(npc.bone))
 	campaign.legacy.award("living_npc/" + str(npc.id) + "/" + str(campaign.run.cycle), int(npc.xp))
 	var qkind := str(npc.quest)
@@ -1739,12 +1807,44 @@ func _complete_npc_quest(npc: Dictionary, campaign: Node) -> void:
 		campaign.run.blueprints["barricade"] = maxi(2, int(campaign.run.blueprints.get("barricade", 1)))
 	campaign.mark_hint_used("living_" + qkind)
 	campaign.current.play_cue("dawn")
-	var receipt := "骨材 +%d、余烬 +%d、经验 +%d" % [int(npc.bone), int(npc.embers), int(npc.xp)]
-	var feet: Vector3 = campaign.world.walker.global_position
-	if Vector2(feet.x, feet.z).distance_to(npc.xz) > NPC_THANKS_REACH:
-		receipt += " · 回到%s身旁交谈" % npc.title
-	campaign.quest_notice(str(npc.id), "%s · 委托完成" % npc.title, receipt, true)
+	campaign.show_commission_complete()
+	campaign.show_npc_dialog(str(npc.title), str(npc.done_text), npc.badge)
+	campaign.Checkpoint.write(campaign, "day")
+	_release_npc_cinematic(campaign)
 	_markers_dirty = true
+
+
+func _cancel_npc_cinematic(npc: Dictionary, campaign: Node) -> void:
+	npc.state = "turn_in"
+	npc.reward_elapsed = 0.0
+	npc.turnin_elapsed = 0.0
+	(npc.ring as Node3D).show()
+	(npc.badge as Label3D).show()
+	(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【回去交付委托】"
+	if npc.has("outline") and is_instance_valid(npc.outline):
+		(npc.outline as Node3D).show()
+	_release_npc_cinematic(campaign)
+	_markers_dirty = true
+
+
+func _set_npc_cinematic_focus(campaign: Node, walker: Node3D, host: Node3D) -> void:
+	if is_instance_valid(campaign.world):
+		campaign.world.cinematic_focus = (walker.global_position + host.global_position) * 0.5
+
+
+func _release_npc_cinematic(campaign: Node) -> void:
+	if is_instance_valid(_cinematic_walker):
+		_cinematic_walker.end_scripted_approach()
+	_cinematic_walker = null
+	if is_instance_valid(campaign.world):
+		campaign.world.cinematic_focus = Vector3.INF
+
+
+func npc_cinematic_active() -> bool:
+	for npc: Dictionary in npcs:
+		if npc.state in ["returning", "rewarding"]:
+			return true
+	return false
 
 func _begin_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	if npc.state != "idle":
@@ -1753,6 +1853,7 @@ func _begin_npc_quest(npc: Dictionary, campaign: Node) -> void:
 	(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【委托进行中】"
 	for sub: Dictionary in npc.subs:
 		(sub.node as Node3D).show()
+	campaign.world.walker.reach_for((npc.node as Node3D).global_position + Vector3.UP * 1.0)
 	campaign.current.play_cue("fuel")
 	campaign.quest_notice(str(npc.id), "%s · 委托开始" % str(npc.title), str(npc.hint))
 	_markers_dirty = true
@@ -1801,7 +1902,7 @@ func _resolve_npc_strike(npc: Dictionary, sub: Dictionary, campaign: Node) -> vo
 		if not other.done:
 			remain += 1
 	if remain == 0:
-		_complete_npc_quest(npc, campaign)
+		_ready_npc_turnin(npc, campaign)
 	else:
 		(npc.badge as Label3D).text = "%s\n剩余 %d 处目标" % [npc.title, remain]
 		campaign.quest_notice(str(npc.id), str(npc.title), "剩余 %d 处目标" % remain)
@@ -1877,10 +1978,12 @@ func try_talk_npc(player_pos: Vector3, campaign: Node) -> bool:
 	var p2 := Vector2(player_pos.x, player_pos.z)
 	var trail = campaign.world.trail_guide if is_instance_valid(campaign.world) else null
 	for npc in npcs:
-		if npc.state in ["done", "rewarding"]:
+		if npc.state in ["done", "returning", "rewarding"]:
 			continue
 		if p2.distance_to(npc.xz as Vector2) > 4.6:
 			continue
+		if npc.state == "turn_in":
+			return true
 		var npc_open: bool = trail == null or trail.point_unlocked(npc.xz)
 		if not npc_open:
 			return campaign.show_npc_dialog(str(npc.title), str(npc.get("locked_line", npc.intro)), npc.badge)
@@ -1913,7 +2016,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 				campaign.world.walker.reach_for(sub.node.global_position)
 				sub.done = true
 				(sub.node as Node3D).hide()
-				_complete_npc_quest(npc, campaign)
+				_ready_npc_turnin(npc, campaign)
 				return true
 	if try_talk_npc(player_pos, campaign):
 		return true
@@ -1943,7 +2046,8 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 				_claim_action_reward(act, campaign)
 				return true
 		elif act.kind == "ghost_shrine":
-			if p2.distance_to(act.xz as Vector2) <= 4.4:
+			if campaign.legacy.ghost_companion and p2.distance_to(act.xz as Vector2) <= 4.4:
+				campaign.world.walker.reach_for(act.visual.global_position)
 				act.done = true
 				if is_instance_valid(act.outline): (act.outline as Node3D).hide()
 				if is_instance_valid(act.badge): (act.badge as Label3D).text = str(act.title) + "\n【灵火已共鸣】"
@@ -1999,6 +2103,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 					var m_act := "提灯扫过泥滩寻找铜牌" if lantern_on else "按 F 开启提灯 · 照出泥中铜牌"
 					return {"action": m_act, "detail": str(npc.hint), "point": sub.node.global_position, "cat": "living_mud_tags", "short": m_act}
 		if p2.distance_to(npc.xz as Vector2) <= 4.6:
+			if npc.state == "turn_in":
+				return {"action": "靠近%s自动交付委托" % str(npc.title), "detail": "双方会走到固定位置，完成致谢后领取谢礼。", "point": npc.node.global_position, "cat": "living_npc", "short": "靠近交付"}
 			return {"action": "E  与%s交谈" % str(npc.title), "detail": str(npc.hint) if npc.state == "active" else str(npc.title), "point": npc.node.global_position, "cat": "living_npc", "short": "E  交谈"}
 
 	if not area_unlocked:
@@ -2041,6 +2147,8 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "point": top, "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
 		elif act.kind == "ghost_shrine":
 			if p2.distance_to(act.xz as Vector2) <= 4.4:
+				if not shrine_companion_ready:
+					return {"action": "神秘的物件……先去旧烽火台结识烛影小灵，再回来看看。", "point": act.visual.global_position, "cat": "shrine_dormant"}
 				return {"action": "E  共鸣%s（强化烛影小灵）" % str(act.title), "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_ghost_shrine", "short": "E  灵火共鸣"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
 			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
@@ -2054,7 +2162,7 @@ func consume_dirty() -> bool:
 func map_markers() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for npc in npcs:
-		if npc.state == "idle" or (npc.state == "rewarding" and float(npc.reward_elapsed) == 0.) or (npc.state == "done" and npc.id == "npc_apprentice" and outpost_clue_available):
+		if npc.state in ["idle", "turn_in"] or (npc.state == "rewarding" and float(npc.reward_elapsed) == 0.) or (npc.state == "done" and npc.id == "npc_apprentice" and outpost_clue_available):
 			out.append({"world": npc.xz, "kind": "npc", "title": npc.title, "done": false})
 		if npc.state == "active":
 			for sub: Dictionary in npc.subs:
@@ -2071,13 +2179,17 @@ func map_markers() -> Array[Dictionary]:
 	for act in actions:
 		if act.done:
 			continue
-		out.append({"world": act.xz, "kind": "action", "title": act.title, "done": false})
+		out.append({"world": act.xz, "kind": "action", "title": ("神秘的物件" if act.kind == "ghost_shrine" and not shrine_companion_ready else act.title), "done": false})
 	return out
 
 func reset_all() -> void:
+	if is_instance_valid(_cinematic_walker):
+		_cinematic_walker.end_scripted_approach()
+	_cinematic_walker = null
 	for npc in npcs:
 		npc.state = "idle"
 		npc.reward_elapsed = 0.0
+		npc.turnin_elapsed = 0.0
 		(npc.ring as Node3D).show()
 		(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【靠近交谈接委托】"
 		var qkind := str(npc.quest)
@@ -2126,12 +2238,16 @@ func reset_all() -> void:
 		act.done = false
 		act.hits = 0
 		act.erase("strike_left")
-		act.outline.show()
+		act.outline.visible = act.kind != "ghost_shrine" or shrine_companion_ready
 		if is_instance_valid(act.visual):
 			(act.visual as Node3D).show()
 		if act.has("col") and is_instance_valid(act.col):
 			(act.col as CollisionShape3D).set_deferred("disabled", false)
-		if act.kind == "platform":
+		if act.kind == "ghost_shrine":
+			act.badge.visible = shrine_companion_ready
+			act.badge.text = str(act.title)
+			act.light.light_energy = 1.15
+		elif act.kind == "platform":
 			(act.badge as Label3D).text = str(act.title) + "\n【Space 跳上顶台取匣】"
 		else:
 			(act.badge as Label3D).text = str(act.title) + "\n【按 E 敲碎】"
@@ -2141,8 +2257,8 @@ func snapshot() -> Dictionary:
 	var result := {"npcs":{}, "creatures":{}, "actions":{}}
 	for npc in npcs:
 		var parts: Array = npc.subs.map(func(part): return part.done)
-		# Preserve a pending meeting. A gesture already seen may finish on load.
-		var state: String = "done" if npc.state == "rewarding" and float(npc.reward_elapsed) > 0. else npc.state
+		# A scripted return or gesture has not paid out yet, so a reload safely retries the return.
+		var state: String = "turn_in" if npc.state in ["returning", "rewarding"] else npc.state
 		result.npcs[npc.id] = {"state":state, "parts":parts}
 	for animal in creatures:
 		# An interrupted touch can be retried. The fade begins after the reward.
@@ -2166,8 +2282,8 @@ func restore_snapshot(data: Dictionary) -> void:
 		npc.badge.visible = npc.state != "done"
 		if npc.has("outline"):
 			npc.outline.visible = npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)
-		if npc.state == "rewarding":
-			npc.badge.text = str(npc.title) + "\n【靠近交谈】"
+		if npc.state == "turn_in":
+			npc.badge.text = "★ " + str(npc.title) + "\n【回去交付委托】"
 		elif npc.state != "done":
 			npc.badge.text = str(npc.title) + " · 委托进行中"
 		for i in mini(npc.subs.size(), saved.parts.size()):
@@ -2231,6 +2347,7 @@ func restore_snapshot(data: Dictionary) -> void:
 			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true
 
+var shrine_companion_ready := false
 var _focus_hidden := false
 var _daytime_interactions := true
 
@@ -2251,11 +2368,13 @@ func sync_region_locks(trail, daytime := true) -> void:
 		var guide_available: bool = npc.id == "npc_apprentice" and npc.state == "done" and outpost_clue_available
 		# A locked traveller can still be asked what is ahead, while the task
 		# targets themselves stay hidden until their region opens.
-		var interactable: bool = allow and (guide_available or (npc.state != "done" and (npc.state != "rewarding" or float(npc.reward_elapsed) == 0.)))
+		var interactable: bool = allow and (guide_available or (npc.state != "done" and npc.state not in ["returning", "rewarding"]))
 		if is_instance_valid(npc.badge):
 			npc.badge.visible = interactable
 			if npc.state == "idle":
 				(npc.badge as Label3D).text = "★ " + str(npc.title) + ("\n【E 交谈接委托】" if ok else "\n【E 交谈】")
+			elif npc.state == "turn_in":
+				(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【靠近自动交付】"
 			elif guide_available:
 				(npc.badge as Label3D).text = "★ " + str(npc.title) + "\n【E 打听北面的旧路】"
 		if is_instance_valid(npc.ring):
@@ -2282,7 +2401,7 @@ func sync_region_locks(trail, daytime := true) -> void:
 		if animal.has("extra_outline"):
 			animal.extra_outline.visible = allow and not animal.done and (true if trail == null else trail.point_unlocked(animal.target_xz))
 	for act: Dictionary in actions:
-		var ok: bool = allow and (true if trail == null else trail.point_unlocked(act.xz))
+		var ok: bool = allow and (act.kind != "ghost_shrine" or shrine_companion_ready) and (true if trail == null else trail.point_unlocked(act.xz))
 		if is_instance_valid(act.badge):
 			act.badge.visible = ok and not act.done
 		act.outline.visible = ok and not act.done

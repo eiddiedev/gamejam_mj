@@ -24,6 +24,7 @@ var swimming := false
 var _was_swimming := false
 var _swim_audio_timer := 0.0
 var stag_stand := Vector2.INF
+var scripted_stand := Vector2.INF
 var input_enabled := true
 var reading_atlas := false
 var speed_multiplier := 1.0
@@ -38,6 +39,7 @@ var visual_step_offset := 0.0
 var previous_step_offset := 0.0
 var step_hit := KinematicCollision3D.new()
 signal plunge_landed(world_pos: Vector3)
+signal jump_landed(world_pos: Vector3)
 
 var coyote_left := 0.0
 var jump_buffer := 0.0
@@ -46,6 +48,7 @@ var climb_requested := false
 var air_grab_buffer := 0.0
 var _ledge_on_approach := false
 var plunge_active := false
+var ground_jump_active := false
 
 func request_jump_or_climb() -> void:
 	if reading_atlas or plunge_active or climbing.state == Climbing.State.MANTLING:
@@ -77,6 +80,7 @@ func request_plunge() -> bool:
 	if reading_atlas or climbing.state != Climbing.State.FREE or is_on_floor() or climbing.takeoff == Climbing.Takeoff.NONE or plunge_active:
 		return false
 	plunge_active = true
+	ground_jump_active = false
 	velocity.y = minf(velocity.y, -15.5)
 	figure.trigger_relic_swing(&"sword", 0.50)
 	return true
@@ -119,12 +123,14 @@ func place_at(pixel: Vector2) -> void:
 
 func place_at_world(feet: Vector3) -> void:
 	if stag_stand.is_finite(): end_stag_touch()
+	end_scripted_approach()
 	climbing.reset()
 	facility_approach.clear()
 	climb_requested = false
 	air_grab_buffer = 0.0
 	_ledge_on_approach = false
 	plunge_active = false
+	ground_jump_active = false
 	coyote_left = 0.0
 	jump_buffer = 0.0
 	combat_motion = Vector3.ZERO
@@ -208,6 +214,11 @@ func _input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if reading_atlas:
 		travel = Vector2.ZERO
+	elif scripted_stand.is_finite():
+		var scripted_offset := scripted_stand - Vector2(position.x, position.z)
+		travel = (scripted_offset * 2.4).limit_length(.74)
+		jump_buffer = 0.0
+		climb_requested = false
 	elif stag_stand.is_finite():
 		var offset := stag_stand - Vector2(position.x, position.z)
 		travel = (offset * 2.0).limit_length(.52)
@@ -264,7 +275,7 @@ func _physics_process(delta: float) -> void:
 		heading = atan2(-climbing.normal.x, -climbing.normal.z)
 		return
 	var speed := 4.25
-	if not stag_stand.is_finite() and allow_sprint and Input.is_key_pressed(KEY_SHIFT):
+	if not stag_stand.is_finite() and not scripted_stand.is_finite() and allow_sprint and Input.is_key_pressed(KEY_SHIFT):
 		speed = 7.5 if not swimming and not figure.wick.visible else 6.7
 	var swim_boost := 1.24 if swimming else 1.0
 	var wish := travel * speed * speed_multiplier * Water.speed_scale(wading_depth) * swim_boost
@@ -306,6 +317,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y = JUMP_VELOCITY
 			floor_snap_length = 0.0
 			climbing.takeoff = Climbing.Takeoff.GROUND_JUMP
+			ground_jump_active = true
 			coyote_left = 0.0
 			jump_buffer = 0.0
 	if not is_on_floor():
@@ -371,6 +383,9 @@ func _physics_process(delta: float) -> void:
 	if plunge_active and is_on_floor():
 		plunge_active = false
 		plunge_landed.emit(global_position)
+	elif ground_jump_active and is_on_floor():
+		ground_jump_active = false
+		jump_landed.emit(global_position)
 	climbing.free_tick(delta, is_on_floor())
 	var step := Vector2(position.x-before.x,position.z-before.z)
 	if step.length() < 1.0:
@@ -398,6 +413,7 @@ func _ground_motion_angle() -> float:
 
 func _begin_traversal() -> void:
 	jump_buffer = 0.0
+	ground_jump_active = false
 	air_grab_buffer = 0.0
 	_ledge_on_approach = false
 	coyote_left = 0.0
@@ -519,6 +535,29 @@ func _pelvis_yaw(travel_yaw: float) -> float:
 func end_stag_touch() -> void:
 	stag_stand = Vector2.INF
 	figure.set_stag_touch(Vector3.ZERO, 0.0)
+
+
+func begin_scripted_approach(stand: Vector3) -> void:
+	if stag_stand.is_finite():
+		end_stag_touch()
+	input_enabled = false
+	scripted_stand = Vector2(stand.x, stand.z)
+	travel = Vector2.ZERO
+	velocity.x = 0.0
+	velocity.z = 0.0
+	jump_buffer = 0.0
+	climb_requested = false
+	facility_approach.clear()
+
+
+func end_scripted_approach() -> void:
+	var was_scripted := scripted_stand.is_finite()
+	scripted_stand = Vector2.INF
+	travel = Vector2.ZERO
+	velocity.x = 0.0
+	velocity.z = 0.0
+	if was_scripted and not reading_atlas:
+		input_enabled = true
 
 func reach_for(point: Vector3) -> void:
 	face_point(point)

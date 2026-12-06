@@ -153,6 +153,13 @@ static func restore(c, rebuild := false) -> void:
 		if hits == 4: giants.detonate_jar(i, false)
 	c.grant_main_clear_training()
 	c.world.living_world.restore_snapshot(s.living)
+	if not c.legacy.ghost_companion:
+		c.ghost_twin_bolts = false
+		c.ghost_frost_splash = false
+		c.ghost_soul_siphon = false
+		for shrine in c.world.living_world.actions:
+			if shrine.kind == "ghost_shrine":
+				shrine.done = false
 	c.world.minimap.set_giant_pois(giants.poi_markers())
 	c.world.trail_guide.set_giant_pois(giants.poi_markers())
 	c.world.minimap.set_living_pois(c.world.living_world.map_markers())

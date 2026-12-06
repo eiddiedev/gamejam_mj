@@ -1,0 +1,133 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Bronze"]
+albedo_color = Color(0.50, 0.29, 0.13, 1)
+metallic = 0.45
+roughness = 0.66
+
+[sub_resource type="StandardMaterial3D" id="Patina"]
+albedo_color = Color(0.13, 0.25, 0.21, 1)
+metallic = 0.22
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="Brass"]
+albedo_color = Color(0.87, 0.65, 0.33, 1)
+metallic = 0.42
+roughness = 0.46
+
+[sub_resource type="StandardMaterial3D" id="Cloth"]
+albedo_color = Color(0.40, 0.14, 0.09, 1)
+roughness = 0.94
+
+[sub_resource type="StandardMaterial3D" id="Silt"]
+albedo_color = Color(0.24, 0.22, 0.14, 1)
+roughness = 0.88
+
+[sub_resource type="CylinderMesh" id="Plaque"]
+material = SubResource("Bronze")
+top_radius = 0.33
+bottom_radius = 0.35
+height = 0.065
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Enamel"]
+material = SubResource("Patina")
+top_radius = 0.29
+bottom_radius = 0.30
+height = 0.018
+radial_segments = 8
+rings = 0
+
+[sub_resource type="TorusMesh" id="Eyelet"]
+material = SubResource("Brass")
+inner_radius = 0.053
+outer_radius = 0.087
+rings = 12
+ring_segments = 5
+
+[sub_resource type="BoxMesh" id="Stamp"]
+material = SubResource("Brass")
+size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxMesh" id="Ribbon"]
+material = SubResource("Cloth")
+size = Vector3(0.088, 0.023, 0.23)
+
+[sub_resource type="SphereMesh" id="Mud"]
+material = SubResource("Silt")
+radius = 0.5
+height = 0.2
+radial_segments = 9
+rings = 3
+
+[node name="WatchToken" type="Node3D"]
+
+[node name="RiverSilt" type="MeshInstance3D" parent="."]
+position = Vector3(0.05, 0.012, 0.03)
+scale = Vector3(1.4, 0.52, 1.05)
+mesh = SubResource("Mud")
+
+[node name="StampedToken" type="Node3D" parent="."]
+position = Vector3(0, 0.21, 0)
+rotation = Vector3(0.56, 0.2, -0.16)
+
+[node name="ForgedRim" type="MeshInstance3D" parent="StampedToken"]
+scale = Vector3(1, 1, 1.55)
+mesh = SubResource("Plaque")
+
+[node name="Inset" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0, 0.037, 0)
+scale = Vector3(1, 1, 1.55)
+mesh = SubResource("Enamel")
+
+[node name="Eyelet" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0, 0.043, -0.46)
+mesh = SubResource("Eyelet")
+
+[node name="FrayedTie" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0.07, 0.059, -0.57)
+rotation = Vector3(-0.27, -0.49, 0)
+mesh = SubResource("Ribbon")
+
+[node name="LanternCrown" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0, 0.06, -0.17)
+rotation = Vector3(0, 0, 0)
+scale = Vector3(0.25, 0.023, 0.047)
+mesh = SubResource("Stamp")
+
+[node name="LeftRail" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(-0.085, 0.06, -0.018)
+rotation = Vector3(0, 0.17, 0)
+scale = Vector3(0.033, 0.023, 0.22)
+mesh = SubResource("Stamp")
+
+[node name="RightRail" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0.085, 0.06, -0.018)
+rotation = Vector3(0, -0.17, 0)
+scale = Vector3(0.033, 0.023, 0.22)
+mesh = SubResource("Stamp")
+
+[node name="LanternFoot" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0, 0.06, 0.108)
+rotation = Vector3(0, 0, 0)
+scale = Vector3(0.18, 0.023, 0.047)
+mesh = SubResource("Stamp")
+
+[node name="Wick" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0, 0.06, 0.012)
+rotation = Vector3(0, -0.28, 0)
+scale = Vector3(0.06, 0.023, 0.112)
+mesh = SubResource("Stamp")
+
+[node name="ServiceNotch" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(-0.07, 0.06, 0.24)
+rotation = Vector3(0, -0.12, 0)
+scale = Vector3(0.094, 0.023, 0.018)
+mesh = SubResource("Stamp")
+
+[node name="ServiceNotch2" type="MeshInstance3D" parent="StampedToken"]
+position = Vector3(0.055, 0.06, 0.24)
+rotation = Vector3(0, -0.12, 0)
+scale = Vector3(0.094, 0.023, 0.018)
+mesh = SubResource("Stamp")

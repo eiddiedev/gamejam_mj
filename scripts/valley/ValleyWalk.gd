@@ -39,6 +39,7 @@ var stamina_ring := preload("res://scripts/valley/ValleyStaminaRing.gd").new()
 var location_name := Label.new()
 var controls := Label.new()
 var focus := Vector3.ZERO
+var cinematic_focus := Vector3.INF
 var zoom_size := DEFAULT_ZOOM
 var target_zoom := DEFAULT_ZOOM
 var in_overview := false
@@ -311,7 +312,8 @@ func set_terrain_only(enabled: bool) -> void:
 	help_left = 0.0 if campaign_mode and campaign and not campaign.survey else 5.0
 
 func _process(delta: float) -> void:
-	focus = focus.lerp(walker.render_feet(), 1-exp(-10*delta))
+	var focus_target := cinematic_focus if cinematic_focus.is_finite() else walker.render_feet()
+	focus = focus.lerp(focus_target, 1-exp(-10*delta))
 	update_camera(delta)
 	stamina_ring.follow(camera, walker.render_feet() + walker.climbing.wall_visual_offset, walker.climbing.stamina, delta,
 			not walker.reading_atlas and not prologue_open)
