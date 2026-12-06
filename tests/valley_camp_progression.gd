@@ -1,4 +1,6 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
+const Enemy := preload("res://scripts/entities/EnemyController.gd")
 
 var world
 var c
@@ -11,6 +13,9 @@ func check(ok: bool, why: String) -> void:
 	if not ok:
 		errors += 1
 		push_error(why)
+
+func prepare_watch_ring() -> void:
+	TestSupport.prepare_complete_ring(c.current)
 
 func run() -> void:
 	var profile := OS.get_cache_dir().path_join("valley-camp-progression-%d.save" % OS.get_process_id())
@@ -61,6 +66,7 @@ func run() -> void:
 			c.run.bone = 37
 			c.legacy.xp = 11
 			c.current.combat.towers[0].install("barricade",1,134.)
+			prepare_watch_ring()
 			var day_before_fail: int = c.elapsed_day_number()
 			check(c.begin_night(), "Begin the hunt from its campfire")
 			c.legacy.pending += 1
@@ -78,6 +84,7 @@ func run() -> void:
 			check(c.elapsed_day_number() == day_before_fail, "Failed watch retry does not advance the elapsed day counter")
 			check(c.active == 1 and c.run.bone == 37 and c.legacy.xp == 11 and c.legacy.pending == 0 and c.current.combat.towers[0].health == 134., "Retry uses the current camp's pre-watch snapshot, including in a temporary editor session")
 			check(c.legacy.strength("vitality") == 2 and c.current.combat.player_hp_max == 160. and c.current.combat.player_hp == 103., "Retry restores only the charm ranks and health owned at dusk")
+		prepare_watch_ring()
 		check(c.begin_night() and not c.travel_to_site(0), "Only the daytime map allows travel")
 		check(c.current.watch_length == [90.,90.,120.,120.,120.,120.,150.,180.][index], "Main watch duration at camp %d" % (index+1))
 		var before := Vector2i(c.run.embers,c.run.bone)
@@ -153,6 +160,7 @@ func run() -> void:
 				verify_outpost_fixtures()
 				check(c.save_at_campfire(), "Save before rescuing the companion")
 			var day_before_side: int = c.elapsed_day_number()
+			prepare_watch_ring()
 			check(c.begin_night() and await clear_watch(), "Side watch grants its own first-clear reward")
 			check(c.elapsed_day_number() == day_before_side + 1 and c.chronicle.phase_text.text == "第 %d 天 · 支线" % c.elapsed_day_number(), "Clearing a side camp advances elapsed days in the HUD")
 			var side_receipt: Dictionary = c.rewarded[c.night_key()]
@@ -162,6 +170,7 @@ func run() -> void:
 				check(c.load_manual_save() and not c.legacy.ghost_companion and c.ghost_companion.cage_root.visible,
 					"Loading a pre-rescue save returns the companion to its cage")
 				check(c.legacy.has_special_material("sakura_blush"), "Earned appearances survive a checkpoint rewind")
+				prepare_watch_ring()
 				check(c.begin_night() and await clear_watch() and c.legacy.ghost_companion, "The companion can be rescued again")
 				var ghost = c.ghost_companion
 				ghost.apply_skin("sakura_blush")
@@ -179,6 +188,7 @@ func run() -> void:
 	var owned: int = c.run.oaths.size()
 	var day_before_return: int = c.elapsed_day_number()
 	check(c.travel_to_site(0) and day_before_return > 1 and c.chronicle.phase_text.text == "第 %d 天 · 白天" % day_before_return, "Returning to an earlier camp keeps the actual elapsed day in HUD")
+	prepare_watch_ring()
 	check(c.begin_night(), "Won camp accepts a normal replay")
 	c.current.finish_guard(true)
 	c.step(c.RETREAT_SECONDS)
@@ -187,16 +197,28 @@ func run() -> void:
 	check(c.run.bone > materials and c.run.oaths.size() == owned, "A replay pays materials once")
 	check(str(c.rewarded[c.night_key()].oath).is_empty() and "骨材 +" in c.rewarded[c.night_key()].summary, "A normal replay reports supplies without a new oath")
 	for index: int in c.Sites.HARD_OATHS:
-		check(c.travel_to_site(index,true) and c.begin_night(), "Start unlocked high difficulty")
+		check(c.travel_to_site(index,true), "Reach unlocked high difficulty")
+		prepare_watch_ring()
+		check(c.begin_night(), "Start unlocked high difficulty")
 		if index == 1:
 			c.current.finish_guard(true)
 			c.step(c.RETREAT_SECONDS)
 			check(not c.forge, "Survival alone does not satisfy the dual giant goal")
 			c.step(c.DAWN_SECONDS)
 			check("双巨尸 0/2" in c.rewarded[c.night_key()].summary and "目标未达成" in c.rewarded[c.night_key()].summary and str(c.rewarded[c.night_key()].oath).is_empty(), "An incomplete dual-giant watch reports the shortfall and its supplies")
+			prepare_watch_ring()
 			check(c.begin_night(), "Retry the hard goal")
+			world.walker.place_at_world(c.safe_camp_stand(c.current))
+			world.focus = world.walker.position
+			world.update_camera(1.)
+			c.current.player = c.current.field_point(world.walker.global_position)
 			for n in 2:
-				var giant = c.current.combat.spawn(c.current.combat.Enemy.COLOSSUS,0)
+				var giant := Enemy.new()
+				giant.kind = c.current.combat.Enemy.COLOSSUS
+				giant.max_health = 1.
+				giant.health = 1.
+				c.current.combat.add_child(giant)
+				c.current.combat.enemies.append(giant)
 				c.current.combat.damage_enemy(giant, 10000.)
 		check(await clear_watch(), "A hard watch can be cleared")
 		check("挑战达成" in c.rewarded[c.night_key()].summary and "最佳火势" in c.rewarded[c.night_key()].summary, "A completed challenge reports its result and best surviving fire")

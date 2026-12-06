@@ -1,5 +1,6 @@
 extends SceneTree
 ## Exercises a fresh install, actual file reloads, seeded builds and late encounters.
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 var world
 var c
 var failures := 0
@@ -29,6 +30,8 @@ func camp(id: String) -> void:
 	c.dawn_left=0.
 	c.current.combat.clear_enemies()
 	stand(c.current.manifest.fire)
+func prepare_watch_ring() -> void:
+	TestSupport.prepare_complete_ring(c.current)
 func stand(pixel: Vector2) -> void:
 	world.walker.place_at(pixel)
 	c.current.player=c.current.field_point(world.walker.global_position)
@@ -54,6 +57,7 @@ func run() -> void:
 		"An obsolete save starts a playable new expedition")
 	c.current.combat.towers[0].install("barricade",1,160.)
 	c.current.combat.towers[1].install("ballista",1,140.)
+	prepare_watch_ring()
 	stand(c.current.manifest.fire)
 	c.run.bone = 80
 	c.run.embers = 70
@@ -101,6 +105,8 @@ func run() -> void:
 	check(c.load_manual_save() and c.current.skill("blade")==2 and not c.works[0].caches[0].available and c.run.bone == 31 and c.legacy.pending == 1 and c.legacy.last_family=="blade", "Manual load exactly restores training and harvested supplies")
 	check(c.current.combat.towers[damaged_segment].is_destroyed(), "A saved breach remains eligible for night repairs")
 	c.legacy.pending = 0
+	check(not c.begin_night(), "A saved breach blocks the next watch until the perimeter is restored")
+	prepare_watch_ring()
 	check(c.begin_night(), "Restart watch after a manual load")
 	c.current.finish_guard(true)
 	await reload_world()
@@ -140,6 +146,7 @@ func run() -> void:
 	check(c.repair_installation(0), "Install jaw cord")
 	await verify_wreck_save_slots()
 	check(c.travel_to_site(1) and c.current.combat.towers[0].level == 1 and not c.works[1].caches[0].available, "Returning to the hunt preserves its preparation")
+	prepare_watch_ring()
 	check(c.begin_night(), "The hunt can start from its own hearth")
 	var schedule: Array = c.current.spawner.schedule.duplicate(true)
 	await reload_world()
@@ -336,6 +343,7 @@ func verify_wreck_save_slots() -> void:
 	check(c.save_at_campfire(), "Save immediately before the optional watch")
 	var start_embers: int = c.run.embers
 	for replay in 2:
+		prepare_watch_ring()
 		check(c.begin_night(), "Play the branch from the manual slot")
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
@@ -356,6 +364,7 @@ func verify_wreck_save_slots() -> void:
 
 func verify_exploration_slots() -> void:
 	camp("sandstone")
+	prepare_watch_ring()
 	check(c.begin_night(), "Start a normal sandstone watch to unlock its challenge")
 	c.current.finish_guard(true)
 	c.step(c.RETREAT_SECONDS)
@@ -397,6 +406,7 @@ func verify_exploration_slots() -> void:
 	check(c.save_at_campfire(), "Manual slot captures the selected challenge")
 	await reload_world()
 	check(c.extreme_mode and world.trail_guide.difficulty_tier == 2, "Relaunch restores the extreme watch and map selection")
+	prepare_watch_ring()
 	check(c.begin_night(), "Begin the extreme watch before a failed defense")
 	c.current.finish_guard(false)
 	c.retry()
@@ -404,6 +414,7 @@ func verify_exploration_slots() -> void:
 		"Retry restores the extreme watch at the same difficulty")
 	var hard_clears: int = c.legacy.challenges.sandstone.get("clears",0)
 	for replay in 2:
+		prepare_watch_ring()
 		check(c.begin_night(), "Start the stored challenge")
 		c.current.finish_guard(true)
 		c.step(c.RETREAT_SECONDS)
@@ -418,6 +429,7 @@ func verify_exploration_slots() -> void:
 
 func verify_builds() -> void:
 	camp("fallen_king")
+	prepare_watch_ring()
 	c.begin_night()
 	var f=c.current
 	var origin: Vector2=f.player
@@ -431,8 +443,27 @@ func verify_builds() -> void:
 	check(hp>foe.health,"Long blade reaches beyond ordinary range")
 	c.legacy.levels.ring=3
 	check(f.skill("ring")==3 and f.skill("blade")==3,"All learned weapons work together")
-	for i in 2:
+	# The hearth's inner barricades intentionally block attacks through the wall.
+	# Sample a clear patch so this remains a geometry/contact test for every rendered ring.
+	var ring_origin := Vector2.INF
+	for candidate in [origin + Vector2(360., 0.), origin + Vector2(-360., 0.), origin + Vector2(0., 360.), origin + Vector2(0., -360.), origin + Vector2(520., 520.)]:
+		f.player = candidate
+		var clear := true
+		for i in f.ring_count():
+			if f.light_manager.is_blocked(f.player, f.ring_tip(i, 2.)):
+				clear = false
+				break
+		if clear:
+			ring_origin = candidate
+			break
+	check(ring_origin != Vector2.INF, "Ring contact fixture finds an unobstructed clearing")
+	f.player = ring_origin
+	f.ring_origin = ring_origin
+	for i in f.ring_count():
 		f.night_age=2.
+		foe.removed = false
+		foe.health = foe.max_health
+		foe.ring_ready[i] = 0.
 		foe.position=f.ring_tip(i,2.)
 		hp=foe.health
 		f._advance_skills(.016)
@@ -502,6 +533,7 @@ func verify_machines() -> void:
 		stand(f.manifest.sites[0][1])
 		check(c.repair_installation(0),"Local part repairs the machine")
 		stand(f.manifest.fire)
+		prepare_watch_ring()
 		c.begin_night()
 		stand(f.manifest.sites[0][1])
 		var channels := 2 if id=="charcoal_kilns" else 1
@@ -547,6 +579,7 @@ func verify_boss() -> void:
 	for slain in [false,true]:
 		camp("obsidian_wall")
 		c.rewarded.erase(c.night_key())
+		prepare_watch_ring()
 		c.begin_night()
 		var field = c.current
 		var schedule: Array = field.spawner.schedule
@@ -579,6 +612,7 @@ func verify_boss() -> void:
 
 func verify_north_wall_builds() -> void:
 	camp("obsidian_wall")
+	prepare_watch_ring()
 	c.begin_night()
 	var f=c.current
 	for fixture: Array in [["blade",false,7], ["blade",true,8], ["ring",false,8], ["lamp",false,8]]:
@@ -624,6 +658,7 @@ func verify_north_wall_builds() -> void:
 
 func verify_bell() -> void:
 	camp("sandstone")
+	prepare_watch_ring()
 	c.begin_night()
 	var f=c.current
 	var bell=f.combat.spawn(6,0)
