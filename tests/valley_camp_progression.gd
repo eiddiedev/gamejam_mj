@@ -238,13 +238,23 @@ func run() -> void:
 	quit(1 if errors else 0)
 
 func verify_stalled_march() -> void:
+	const STEP_SECONDS := 0.125
 	var original: Dictionary = c.Checkpoint.build_snapshot(c, "march")
 	var start: Vector3 = world.walker.global_position
 	var destination: Vector3 = c.safe_camp_stand(c.current)
-	# The walker remains blocked while campaign physics and escort retries keep ticking.
-	for tick in 70: c.step(.1)
-	check(c.next_camp and world.walker.global_position == start, "A brief obstruction leaves time to route around it")
-	for tick in 15: c.step(.1)
+	var ring_center: Vector2 = c.escort.ring_center
+	var ring_radius: float = c.escort.ring_radius
+	check(Vector2(start.x, start.z).distance_to(ring_center) < ring_radius, "The blocked march starts inside the high bridge palisade")
+	# Advance the escort with the walker held still, crossing the 2.2-second fence escape threshold.
+	for tick in 17: c.step(STEP_SECONDS)
+	check(c.next_camp and world.walker.global_position.is_equal_approx(start), "A brief obstruction leaves time to vault out of the palisade")
+	c.step(STEP_SECONDS)
+	var outside: Vector3 = world.walker.global_position
+	check(c.next_camp and Vector2(outside.x, outside.z).distance_to(ring_center) > ring_radius, "Fence escape moves the walker outside and keeps the march active")
+	# The escape resets the eight-second stall timer. Keep the walker blocked at the new position.
+	for tick in 63: c.step(STEP_SECONDS)
+	check(c.next_camp and world.walker.global_position.is_equal_approx(outside), "The stalled march remains active until eight seconds after fence escape")
+	c.step(STEP_SECONDS)
 	check(not c.next_camp and world.walker.input_enabled and world.walker.global_position.distance_to(destination) < .03, "A stalled seventh-to-eighth march recovers to a safe stand by the next fire")
 	check(c.legacy.checkpoint.phase == "day" and c.legacy.checkpoint.cleared == original.cleared and c.legacy.checkpoint.state == original.state, "Recovery saves daylight without awarding another victory")
 	c.legacy.checkpoint = original
@@ -444,7 +454,11 @@ func verify_fenced_camp_routes() -> void:
 		c.works[index].sync()
 	await physics_frame
 	for goal in range(1, c.Sites.MAIN_COUNT):
-		check(c.travel_to_site(goal - 1), "Start the walk inside the completed palisade")
+		check(c.travel_to_site(goal - 1), "Travel to the origin camp of the fenced route")
+		if c.current.manifest.id == "watermill":
+			# The watermill's atlas arrival point is outside the palisade.
+			var inside_offset: Vector2 = Vector2(-.74, .67).normalized() * c.CAMP_STAND_OFFSET_M * c.current.UNITS
+			world.walker.place_at_world(c.current.floor_at(inside_offset, .11))
 		c.select_site(goal, true)
 		if not await walk_to_next_fire(true):
 			check(false, "Did not enter the completed palisade at %s" % c.current.manifest.id)
