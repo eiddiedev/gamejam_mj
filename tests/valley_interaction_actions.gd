@@ -79,7 +79,9 @@ func run() -> void:
 		var position: Vector3 = shrine.visual.global_position
 		var before := Vector2i(campaign.run.embers, campaign.run.bone)
 		var clue: Dictionary = living.get_prompt(position, false, false)
-		check(clue.get("cat") == "shrine_dormant", "A dormant shrine explains the companion prerequisite")
+		check(clue.get("cat", "") != "living_ghost_shrine" and not shrine.visual.visible and shrine.visual.collision_layer == 0,
+			"Unrescued companion shrines have no model, collision or resonance prompt")
+		check(not living.map_markers().any(func(marker): return marker.title == shrine.title or marker.world == shrine.xz), "Hidden shrines are absent from the map")
 		check(not shrine.outline.visible and not shrine.badge.visible, "A dormant shrine has no interaction rim or button")
 		check(not living.try_interact_e(position, campaign, true) and not shrine.done, "A shrine cannot be consumed before the rescue")
 		campaign.unlock_ghost_upgrade(shrine.upgrade, shrine.title)
@@ -91,7 +93,7 @@ func run() -> void:
 	for shrine in living.actions:
 		if shrine.kind != "ghost_shrine": continue
 		var position: Vector3 = shrine.visual.global_position
-		check(living.get_prompt(position, false, false).get("cat") == "living_ghost_shrine", "Rescuing the companion enables resonance")
+		check(shrine.visual.visible and shrine.visual.collision_layer != 0 and living.get_prompt(position, false, false).get("cat") == "living_ghost_shrine", "Rescuing the companion enables resonance")
 		check(living.try_interact_e(position, campaign, true) and shrine.done and campaign.get("ghost_" + str(shrine.upgrade)), "An unlocked shrine grants its own upgrade")
 		var after := Vector2i(campaign.run.embers, campaign.run.bone)
 		living.try_interact_e(position, campaign, true)

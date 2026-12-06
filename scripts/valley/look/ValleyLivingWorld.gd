@@ -98,7 +98,7 @@ const ACTION_SPECS := [
 	{"id":"plt_reef_3","kind":"platform","title":"北坡断壁高台","pixel":Vector2(1174,351),"biome":2,"lore":"高桥北侧崩塌的守望石台，跃上顶层可俯瞰整条运河。"},
 	{"id":"plt_reef_4","kind":"platform","title":"东湾沉船跳台","pixel":Vector2(1123,656),"biome":2,"lore":"护城河外湾的礁岩高台，顶匣里封存着成捆骨材与余烬。"},
 	# 3 High-Detail Ghost Companion Shrines (granting Ghost combat upgrades!)
-	{"id":"shrine_chime_pavilion","kind":"ghost_shrine","upgrade":"twin_bolts","title":"灵火风铃亭","pixel":Vector2(434.5,492),"biome":1,"lore":"六角木亭下垂着三枚旧守夜青铜风铃；鸣响风铃可令烛影小灵习得【双星灵火】（双发灵火、攻速 +20%）。"},
+	{"id":"shrine_chime_pavilion","kind":"ghost_shrine","upgrade":"twin_bolts","title":"灵火风铃亭","pixel":Vector2(397,372),"biome":1,"lore":"六角木亭下垂着三枚旧守夜青铜风铃；鸣响风铃可令烛影小灵习得【双星灵火】（双发灵火、攻速 +20%）。"},
 	{"id":"shrine_frost_altar","kind":"ghost_shrine","upgrade":"frost_splash","title":"霜焰灵火坛","pixel":Vector2(920,614),"biome":2,"lore":"四柱刻符的古石灵坛；唤醒坛心霜环可令烛影小灵习得【霜焰爆裂】（命中范围溅射 + 30% 减速）。"},
 	{"id":"shrine_north_star","kind":"ghost_shrine","upgrade":"soul_siphon","title":"极北星灵龛","pixel":Vector2(890,264),"biome":3,"lore":"黑曜双月柱托起的极北星棱；点亮星龛可令烛影小灵习得【魂火护主】（灵火 +45%，每杀 4 敌回血回油）。"}
 ]
@@ -991,6 +991,8 @@ func _build_action(spec: Dictionary) -> void:
 func _build_ghost_shrine(spec: Dictionary, root: Node3D, xz: Vector2) -> void:
 	var uid := str(spec.upgrade)
 	var body := StaticBody3D.new()
+	body.visible = shrine_companion_ready
+	body.collision_layer = 1 if shrine_companion_ready else 0
 	root.add_child(body)
 	var col := CollisionShape3D.new()
 	var cshape := CylinderShape3D.new()
@@ -2146,9 +2148,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 			if p2.distance_to(Vector2(top.x, top.z)) <= 5.4:
 				return {"action": "长按 Space  攀爬%s（登顶按 E 取匣）" % str(act.title), "detail": str(act.lore), "point": top, "cat": "living_platform_climb", "short": "长按 Space  攀爬"}
 		elif act.kind == "ghost_shrine":
-			if p2.distance_to(act.xz as Vector2) <= 4.4:
-				if not shrine_companion_ready:
-					return {"action": "神秘的物件……先去旧烽火台结识烛影小灵，再回来看看。", "point": act.visual.global_position, "cat": "shrine_dormant"}
+			if shrine_companion_ready and p2.distance_to(act.xz as Vector2) <= 4.4:
 				return {"action": "E  共鸣%s（强化烛影小灵）" % str(act.title), "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_ghost_shrine", "short": "E  灵火共鸣"}
 		elif p2.distance_to(act.xz as Vector2) <= 4.4:
 			return {"action": "E  敲开%s（%d/%d）" % [str(act.title), int(act.hits), int(act.hits_need)], "detail": str(act.lore), "point": act.visual.global_position, "cat": "living_break", "short": "E  击破（%d/%d）" % [int(act.hits), int(act.hits_need)]}
@@ -2177,9 +2177,9 @@ func map_markers() -> Array[Dictionary]:
 			var wp: Vector2 = cr.target_xz if (cr.kind == "raven" and cr.state == "landed") else cr.xz
 			out.append({"world": wp, "kind": "creature", "title": cr.title, "done": false})
 	for act in actions:
-		if act.done:
+		if act.done or (act.kind == "ghost_shrine" and not shrine_companion_ready):
 			continue
-		out.append({"world": act.xz, "kind": "action", "title": ("神秘的物件" if act.kind == "ghost_shrine" and not shrine_companion_ready else act.title), "done": false})
+		out.append({"world": act.xz, "kind": "action", "title": act.title, "done": false})
 	return out
 
 func reset_all() -> void:
@@ -2240,7 +2240,7 @@ func reset_all() -> void:
 		act.erase("strike_left")
 		act.outline.visible = act.kind != "ghost_shrine" or shrine_companion_ready
 		if is_instance_valid(act.visual):
-			(act.visual as Node3D).show()
+			act.visual.visible = act.kind != "ghost_shrine" or shrine_companion_ready
 		if act.has("col") and is_instance_valid(act.col):
 			(act.col as CollisionShape3D).set_deferred("disabled", false)
 		if act.kind == "ghost_shrine":
@@ -2342,12 +2342,19 @@ func restore_snapshot(data: Dictionary) -> void:
 		act.done = saved[0]
 		act.hits = saved[1]
 		act.outline.visible = not act.done
-		act.visual.visible = not act.done or act.kind == "ghost_shrine"
+		act.visual.visible = shrine_companion_ready if act.kind == "ghost_shrine" else not act.done
 		if act.has("col") and is_instance_valid(act.col):
 			act.col.set_deferred("disabled", act.done)
 	_markers_dirty = true
 
-var shrine_companion_ready := false
+var shrine_companion_ready := false:
+	set(ready):
+		shrine_companion_ready = ready
+		for act in actions:
+			if act.kind == "ghost_shrine":
+				act.visual.visible = ready
+				act.visual.collision_layer = 1 if ready else 0
+		_markers_dirty = true
 var _focus_hidden := false
 var _daytime_interactions := true
 
