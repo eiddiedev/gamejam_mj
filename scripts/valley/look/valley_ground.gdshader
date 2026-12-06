@@ -37,18 +37,21 @@ void vertex() {
 	land_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
-float sight_window(vec3 point, vec4 subject, float radius) {
+float sight_window(vec3 point, vec4 subject, float radius, float height_above_base) {
 	vec3 offset = point - subject.xyz;
 	float depth = dot(offset, sight_eye);
 	vec3 across = offset - depth * sight_eye;
+	// Measure above the subject's base in the camera plane so nearby footing stays solid.
+	float above_base = across.y + height_above_base * (1.0 - sight_eye.y * sight_eye.y);
 	return subject.w * smoothstep(.8, 1.4, depth)
+		* smoothstep(0.0, .12, above_base)
 		* (1.0 - smoothstep(radius * .78, radius, length(across)));
 }
 
 void fragment() {
 	if (sight_body.w > .5) {
-		float cut = max(sight_window(world_point, sight_body, 1.48),
-			sight_window(world_point, sight_object, 1.35));
+		float cut = max(sight_window(world_point, sight_body, 1.48, .92),
+			sight_window(world_point, sight_object, 1.35, .50));
 		float stipple = fract(sin(dot(floor(world_point.xz * 54.), vec2(12.9898,78.233))) * 43758.5453);
 		if (cut > stipple) { discard; }
 	}

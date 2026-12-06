@@ -33,6 +33,7 @@ func run() -> void:
 	await check_site("stone arch",Vector2(1214,590.5),"ValleyLandmarks/RootKeep")
 	await check_site("elevated bridge",Vector2(1088.5,356.8),"RiverAndCrossings")
 	await check_site("open crossroads",Vector2(401,502))
+	await check_terrain_at_supply()
 	await check_site("side canopy beside clear tread",Vector2(318,634.4))
 	await check_site("bridge deck under the walker",Vector2(1080,380),"",false,14.1)
 	await check_solid_bone_contact()
@@ -212,6 +213,49 @@ func check_site(label: String, pixel: Vector2, blocker_path := "", atlas := fals
 		label + " should reveal the actual actor behind the obstruction")
 	set_reveal(true)
 	check_real_foreground(label,normal,front,actor)
+
+func check_terrain_at_supply() -> void:
+	const Relief := preload("res://scripts/valley/ValleyRelief.gd")
+	var at: Vector2 = game.Layout.pixels_to_world(Vector2(377,815))
+	var target := Vector3(at.x, Relief.height_at(at) + .44, at.y)
+	game.walker.place_at(game.Layout.world_to_pixels(at + Vector2(.61,.66)))
+	for tick in 16:
+		await physics_frame
+	game.focus = game.walker.position
+	game.update_camera(1.)
+	var view = game.occlusion_view
+	var axes: Basis = game.camera.global_basis
+	var offset: Vector3 = target - (game.walker.position + Vector3.UP * .96)
+	var center := Vector2i(Vector2.ONE * (CROP_PIXELS * .5)
+		+ Vector2(offset.dot(axes.x), -offset.dot(axes.y)) * PIXELS_PER_METRE)
+	var ground := Rect2i(center + Vector2i(-26,16), Vector2i(52,34))
+	set_reveal(true)
+	var plain := await snapshot()
+	view.fixture_point = target
+	var highlighted := await snapshot()
+	var ground_change := mean_color_change(plain,highlighted,ground)
+	check(ground_change < .007, "A ground-level supply should leave the path intact")
+
+	var terrain := game.get_node("RiverValleyTerrain") as Node3D
+	# Keep this target outside the walker's own reveal window.
+	var blocked_target := target - axes.x
+	var blocked_center := center - Vector2i(int(PIXELS_PER_METRE),0)
+	var supply := make_panel("SupplySilhouette",Vector2(.6,.6),blocked_target)
+	supply.reparent(terrain)
+	var ridge := make_panel("ForegroundTerrain",Vector2(1.6,1.6),blocked_target + axes.z * 2.)
+	ridge.reparent(terrain)
+	ridge.material_override = view.terrain_paints[0]
+	view.fixture_point = Vector3.INF
+	var blocked := await snapshot()
+	view.fixture_point = blocked_target
+	var revealed := await snapshot()
+	var area := Rect2i(blocked_center - Vector2i(9,9),Vector2i(18,18))
+	var blocker_change := mean_color_change(blocked,revealed,area)
+	check(blocker_change > .025, "Foreground terrain should open across the supply's silhouette")
+	print("Supply terrain: floor change %.4f, foreground change %.4f" % [ground_change,blocker_change])
+	ridge.free()
+	supply.free()
+	view.fixture_point = Vector3.INF
 
 # Two saturated foreground colours illuminate no other surface and cast no
 # shadows. Their difference isolates leftover foreground pigment pixel by pixel,
