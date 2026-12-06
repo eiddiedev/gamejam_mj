@@ -13,7 +13,7 @@ signal dash_path(start: Vector2, finish: Vector2)
 signal dash_landed(finish: Vector2, direction: Vector2)
 signal moth_contact(where: Vector2, direction: Vector2, destination: int, moth: Node2D)
 
-enum MothDestination { HEARTH, BRAZIER, LANTERN }
+enum MothDestination { HEARTH, BRAZIER, LANTERN, PLAYER }
 
 const Slot = preload("res://scripts/entities/TowerController.gd")
 const Enemy = preload("res://scripts/entities/EnemyController.gd")

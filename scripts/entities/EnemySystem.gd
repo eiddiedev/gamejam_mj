@@ -8,6 +8,9 @@ const EnemyDef = preload("res://scripts/data/EnemyData.gd")
 const HERALD_INTERVAL := 10.0
 const HERALD_WARNING := 0.68
 const OSSUARY_SLAM_REACH := 86.
+const PLAYER_SIGHT := 178.0
+const BOSS_PLAYER_SIGHT := 220.0
+const MOTH_PLAYER_SIGHT := 190.0
 
 var combat: Node2D
 var battle: Node2D
@@ -265,6 +268,9 @@ func step_enemy(foe: Enemy, delta: float) -> void:
 	if foe.kind == Enemy.MOTH:
 		move_moth(foe, speed, motion_delta)
 		return
+	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision:
+		choose_camp_target(foe)
+		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	if foe.kind == Enemy.HEXER and cast_haze(foe, motion_delta):
 		return
 	if foe.kind == Enemy.BELL and toll(foe,motion_delta): return
@@ -279,21 +285,10 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 	if update_enemy_attack(foe, delta):
 		return
 	var player_reach := OSSUARY_SLAM_REACH if foe.is_ossuary_champion() else 40.0
-	var at_player: bool = (foe.kind != Enemy.SHADE or foe.lit) and combat.player_hp > 0.0 \
+	var at_player: bool = can_see_player(foe, player_reach) \
 			and foe.position.distance_squared_to(battle.player) <= player_reach * player_reach \
 			and combat.move_in_world(foe.position, battle.player - foe.position, 1.5).is_equal_approx(battle.player)
 	if at_player:
-		# Unprovoked attackers already at a fence keep breaching it; provoked
-		# non-boss enemies (hit or lantern-taunted) can be pulled away to kite.
-		if foe.kind != Enemy.HERALD and (foe.aggro_player <= 0.0 or foe.is_boss):
-			var toward_hearth := foe.position.move_toward(battle.fire_point, foe.radius + 6.0)
-			var barrier: int = battle.navigation.wall_on_segment(foe.position, toward_hearth, foe.radius)
-			if barrier >= 0:
-				var contact := tower_sys.towers[barrier].rail_contact(foe.position)
-				if (contact - foe.position).dot(toward_hearth - foe.position) > 0.0:
-					if foe.cooldown <= 0.0:
-						prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
-					return
 		foe.objective = Enemy.TARGET_PLAYER
 		foe.path = PackedVector2Array([battle.player])
 		foe.waypoint = 0
@@ -302,12 +297,20 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, battle.player)
 		return
-	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision or (foe.objective == Enemy.TARGET_PLAYER and foe.kind == Enemy.SHADE and not foe.lit):
+	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision:
 		choose_camp_target(foe)
 		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	var chase := foe.objective == Enemy.TARGET_PLAYER
 	var focus: Vector2 = battle.player if chase else battle.fire_point
 	var fire_reach := maxf(24.0, foe.radius + 12.0) if foe.is_boss else 24.0
+	if not chase:
+		var barrier: int = battle.navigation.wall_on_segment(foe.position, focus, foe.radius)
+		if barrier >= 0:
+			var contact := tower_sys.towers[barrier].rail_contact(foe.position)
+			if foe.position.distance_squared_to(contact) <= (foe.radius + 24.0) ** 2:
+				if foe.cooldown <= 0.0:
+					prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
+				return
 	if not chase and foe.position.distance_squared_to(focus) <= fire_reach * fire_reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, foe.objective, focus)
@@ -361,76 +364,37 @@ func choose_camp_target(foe: Enemy) -> void:
 	battle.navigation.sync_walls()
 	var stale: bool = foe.route_revision != battle.navigation.revision or foe.lane_stall > 0.20 or foe.waypoint >= foe.path.size()
 	var chasing := foe.objective == Enemy.TARGET_PLAYER
-	if foe.kind == Enemy.HERALD and combat.player_hp > 0.0:
-		# The northern champion hunts the watcher even beyond ordinary taunt range.
-		if not chasing or stale or foe.path[-1].distance_to(battle.player) >= 10.0:
-			var radius := minf(foe.radius, 15.0)
-			var route: PackedVector2Array = battle.find_motion_path(foe.position, battle.player, radius)
-			if route.is_empty():
-				# A player can stand closer to scenery than the champion's body allows.
-				var toward: Vector2 = battle.player.direction_to(foe.position)
-				for angle: float in [0.0, PI / 2, -PI / 2, PI]:
-					var contact: Vector2 = battle.player + toward.rotated(angle) * 32.0
-					route = battle.find_motion_path(foe.position, contact, radius)
-					if not route.is_empty(): break
-			foe.path = route
-			foe.waypoint = 0
-		foe.objective = Enemy.TARGET_PLAYER
-		foe.route_revision = battle.navigation.revision
-		foe.lane_stall = 0.0
-		return
 	var siege := foe.siege
-	var alert := 85.0 if siege else 178.0 if foe.kind in [Enemy.CRAWLER, Enemy.SHADE] else 130.0
 	var toward_fire := foe.position.distance_to(battle.fire_point)
 	var toward_player := foe.position.distance_to(battle.player)
 	var angry := foe.aggro_player > 0.0
-	var expired := chasing and foe.pursued_anger and not angry
-	var awareness := alert + (185.0 if angry else 0.0)
-	var leash := awareness + (84.0 if chasing else 0.0)
-	var nearby := toward_player <= maxf(64.0, foe.radius * 2.0)
-	var eligible: bool = combat.player_hp > 0.0 and (nearby or not expired) and (foe.kind != Enemy.SHADE or foe.lit) and toward_player <= leash
-	# Keep corridor marchers strictly on the tangent straight line until they reach the turn point
-	# if the player is still standing inside the campfire ring (prevents 360-degree campfire swarming).
-	if eligible and battle.get("has_tangent_corridor") == true and not nearby:
-		var player_at_fire: bool = battle.player.distance_to(battle.fire_point) < 135.0
-		var turn_r: float = battle.corridor_turn.distance_to(battle.fire_point)
-		if player_at_fire and toward_fire > turn_r - 36.0:
-			eligible = false
-	var pursue := false
-	var player_path := PackedVector2Array()
-	if not foe.is_boss:
-		var same_path := chasing and not stale and foe.path[-1].distance_to(battle.player) < 12.0
-		if same_path and not foe.path[-1].is_equal_approx(battle.player):
-			same_path = battle.navigation.walkable(battle.player, foe.radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, foe.radius)
-		if eligible and (nearby or chasing or foe.target_lock <= 0.0):
-			player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, foe.radius)
-			var length: float = battle.navigation.pursuit_distance(foe.position, player_path, foe.radius)
-			var fire_score := maxf(0.0, 150.0 - toward_fire) * (0.85 if siege else 0.45) * (0.25 if angry else 1.0)
-			var player_score := awareness - length + (64.0 if chasing else 0.0)
-			pursue = not player_path.is_empty() and length <= leash * 1.40 and (nearby or angry or player_score >= fire_score or (chasing and foe.target_lock > 0.0))
-		if pursue != chasing:
-			foe.objective = Enemy.TARGET_PLAYER if pursue else Enemy.TARGET_FIRE
-			foe.target_lock = 1.1
-		foe.pursued_anger = pursue and angry
-		if pursue and not same_path:
+	var sight := BOSS_PLAYER_SIGHT if foe.is_boss or foe.kind == Enemy.HERALD else PLAYER_SIGHT
+	var leash := sight + (84.0 if chasing else 0.0) + (185.0 if angry else 0.0)
+	var eligible: bool = can_see_player(foe, leash) or (angry and combat.player_hp > 0.0 and toward_player <= leash)
+	var radius := minf(foe.radius, 15.0) if foe.is_boss or foe.kind == Enemy.HERALD else foe.radius
+	var same_path := chasing and not stale and not foe.path.is_empty() and foe.path[-1].distance_to(battle.player) < 12.0
+	if same_path and not foe.path[-1].is_equal_approx(battle.player):
+		same_path = battle.navigation.walkable(battle.player, radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, radius)
+	var player_path := foe.path.slice(foe.waypoint) if same_path else PackedVector2Array()
+	if eligible and not same_path:
+		player_path = battle.find_motion_path(foe.position, battle.player, radius)
+	var length: float = battle.navigation.pursuit_distance(foe.position, player_path, radius)
+	var pursue := eligible and not player_path.is_empty() and length <= leash * 1.40
+	if pursue:
+		foe.objective = Enemy.TARGET_PLAYER
+		foe.target_lock = 1.1
+		foe.pursued_anger = angry
+		if not same_path:
 			foe.path = player_path
 			foe.waypoint = 0
-		elif not pursue and (chasing or stale):
-			foe.path = battle.assault_path(foe.position, foe.lane, foe.radius, siege)
-			foe.waypoint = 0
-	else:
-		# Other bosses advance toward the campfire; they only swing at the player
-		# when the player intercepts them in melee range (handled in step_camp_walker).
-		if chasing or stale or foe.objective != Enemy.TARGET_FIRE:
-			foe.objective = Enemy.TARGET_FIRE
-			foe.pursued_anger = false
-			var boss_path: PackedVector2Array = battle.navigation.path(foe.position, battle.fire_point, minf(foe.radius, 15.0), true)
-			if boss_path.is_empty():
-				boss_path = battle.assault_path(foe.position, foe.lane, minf(foe.radius, 15.0), true)
-			if boss_path.is_empty():
-				boss_path = PackedVector2Array([battle.fire_point])
-			foe.path = boss_path
-			foe.waypoint = 0
+	elif chasing or stale or foe.objective != Enemy.TARGET_FIRE:
+		foe.objective = Enemy.TARGET_FIRE
+		foe.target_lock = 0.0
+		foe.pursued_anger = false
+		foe.path = battle.assault_path(foe.position, foe.lane, radius, siege)
+		if foe.path.is_empty():
+			foe.path = PackedVector2Array([battle.fire_point])
+		foe.waypoint = 0
 	foe.route_revision = battle.navigation.revision
 	foe.lane_stall = 0.0
 
@@ -459,15 +423,13 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 		return true
 	if foe.tell <= 0.0:
 		return false
-	if foe.attack_target == Enemy.TARGET_PLAYER and foe.kind == Enemy.SHADE and not foe.lit:
-		foe.tell = 0.0
-		foe.attack_target = Enemy.TARGET_NONE
-		return false
 	var prior := foe.tell
 	foe.tell = maxf(0.0, foe.tell - delta)
 	var rush := maxf(0.0, minf(prior, 0.075) - foe.tell)
 	if rush > 0.0 and foe.attack_target == Enemy.TARGET_PLAYER and foe.rooted <= 0.0 and foe.wrapped <= 0.0:
-		foe.position = combat.move_in_world(foe.position, foe.facing * rush * 140.0, foe.radius)
+		var to_player := foe.position.distance_to(battle.player)
+		var rush_distance := minf(rush * 140.0, maxf(0.0, to_player - 1.5))
+		foe.position = combat.move_in_world(foe.position, foe.facing * rush_distance, foe.radius)
 	if foe.tell > 0.0:
 		return true
 	var heavy := foe.kind in [Enemy.COLOSSUS, Enemy.HERALD]
@@ -515,10 +477,22 @@ func attack_reaches(foe: Enemy, target: Vector2, reach: float) -> bool:
 	return combat.move_in_world(foe.position, offset, 1.5).is_equal_approx(target)
 
 
+func can_see_player(foe: Enemy, sight: float) -> bool:
+	if combat.player_hp <= 0.0 or foe.position.distance_squared_to(battle.player) > sight * sight:
+		return false
+	var lighting = battle.get("light_manager")
+	if is_instance_valid(lighting) and lighting.has_method("is_blocked"):
+		if lighting.is_blocked(foe.position, battle.player):
+			return false
+		return battle.navigation.wall_on_segment(foe.position, battle.player, 1.5) < 0
+	return battle.navigation.clear_segment(foe.position, battle.player, 1.5)
+
+
 func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 	var target: Vector2 = battle.fire_point
 	var nearest := foe.position.distance_squared_to(target)
 	var lamp := false
+	var hunting_player: bool = can_see_player(foe, MOTH_PLAYER_SIGHT)
 	var vessel: Slot
 	for slot in tower_sys.towers:
 		if slot.kind != "brazier" or not slot.lit:
@@ -528,7 +502,9 @@ func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 			vessel = slot
 			nearest = distance
 			target = slot.position
-	if battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest:
+	if hunting_player:
+		target = battle.player
+	elif battle.lantern_on and battle.oil > 0.0 and foe.position.distance_squared_to(battle.player) < nearest:
 		lamp = true
 		target = battle.player
 	if speed > 0.0:
@@ -545,7 +521,10 @@ func move_moth(foe: Enemy, speed: float, delta: float) -> void:
 	foe.removed = true
 	combat.add_ring(target, 34.0, Color("#f48759"), 0.52)
 	var destination: int = combat.MothDestination.HEARTH
-	if lamp:
+	if hunting_player:
+		destination = combat.MothDestination.PLAYER
+		combat.hurt_player(minf(15.0, float(combat.player_hp_max) * 0.18), foe.position)
+	elif lamp:
 		destination = combat.MothDestination.LANTERN
 		battle.oil = maxf(0.0, battle.oil - 20.0)
 		battle.announce("噬火蛾撞上提灯，灯油 -20")

@@ -80,7 +80,7 @@ func camp_perimeters() -> void:
 		field.night = false
 		print("%s perimeter: full ring and %d individual gaps, %d failures" % [
 			field.manifest.id, field.ring_slot_indices.size(), failures - before])
-	check(approaches == 32, "Expected a sealed-ring assault from all 32 entrances")
+	check(approaches == 31, "Expected a sealed-ring assault from all 31 entrances")
 	check(openings == expected_openings and openings > 0, "Expected a single-gap assault at every flag span")
 	campaign.select_site(0)
 

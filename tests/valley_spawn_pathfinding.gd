@@ -188,7 +188,7 @@ func test_navigation() -> bool:
 	attacker.radius = 10.
 	attacker.power = 1.
 	attacker.position = rail + outward * 23.
-	field.player = attacker.position + outward * 18.
+	field.player = attacker.position - outward * 18.
 	var fire_before: float = field.fire_hp
 	field.combat.enemy_sys.step_camp_walker(attacker, attacker.speed, .02)
 	check(attacker.attack_target == Enemy.TARGET_WALL and attacker.attack_slot == index,
@@ -196,6 +196,21 @@ func test_navigation() -> bool:
 	field.combat.enemy_sys.update_enemy_attack(attacker, .4)
 	check(slot.health < 2. and field.fire_hp == fire_before and field.combat.player_hp == hp_before,
 		"The blocking rail takes the hit while the watcher and hearth keep their health")
+	attacker.tell = 0.0
+	attacker.attack_pose = 0.0
+	attacker.attack_target = Enemy.TARGET_NONE
+	attacker.cooldown = 0.0
+	field.player = attacker.position + outward * 18.0
+	field.night = true
+	field.combat.player_hp = field.combat.player_hp_max
+	field.combat.player_sys.safety_grace = 0.0
+	hp_before = field.combat.player_hp
+	fire_before = field.fire_hp
+	field.combat.enemy_sys.step_camp_walker(attacker, attacker.speed, .02)
+	check(attacker.attack_target == Enemy.TARGET_PLAYER, "A wall attacker retargets a visible player on its side of the rail")
+	field.combat.enemy_sys.update_enemy_attack(attacker, .5)
+	check(field.combat.player_hp < hp_before and field.fire_hp == fire_before,
+		"A retargeted attacker damages the player instead of the hearth")
 	attacker.free()
 	slot.install("barricade", 1, 2.)
 	var wall_center: float = slot.rail_half_span.length() + 4.0 * field.UNITS - 3.0
@@ -256,23 +271,26 @@ func test_targets() -> bool:
 	check(foe.objective == Enemy.TARGET_FIRE, "Breaking the leash resumes assault")
 	field.player = at + Vector2.RIGHT * 100.0
 	system.step_camp_walker(foe, 0, 0.6)
-	check(foe.objective == Enemy.TARGET_FIRE, "Switch cooldown prevents immediate reacquisition")
-	foe.kind = Enemy.BELL
+	check(foe.objective == Enemy.TARGET_PLAYER, "A visible player immediately reacquires a crawler")
+	for kind in [Enemy.SHADE, Enemy.COLOSSUS, Enemy.HEXER, Enemy.BELL]:
+		foe.kind = kind
+		foe.boss_title = "测试首领" if kind == Enemy.COLOSSUS else ""
+		foe.position = at
+		foe.objective = Enemy.TARGET_FIRE
+		foe.route_revision = -1
+		foe.decision_left = 0.0
+		foe.target_lock = 0.0
+		foe.aggro_player = 0.0
+		system.step_camp_walker(foe, 0, 0.6)
+		check(foe.objective == Enemy.TARGET_PLAYER, "%s prioritizes a visible player" % system.get_def(kind).display_name)
+	foe.boss_title = ""
+	foe.position = at
+	foe.objective = Enemy.TARGET_PLAYER
+	foe.route_revision = -1
+	foe.decision_left = 0.0
+	field.player = Vector2(5000, 5000)
 	system.step_camp_walker(foe, 0, 0.6)
-	check(foe.objective == Enemy.TARGET_FIRE, "Siege walker ignores a watcher that attracts a crawler")
-	system.damage_enemy(foe, 1.0, false, false, true)
-	system.step_camp_walker(foe, 0, 0.6)
-	check(foe.objective == Enemy.TARGET_PLAYER, "Player melee provokes the siege walker")
-	foe.aggro_player = 0.01
-	system.step_enemy(foe, 0.6)
-	check(foe.objective == Enemy.TARGET_FIRE, "Expired provocation returns to the hearth")
-	foe.kind = Enemy.SHADE
-	foe.lit = true
-	system.step_camp_walker(foe, 0, 1.2)
-	check(foe.objective == Enemy.TARGET_PLAYER, "Revealed shade pursues")
-	foe.lit = false
-	system.step_camp_walker(foe, 0, 0.02)
-	check(foe.objective == Enemy.TARGET_FIRE and foe.attack_target != Enemy.TARGET_PLAYER, "Concealment immediately drops pursuit")
+	check(foe.objective == Enemy.TARGET_FIRE and not foe.path.is_empty() and foe.path[-1].is_equal_approx(field.fire_point), "Losing sight restores the assault route")
 	foe.kind = Enemy.CRAWLER
 	foe.position = Vector2.LEFT * 34.0
 	field.player = foe.position + Vector2.RIGHT * 60.0
@@ -332,14 +350,34 @@ func test_moths() -> bool:
 		"The repaired basin burns at full brightness in the field camera")
 	field.lantern_on = true
 	field.oil = 75.0
-	field.player = Vector2(280.0, 10.0)
-	var destinations := PackedVector2Array([bowl.position, field.player, field.fire_point])
+	field.combat.player_sys.safety_grace = 0.0
+	var player_target: Vector2 = field.fire_point + Vector2.RIGHT * 310.0
+	field.player = player_target
+	var hunter := Enemy.new()
+	hunter.kind = Enemy.MOTH
+	hunter.speed = 96.0
+	field.combat.add_child(hunter)
+	field.lantern_on = false
+	field.player = player_target
+	hunter.position = field.player + Vector2.RIGHT * 8.0
+	var player_before: float = field.combat.player_hp
+	var hunter_fire: float = field.fire_hp
+	field.combat.enemy_sys.move_moth(hunter, hunter.speed, .1)
+	check(hunter.removed and field.combat.player_hp < player_before and field.fire_hp == hunter_fire,
+		"A moth that sees the watcher prioritizes the player over camp lights")
+	hunter.queue_free()
+	field.lantern_on = true
+	field.combat.player_sys.safety_grace = 0.0
+	field.combat.player_hp = field.combat.player_hp_max
+	var destinations := PackedVector2Array([bowl.position, player_target, field.fire_point])
 	for i in destinations.size():
+		field.player = player_target if i == 1 else Vector2(5000.0, 5000.0)
 		var moth: Enemy = field.combat.spawn(Enemy.MOTH, 0)
 		if not moth:
 			return false
 		moth.position = destinations[i] + Vector2.RIGHT * 8.0
 		var fire_before: float = field.fire_hp
+		var hp_before: float = field.combat.player_hp
 		field.combat.enemy_sys.move_moth(moth, moth.speed, 1.0 / 60.0)
 		check(moth.removed, "Moth reached its nearest light")
 		match i:
@@ -347,7 +385,7 @@ func test_moths() -> bool:
 				check(not bowl.lit and field.oil == 75.0, "Moth extinguished the nearest brazier")
 				works.sync()
 				check(not basin.flame.visible and not basin.lamp.visible, "Extinguishing the basin removes both flame and light")
-			1: check(field.oil == 55.0, "Moth drained the nearest player lantern")
+			1: check(field.combat.player_hp < hp_before and field.oil == 75.0, "Moth hits the player before draining the lantern")
 			2: check(field.fire_hp < fire_before, "Moth hit the nearest hearth")
 	field.combat.clear_enemies()
 	field.night = false
@@ -483,11 +521,13 @@ func test_northern_herald() -> bool:
 		var rows: Array = field.spawner.schedule
 		field.spawner.cursor = rows.find_custom(func(row): return row[1] == Enemy.HERALD)
 		var row: Array = rows[field.spawner.cursor]
-		field.player = field.fire_point
 		if not field.scheduled_spawn(row[1], row[2]): return false
 		var boss: Enemy = field.combat.enemies.back()
-		check(boss.objective == Enemy.TARGET_PLAYER, "Northern herald hunts the player at spawn on tier %d" % tier)
 		var start := boss.position
+		field.player = start + Vector2(120, 0)
+		boss.decision_left = 0.0
+		field.combat.enemy_sys.step_camp_walker(boss, 0, 0.04)
+		check(boss.objective == Enemy.TARGET_PLAYER, "Northern herald prioritizes a visible player on tier %d" % tier)
 		# The player runs out along the same approach, then changes direction.
 		for offset: Vector2 in [Vector2(120, 0), Vector2(0, 135)]:
 			field.player = start + offset
@@ -497,7 +537,17 @@ func test_northern_herald() -> bool:
 			check(boss.objective == Enemy.TARGET_PLAYER and boss.position.distance_to(field.player) < before - 5, "Herald follows the moving player on tier %d" % tier)
 		field.player = boss.position + Vector2(4, 0)
 		boss.cooldown = 0
+		boss.tell = 0.0
+		boss.attack_pose = 0.0
+		boss.attack_target = Enemy.TARGET_NONE
+		field.combat.player_hp = field.combat.player_hp_max
+		field.combat.player_sys.safety_grace = 0.0
+		var hp_before: float = field.combat.player_hp
+		var fire_before: float = field.fire_hp
 		field.combat.enemy_sys.step_camp_walker(boss, boss.speed, 0.04)
 		check(boss.attack_target == Enemy.TARGET_PLAYER, "Herald directs its melee attack at the player")
+		field.combat.enemy_sys.update_enemy_attack(boss, 1.0)
+		check(field.combat.player_hp < hp_before and field.fire_hp == fire_before,
+			"Herald's committed attack damages the player instead of the hearth")
 		field.combat.clear_enemies()
 	return true
