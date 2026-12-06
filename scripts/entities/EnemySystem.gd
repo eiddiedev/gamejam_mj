@@ -12,6 +12,7 @@ const PLAYER_SIGHT := 158.0
 const MAX_PLAYER_CHASERS := 4
 const BOSS_PLAYER_SIGHT := 220.0
 const MOTH_PLAYER_SIGHT := 190.0
+const WALL_OPEN_REPLAN_FRAMES := 4
 
 var combat: Node2D
 var battle: Node2D
@@ -302,7 +303,7 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, Enemy.TARGET_PLAYER, battle.player)
 		return
-	if foe.decision_left <= 0.0 or foe.route_revision != battle.navigation.revision:
+	if foe.decision_left <= 0.0 or _route_revision_due(foe):
 		choose_camp_target(foe)
 		foe.decision_left = 0.38 + 0.03 * (foe.get_instance_id() % 7)
 	var chase := foe.objective == Enemy.TARGET_PLAYER
@@ -370,6 +371,18 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 			foe.waypoint += 1
 
 
+func _route_revision_due(foe: Enemy) -> bool:
+	var nav = battle.navigation
+	if foe.route_revision == nav.revision:
+		return false
+	# Opening a breach leaves existing routes usable while the crowd replans.
+	# New walls and terrain changes still take effect immediately.
+	if nav.wall_open_frame < 0 or foe.route_revision != nav.revision - 1 or foe.is_boss:
+		return true
+	var delay := foe.get_instance_id() % WALL_OPEN_REPLAN_FRAMES
+	return Engine.get_physics_frames() >= nav.wall_open_frame + delay
+
+
 func attack_rail_in_reach(foe: Enemy, index: int) -> bool:
 	if index < 0:
 		return false
@@ -385,30 +398,22 @@ func choose_camp_target(foe: Enemy) -> void:
 	battle.navigation.sync_walls()
 	var stale: bool = foe.route_revision != battle.navigation.revision or foe.lane_stall > 0.20 or foe.waypoint >= foe.path.size()
 	var chasing := foe.objective == Enemy.TARGET_PLAYER
-	var siege := foe.siege
-	var toward_fire := foe.position.distance_to(battle.fire_point)
-	var toward_player := foe.position.distance_to(battle.player)
-	var angry := foe.aggro_player > 0.0
-	var sight := BOSS_PLAYER_SIGHT if foe.is_boss or foe.kind == Enemy.HERALD else PLAYER_SIGHT
-	var leash := sight + (48.0 if chasing else 0.0) + (90.0 if angry else 0.0)
-	var eligible: bool = can_see_player(foe, leash) or (angry and combat.player_hp > 0.0 and toward_player <= leash)
-	var radius := minf(foe.radius, 15.0) if foe.is_boss or foe.kind == Enemy.HERALD else foe.radius
-	var same_path := chasing and not stale and not foe.path.is_empty() and foe.path[-1].distance_to(battle.player) < 12.0
-	if same_path and not foe.path[-1].is_equal_approx(battle.player):
-		same_path = battle.navigation.walkable(battle.player, radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, radius)
-	var player_path := foe.path.slice(foe.waypoint) if same_path else PackedVector2Array()
-	if eligible and not same_path:
-		player_path = battle.find_motion_path(foe.position, battle.player, radius)
-	var length: float = battle.navigation.pursuit_distance(foe.position, player_path, radius)
 	var is_priority := foe.is_boss or foe.kind == Enemy.HERALD
-	var chaser_room := true
-	if not is_priority and not chasing:
-		var active_chasers := 0
-		for other in enemies:
-			if other != foe and not other.removed and not other.is_boss and other.kind != Enemy.HERALD and other.objective == Enemy.TARGET_PLAYER:
-				active_chasers += 1
-		chaser_room = active_chasers < MAX_PLAYER_CHASERS
-	var pursue := chaser_room and eligible and not player_path.is_empty() and length <= leash * 1.32
+	var siege := foe.siege
+	var angry := foe.aggro_player > 0.0
+	var sight := BOSS_PLAYER_SIGHT if is_priority else PLAYER_SIGHT
+	var leash := sight + (48.0 if chasing else 0.0) + (90.0 if angry else 0.0)
+	var eligible: bool = combat.player_hp > 0.0 and foe.position.distance_squared_to(battle.player) <= leash * leash \
+			and (is_priority or chasing or _has_chaser_room()) and (angry or can_see_player(foe, leash))
+	var radius := minf(foe.radius, 15.0) if foe.is_boss or foe.kind == Enemy.HERALD else foe.radius
+	var same_path := false
+	var player_path := PackedVector2Array()
+	if eligible:
+		same_path = chasing and not stale and not foe.path.is_empty() and foe.path[-1].distance_to(battle.player) < 12.0
+		if same_path and not foe.path[-1].is_equal_approx(battle.player):
+			same_path = battle.navigation.walkable(battle.player, radius) and battle.navigation.clear_segment(foe.path[-1], battle.player, radius)
+		player_path = foe.path.slice(foe.waypoint) if same_path else battle.find_motion_path(foe.position, battle.player, radius)
+	var pursue: bool = not player_path.is_empty() and battle.navigation.pursuit_distance(foe.position, player_path, radius) <= leash * 1.32
 	if pursue:
 		foe.objective = Enemy.TARGET_PLAYER
 		foe.target_lock = 1.1
@@ -426,6 +431,16 @@ func choose_camp_target(foe: Enemy) -> void:
 		foe.waypoint = 0
 	foe.route_revision = battle.navigation.revision
 	foe.lane_stall = 0.0
+
+
+func _has_chaser_room() -> bool:
+	var active_chasers := 0
+	for other in enemies:
+		if not other.removed and not other.is_boss and other.kind != Enemy.HERALD and other.objective == Enemy.TARGET_PLAYER:
+			active_chasers += 1
+			if active_chasers >= MAX_PLAYER_CHASERS:
+				return false
+	return true
 
 
 func prepare_enemy_attack(foe: Enemy, target: int, focus: Vector2, slot := -1) -> void:

@@ -50,11 +50,14 @@ var field: Node2D
 var region := Rect2i(-64, -64, 129, 129)
 var maps := {}
 var revision := 0
+var wall_open_frame := -1
 var wall_mask := 0
 var wall_segments: Dictionary[int, Rail] = {}
 var sphere := SphereShape3D.new()
 var probe := PhysicsShapeQueryParameters3D.new()
 var excludes: Array[RID] = []
+var _route_frame := -1
+var _routes: Dictionary[Array, PackedVector2Array] = {}
 
 func setup(owner_field: Node2D) -> void:
 	field = owner_field
@@ -74,6 +77,8 @@ func exclude_rail(body: StaticBody3D) -> void:
 
 func invalidate_terrain() -> void:
 	maps.clear()
+	_routes.clear()
+	wall_open_frame = -1
 	revision += 1
 
 func rail_dimensions(index: int) -> Vector3:
@@ -90,6 +95,8 @@ func sync_walls() -> void:
 		return
 	var changed := wall_mask ^ mask
 	wall_mask = mask
+	_routes.clear()
+	wall_open_frame = Engine.get_physics_frames() if (changed & mask) == 0 else -1
 	for i in field.combat.towers.size():
 		if (changed & (1 << i)) == 0:
 			continue
@@ -232,12 +239,14 @@ func sample(map: Map, area: Rect2i) -> void:
 		return
 	var low := Vector2i((Vector2(bounds.position) / TILE).floor())
 	var high := Vector2i((Vector2(bounds.end - Vector2i.ONE) / TILE).floor())
+	var expanded := false
 	for ty in range(low.y, high.y + 1):
 		for tx in range(low.x, high.x + 1):
 			var tile := Vector2i(tx, ty)
 			if map.sampled.has(tile):
 				continue
 			map.sampled[tile] = true
+			expanded = true
 			var cells := Rect2i(tile * TILE, Vector2i.ONE * TILE).intersection(region)
 			for y in range(cells.position.y, cells.end.y):
 				for x in range(cells.position.x, cells.end.x):
@@ -246,6 +255,8 @@ func sample(map: Map, area: Rect2i) -> void:
 					var clear := bool(map.warm_cells[index]) if index < map.warm_cursor else walkable(Vector2(id) * CELL, map.radius)
 					if clear:
 						map.grid.set_point_solid(id, false)
+	if expanded:
+		_routes.clear()
 
 func connected_cell(map: Map, p: Vector2) -> Vector2i:
 	var center := cell_at(p)
@@ -265,6 +276,20 @@ func connected_cell(map: Map, p: Vector2) -> Vector2i:
 
 func path(a: Vector2, b: Vector2, radius: float, _siege := false) -> PackedVector2Array:
 	sync_walls()
+	# Share exact requests only while the physics snapshot and search grid agree.
+	var frame := Engine.get_physics_frames()
+	if _route_frame != frame:
+		_route_frame = frame
+		_routes.clear()
+	var key := [a, b, radius]
+	if _routes.has(key):
+		return _routes[key]
+	var route := _find_path(a, b, radius)
+	if not route.is_empty():
+		_routes[key] = route
+	return route
+
+func _find_path(a: Vector2, b: Vector2, radius: float) -> PackedVector2Array:
 	if not region.has_point(cell_at(a)) or not region.has_point(cell_at(b)):
 		return []
 	if not walkable(a, radius) or not walkable(b, radius):
@@ -328,6 +353,7 @@ func checked_grid_path(map: Map, start: Vector2i, goal: Vector2i) -> PackedVecto
 				if map.grid.blocked_edges.has(Vector4i(a.x, a.y, b.x, b.y)):
 					return []
 				map.grid.block_edge(a, b)
+				_routes.clear()
 				valid = false
 		if valid:
 			return route

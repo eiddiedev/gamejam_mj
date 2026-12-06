@@ -434,10 +434,11 @@ func set_boss_worlds(points: Array[Vector2]) -> void:
 			if boss_worlds[i] != points[i]:
 				changed = true
 				break
+	if not changed:
+		return
 	boss_worlds.assign(points)
 	boss_world = boss_worlds[0] if not boss_worlds.is_empty() else Vector2.INF
-	if changed:
-		queue_redraw()
+	queue_redraw()
 
 func set_night_enemies(items: Array[Vector2], active := false) -> void:
 	var changed := night_combat != active or enemy_worlds.size() != items.size()
@@ -446,10 +447,11 @@ func set_night_enemies(items: Array[Vector2], active := false) -> void:
 			if enemy_worlds[i] != items[i]:
 				changed = true
 				break
+	if not changed:
+		return
 	night_combat = active
 	enemy_worlds.assign(items)
-	if changed:
-		queue_redraw()
+	queue_redraw()
 
 func focus_filter() -> void:
 	_filter_btn.grab_focus()

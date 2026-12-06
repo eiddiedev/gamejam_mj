@@ -995,9 +995,10 @@ func present(delta: float) -> void:
 				or walking_to_stele or is_instance_valid(ending) or is_instance_valid(ending_score.player))
 		var night_music := current.night or retreat_left > 0. or is_instance_valid(forge)
 		field_score.mix_field(delta, night_music, play_music, world.in_overview or modal_open())
-	chronicle.visible = not survey and not world.in_overview and not modal_open()
+	var modal := modal_open()
+	chronicle.visible = not survey and not world.in_overview and not modal
 	if not world.in_overview:
-		if not modal_open() and not failed and not finished and not walking_to_stele:
+		if not modal and not failed and not finished and not walking_to_stele:
 			sync_aim_to_facing()
 			if is_instance_valid(current) and not current.night and not current.ended and not next_camp and active >= 0 and active < works.size():
 				if build_mode:
@@ -1014,16 +1015,11 @@ func present(delta: float) -> void:
 					works[active].set_build_hover(hover_idx, can_afford)
 				else:
 					works[active].set_build_hover(-1, true)
-		var bosses: Array = []
-		if current.night and not current.ended:
-			for foe in current.combat.enemies:
-				if not foe.removed and foe.is_boss:
-					bosses.append(foe)
-		var boss = bosses.front() if not bosses.is_empty() else null
+		var active_night := current.night and not current.ended
 		if is_instance_valid(world.minimap):
 			var enemy_marks: Array[Vector2] = []
 			var boss_marks: Array[Vector2] = []
-			if current.night and not current.ended:
+			if active_night:
 				for foe in current.combat.enemies:
 					if foe.removed:
 						continue
@@ -1032,12 +1028,12 @@ func present(delta: float) -> void:
 						boss_marks.append(foe_world)
 					else:
 						enemy_marks.append(foe_world)
-			world.minimap.set_night_enemies(enemy_marks, current.night and not current.ended)
+			world.minimap.set_night_enemies(enemy_marks, active_night)
 			world.minimap.set_boss_worlds(boss_marks)
 		_sync_campfire_overhead(delta)
 		chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
 		chronicle.sync_work_e_badges(world.guide_camera, _collect_work_e_positions())
-		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
+		var auto_night: bool = not modal and active_night and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 		var choice_done: bool = _auto_attack_prompt_done()
 		if auto_night and has_foes and not guide.seen("used/auto_attack_shown"):

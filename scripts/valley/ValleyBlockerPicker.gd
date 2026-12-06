@@ -4,7 +4,7 @@ extends RefCounted
 ## MultiMesh selections are individual planted instances, not whole map cells.
 const BuildBudget := preload("res://scripts/valley/VigilBuildBudget.gd")
 const SPRAYS := preload("res://scripts/valley/look/field/crown_sprays.gdshader")
-const BUILT_TRIANGLES := &"vigil_blocker_triangles"
+const TRIANGLE_DATA := &"vigil_blocker_triangles"
 const FAR_TREES := preload("res://scripts/valley/look/distant_canopy.gdshader")
 # A 1.73 m standing capsule needs a little clearance below solid scenery.
 const STANDING_HEADROOM := 1.80
@@ -17,8 +17,11 @@ const BODY_SAMPLES := [
 	Vector2(-.12,.40), Vector2(.12,.40), Vector2(-.13,.18), Vector2(.13,.18),
 ]
 
-var _bvh: Dictionary = {}
-var _leaf_uv: Dictionary = {}
+class TriangleData:
+	var mesh_id: int
+	var triangles: TriangleMesh
+	var alpha_coords: Array = []
+
 var _alpha_images: Dictionary = {}
 # Only the baked scenery batches are immutable. Runtime/edited batches keep the
 # live transform path. Godot does not signal individual 3D instance writes.
@@ -257,29 +260,37 @@ func prepare(stage: Node3D, budget: BuildBudget = null) -> void:
 # Combat parts are unindexed triangle lists. Use the very same vertices the
 # builder uploads, while they are still on the CPU.
 func prepare_faces(mesh: Mesh, faces: PackedVector3Array) -> void:
-	if mesh.has_meta(BUILT_TRIANGLES): return
+	if _triangle_data(mesh):
+		return
 	var triangles := TriangleMesh.new()
 	if triangles.create_from_faces(faces):
-		# Keep generated parts and their trees under the same lifetime when
-		# switching camps. Editing the mesh invalidates its prepared tree.
-		mesh.set_meta(BUILT_TRIANGLES,triangles)
-		mesh.changed.connect(mesh.remove_meta.bind(BUILT_TRIANGLES),CONNECT_ONE_SHOT)
+		_cache_triangles(mesh, triangles)
 
 func triangles_for(mesh: Mesh) -> TriangleMesh:
-	if mesh.has_meta(BUILT_TRIANGLES): return mesh.get_meta(BUILT_TRIANGLES)
-	if not _bvh.has(mesh):
-		_bvh[mesh] = mesh.generate_triangle_mesh()
-		mesh.changed.connect(_mesh_changed.bind(mesh.get_instance_id()),CONNECT_ONE_SHOT)
-	return _bvh[mesh]
+	var data := _triangle_data(mesh)
+	if not data:
+		data = _cache_triangles(mesh, mesh.generate_triangle_mesh())
+	return data.triangles
 
-func _mesh_changed(id: int) -> void:
-	var mesh := instance_from_id(id) as Mesh
-	if mesh:
-		_bvh.erase(mesh)
-		_leaf_uv.erase(mesh)
+func _triangle_data(mesh: Mesh) -> TriangleData:
+	if mesh.has_meta(TRIANGLE_DATA):
+		var data: TriangleData = mesh.get_meta(TRIANGLE_DATA)
+		if data.mesh_id == mesh.get_instance_id():
+			return data
+	return null
+
+func _cache_triangles(mesh: Mesh, triangles: TriangleMesh) -> TriangleData:
+	# Rebuilt fortifications and abandoned camps can release their old meshes.
+	var data := TriangleData.new()
+	data.mesh_id = mesh.get_instance_id()
+	data.triangles = triangles
+	mesh.set_meta(TRIANGLE_DATA, data)
+	mesh.changed.connect(mesh.remove_meta.bind(TRIANGLE_DATA), CONNECT_ONE_SHOT)
+	return data
 
 func _alpha_coords(mesh: Mesh, tri: TriangleMesh) -> Array:
-	if not _leaf_uv.has(mesh):
+	var data: TriangleData = mesh.get_meta(TRIANGLE_DATA)
+	if data.alpha_coords.is_empty():
 		# Match TriangleMesh's face order, including indexed leaf cards.
 		var face_uv := PackedVector2Array()
 		for surface in mesh.get_surface_count():
@@ -291,8 +302,8 @@ func _alpha_coords(mesh: Mesh, tri: TriangleMesh) -> Array:
 			else:
 				for vertex: int in arrays[Mesh.ARRAY_INDEX]:
 					face_uv.append(uv[vertex])
-		_leaf_uv[mesh] = [tri.get_faces(),face_uv]
-	return _leaf_uv[mesh]
+		data.alpha_coords = [tri.get_faces(),face_uv]
+	return data.alpha_coords
 
 func _alpha_image(texture: Texture2D) -> Image:
 	if not _alpha_images.has(texture):
