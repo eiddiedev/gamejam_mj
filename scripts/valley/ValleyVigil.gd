@@ -139,6 +139,7 @@ func setup(valley: Node3D, budget: BuildBudget = null) -> void:
 	chronicle.gain_sound_requested.connect(audio.play_cue.bind("pickup"))
 	chronicle.auto_attack_toggled.connect(toggle_auto_attack)
 	chronicle.potion_requested.connect(_use_potion)
+	chronicle.combat_art_requested.connect(_cast_combat_art)
 	if is_instance_valid(world) and is_instance_valid(world.trail_guide):
 		if not world.trail_guide.teleport_requested.is_connected(_teleport_to_world_point):
 			world.trail_guide.teleport_requested.connect(_teleport_to_world_point)
@@ -916,6 +917,7 @@ func step(delta: float) -> void:
 			* current.combat.player_move_factor())
 		world.walker.allow_sprint = not current.night
 		world.giant_relics.step_drums(current.night, delta)
+		current.tick_combat_arts(delta)
 		current.step_guard(delta)
 		if current.night and not current.ended:
 			_step_auto_attack(delta)
@@ -2431,7 +2433,28 @@ func handle(event: InputEvent) -> bool:
 			if not failed and not finished and not next_camp:
 				_use_potion()
 			return true
+		KEY_1, KEY_2, KEY_3:
+			if not failed and not finished and not next_camp and not build_mode and not modal_open():
+				var idx := 0 if event.physical_keycode == KEY_1 else (1 if event.physical_keycode == KEY_2 else 2)
+				_cast_combat_art(idx)
+				return true
 	return false
+
+func _cast_combat_art(index: int) -> bool:
+	if failed or finished or next_camp or current == null or current.ended:
+		return false
+	var r_in := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
+	var d_in := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	var dir := Vector2(r_in, d_in)
+	if not dir.is_zero_approx():
+		dir = dir.normalized().rotated(-world.walker.camera_yaw)
+	else:
+		sync_aim_to_facing(true)
+		dir = current.aim
+	var ok: bool = current.cast_combat_art(index, dir)
+	if ok:
+		next_hud_tick = 0.0
+	return ok
 
 func _use_potion() -> bool:
 	if failed or finished or next_camp or current == null or current.ended:

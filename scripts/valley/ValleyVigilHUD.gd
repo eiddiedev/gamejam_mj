@@ -2,6 +2,7 @@ extends Control
 
 signal auto_attack_toggled
 signal potion_requested
+signal combat_art_requested(index: int)
 
 const Atlas := preload("res://scripts/ui/AtlasUI.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
@@ -61,6 +62,10 @@ var auto_attack_head_btn: Button
 var auto_attack_follow_btn: Button
 var potion_btn: Button
 var _potion_btn_style: Atlas.InkPlate
+var art_bar: HBoxContainer
+var art_btns: Array[Button] = []
+var art_styles: Array[Atlas.InkPlate] = []
+var art_cd_labels: Array[Label] = []
 var _auto_attack_head_style: Atlas.InkPlate
 var _auto_attack_follow_style: Atlas.InkPlate
 var _auto_attack_btn_style_on: Atlas.InkPlate
@@ -338,6 +343,74 @@ func _ready() -> void:
 	potion_btn.pressed.connect(func(): potion_requested.emit())
 	potion_btn.tooltip_text = "疗伤药水（按 Q 随时回血，探索补给可拾取，上限 3 瓶）"
 	add_child(potion_btn)
+
+	# Bottom-center 3-slot active Combat Arts bar ([1] 回旋斩, [2] 裂地斩, [3] 提灯耀闪)
+	art_bar = HBoxContainer.new()
+	art_bar.name = "CombatArtBar"
+	art_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_bar.add_theme_constant_override("separation", 10)
+	add_child(art_bar)
+	art_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	art_bar.offset_left = -102
+	art_bar.offset_right = 102
+	art_bar.offset_top = -72
+	art_bar.offset_bottom = -20
+	var art_defs := [
+		["1", "回旋斩", Color("#ffd46b"), "按 1 挥剑 360° 旋转横扫周围一圈敌人（冷却 5 秒）"],
+		["2", "裂地斩", Color("#ff7c44"), "按 2 跃步高举重劈地面，前方重甲破甲与强打断（冷却 7.5 秒）"],
+		["3", "耀闪", Color("#fff09c"), "按 3 高举提灯爆发强光，大范围破隐、震退与灼烧（冷却 9 秒）"],
+	]
+	for ai in art_defs.size():
+		var def: Array = art_defs[ai]
+		var btn := Button.new()
+		btn.name = "CombatArt%d" % (ai + 1)
+		btn.custom_minimum_size = Vector2(60, 52)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.tooltip_text = str(def[3])
+		var st := Atlas.InkPlate.new()
+		st.fill = Color("#1d1914f0")
+		st.accent = def[2]
+		st.chamfer = 6.0
+		btn.add_theme_stylebox_override("normal", st)
+		btn.add_theme_stylebox_override("hover", st)
+		btn.add_theme_stylebox_override("pressed", st)
+		var idx := ai
+		btn.pressed.connect(func(): combat_art_requested.emit(idx))
+		art_bar.add_child(btn)
+		art_btns.append(btn)
+		art_styles.append(st)
+		var icon := Control.new()
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon.position = Vector2(14, 4)
+		icon.size = Vector2(32, 28)
+		var tint: Color = def[2]
+		icon.draw.connect(func():
+			var c := Vector2(16, 14)
+			if idx == 0:
+				icon.draw_arc(c, 10.5, -0.4, TAU - 1.1, 22, tint, 2.4, true)
+				icon.draw_line(c + Vector2(-7, 6), c + Vector2(9, -8), Color("#fff5d4"), 2.2, true)
+			elif idx == 1:
+				icon.draw_line(c + Vector2(0, -11), c + Vector2(0, 7), Color("#fff0cc"), 2.6, true)
+				icon.draw_line(c + Vector2(-5, -5), c + Vector2(5, -5), tint, 2.0, true)
+				icon.draw_arc(c + Vector2(0, 8), 10.0, PI * 1.1, PI * 1.9, 14, tint, 2.4, true)
+			else:
+				icon.draw_circle(c, 5.5, tint, true, -1, true)
+				for k in 8:
+					var a := float(k) * TAU / 8.0
+					icon.draw_line(c + Vector2(cos(a), sin(a)) * 7.0, c + Vector2(cos(a), sin(a)) * 12.0, Color("#fff7cc"), 1.7, true))
+		btn.add_child(icon)
+		var key_lbl := Atlas.label(btn, str(def[0]), Rect2(5, 2, 16, 16), 12, def[2], true)
+		outline(key_lbl)
+		var nm_lbl := Atlas.label(btn, str(def[1]), Rect2(2, 33, 56, 16), 11, PAPER, true)
+		nm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		outline(nm_lbl)
+		var cd_lbl := Atlas.label(btn, "", Rect2(2, 10, 56, 26), 16, Color("#fff2b8"), true)
+		cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		outline(cd_lbl)
+		art_cd_labels.append(cd_lbl)
+	art_bar.hide()
 
 	pack = plate(Control.PRESET_BOTTOM_LEFT,Rect2(20,-58,144,36))
 	inventory = Atlas.label(pack,"",Rect2(10,5,124,24),14,PAPER,true)
@@ -808,6 +881,19 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 		oil_ring.visible = combat_hud_on
 	if is_instance_valid(potion_btn):
 		potion_btn.visible = combat_hud_on
+	if is_instance_valid(art_bar):
+		art_bar.visible = combat_hud_on
+		if combat_hud_on and field.get("art_cooldowns") != null:
+			var cds: Array = field.art_cooldowns
+			var base_cols := [Color("#ffd46b"), Color("#ff7c44"), Color("#fff09c")]
+			for ai in mini(art_btns.size(), cds.size()):
+				var cd := float(cds[ai])
+				var ready := cd <= 0.05
+				art_styles[ai].fill = Color("#241d15f2") if ready else Color("#141618cc")
+				art_styles[ai].accent = base_cols[ai] if ready else Color("#52575c")
+				art_cd_labels[ai].text = "" if ready else "%.1f" % cd
+				art_btns[ai].modulate = Color(1.0, 1.0, 1.0, 1.0) if ready else Color(0.68, 0.70, 0.74, 0.85)
+				art_btns[ai].queue_redraw()
 	clock_plate.visible = not camp.finished
 	loot_ring.visible = (not field.night) and loot_total > 0 and not finale
 	if not loot_ring.visible and is_instance_valid(loot_tooltip):

@@ -41,6 +41,8 @@ var swim_hold_lantern := false
 var swim_blend := 0.0
 var swim_phase := 0.0
 var _swim_move_smooth := 0.0
+var combat_art: StringName = &""
+var combat_art_phase := 0.0
 
 
 func _ready() -> void:
@@ -73,6 +75,8 @@ func reset() -> void:
 	swim_blend = 0.0
 	swim_phase = 0.0
 	_swim_move_smooth = 0.0
+	combat_art = &""
+	combat_art_phase = 0.0
 	transition = false
 	supports = 0
 	_targets.clear()
@@ -173,6 +177,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			Footwork.solve_chain(rig, arm, fore, hand, target.origin, pole, target.basis.orthonormalized())
 	if swim_blend > 0.001:
 		_apply_swim_pose(rig)
+	if combat_art != &"":
+		_apply_combat_art_pose(rig)
 
 
 func _apply_swim_pose(rig: Skeleton3D) -> void:
@@ -254,6 +260,104 @@ func _apply_swim_pose(rig: Skeleton3D) -> void:
 		var blended_foot := f_pose.origin.lerp(target_foot, w)
 		var knee_pole := Vector3(sx * 0.14, -0.65, 0.72)
 		Footwork.solve_chain(rig, thigh, calf, foot, blended_foot, knee_pole, f_pose.basis.orthonormalized())
+
+
+func _apply_combat_art_pose(rig: Skeleton3D) -> void:
+	var t := clampf(combat_art_phase, 0.0, 1.0)
+	var hips := rig.find_bone("Hips")
+	if hips < 0:
+		return
+	var chest := rig.find_bone("Chest")
+	var arm_r := rig.find_bone("Arm.R")
+	var fore_r := rig.find_bone("Fore.R")
+	var hand_r := rig.find_bone("Hand.R")
+	var arm_l := rig.find_bone("Arm.L")
+	var fore_l := rig.find_bone("Fore.L")
+	var hand_l := rig.find_bone("Hand.L")
+
+	match combat_art:
+		&"whirlwind":
+			# 1. Full 360-degree horizontal sword spin!
+			var spin_w := sin(minf(1.0, t / 0.14) * PI * 0.5) * (1.0 - smoothstep(0.84, 1.0, t))
+			var spin_t := clampf((t - 0.10) / 0.74, 0.0, 1.0)
+			# Smooth fast-middle easing across a full 360 deg rotation
+			var spin_ease := spin_t * spin_t * (3.0 - 2.0 * spin_t)
+			var yaw := -spin_ease * TAU
+			var h_pos := rig.get_bone_pose_position(hips)
+			h_pos.y -= 0.11 * spin_w
+			rig.set_bone_pose_position(hips, h_pos)
+			var pelvis := rig.get_bone_global_pose(hips)
+			var rot := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, 0.24 * spin_w)
+			rig.set_bone_pose_rotation(hips, (rot * pelvis.basis).orthonormalized().get_rotation_quaternion())
+			if arm_r >= 0 and fore_r >= 0 and hand_r >= 0:
+				var sh := rig.get_bone_global_pose(arm_r).origin
+				var hp := rig.get_bone_global_pose(hand_r)
+				# Extend sword arm wide horizontally so the blade carves a huge glowing circle
+				var local_dir := Basis(Vector3.UP, yaw) * Vector3(-0.62, -0.02, 0.22)
+				var goal := sh + local_dir
+				var pole := Basis(Vector3.UP, yaw) * Vector3(-0.45, -0.35, -0.55)
+				Footwork.solve_chain(rig, arm_r, fore_r, hand_r, hp.origin.lerp(goal, spin_w), pole, (Basis(Vector3.UP, yaw) * hp.basis).orthonormalized())
+			if arm_l >= 0 and fore_l >= 0 and hand_l >= 0:
+				var sh_l := rig.get_bone_global_pose(arm_l).origin
+				var hp_l := rig.get_bone_global_pose(hand_l)
+				var goal_l := sh_l + Basis(Vector3.UP, yaw) * Vector3(0.28, -0.12, 0.24)
+				Footwork.solve_chain(rig, arm_l, fore_l, hand_l, hp_l.origin.lerp(goal_l, spin_w), Basis(Vector3.UP, yaw) * Vector3(0.5, -0.5, -0.4), hp_l.basis.orthonormalized())
+
+		&"leap_slam":
+			# 2. Heroic short leap + high overhead sword raise + crashing ground slam!
+			var h_pos := rig.get_bone_pose_position(hips)
+			var pelvis := rig.get_bone_global_pose(hips)
+			var arm_w := 1.0 - smoothstep(0.84, 1.0, t)
+			var pitch := 0.0
+			var sword_offset := Vector3(-0.08, 0.56, 0.10)
+			if t < 0.44:
+				var u := t / 0.44
+				h_pos.y += sin(u * PI) * 0.72
+				pitch = -0.30 * sin(u * PI * 0.5)
+				sword_offset = Vector3(-0.06, lerpf(0.20, 0.64, u), lerpf(0.25, -0.08, u))
+			elif t < 0.62:
+				var u := (t - 0.44) / 0.18
+				h_pos.y += lerpf(0.22, -0.26, u)
+				pitch = lerpf(-0.22, 0.56, u)
+				sword_offset = Vector3(-0.06, lerpf(0.64, -0.46, u), lerpf(-0.08, 0.56, u))
+			else:
+				var u := (t - 0.62) / 0.38
+				h_pos.y += lerpf(-0.26, 0.0, smoothstep(0.0, 1.0, u))
+				pitch = lerpf(0.56, 0.0, smoothstep(0.0, 1.0, u))
+				sword_offset = Vector3(-0.06, lerpf(-0.46, -0.10, u), lerpf(0.56, 0.30, u))
+			rig.set_bone_pose_position(hips, h_pos)
+			rig.set_bone_pose_rotation(hips, (Basis(Vector3.RIGHT, pitch) * pelvis.basis).orthonormalized().get_rotation_quaternion())
+			if chest >= 0:
+				var cb := rig.get_bone_global_pose(chest).basis
+				Footwork.set_bone_basis(rig, chest, (Basis(Vector3.RIGHT, pitch * 0.38) * cb).orthonormalized())
+			if arm_r >= 0 and fore_r >= 0 and hand_r >= 0:
+				var sh := rig.get_bone_global_pose(arm_r).origin
+				var hp := rig.get_bone_global_pose(hand_r)
+				Footwork.solve_chain(rig, arm_r, fore_r, hand_r, hp.origin.lerp(sh + sword_offset, arm_w), Vector3(-0.35, 0.45, 0.35), hp.basis.orthonormalized())
+
+		&"lantern_nova":
+			# 3. Left hand thrusts blazing lantern high overhead to unleash a radiant holy-light wave!
+			var raise_w := sin(minf(1.0, t / 0.24) * PI * 0.5) * (1.0 - smoothstep(0.70, 1.0, t))
+			var h_pos := rig.get_bone_pose_position(hips)
+			h_pos.y += (0.08 if t >= 0.20 else -0.05) * raise_w
+			rig.set_bone_pose_position(hips, h_pos)
+			var pelvis := rig.get_bone_global_pose(hips)
+			rig.set_bone_pose_rotation(hips, (Basis(Vector3.RIGHT, -0.14 * raise_w) * Basis(Vector3.UP, 0.26 * raise_w) * pelvis.basis).orthonormalized().get_rotation_quaternion())
+			if arm_l >= 0 and fore_l >= 0 and hand_l >= 0:
+				var sh_l := rig.get_bone_global_pose(arm_l).origin
+				var hp_l := rig.get_bone_global_pose(hand_l)
+				var lift_y := lerpf(0.15, 0.64, clampf(t / 0.28, 0.0, 1.0))
+				var goal_l := sh_l + Vector3(0.08, lift_y, 0.18)
+				Footwork.solve_chain(rig, arm_l, fore_l, hand_l, hp_l.origin.lerp(goal_l, raise_w), Vector3(0.45, 0.15, 0.35), hp_l.basis.orthonormalized())
+				var lamp := rig.find_bone("Lamp")
+				if lamp >= 0:
+					var hanging := rig.get_bone_global_rest(lamp).basis
+					Footwork.set_bone_basis(rig, lamp, hanging)
+			if arm_r >= 0 and fore_r >= 0 and hand_r >= 0:
+				var sh_r := rig.get_bone_global_pose(arm_r).origin
+				var hp_r := rig.get_bone_global_pose(hand_r)
+				var goal_r := sh_r + Vector3(-0.46, -0.14, -0.18)
+				Footwork.solve_chain(rig, arm_r, fore_r, hand_r, hp_r.origin.lerp(goal_r, raise_w), Vector3(-0.6, -0.4, -0.4), hp_r.basis.orthonormalized())
 
 
 # Retract the shoulder girdle if a close wall hold falls inside the folded

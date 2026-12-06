@@ -100,6 +100,11 @@ var threat := 0
 const PrimaryArms := preload("res://scripts/valley/VigilPrimaryArms.gd")
 const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 var primary := PrimaryArms.new(self)
+const ART_IDS: Array[StringName] = [&"whirlwind", &"leap_slam", &"lantern_nova"]
+const ART_NAMES: Array[String] = ["回旋斩", "裂地斩", "提灯耀闪"]
+const ART_COOLDOWNS: Array[float] = [5.0, 7.5, 9.0]
+var art_cooldowns: Array[float] = [0.0, 0.0, 0.0]
+var _art_pending: Array[Dictionary] = []
 var ring_origin := Vector2.INF
 var spark_wait := 0.0
 var chase_phase := 0 # 1 pursues, 2 returns to the outer orbit.
@@ -836,6 +841,8 @@ func begin_guard(number: int) -> void:
 	next_hearth_hit_sound = 0.0
 	dawn_warned = false
 	primary = PrimaryArms.new(self)
+	art_cooldowns = [0.0, 0.0, 0.0]
+	_art_pending.clear()
 	ring_origin = Vector2.INF
 	spark_wait = 0.
 	chase_phase = 0
@@ -926,6 +933,135 @@ func _release_remaining_bosses() -> void:
 				spawn_retry_at = night_age + 1.0
 				return
 		spawner.cursor += 1
+
+func tick_combat_arts(delta: float) -> void:
+	for i in art_cooldowns.size():
+		if art_cooldowns[i] > 0.0:
+			art_cooldowns[i] = maxf(0.0, art_cooldowns[i] - delta)
+	if _art_pending.is_empty():
+		return
+	var remain: Array[Dictionary] = []
+	for p: Dictionary in _art_pending:
+		p.left = float(p.left) - delta
+		if float(p.left) <= 0.0:
+			_resolve_combat_art_impact(int(p.index), Vector2(p.dir))
+		else:
+			remain.append(p)
+	_art_pending = remain
+
+func cast_combat_art(index: int, dir := Vector2.ZERO) -> bool:
+	if index < 0 or index >= ART_IDS.size():
+		return false
+	if art_cooldowns[index] > 0.05:
+		return false
+	if is_instance_valid(stage) and is_instance_valid(stage.walker) and stage.walker.climbing.state != stage.walker.Climbing.State.FREE:
+		return false
+	var art_id: StringName = ART_IDS[index]
+	var facing := dir.normalized() if not dir.is_zero_approx() else (aim.normalized() if not aim.is_zero_approx() else Vector2.DOWN)
+	aim = facing
+	art_cooldowns[index] = float(ART_COOLDOWNS[index]) if night else 1.2
+	var durs := [0.56, 0.62, 0.58]
+	var dur: float = float(durs[index])
+	if is_instance_valid(stage) and is_instance_valid(stage.walker):
+		var yaw := atan2(facing.x, facing.y)
+		stage.walker.heading = yaw
+		stage.walker.figure.trigger_combat_art(art_id, dur)
+	match index:
+		0: # [1] 回旋斩 — immediate 360-degree spin slash!
+			play_cue("swing")
+			_resolve_combat_art_impact(0, facing)
+		1: # [2] 跃步裂地斩 — short forward lunge + heavy slam at 0.28s!
+			play_cue("swing")
+			if is_instance_valid(stage) and is_instance_valid(stage.walker):
+				var lunge_m := 2.0
+				var target_2d := motion_against_world(player, facing * (lunge_m * UNITS), 15.0, false)
+				var delta_2d := target_2d - player
+				stage.walker.apply_combat_motion(Vector3(delta_2d.x / UNITS, 0.0, delta_2d.y / UNITS))
+				player = field_point(stage.walker.global_position)
+			_art_pending.append({"index": 1, "left": 0.28, "dir": facing})
+		2: # [3] 提灯耀闪 — overhead lantern flash at 0.16s!
+			play_cue("burn")
+			_art_pending.append({"index": 2, "left": 0.16, "dir": facing})
+	return true
+
+func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
+	var walker_pos: Vector3 = stage.walker.global_position if (is_instance_valid(stage) and is_instance_valid(stage.walker)) else floor_at(player, 0.0)
+	var yaw := atan2(facing.x, facing.y)
+	var base_dmg := 26.0 + float(skill("blade")) * 6.5
+	if is_instance_valid(stage) and stage.campaign != null:
+		base_dmg += float(stage.campaign.legacy.stat_bonus_blade_damage())
+	match index:
+		0: # [1] 回旋斩: 360° 周围横扫
+			var center_2d := player
+			if is_instance_valid(stage) and is_instance_valid(stage.walker):
+				stage.walker.figure.spawn_art_vfx(&"whirlwind", walker_pos, yaw)
+			if not night or ended or combat == null:
+				return
+			var rad := 3.45 * UNITS
+			var dmg := maxf(42.0, base_dmg * 1.48)
+			var hits := 0
+			for foe in combat.enemies:
+				if foe.removed or foe.health <= 0.0:
+					continue
+				if foe.position.distance_squared_to(center_2d) <= (rad + foe.radius) ** 2:
+					combat.damage_enemy(foe, dmg, true, false, false)
+					foe.burned = maxf(foe.burned, 2.6)
+					foe.stagger = maxf(foe.stagger, 0.38)
+					var push_dir: Vector2 = (foe.position - center_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.position = motion_against_world(foe.position, push_dir * 48.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+					hits += 1
+			combat.add_ring(center_2d, rad, Color("#ffcf6b"), 0.38)
+			if hits > 0:
+				play_cue("hit")
+		1: # [2] 跃步裂地斩: 前方重击破甲 + 打断
+			var impact_2d := player + facing * (1.25 * UNITS)
+			var impact_world := floor_at(impact_2d, 0.0)
+			if is_instance_valid(stage) and is_instance_valid(stage.walker):
+				stage.walker.figure.spawn_art_vfx(&"leap_slam", impact_world, yaw)
+			play_cue("heavy_hit")
+			if not night or ended or combat == null:
+				return
+			var rad := 3.75 * UNITS
+			var dmg := maxf(66.0, base_dmg * 2.25)
+			for foe in combat.enemies:
+				if foe.removed or foe.health <= 0.0:
+					continue
+				if foe.position.distance_squared_to(impact_2d) <= (rad + foe.radius) ** 2:
+					var armored: bool = (not foe.boss_title.is_empty()) or foe.kind in [combat.Enemy.COLOSSUS, combat.Enemy.BELL, combat.Enemy.HERALD]
+					combat.damage_enemy(foe, dmg * (1.40 if armored else 1.0), true, true, false)
+					foe.stagger = maxf(foe.stagger, 0.95)
+					chill(foe, 0.35, 3.5)
+					var push_dir: Vector2 = (foe.position - impact_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.position = motion_against_world(foe.position, push_dir * 60.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+			combat.add_ring(impact_2d, rad, Color("#ff6b38"), 0.48)
+		2: # [3] 提灯耀闪: 大范围破隐 + 震退控场 + 灼烧
+			var center_2d := player
+			if is_instance_valid(stage) and is_instance_valid(stage.walker):
+				stage.walker.figure.spawn_art_vfx(&"lantern_nova", walker_pos, yaw)
+			if not night or ended or combat == null:
+				return
+			var reveal_rad := 7.6 * UNITS
+			var rad := 6.2 * UNITS
+			var dmg := maxf(30.0, base_dmg * 1.05)
+			for foe in combat.enemies:
+				if foe.removed or foe.health <= 0.0:
+					continue
+				var d_sq: float = foe.position.distance_squared_to(center_2d)
+				if d_sq <= (reveal_rad + foe.radius) ** 2:
+					foe.lit = true
+					foe.revealed_left = maxf(foe.revealed_left, 6.0)
+				if d_sq <= (rad + foe.radius) ** 2:
+					var bonus := 2.0 if foe.kind in [combat.Enemy.SHADE, combat.Enemy.MOTH] else 1.0
+					combat.damage_enemy(foe, dmg * bonus, true, false, false)
+					foe.burned = maxf(foe.burned, 3.0)
+					foe.stagger = maxf(foe.stagger, 1.10)
+					chill(foe, 0.40, 3.5)
+					var push_dir: Vector2 = (foe.position - center_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.position = motion_against_world(foe.position, push_dir * 96.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+			combat.add_ring(center_2d, rad, Color("#ffea92"), 0.52)
 
 func step_guard(delta: float) -> void:
 	if ended:
