@@ -47,7 +47,7 @@ func run() -> void:
 	campaign.discoveries.accept(5, "relic")
 	check(field.fire_hp == 80.0 and hit_count == 0, "The agreed relic price must not trigger the attack alarm")
 	check(world.walker.figure.pickup_left > 0.0, "Taking a physical discovery reward gives the watcher a short reach animation")
-	check(campaign.notice_key == "quest/discovery/5" or campaign.notice_queue.any(func(item): return item.key == "quest/discovery/5"), "A completed discovery supersedes its own investigation notice")
+	check(campaign.notice_key == "quest/discovery/5", "A completed discovery immediately replaces its own investigation notice")
 	field.begin_guard(1)
 	field.fire_hp = 100.0
 	campaign._clear_announcements()
@@ -107,9 +107,8 @@ func run() -> void:
 	check(hit_count == 4 and campaign.chronicle.headline.text.contains("即将熄灭")
 			and campaign.chronicle.dispatch.text.contains("%d/100" % ceili(field.fire_hp)),
 		"Grouped hits refresh the live total and change the warning at low fire")
-	check(campaign.notice_queue.any(func(item): return item.key == "wave")
-			and not campaign.notice_queue.any(func(item): return item.key == "hearth_hit" or item.title.contains("撞上篝火"))
-			and campaign.notice_left <= 2.0, "Rapid hits keep a single short warning and preserve wave instructions")
+	check(campaign.notice_key == "hearth_hit"
+			and campaign.notice_left <= 3.0, "Rapid hits keep only the newest short hearth warning")
 	check(audio.cue_pool.filter(func(voice): return voice.playing and voice.stream == stream).size() == 1,
 		"A group hitting together plays only one warning sound")
 	field.heal_fire(90.0)
@@ -139,18 +138,16 @@ func run() -> void:
 	check(hud.headline.text.contains("即将熄灭") and hud.dispatch.text.contains("19/100"),
 		"A visible warning escalates as the hearth reaches critical fire")
 	campaign.notice("测试优先提示", "", "", 6, "test_priority")
-	campaign.notice("营火火势危急", "", "", 3, "low_fire")
 	field.fire_hp = 29.6
-	campaign._display_notice(campaign.notice_queue.pop_front())
-	check(hud.dispatch.text.contains("30/100"), "A queued warning opens with current fire")
-	campaign.notice("测试优先提示", "", "", 6, "test_priority")
+	campaign.notice("营火火势危急", "", "", 3, "low_fire")
+	campaign._sync_campfire_overhead(.016)
+	check(campaign.notice_key == "low_fire"
+			and hud.dispatch.text.contains("30/100"),
+		"The newest warning immediately replaces an earlier bulletin with the current fire value")
 	field.heal_fire(55.)
-	var pending: Dictionary = campaign.notice_queue.pop_back()
-	campaign.notice_left = 0.
-	campaign._display_notice(pending)
 	campaign._sync_campfire_overhead(.016)
 	check(campaign.notice_left == 0. and not hud.fire_emergency_banner.visible,
-		"Refueling clears the emergency and discards a queued low-fire warning")
+		"Refueling clears the active low-fire warning")
 	campaign._clear_announcements()
 	field.fire_hp = 37.
 	campaign.notice("营火火势危急", "", "", 3, "low_fire")
@@ -181,7 +178,7 @@ func run() -> void:
 	audio.last_played_ms.erase("hearth_hit")
 	field.hurt_fire(400.0, true)
 	check(hit_count == 5 and audio.last_played_ms.has("hearth_hit")
-			and campaign.chronicle.headline.text == "营火失守" and campaign.notice_queue.is_empty(),
+			and campaign.chronicle.headline.text == "营火失守",
 		"The final blow must clear previous alerts and report the loss immediately")
 	campaign._sync_campfire_overhead(0.05)
 	check(not hud.campfire_plate.visible, "Overhead campfire bar hides once the watch fails")

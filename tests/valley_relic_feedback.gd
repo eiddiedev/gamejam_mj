@@ -208,7 +208,7 @@ func run() -> void:
 		key(KEY_E, true)
 		key(KEY_E, false)
 		check(oar.collected and c.wood_carried == wood_before + 1 and "1 捆干柴" in c.chronicle.dispatch.text, "The second E press shows the reward in the same frame as granting the wood")
-		check(c.notice_queue.is_empty(), "No outdated oar progress or reward is queued")
+		check(c.chronicle.headline.text.begins_with("已拆取"), "The oar reward immediately replaces its progress prompt")
 		c.step(2.1)
 		check(not "再敲" in c.chronicle.dispatch.text, "Expired progress never reappears after the reward")
 	relics.reset_all_pois()

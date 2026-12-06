@@ -203,32 +203,30 @@ func check_restart_watch() -> void:
 
 func check_bulletins() -> void:
 	c.notice_left=0.
-	c.notice_queue.clear()
 	c.announce("拾取  骨材 +2")
-	check(c.notice_key == "pickup" and c.notice_left <= 2., "A pickup receipt is brief")
+	check(c.notice_key == "pickup" and c.notice_left <= 2.5, "A pickup receipt is brief")
 	c._tend_fire(false)
-	check(c.notice_key == "camp_fuel" and c.notice_left <= 2. and c.notice_queue.is_empty(), "A full fire immediately replaces a pickup receipt")
+	check(c.notice_key == "camp_fuel" and c.notice_left <= 2.5, "A full fire immediately replaces a pickup receipt")
 	c.notice("西路敌潮","举灯守住入口。","wave",2,"wave")
+	check(c.notice_left <= 2.5, "Tactical notices use the short live duration")
 	c.announce("拾取  余烬 +1")
 	c.announce("拾取  余烬 +2")
 	c._tend_fire(true)
-	check(c.chronicle.headline.text=="西路敌潮" and c.notice_queue.is_empty(),"Pickup and fuel receipts never queue behind a wave warning")
+	check(c.notice_key == "camp_fuel" and c.chronicle.headline.text != "西路敌潮","Newest notification immediately replaces the preceding bulletin")
 	c.announce("危急警钟 · 回营添火")
-	check(c.chronicle.headline.text=="危急警钟" and c.notice_queue.front().title=="西路敌潮","An urgent fire warning interrupts and preserves the tactical instruction")
-	c.notice_queue.clear()
+	check(c.chronicle.headline.text=="危急警钟","An urgent warning immediately replaces the preceding bulletin")
 	c.notice_left=0.
 	c.notice("营地汤锅","需要举灯。","",1,"pot")
 	var short_read: float = c.notice_left
 	c.notice_left = .1
 	var description := "锅底已经生火，汤冒起了热气。生命和灯油已经回满，下一夜守在河谷时还会缓慢恢复生命。"
 	c.notice("营地汤锅",description,"",1,"pot")
-	check(short_read >= 6. and c.notice_left > short_read,"Changed interaction text receives a fresh reading time based on its length")
+	check(short_read <= 2.5 and c.notice_left <= 2.5,"Changed text keeps the same short live duration")
 	c.notice_left = 1.
 	c.notice("营地汤锅",description,"",1,"pot")
-	check(c.notice_left == 1.,"Repeated identical text does not block the bulletin queue")
+	check(c.notice_left <= 2.5,"Repeated identical text keeps a short live duration")
 	c.announce("危急警钟 · 回营添火")
-	check(c.notice_queue.size() == 1 and c.notice_queue.front().body == description,"Interrupted interaction text returns after an urgent warning")
-	c.notice_queue.clear()
+	check(c.notice_key == "fire","Replaced bulletins do not return later")
 	c.notice_left=0.
 
 func check_interaction_layout() -> void:
@@ -417,7 +415,7 @@ func test() -> void:
 	f.player = f.slot_points[1]
 	press(KEY_T)
 	c._refresh_hud()
-	check(c.chronicle.note.visible and c.chronicle.prompt.source.contains("退出建造") and not c.chronicle.prompt.source.contains("右键"), "Construction at the bow only offers available controls")
+	check(c.build_mode and not c.chronicle.prompt.source.contains("退出建造") and not c.chronicle.prompt.source.contains("右键"), "Construction at the bow only offers available controls")
 	press(KEY_T)
 	c._refresh_hud()
 	check(c.chronicle.prompt.source.begins_with("长按 E 或右键  修复"), "Leaving construction restores the bow repair prompt")
@@ -440,10 +438,10 @@ func test() -> void:
 		var progress: Vector2i = f.ring_progress()
 		c._refresh_hud()
 		var counter := "%d/%d" % [placed, progress.y]
-		check(progress.x == placed and c.chronicle.prompt.source.contains(counter),"Each new segment updates the current build count even during another notice")
-		check(c.interaction_left <= 2. and c.chronicle.headline.text.contains(counter), "Every placement immediately updates the displayed segment count, even during the facility lesson")
+		check(progress.x == placed and not c.chronicle.prompt.source.contains("退出建造"),"Building later segments keeps the introductory controls hidden")
+		check(c.notice_left <= 2.5 and c.chronicle.headline.text.contains(counter), "Every placement immediately updates the displayed segment count, even during the facility lesson")
 		if placed == 3: c.notice("旧弩床","修好的弩床会射击西路敌人。","",1,"fixture_lesson")
-		check(c.notice_queue.all(func(item): return item.key != "ring_build" and not item.title.contains("围栏已修复")), "No superseded building message waits in the queue")
+		check((c.notice_key == "fixture_lesson" if placed == 3 else c.notice_title.contains(counter)), "Each new bulletin replaces the preceding one")
 	var span_count: int = c.Sites.flag_posts(f.manifest).size()
 	check(placed == span_count and f.ring_progress() == Vector2i(span_count,span_count), "Every first-camp flag span was placed through the camera")
 	var selected: int = f.ring_slot_indices[0]
@@ -460,9 +458,9 @@ func test() -> void:
 	press(KEY_ENTER)
 	check(f.combat.towers[selected].level == 3 and f.combat.towers[next_segment].level == 1,
 		"A separate keyboard confirmation buys the third rank for that segment")
-	check(c.chronicle.headline.text.contains("Lv.3") and c.notice_queue.all(func(item): return not item.title.contains("升级")), "A second upgrade replaces level two immediately and never queues it")
+	check(c.chronicle.headline.text.contains("Lv.3"), "A second upgrade replaces level two immediately")
 	check(c.begin_night() and c.notice_left>0,"First watch teaches fire")
-	check(c.notice_queue.is_empty() and c.notice_key != "ring_build", "Starting the watch immediately discards all queued preparation messages")
+	check(c.notice_key != "ring_build", "Starting the watch replaces the preparation message")
 	c._refresh_hud()
 	check(c.chronicle.bulletin.visible and c.chronicle.headline.text.contains("西路") and c.chronicle.dispatch.text.contains("被拦住"),"The visible dusk bulletin names the approach and the repaired fence")
 	var clock_line: Label = c.chronicle.chapter

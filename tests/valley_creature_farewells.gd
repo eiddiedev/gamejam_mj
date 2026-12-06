@@ -42,9 +42,8 @@ func run() -> void:
 		living.step(TICK, walker.position, true, false, false, campaign)
 		if moth.state == "farewell": break
 	check(moth.state == "farewell" and moth.shrine_light.visible and moth.node.visible and not moth.outline.visible, "Shrine lights before departure without a stale interaction rim")
-	check("暗灯龛已点亮" in campaign.chronicle.dispatch.text and "领着" not in campaign.chronicle.dispatch.text, "Completion visible alongside alarm")
-	for item in campaign.notice_queue:
-		check("领着" not in item.body, "Queued escort instruction was replaced")
+	check(campaign.chronicle.headline.text == "暗灯龛已点亮" and "领着" not in campaign.chronicle.dispatch.text, "The shrine completion replaces the alarm")
+	check(campaign.notice_key == "quest/wisp_r4", "The completion notice immediately replaces the active alarm")
 	var saved: Dictionary = living.snapshot()
 	check(saved.creatures.wisp_r4.state == "done", "Save records reward during farewell")
 	var faded := false

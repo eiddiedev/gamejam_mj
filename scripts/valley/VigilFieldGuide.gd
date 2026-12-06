@@ -138,7 +138,7 @@ func close_story() -> void:
 	elif not campaign.current.night and campaign.active == 0 and campaign.cleared_sites.is_empty():
 		if not seen("tip/day_prep"):
 			if not campaign.show_catalog_tip("day_prep"):
-				campaign.notice("白昼整备", "请先趁白天沿路搜集物资、修缮工事，备妥后再回营火按 Enter 抵御夜敌", "", 3, "day_prep_tip")
+				campaign.notice("白昼整备", "移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。白天搜集物资、修缮工事，回营火旁按 Enter 入夜", "", 3, "day_prep_tip")
 			else:
 				campaign.notice_key = "day_prep_tip"
 

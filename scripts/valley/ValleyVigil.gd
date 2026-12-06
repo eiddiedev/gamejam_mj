@@ -18,7 +18,6 @@ const FieldScore := preload("res://scripts/valley/VigilFieldScore.gd")
 const EndingScore := preload("res://scripts/valley/VigilEndingScore.gd")
 const HAND_REACH := 86.
 const HEARTH_REACH := PlayerCombat.CAMP_HEAL_RADIUS
-const HEARTH_HIT_PRIORITY := 5
 const CAMPAIGN_SPAWN_PX := Vector2(381, 820)
 const FIRE_EXCLUDE_RADIUS_M := 1.05
 const CAMP_STAND_OFFSET_M := 1.28
@@ -38,15 +37,10 @@ var _wild_potion_counter := 0
 var _low_oil_warn_cd := 0.0
 var guide := preload("res://scripts/valley/VigilFieldGuide.gd").new(self)
 var notice_left := 0.
-var notice_priority := -1
 var notice_key := ""
 var notice_title := ""
 var notice_body := ""
 var _shown_fire_hp := -1
-var interaction_title := ""
-var interaction_body := ""
-var interaction_left := 0.0
-var notice_queue: Array[Dictionary] = []
 var manual_page := ""
 var codex_section := "碑文"
 var bag_section := "装备"
@@ -919,12 +913,9 @@ func step(delta: float) -> void:
 	_step_work(delta,reading)
 	if not reading:
 		var previous_notice := notice_left
-		var previous_interaction := interaction_left
-		interaction_left = maxf(0., interaction_left - delta)
 		notice_left = maxf(0.,notice_left-delta)
-		if (previous_interaction > 0. and interaction_left == 0.) or (previous_notice > 0. and notice_left == 0.):
+		if previous_notice > 0. and notice_left == 0.:
 			_render_bulletin()
-		while notice_left == 0. and not notice_queue.is_empty(): _display_notice(notice_queue.pop_front())
 		notification_time = maxf(0.,notification_time-delta)
 		callout_time = maxf(0.,callout_time-delta)
 		if tracked_time > 0.:
@@ -1347,13 +1338,13 @@ func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(tip_overlay) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
 const TIP_CATALOG := [
-	["day_prep", "白昼整备", "白天搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
+	["day_prep", "白昼整备", "白天移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。\n搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
 	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏。\n选中已建围栏可升一级。拾取物资或互动前，按 T 退出建造。按 Space 翻越围栏。"],
-	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
+	["night_combat", "守夜难度与战斗", "今夜难度已锁定。白天按 Esc 打开「设置」，即可调整「守夜难度」。\n\n按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "火势低于 40！到营火旁按 I 添火，按 O 补充灯油。\n火势显示在营火正上方。鼠标移到右下角的灯油图标，可查看剩余灯油。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
-	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n守过的营地可在大地图切换困难挑战，赢取更多补给与独特誓言。"],
+	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n白天可在大地图为守过的营地选择困难挑战，赢取更多补给与独特誓言。"],
 	["atlas_double_click_teleport", "自由传送已解锁", "白天点击右上角的小地图打开总图，再双击已点亮区域的目的地，即可传送。"],
 	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
 ]
@@ -1362,6 +1353,13 @@ func show_catalog_tip(id: String, body_override := "") -> bool:
 	for row: Array in TIP_CATALOG:
 		if str(row[0]) == id:
 			var body := body_override if not body_override.is_empty() else str(row[2])
+			if id == "night_combat":
+				var difficulty := "简单模式（普通难度）"
+				if extreme_mode:
+					difficulty = "极困难模式"
+				elif hard_mode:
+					difficulty = "困难模式"
+				body = "当前为%s。%s" % [difficulty, body]
 			return show_once_tip(id, str(row[1]), body)
 	return false
 
@@ -1399,7 +1397,7 @@ func _open_text_card(id: String, title: String, body: String) -> bool:
 	tip_overlay_id = id
 	world.hud.add_child(curtain)
 	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var extent := Vector2(564, 272)
+	var extent := Vector2(564, 352 if id in ["night_combat", "day_prep"] else 272)
 	var panel := Atlas.panel(curtain, Rect2(Vector2.ZERO, extent), Atlas.PANEL, Atlas.EDGE)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
 	Atlas.label(panel, title, Rect2(30, 22, extent.x - 60, 38), 24, Atlas.GOLD, true, true)
@@ -1530,6 +1528,17 @@ func _open_tips_archive() -> void:
 		_open_tips_archive(), false, 15)
 	reset_btn.tooltip_text = "下次遇到同类交互与教学节点时将再次显示完整提示"
 
+func can_change_difficulty() -> bool:
+	return is_instance_valid(current) and not current.night and not current.ended and not failed and not finished
+
+func request_difficulty(tier: int) -> bool:
+	if not can_change_difficulty():
+		return false
+	world.trail_guide.set_difficulty_tier(tier)
+	hard_mode = tier >= 1
+	extreme_mode = tier == 2
+	return true
+
 func _open_settings() -> void:
 	var panel := _manual_sheet("preferences","设置")
 	# Prominent top bar: 3-tier Watch Difficulty selector (Normal / Hard / Extreme)
@@ -1541,19 +1550,18 @@ func _open_settings() -> void:
 		[1, "困难", "精英兵种混编 + 困难专属首领 · 经验与战利品提升"],
 		[2, "极困难", "永夜词缀编队 + 全关狂化首领 · 解锁极难专属皮肤与秘录"],
 	]
-	var desc_lbl := Atlas.label(diff_bar, str(tier_specs[cur_tier][2]), Rect2(16, 36, 788, 22), 13, Atlas.CREAM)
+	var description := str(tier_specs[cur_tier][2]) if can_change_difficulty() else "当前难度已锁定，白天可调整。"
+	Atlas.label(diff_bar, description, Rect2(16, 36, 788, 22), 13, Atlas.CREAM)
 	for ti in tier_specs.size():
 		var t_id: int = int(tier_specs[ti][0])
 		var t_name: String = str(tier_specs[ti][1])
 		var active_t := (t_id == cur_tier)
 		var btn := Atlas.button(diff_bar, ("★ " if active_t else "") + t_name, Rect2(118 + ti * 116, 6, 106, 28), func():
-			if is_instance_valid(world) and is_instance_valid(world.trail_guide):
-				world.trail_guide.set_difficulty_tier(t_id)
-			hard_mode = (t_id >= 1)
-			extreme_mode = (t_id == 2)
+			if not request_difficulty(t_id): return
 			current.play_cue("ui_confirm")
 			announce("守夜难度已切换为【%s】" % t_name)
 			_open_settings(), active_t, 14)
+		btn.disabled = not can_change_difficulty()
 		if t_id == 2 and active_t:
 			btn.add_theme_color_override("font_color", Color("#ff8a70"))
 	var channels := [["背景音乐","music",legacy.music_volume],["环境音","ambience",run.ambience_volume],["战斗音效","sfx",run.sfx_volume]]
@@ -3134,11 +3142,8 @@ func reset_land() -> void:
 	select_site(0)
 
 func _clear_announcements() -> void:
-	interaction_left = 0.
-	notice_queue.clear()
 	notice_left = 0.
 	notice_key = ""
-	notice_priority = -1
 	notification_time = 0.
 	callout_time = 0.
 
@@ -3154,77 +3159,29 @@ func _on_hearth_damaged(remaining_fire: float, field: Field) -> void:
 		body += "　回到篝火旁按 I 添火"
 	if remaining_fire < 30.0:
 		title = "篝火受击，即将熄灭"
-	notice(title, body, "", HEARTH_HIT_PRIORITY, "hearth_hit")
+	notice(title, body, "", 0, "hearth_hit")
 
 func notice(title: String, body: String, cue: String, priority := 2, category := "") -> void:
-	if title in ["守住了","营火失守","危急警钟","营火将熄"]: priority = 4
 	var key := category if not category.is_empty() else title
-	var item := {"title":title,"body":body,"cue":cue,"priority":priority,"key":key}
-	for i in notice_queue.size():
-		if notice_queue[i].key == key:
-			notice_queue.remove_at(i)
-			break
-	if notice_left > 0. and key == notice_key:
-		if notice_title != title or notice_body != body:
-			notice_priority = priority
-			notice_title = title
-			notice_body = body
-			_render_bulletin()
-			notice_left = _reading_seconds(title, body, priority)
+	if key == "low_fire" and not _fire_warning_active():
 		return
-	if priority == 0:
-		# Receipts only matter at the instant of the action.
-		if notice_left <= 0. or notice_priority == 0:
-			_display_notice(item)
-		return
-	if notice_left <= 0. or priority > notice_priority:
-		# A crucial warning can interrupt without losing a queued wave instruction.
-		if notice_left > 0. and notice_priority >= 1 and notice_priority < 4:
-			_queue_notice({"title":notice_title,"body":notice_body,"cue":"","priority":notice_priority,"key":notice_key},true)
-		_display_notice(item)
-	else:
-		_queue_notice(item)
+	notice_key = key
+	notice_title = title
+	notice_body = body
+	notice_left = 2.0 if priority == 0 else 2.5
+	_render_bulletin()
+	if current and not cue.is_empty():
+		current.play_cue(cue)
 
-# Success supersedes every stage of this task, including an interrupted instruction.
 func quest_notice(id: String, title: String, body: String, complete := false) -> void:
-	var key := "quest/" + id
-	notice(title, body, "", 3 if complete else 1, key)
-	if complete:
-		interaction_feedback(title, body)
-
-func _queue_notice(item: Dictionary, interrupted := false) -> void:
-	var i := 0
-	while i < notice_queue.size():
-		var priority: int = notice_queue[i].priority
-		if priority < item.priority or (interrupted and priority == item.priority): break
-		i += 1
-	notice_queue.insert(i,item)
-	if notice_queue.size() > 8: notice_queue.pop_back()
+	notice(title, body, "", 0 if complete else 1, "quest/" + id)
 
 func _fire_warning_active() -> bool:
 	return current != null and current.night and not current.ended and current.fire_hp > 0. and current.fire_hp <= Chronicle.CAMPFIRE_LOW_HP
 
-func _display_notice(item: Dictionary) -> void:
-	if item.key == "low_fire" and not _fire_warning_active(): return
-	notice_title = item.title
-	notice_body = item.body
-	notice_key = item.key
-	notice_priority = item.priority
-	notice_left = _reading_seconds(item.title, item.body, notice_priority)
-	_render_bulletin()
-	if current and not str(item.cue).is_empty(): current.play_cue(item.cue)
-
-func _reading_seconds(title: String, body: String, priority: int) -> float:
-	if priority == 0 or priority == HEARTH_HIT_PRIORITY: return 2.
-	return maxf(6.0, 1.8 + (title.length() + body.length()) / 5.0)
-
-# Player actions have a single live receipt. The next action replaces it immediately.
 func interaction_feedback(title: String, body := "") -> void:
-	interaction_title = title
-	interaction_body = body
-	interaction_left = 2.0
+	notice(title, body, "", 0)
 	next_hud_tick = 0.0
-	_render_bulletin()
 
 func _notice_shows_live_fire() -> bool:
 	return notice_key in ["low_fire", "hearth_hit", "fire_revive"] or (notice_key == "camp_fuel" and notice_title == "已添火")
@@ -3238,7 +3195,6 @@ func _render_bulletin() -> void:
 			var critical := current.fire_hp <= Chronicle.CAMPFIRE_CRIT_HP
 			title = "营火即将熄灭！" if critical else "营火火势危急"
 			body = "营火火势仅剩 %d/100，立刻回营火旁按 I 添火！" % _shown_fire_hp if critical else "营火正在衰减（%d/100），请尽快回营火旁按 I 添火。" % _shown_fire_hp
-			notice_priority = 4 if critical else 3
 		elif notice_key == "fire_revive":
 			body = "消耗 25 点火势拉回一命（本夜仅限 1 次，剩余火势 %d/100）" % _shown_fire_hp
 		elif notice_key == "camp_fuel":
@@ -3247,13 +3203,8 @@ func _render_bulletin() -> void:
 			title = "篝火受击，即将熄灭" if current.fire_hp < 30. else "篝火受击"
 			body = "剩余火势 %d/100" % _shown_fire_hp
 			if current.fire_hp < 40.: body += "　回到篝火旁按 I 添火"
-	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
-	if interaction_left <= 0.:
-		chronicle.set_notice(title, body)
-	elif notice_left > 0. and notice_priority >= 4:
-		chronicle.set_notice(title, body + "\n" + interaction_title + "　" + interaction_body)
-	else:
-		chronicle.set_notice(interaction_title, interaction_body)
+	chronicle.bulletin.visible = notice_left > 0.
+	chronicle.set_notice(title, body)
 
 func announce(message: String) -> void:
 	notification = message
@@ -3365,6 +3316,7 @@ func _refresh_map_access() -> void:
 		if hard_available(i): hard.append(i)
 	var trail = world.trail_guide
 	trail.cleared = cleared
+	trail.challenge_button.disabled = not can_change_difficulty()
 	trail.travel_available = not next_camp and not current.night and not current.ended and not failed
 	var open_ground: Array[int] = []
 	if cleared_sites.has("sandstone"): open_ground.append(Sites.index_of("wood_outpost"))
@@ -3435,7 +3387,7 @@ func elapsed_day_number() -> int:
 	return nights + 1
 
 func _refresh_hud() -> void:
-	chronicle.bulletin.visible = notice_left > 0. or interaction_left > 0.
+	chronicle.bulletin.visible = notice_left > 0.
 	chronicle.clear_world_chips()
 	var action := PackedStringArray()
 	var detail := ""

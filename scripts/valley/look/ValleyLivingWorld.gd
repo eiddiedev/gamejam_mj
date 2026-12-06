@@ -681,7 +681,7 @@ func _build_creature(spec: Dictionary) -> void:
 	root.add_child(ring)
 	_seat_ring(ring, xz)
 
-	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【慢步靠近 · 抚摸白鹿】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+	var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【熄灭提灯 · 松开 Shift 慢步靠近】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
 	var badge := _make_badge(str(spec.title) + "\n" + tip, Color("#b6f5be"), 3.30 if kind == "stag" else 2.20)
 	root.add_child(badge)
 
@@ -1475,7 +1475,8 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 							cr.state = "spooked"
 							cr.timer = 0.0
 						campaign.current.play_cue("refused")
-						campaign.quest_notice(cr.id, "%s受惊跑开了" % cr.title, "松开 Shift，慢步靠近安抚它。")
+						var advice := "灯光惊动了它。按 F 熄灯，松开 Shift，慢步靠近。" if lantern_on else "脚步声惊动了它。保持熄灯，松开 Shift，慢步靠近。"
+						campaign.quest_notice(cr.id, "%s受惊跑开了" % cr.title, advice)
 					elif d_p <= 2.15 and not lantern_on and not sprinting:
 						var walker = campaign.world.walker
 						if not walker.stag_stand.is_finite() and walker.is_on_floor() and not walker.swimming:
@@ -2010,7 +2011,7 @@ func get_prompt(player_pos: Vector3, lantern_on: bool, is_night: bool, area_unlo
 			return {"action": "E  开启渡鸦指路的隐秘暗匣", "detail": "守夜渡鸦只在信任的提灯人面前展露前人暗藏的物资", "point": cr.extra_node.global_position, "cat": "living_raven_cache", "short": "E  开匣"}
 		if p2.distance_to(cr.xz as Vector2) <= 5.6:
 			if kind == "stag" and cr.state == "idle":
-				var s_act := "保持熄灯慢步靠近安抚白鹿" if not lantern_on else "按 F 熄灭提灯 · 慢步靠近安抚白鹿"
+				var s_act := "保持熄灯 · 松开 Shift 慢步靠近" if not lantern_on else "按 F 熄灯 · 松开 Shift 慢步靠近"
 				return {
 					"action": s_act,
 					"detail": "强光或 Shift 奔跑会惊走河谷白鹿，熄灯轻步即可获赠鹿角骨材",
@@ -2110,7 +2111,7 @@ func reset_all() -> void:
 		root.position = Vector3((cr.home_xz as Vector2).x, Relief.height_at(cr.home_xz as Vector2), (cr.home_xz as Vector2).y)
 		(cr.ring as Node3D).show()
 		var kind := str(cr.kind)
-		var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【慢步靠近 · 抚摸白鹿】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
+		var tip := "【举灯(F)或靠近 · 随鸦寻宝】" if kind == "raven" else ("【熄灭提灯 · 松开 Shift 慢步靠近】" if kind == "stag" else "【开提灯(F)引导灯蛾点亮暗灯龛】")
 		(cr.badge as Label3D).show()
 		(cr.badge as Label3D).text = str(cr.title) + "\n" + tip
 		if kind == "raven" and is_instance_valid(cr.extra_node):

@@ -2,6 +2,7 @@ extends Control
 
 signal zoom_changed
 signal close_requested
+signal difficulty_requested(tier: int)
 signal filters_changed
 signal travel_requested(index: int, hard: bool)
 signal teleport_requested(world_pos: Vector2)
@@ -227,12 +228,11 @@ func _build_atlas_sidebar() -> void:
 	zoom_label.text = "100%"
 	zoom_row.add_child(zoom_label)
 	challenge_button = _make_sidebar_btn("", GOLD, func():
-		set_difficulty_tier((difficulty_tier + 1) % 3)
-		filters_changed.emit())
+		difficulty_requested.emit((difficulty_tier + 1) % 3))
 	challenge_button.toggle_mode = true
 	box.add_child(challenge_button)
 	challenge_button.hide()
-	difficulty_hint.text = "守过的营地可切换 3 档难度：普通 / 困难 / 极困难（极难掉落专属小灵皮肤、强化核与秘录）。"
+	difficulty_hint.text = "白天可为守过的营地切换 3 档难度：普通 / 困难 / 极困难（极难掉落专属小灵皮肤、强化核与秘录）。"
 	difficulty_hint.add_theme_font_override("font", atlas_font)
 	difficulty_hint.add_theme_font_size_override("font_size", 13)
 	difficulty_hint.add_theme_color_override("font_color", CAMP)
@@ -309,7 +309,7 @@ func _refresh_sidebar_buttons() -> void:
 		var mode_txt := "极困难" if difficulty_tier == 2 else ("困难" if difficulty_tier == 1 else "普通")
 		challenge_button.text = "守夜难度　" + mode_txt
 		challenge_button.add_theme_color_override("font_color", Color("#ff8870") if difficulty_tier == 2 else GOLD)
-		challenge_button.tooltip_text = "点击循环切换：普通 → 困难 → 极困难（当前：%s）" % mode_txt
+		challenge_button.tooltip_text = "白天点击循环切换：普通 → 困难 → 极困难（当前：%s）" % mode_txt
 	for row: Dictionary in FILTER_ROWS:
 		var k := str(row.key)
 		var btn: Button = _sidebar_buttons.get(k)

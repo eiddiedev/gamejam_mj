@@ -510,6 +510,8 @@ func make_hud(fires: Node3D) -> void:
 			campaign._open_settings())
 	trail_guide.filters_changed.connect(func():
 		if campaign and not campaign.survey: campaign.current.play_cue("map_filter"))
+	trail_guide.difficulty_requested.connect(func(tier: int):
+		if campaign and campaign.request_difficulty(tier): campaign.current.play_cue("map_filter"))
 	trail_guide.travel_requested.connect(func(index: int, hard: bool):
 		if not campaign or campaign.survey: return
 		if campaign.travel_to_site(index,hard):

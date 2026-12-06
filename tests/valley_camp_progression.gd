@@ -147,7 +147,7 @@ func run() -> void:
 					check(not c.ask_outpost_guide() and npc.state == "done", "Directions are recorded once without restarting the quest")
 			else:
 				check(c.unlock_side_clue(side), "Missed clue can be read beside the campfire")
-			check(c.notice_key == "quest/side/%d" % side or c.notice_queue.any(func(item): return item.key == "quest/side/%d" % side), "Recording a side clue replaces its matching lead notice")
+			check(c.notice_key == "quest/side/%d" % side, "Recording a side clue immediately replaces its matching lead notice")
 			check(c.travel_to_site(side), "Discovered side camp can be visited")
 			if side == 9:
 				verify_outpost_fixtures()
@@ -315,7 +315,7 @@ func verify_walk_back_to_camp() -> void:
 	world.walker.input_enabled = true
 	world.walker.travel = Vector2.ZERO
 	check(c.current == hunt and c.chapter == 2 and c.works[1].usable and not c.works[2].usable, "The walk from the kilns activates the hunt and preserves progress")
-	check(c.notice_key != "kiln_machine" and c.notice_queue.all(func(item): return item.key != "kiln_machine"), "Walking to another camp expires the former camp instructions")
+	check(c.notice_key != "kiln_machine", "Walking to another camp expires the former camp instruction")
 	check(hunt.field_point(world.walker.position).length() > 40., "Recognition leaves the walker at the edge of the campfire")
 	press_camp_key(KEY_T)
 	check(c.build_mode and c.works[1].build_mode and not c.works[2].build_mode, "T shows only the local hunt's building slots")
@@ -343,7 +343,7 @@ func verify_walk_back_to_camp() -> void:
 		check(c.legacy.manual_save.get("active") == "ossuary_hunt" and c.legacy.manual_save.get("chapter") == "charcoal_kilns", "Settings records both the walked-to camp and furthest chapter")
 		check(c.travel_to_site(2) and not c.build_mode, "Returning through the atlas exits building")
 		c.notice("旧营地提示","留在读档前的旧营地。","",3,"old_camp_notice")
-		check(c.load_manual_save() and c.notice_key != "old_camp_notice" and c.notice_queue.all(func(item): return item.key != "old_camp_notice"), "Reloading the visited fire drops old bulletins")
+		check(c.load_manual_save() and c.notice_key != "old_camp_notice", "Reloading the visited fire drops the old bulletin")
 		hunt = c.encounters[1]
 		kilns = c.encounters[2]
 		check(not world.trail_guide.point_unlocked(c.encounters[7].xz_origin) and world.trail_guide.point_unlocked(hunt.xz_origin), "The restored map colors only reached chapters")
@@ -388,7 +388,7 @@ func clear_watch() -> bool:
 	c.notice("敌潮将近","留意西路来敌。","",2,"wave")
 	c.current.finish_guard(true)
 	if c.retreat_left <= 0.: return false
-	check(c.notice_key == "守住了" and c.notice_queue.is_empty(), "Outstanding combat warnings expire as soon as the night ends")
+	check(c.notice_key == "守住了", "Victory immediately replaces the combat warning")
 	c._refresh_hud()
 	check(not c.chronicle.note.visible and c.chronicle.phase_text.text == "守夜结束", "Daytime actions stay hidden during the victory transition")
 	c.step(c.RETREAT_SECONDS)
