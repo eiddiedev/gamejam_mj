@@ -49,15 +49,15 @@ static func _ensure_shared_meshes() -> void:
 		_needle_mesh.rings = 1
 	if _spire_magma_mesh == null:
 		_spire_magma_mesh = _build_gradient_spire_mesh(
-			Color(0.10, 0.03, 0.08, 1.0),
-			Color(1.45, 0.35, 0.08, 1.0),
-			Color(2.25, 1.75, 0.65, 1.0)
+			Color(0.08, 0.06, 0.06, 1.0),
+			Color(0.88, 0.26, 0.07, 1.0),
+			Color(1.75, 1.18, 0.42, 1.0)
 		)
 	if _spire_amethyst_mesh == null:
 		_spire_amethyst_mesh = _build_gradient_spire_mesh(
-			Color(0.06, 0.03, 0.14, 1.0),
-			Color(1.15, 0.20, 1.65, 1.0),
-			Color(0.65, 2.05, 2.35, 1.0)
+			Color(0.07, 0.10, 0.14, 1.0),
+			Color(0.22, 0.56, 0.78, 1.0),
+			Color(0.88, 1.48, 1.75, 1.0)
 		)
 	if _diamond_mesh == null:
 		_diamond_mesh = SphereMesh.new()
@@ -223,32 +223,32 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 	match art:
 		&"whirlwind":
 			dur = 0.60
-			# 1. Primary Sun-Gold -> Vermilion-Crimson -> Electric-Cyan X-tilted slash wave
+			# 1. Hearth-Ember Gold -> Weathered Rust-Crimson -> Cold Steel-Blue filament (grounded woodcut palette)
 			var fire_slash_mat := _make_slash_mat(
-				Vector3(2.45, 2.20, 1.55),
-				Vector3(1.75, 0.76, 0.14),
-				Vector3(1.25, 0.12, 0.42),
-				Vector3(0.24, 1.45, 1.85),
-				Vector3(0.08, 0.02, 0.15),
-				0.90, 13.5, 26.0, 1.0
+				Vector3(1.88, 1.56, 0.94),
+				Vector3(1.36, 0.54, 0.11),
+				Vector3(0.68, 0.11, 0.08),
+				Vector3(0.52, 0.88, 1.08),
+				Vector3(0.06, 0.05, 0.06),
+				0.90, 13.5, 26.0, 0.96
 			)
-			# 2. Counter-tilted Ice-Cyan -> Cobalt-Violet -> Solar-Gold cross slash wave
+			# 2. Forged-Steel Ice-Blue -> Nordic Slate -> Hearth-Amber filament
 			var cyan_slash_mat := _make_slash_mat(
-				Vector3(1.85, 2.45, 2.65),
-				Vector3(0.18, 1.15, 1.85),
-				Vector3(0.62, 0.16, 1.35),
-				Vector3(1.95, 1.25, 0.25),
-				Vector3(0.04, 0.03, 0.16),
-				0.86, 15.0, 22.0, 0.96
+				Vector3(1.52, 1.76, 1.90),
+				Vector3(0.28, 0.62, 0.86),
+				Vector3(0.10, 0.18, 0.32),
+				Vector3(1.42, 0.78, 0.20),
+				Vector3(0.04, 0.05, 0.08),
+				0.86, 15.0, 22.0, 0.92
 			)
-			# 3. Rising wind-aurora corkscrew helix mat (Jade-Cyan -> Rose-Magenta -> Gold)
+			# 3. Rising wind-ember corkscrew helix mat (Parchment-Bronze -> Rust -> Ice-Steel)
 			var helix_mat := _make_slash_mat(
-				Vector3(2.15, 2.35, 1.95),
-				Vector3(0.22, 1.55, 1.25),
-				Vector3(1.35, 0.22, 0.68),
-				Vector3(2.05, 1.45, 0.35),
-				Vector3(0.05, 0.02, 0.12),
-				0.82, 12.0, 18.0, 0.92
+				Vector3(1.75, 1.58, 1.15),
+				Vector3(0.95, 0.48, 0.16),
+				Vector3(0.32, 0.14, 0.14),
+				Vector3(0.58, 0.95, 1.15),
+				Vector3(0.05, 0.05, 0.07),
+				0.82, 12.0, 18.0, 0.88
 			)
 			shader_mats.append_array([fire_slash_mat, cyan_slash_mat, helix_mat])
 
@@ -281,13 +281,14 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				hpiv.add_child(hmi)
 				spinners.append({"node": hpiv, "vel": Vector3(0.0, -14.0 - float(hi) * 2.5, 0.0), "scale_from": 0.72, "scale_to": 1.18})
 
-			# Layer C: Crisp cutout dual-tone cyclone sickles on ground (zero muddy background)
+			# Layer C: Crisp cutout dual-tone hearthfire & cold-steel cyclone sickles on ground
 			var g_mat := _make_sigil_mat(
 				0,
-				Vector3(2.35, 2.15, 1.55),
-				Vector3(1.75, 0.65, 0.15),
-				Vector3(1.15, 0.15, 0.52),
-				Vector3(0.22, 1.45, 1.95)
+				Vector3(1.85, 1.52, 0.92),
+				Vector3(1.32, 0.48, 0.11),
+				Vector3(0.62, 0.11, 0.08),
+				Vector3(0.45, 0.88, 1.12),
+				Vector3(0.06, 0.05, 0.06)
 			)
 			shader_mats.append(g_mat)
 			var gmi := MeshInstance3D.new()
@@ -299,10 +300,10 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			holder.add_child(gmi)
 			ground_node = gmi
 
-			# Layer D: 30 tangential velocity-stretched sparks in Gold, Crimson-Rose & Ice-Cyan!
-			var sp_gold := _make_glow_mat(Color("#ffe17d"), 2.8, 0.96, true)
-			var sp_cyan := _make_glow_mat(Color("#5cf2ff"), 2.8, 0.96, true)
-			var sp_rose := _make_glow_mat(Color("#ff4d7e"), 2.6, 0.94, true)
+			# Layer D: 30 tangential velocity-stretched sparks in Hearth-Amber, Cold-Steel & Ember-Rust!
+			var sp_gold := _make_glow_mat(Color("#ebb45b"), 2.1, 0.95, true)
+			var sp_cyan := _make_glow_mat(Color("#8cc8e4"), 2.0, 0.92, true)
+			var sp_rose := _make_glow_mat(Color("#c94a24"), 2.1, 0.94, true)
 			glow_mats.append_array([sp_gold, sp_cyan, sp_rose])
 			for i in 30:
 				var a := TAU * float(i) / 30.0
@@ -328,23 +329,23 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 
 		&"leap_slam":
 			dur = 0.70
-			# 1. Molten Solar-Crimson + Violet-Lightning overhead sky-cleave shader
+			# 1. Molten Hearthfire Orange-Crimson + Spirit-Blue Crackles overhead sky-cleave shader
 			var cleave_main_mat := _make_slash_mat(
-				Vector3(2.65, 2.35, 1.65),
-				Vector3(1.95, 0.58, 0.12),
-				Vector3(1.25, 0.08, 0.38),
-				Vector3(1.35, 0.38, 2.25),
-				Vector3(0.08, 0.01, 0.14),
-				0.92, 14.0, 22.0, 1.0
+				Vector3(2.05, 1.64, 0.88),
+				Vector3(1.48, 0.46, 0.08),
+				Vector3(0.62, 0.09, 0.07),
+				Vector3(0.45, 1.05, 1.35),
+				Vector3(0.05, 0.04, 0.05),
+				0.92, 14.0, 22.0, 0.98
 			)
-			# 2. Arcane Amethyst-Violet + Ice-Cyan wing-cleave shader
+			# 2. Campfire Spirit-Blue Flame + Deep Slate-Iron + Ember-Gold wing-cleave shader
 			var cleave_wing_mat := _make_slash_mat(
-				Vector3(2.15, 2.45, 2.75),
-				Vector3(1.28, 0.25, 1.95),
-				Vector3(0.45, 0.08, 1.15),
-				Vector3(0.28, 1.85, 2.35),
-				Vector3(0.05, 0.01, 0.14),
-				0.88, 15.5, 25.0, 0.96
+				Vector3(1.45, 1.85, 2.05),
+				Vector3(0.28, 0.78, 1.12),
+				Vector3(0.08, 0.20, 0.34),
+				Vector3(1.52, 0.76, 0.16),
+				Vector3(0.04, 0.05, 0.08),
+				0.88, 15.5, 25.0, 0.94
 			)
 			shader_mats.append_array([cleave_main_mat, cleave_wing_mat])
 
@@ -380,18 +381,18 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			shock_piv.add_child(shock_mi)
 			spinners.append({"node": shock_piv, "vel": Vector3(0.0, 14.0, 0.0), "scale_from": 0.48, "scale_to": 1.32})
 
-			# Layer C: 8 Billboarded Roaring Procedural Flame Plumes (Molten Gold-Crimson + Arcane Violet-Cyan!)
+			# Layer C: 8 Billboarded Roaring Procedural Flame Plumes (Warm Brazier Fire + Campfire Spirit-Blue Fire!)
 			var magma_flame := _make_flame_mat(
-				Vector3(1.35, 0.12, 0.24),
-				Vector3(2.25, 0.65, 0.09),
-				Vector3(3.45, 2.45, 1.05),
-				Vector3(2.85, 1.25, 0.24)
+				Vector3(0.95, 0.16, 0.05),
+				Vector3(1.75, 0.54, 0.08),
+				Vector3(2.65, 1.85, 0.72),
+				Vector3(2.15, 0.95, 0.22)
 			)
 			var violet_flame := _make_flame_mat(
-				Vector3(0.52, 0.08, 1.25),
-				Vector3(1.55, 0.24, 1.85),
-				Vector3(1.65, 2.65, 3.35),
-				Vector3(0.55, 2.35, 2.95)
+				Vector3(0.14, 0.34, 0.58),
+				Vector3(0.38, 0.92, 1.32),
+				Vector3(1.25, 1.88, 2.25),
+				Vector3(0.75, 1.45, 1.85)
 			)
 			for fi in 8:
 				var fa := TAU * float(fi) / 8.0 + 0.2
@@ -416,8 +417,8 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			spire_vcol_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			spire_vcol_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			spire_vcol_mat.render_priority = 23
-			var spire_violet := _make_glow_mat(Color("#c65cff"), 2.2, 0.96, true)
-			var spire_gold := _make_glow_mat(Color("#ffd970"), 2.4, 0.98, true)
+			var spire_violet := _make_glow_mat(Color("#7ec8e8"), 2.0, 0.94, true)
+			var spire_gold := _make_glow_mat(Color("#ebb95e"), 2.2, 0.96, true)
 			glow_mats.append_array([spire_vcol_mat, spire_violet, spire_gold])
 			for si in 12:
 				var ring_idx := 0 if si < 5 else 1
@@ -440,13 +441,14 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				sp_piv.scale = Vector3(1.0, 0.01, 1.0)
 				spires.append({"node": sp_piv, "delay": float(ring_idx) * 0.07 + float(local_i) * 0.014})
 
-			# Layer E: Crisp fractal volcanic fissures + violet lightning veins on ground
+			# Layer E: Crisp fractal volcanic fissures + spirit-blue lightning veins on ground
 			var g_slam := _make_sigil_mat(
 				1,
-				Vector3(2.65, 2.25, 1.45),
-				Vector3(1.95, 0.52, 0.10),
-				Vector3(1.15, 0.10, 0.38),
-				Vector3(1.15, 0.45, 2.45)
+				Vector3(1.98, 1.52, 0.78),
+				Vector3(1.38, 0.42, 0.08),
+				Vector3(0.58, 0.10, 0.07),
+				Vector3(0.48, 1.12, 1.42),
+				Vector3(0.05, 0.04, 0.05)
 			)
 			shader_mats.append(g_slam)
 			var gs_mi := MeshInstance3D.new()
@@ -458,8 +460,8 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			holder.add_child(gs_mi)
 			ground_node = gs_mi
 
-			# Layer F: 26 Ballistic High-Velocity Sparks (Solar-Gold, Magma-Orange, Electric-Cyan/Violet)
-			var sp_c := _make_glow_mat(Color("#6cf2ff"), 2.9, 0.96, true)
+			# Layer F: 26 Ballistic High-Velocity Sparks (Hearth-Amber, Ember-Rust, Spirit-Blue)
+			var sp_c := _make_glow_mat(Color("#8cd6f2"), 2.2, 0.94, true)
 			glow_mats.append(sp_c)
 			for bi in 26:
 				var ba := TAU * float(bi) / 26.0
@@ -484,30 +486,30 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 
 		&"lantern_nova":
 			dur = 0.78
-			# 3 deeply saturated iridescent aurora & starlight palettes (ACES-tuned so Gold, Emerald-Cyan, Rose & Violet stay vivid!)
+			# Grounded ancient brass-lantern, pale spirit-ice & weathered verdigris palette (ZERO neon pink/magenta!)
 			var aurora_gold_rose := _make_slash_mat(
-				Vector3(2.15, 1.75, 0.85),
-				Vector3(1.75, 0.92, 0.08),
-				Vector3(1.45, 0.12, 0.62),
-				Vector3(0.08, 1.55, 1.35),
-				Vector3(0.06, 0.02, 0.14),
-				0.92, 11.5, 20.0, 0.96
+				Vector3(1.92, 1.62, 0.96),
+				Vector3(1.32, 0.76, 0.15),
+				Vector3(0.56, 0.24, 0.07),
+				Vector3(0.45, 0.98, 1.25),
+				Vector3(0.06, 0.05, 0.07),
+				0.92, 11.5, 20.0, 0.94
 			)
 			var aurora_cyan_violet := _make_slash_mat(
-				Vector3(1.15, 2.15, 1.85),
-				Vector3(0.06, 1.48, 1.22),
-				Vector3(0.68, 0.12, 1.55),
-				Vector3(1.95, 1.32, 0.18),
-				Vector3(0.03, 0.03, 0.15),
-				0.90, 12.5, 18.0, 0.95
+				Vector3(1.52, 1.82, 1.96),
+				Vector3(0.32, 0.84, 1.12),
+				Vector3(0.10, 0.24, 0.38),
+				Vector3(1.48, 0.98, 0.26),
+				Vector3(0.04, 0.06, 0.09),
+				0.90, 12.5, 18.0, 0.92
 			)
 			var aurora_orchid_mint := _make_slash_mat(
-				Vector3(2.05, 1.35, 2.15),
-				Vector3(1.28, 0.18, 1.65),
-				Vector3(0.08, 1.25, 1.45),
-				Vector3(2.05, 1.45, 0.25),
-				Vector3(0.05, 0.02, 0.14),
-				0.88, 13.0, 21.0, 0.94
+				Vector3(1.78, 1.68, 1.22),
+				Vector3(0.24, 0.76, 0.72),
+				Vector3(0.08, 0.22, 0.24),
+				Vector3(1.55, 1.05, 0.28),
+				Vector3(0.05, 0.06, 0.07),
+				0.88, 13.0, 21.0, 0.90
 			)
 			shader_mats.append_array([aurora_gold_rose, aurora_cyan_violet, aurora_orchid_mint])
 
@@ -541,12 +543,12 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				hp.add_child(hm)
 				spinners.append({"node": hp, "vel": Vector3(0.0, 7.5 + float(hi % 2) * 2.2, 0.0), "scale_from": 0.55, "scale_to": 1.32})
 
-			# Layer C: Raised Lantern 3D Polychromatic Starburst Corona at y = 2.05m!
-			var m_ivory := _make_glow_mat(Color("#fffbe8"), 3.0, 0.98, true)
-			var m_gold := _make_glow_mat(Color("#ffd86b"), 2.6, 0.94, true)
-			var m_cyan := _make_glow_mat(Color("#5effdf"), 2.6, 0.94, true)
-			var m_rose := _make_glow_mat(Color("#ff73b8"), 2.6, 0.94, true)
-			var m_violet := _make_glow_mat(Color("#c47aff"), 2.6, 0.94, true)
+			# Layer C: Raised Lantern 3D Brass-Gold & Spirit-Ice Starburst Corona at y = 2.05m!
+			var m_ivory := _make_glow_mat(Color("#fff2cc"), 2.3, 0.96, true)
+			var m_gold := _make_glow_mat(Color("#e3b04b"), 2.1, 0.92, true)
+			var m_cyan := _make_glow_mat(Color("#82cbe8"), 2.0, 0.92, true)
+			var m_rose := _make_glow_mat(Color("#60ad9e"), 1.9, 0.90, true)
+			var m_violet := _make_glow_mat(Color("#c97e38"), 2.0, 0.92, true)
 			glow_mats.append_array([m_ivory, m_gold, m_cyan, m_rose, m_violet])
 			var pal := [m_ivory, m_cyan, m_gold, m_rose, m_violet]
 
@@ -587,13 +589,14 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				ppiv.add_child(gem)
 				pillars.append({"node": ppiv, "gem": gem, "angle": pa, "r_from": 0.75, "r_to": 5.15})
 
-			# Layer E: Crisp Scalloped Celestial Astrolabe & Vivid Chromatic Dispersion Wave on ground
+			# Layer E: Crisp Scalloped Brass-Gold & Spirit-Ice Celestial Astrolabe on ground
 			var g_nova := _make_sigil_mat(
 				2,
-				Vector3(2.05, 1.65, 0.72),
-				Vector3(1.65, 0.98, 0.12),
-				Vector3(1.45, 0.16, 0.85),
-				Vector3(0.08, 1.55, 1.42)
+				Vector3(1.88, 1.58, 0.92),
+				Vector3(1.38, 0.86, 0.18),
+				Vector3(0.28, 0.78, 0.76),
+				Vector3(0.45, 1.08, 1.32),
+				Vector3(0.05, 0.06, 0.08)
 			)
 			shader_mats.append(g_nova)
 			var gn_mi := MeshInstance3D.new()
@@ -735,14 +738,14 @@ static func step(list: Array[Dictionary], delta: float) -> Array[Dictionary]:
 		if is_instance_valid(v.light):
 			match v.kind:
 				&"whirlwind":
-					v.light.light_energy = 6.2 * (1.0 - p)
-					v.light.light_color = Color("#ffbe6b").lerp(Color("#5cf2ff"), p * 0.65)
+					v.light.light_energy = 5.4 * (1.0 - p)
+					v.light.light_color = Color("#ebb45b").lerp(Color("#8cc8e4"), p * 0.55)
 				&"leap_slam":
-					v.light.light_energy = 8.8 * pow(1.0 - p, 1.35)
-					v.light.light_color = Color("#ff884d").lerp(Color("#c65cff"), p * 0.55)
+					v.light.light_energy = 7.8 * pow(1.0 - p, 1.35)
+					v.light.light_color = Color("#e86c2c").lerp(Color("#7ec8e8"), p * 0.50)
 				&"lantern_nova":
-					v.light.light_energy = 9.5 * pow(1.0 - p, 1.25)
-					v.light.light_color = Color("#fff0b8").lerp(Color("#6ef7e8"), sin(p * PI) * 0.55)
+					v.light.light_energy = 8.4 * pow(1.0 - p, 1.25)
+					v.light.light_color = Color("#ffe6a3").lerp(Color("#84cce8"), sin(p * PI) * 0.45)
 
 		alive.append(v)
 	return alive

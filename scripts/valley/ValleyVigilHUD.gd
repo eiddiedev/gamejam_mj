@@ -103,6 +103,7 @@ var _campfire_icon_color := Color("#ff9d42")
 var _campfire_core_color := Color("#ffe89c")
 var _campfire_steady_band := -1
 var world_chips: Dictionary = {}
+var work_e_badges: Array[Panel] = []
 const PROMPT_FADE_IN := 0.18
 const PROMPT_FADE_OUT := 0.24
 var fading_prompts: Dictionary[Control, bool] = {}
@@ -882,11 +883,18 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	if is_instance_valid(potion_btn):
 		potion_btn.visible = combat_hud_on
 	if is_instance_valid(art_bar):
-		art_bar.visible = combat_hud_on
+		var any_art := false
+		var vis_count := 0
 		if combat_hud_on and field.get("art_cooldowns") != null:
 			var cds: Array = field.art_cooldowns
-			var base_cols := [Color("#ffd46b"), Color("#ff7c44"), Color("#fff09c")]
+			var base_cols := [Color("#e8b864"), Color("#d96838"), Color("#8ecae6")]
 			for ai in mini(art_btns.size(), cds.size()):
+				var unlocked: bool = camp.is_combat_art_unlocked(ai) if camp.has_method("is_combat_art_unlocked") else true
+				art_btns[ai].visible = unlocked
+				if not unlocked:
+					continue
+				any_art = true
+				vis_count += 1
 				var cd := float(cds[ai])
 				var ready := cd <= 0.05
 				art_styles[ai].fill = Color("#241d15f2") if ready else Color("#141618cc")
@@ -894,6 +902,11 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 				art_cd_labels[ai].text = "" if ready else "%.1f" % cd
 				art_btns[ai].modulate = Color(1.0, 1.0, 1.0, 1.0) if ready else Color(0.68, 0.70, 0.74, 0.85)
 				art_btns[ai].queue_redraw()
+		art_bar.visible = combat_hud_on and any_art
+		if art_bar.visible:
+			var half_w := float(vis_count * 60 + maxi(0, vis_count - 1) * 10) * 0.5
+			art_bar.offset_left = -half_w
+			art_bar.offset_right = half_w
 	clock_plate.visible = not camp.finished
 	loot_ring.visible = (not field.night) and loot_total > 0 and not finale
 	if not loot_ring.visible and is_instance_valid(loot_tooltip):
@@ -1090,6 +1103,51 @@ func clear_world_chips(immediate := false) -> void:
 		chip.active = false
 		if immediate:
 			_set_prompt_visible(chip.panel, false, true)
+	for badge: Panel in work_e_badges:
+		if is_instance_valid(badge):
+			badge.hide()
+
+func _get_work_e_badge(index: int) -> Panel:
+	while work_e_badges.size() <= index:
+		var badge := Panel.new()
+		badge.name = "WorkEBadge_%d" % work_e_badges.size()
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.z_index = 8
+		badge.size = Vector2(28, 28)
+		var st := Atlas.InkPlate.new()
+		st.fill = Color("#1e1710eb")
+		st.accent = Color("#e8c87e")
+		st.chamfer = 4.0
+		badge.add_theme_stylebox_override("panel", st)
+		var lbl := Atlas.label(badge, "E", Rect2(0, 1, 28, 26), 14, Color("#fff0be"), true)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		outline(lbl)
+		badge.hide()
+		add_child(badge)
+		work_e_badges.append(badge)
+	return work_e_badges[index]
+
+func sync_work_e_badges(cam: Camera3D, positions: Array[Vector3]) -> void:
+	var shown := 0
+	if visible and cam != null:
+		var vp := get_viewport_rect().size
+		for world_pos: Vector3 in positions:
+			if cam.is_position_behind(world_pos):
+				continue
+			var sp := cam.unproject_position(world_pos)
+			if sp.x < -20.0 or sp.x > vp.x + 20.0 or sp.y < -20.0 or sp.y > vp.y + 20.0:
+				continue
+			var badge := _get_work_e_badge(shown)
+			badge.position = Vector2(
+				clampf(sp.x - 14.0, 8.0, vp.x - 36.0),
+				clampf(sp.y - 14.0, 8.0, vp.y - 36.0)
+			)
+			badge.show()
+			shown += 1
+	for i in range(shown, work_e_badges.size()):
+		if is_instance_valid(work_e_badges[i]):
+			work_e_badges[i].hide()
 
 func set_world_chip(chip_id: String, world_pos: Vector3, text: String, sub_text := "", progress := -1.0, screen_offset := Vector2(26, -20), moving_anchor: StringName = &"") -> void:
 	if not world_chips.has(chip_id):

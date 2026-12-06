@@ -1034,6 +1034,7 @@ func present(delta: float) -> void:
 			world.minimap.set_boss_worlds(boss_marks)
 		_sync_campfire_overhead(delta)
 		chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
+		chronicle.sync_work_e_badges(world.guide_camera, _collect_work_e_positions())
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 		var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 		var choice_done: bool = _auto_attack_prompt_done()
@@ -1219,6 +1220,46 @@ func _ring_build_instruction() -> String:
 # the on-screen guidance foregrounds E while legacy alternate inputs remain available.
 func _uses_e_construction_prompt() -> bool:
 	return active >= 2
+
+func _slot_can_e_work(index: int) -> bool:
+	if current == null or index < 0 or index >= current.manifest.sites.size():
+		return false
+	var slot = current.combat.towers[index]
+	var tower = current.combat.tower_sys
+	if current.night:
+		var w: StringName = tower.night_work(index)
+		return w != &"" and tower.affordable(_work_cost(index))
+	if slot.level >= tower.MAX_LEVEL and slot.health > 0.0:
+		return false
+	var spec: Array = current.manifest.sites[index]
+	if slot.level == 0 and str(spec[6]) != "" and not has_part(str(spec[6])):
+		return false
+	var price := _work_cost(index)
+	var avail := Vector2i(run.embers, maxi(0, run.bone - _first_watch_bone_reserve(index)))
+	return price.x <= avail.x and price.y <= avail.y
+
+func _collect_work_e_positions() -> Array[Vector3]:
+	var pts: Array[Vector3] = []
+	if modal_open() or next_camp or failed or finished or walking_to_stele or work_site >= 0 or current == null:
+		return pts
+	if active < 0 or active >= works.size():
+		return pts
+	if not _uses_e_construction_prompt():
+		return pts
+	var site_nodes: Array = works[active].sites
+	if build_mode:
+		for idx: int in current.ring_slot_indices:
+			if idx >= 0 and idx < site_nodes.size() and _slot_can_e_work(idx):
+				pts.append(site_nodes[idx].anchor.global_position + Vector3.UP * 1.12)
+		return pts
+	var fixture := _near_fixture()
+	if fixture >= 0 and fixture < site_nodes.size():
+		var is_ring: bool = str(current.manifest.sites[fixture][4]) == "ring_gate"
+		var slot = current.combat.towers[fixture]
+		var skip_unbuilt_ring: bool = is_ring and not current.night and (slot.level == 0 or slot.health <= 0.0)
+		if not skip_unbuilt_ring and _slot_can_e_work(fixture):
+			pts.append(site_nodes[fixture].anchor.global_position + Vector3.UP * 1.15)
+	return pts
 
 func _cycle_build_slot(direction: int) -> void:
 	var slots := current.ring_slot_indices
@@ -1408,7 +1449,10 @@ const TIP_CATALOG := [
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n白天可在大地图为守过的营地选择困难挑战，赢取更多补给与独特誓言。"],
 	["atlas_double_click_teleport", "自由传送已解锁", "已为你打开总图。白天双击地图上已点亮区域的任意地点，即可传送至此。之后可点击右上角小地图，随时打开总图。"],
-	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
+	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"],
+	["combat_art_1", "习得战技 · 回旋斩", "第 2 关入夜，你领悟了主动战技「回旋斩」。\n\n按 1 键或点击下方战技图标，挥剑 360° 旋身横扫周围一圈敌人，附带灼烧与击退（冷却 5 秒），被围攻时尤为有效。"],
+	["combat_art_2", "习得战技 · 跃步裂地斩", "第 3 关入夜，你领悟了主动战技「跃步裂地斩」。\n\n按 2 键或点击下方战技图标，向前跃步高举重剑劈裂地面，对前方重甲敌人与首领造成高额破甲伤害并强力打断（冷却 7.5 秒）。"],
+	["combat_art_3", "习得战技 · 提灯耀闪", "第 5 关入夜，你领悟了主动战技「提灯耀闪」。\n\n按 3 键或点击下方战技图标，高举提灯爆发大范围圣火辉光，立刻照破潜行影怪、震退周身敌群并施加灼烧与减速（冷却 9 秒）。"]
 ]
 
 func show_catalog_tip(id: String, body_override := "") -> bool:
@@ -2440,8 +2484,22 @@ func handle(event: InputEvent) -> bool:
 				return true
 	return false
 
+const ART_UNLOCK_CAMP := [1, 2, 4] # 第2关夜学1技能，第3关夜学2技能，第5关夜学3技能
+
+func is_combat_art_unlocked(index: int) -> bool:
+	if index < 0 or index >= ART_UNLOCK_CAMP.size():
+		return false
+	if guide != null and guide.seen("tip/combat_art_%d" % (index + 1)):
+		return true
+	var req := int(ART_UNLOCK_CAMP[index])
+	if chapter > req:
+		return true
+	return current != null and current.night and active >= req and active < Sites.MAIN_COUNT
+
 func _cast_combat_art(index: int) -> bool:
 	if failed or finished or next_camp or current == null or current.ended:
+		return false
+	if not is_combat_art_unlocked(index):
 		return false
 	var r_in := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 	var d_in := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -2830,6 +2888,12 @@ func begin_night(_from_trial := false) -> bool:
 	current.begin_guard(night_number)
 	_apply_camp_state(active)
 	guide.night_started()
+	if active == 1:
+		show_catalog_tip("combat_art_1")
+	elif active == 2:
+		show_catalog_tip("combat_art_2")
+	elif active == 4:
+		show_catalog_tip("combat_art_3")
 	return true
 
 func _finish_night(success: bool,field: Field) -> void:
@@ -3583,7 +3647,7 @@ func _refresh_hud() -> void:
 		elif build_mode:
 			has_world_target = true
 			if _uses_e_construction_prompt():
-				action.append("E")
+				canonical_prompt = "E"
 			elif first_build_session:
 				var rp: Vector2i = current.ring_progress()
 				action.append(_ring_build_instruction())
@@ -3777,12 +3841,13 @@ func _refresh_hud() -> void:
 				canonical_prompt = f_full if not f_full.is_empty() else f_short
 				canonical_detail = f_sub_full if not f_sub_full.is_empty() else f_sub
 				var chip_txt := f_short if f_missing else hint_for(f_cat, f_full, f_short)
-				if _uses_e_construction_prompt() and f_cat == "fixture_repair" and not f_missing and not f_full.contains("  ·  "):
+				var use_compact_e := _uses_e_construction_prompt() and f_cat == "fixture_repair" and not f_missing and not f_full.contains("  ·  ")
+				if use_compact_e:
 					chip_txt = "E"
 					f_sub = ""
 					canonical_prompt = "E"
 					canonical_detail = ""
-				if f_cat != "hearth_build":
+				if f_cat != "hearth_build" and not use_compact_e:
 					chronicle.set_world_chip("object", fpos, chip_txt, "" if f_missing else f_sub, -1.0, Vector2(28, -28))
 		elif discovery >= 0:
 			has_world_target = true
@@ -3959,6 +4024,7 @@ func _refresh_hud() -> void:
 	world.occlusion_view.fixture_point = sight_point
 	_sync_campfire_overhead(0.0)
 	chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
+	chronicle.sync_work_e_badges(world.guide_camera, _collect_work_e_positions())
 	var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
 	var has_foes: bool = auto_night and current.combat.count_enemies() > 0
 	chronicle.sync_auto_attack_follow(world.guide_camera, world.walker.global_position, auto_night, has_foes, _auto_attack_prompt_done(), legacy.auto_attack, elapsed_day_number() == 1)
