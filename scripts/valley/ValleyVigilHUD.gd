@@ -70,6 +70,7 @@ var note: Panel
 var bulletin: Panel
 var bulletin_folio: Control
 var headline: Label
+var outfit_hint: Label
 var dispatch: Label
 var guide_plate: Panel
 var guide_label: Label
@@ -484,6 +485,9 @@ func _ready() -> void:
 	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dispatch = Atlas.label(bulletin,"",Rect2(14,46,560,43),16,PAPER,true)
 	dispatch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	outfit_hint = Atlas.label(bulletin, "Esc 打开设置 → 随身行囊 → 特殊材料，可为小灵换装", Rect2(14, 0, 560, 24), 15, Color("#a6e8dd"))
+	outfit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	outfit_hint.hide()
 	bulletin.hide()
 	guide_plate = plate(Control.PRESET_CENTER_TOP,Rect2(-340,148,680,36))
 	guide_plate.hide()
@@ -518,7 +522,7 @@ func _ready() -> void:
 
 	work_bar = gauge(note,"",Rect2(18,54,584,3),GOLD)
 
-func set_notice(title: String, body: String, text_only := false) -> void:
+func set_notice(title: String, body: String, text_only := false, show_outfit_hint := false) -> void:
 	bulletin.self_modulate.a = 0.0 if text_only else 1.0
 	bulletin_folio.visible = not text_only
 	headline.language = "zh_CN"
@@ -530,6 +534,10 @@ func set_notice(title: String, body: String, text_only := false) -> void:
 	dispatch.position.y = headline.position.y + headline.size.y + 4.
 	dispatch.size.y = dispatch.get_minimum_size().y
 	var content_bottom := dispatch.position.y + dispatch.size.y if dispatch.visible else headline.position.y + headline.size.y
+	outfit_hint.visible = show_outfit_hint
+	if show_outfit_hint:
+		outfit_hint.position.y = content_bottom + 4.
+		content_bottom = outfit_hint.position.y + outfit_hint.size.y
 	bulletin.offset_bottom = bulletin.offset_top + content_bottom + 9.
 	headline.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
@@ -794,6 +802,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	pack.visible = not finale
 	var combat_hud_on: bool = field.night and not finale
 	if not combat_hud_on:
+		_set_prompt_visible(world_chips.hearth_fuel.panel, false, true)
 		watcher.hide()
 	if is_instance_valid(oil_ring):
 		oil_ring.visible = combat_hud_on

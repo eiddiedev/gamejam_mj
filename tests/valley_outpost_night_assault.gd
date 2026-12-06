@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 ## Verify the old beacon's night preserves the player’s chosen position while
 ## every assault reaches it through one of the two right-side approaches.
 
@@ -25,6 +26,7 @@ func run() -> void:
 	campaign.select_site(index)
 	field = campaign.current
 	var start: Transform3D = world.walker.global_transform
+	TestSupport.prepare_complete_ring(field)
 	check(campaign.begin_night(), "Campfire start enters the old beacon night")
 	check(field.manifest.entries.size() == 2, "Old beacon has only the road-right and rear-hill-right entrances")
 	check(not field.has_tangent_corridor, "Old beacon uses its authored right-side roads instead of a tangent corridor")

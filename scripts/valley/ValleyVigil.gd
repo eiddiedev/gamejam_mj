@@ -41,6 +41,7 @@ var notice_key := ""
 var notice_title := ""
 var notice_body := ""
 var _shown_fire_hp := -1
+var _pending_third_clear_march := -1
 var manual_page := ""
 var codex_section := "碑文"
 var bag_section := "装备"
@@ -680,6 +681,10 @@ func _teleport_to_world_point(xz: Vector2) -> bool:
 		return false
 	if not world.trail_guide.point_unlocked(xz):
 		return false
+	# Using the newly introduced free teleport is an intentional detour from
+	# the automatic move to camp four.  The player can still select that camp
+	# from the atlas whenever they are ready to continue.
+	_pending_third_clear_march = -1
 	var relief = preload("res://scripts/valley/ValleyRelief.gd")
 	var dest := Vector3(xz.x, relief.height_at(xz) + 0.14, xz.y)
 	world.set_atlas_open(false, false)
@@ -699,6 +704,7 @@ func _teleport_to_world_point(xz: Vector2) -> bool:
 func travel_to_site(index: int, hard := false) -> bool:
 	if not is_site_unlocked(index) or not _can_choose_camp():
 		return false
+	_pending_third_clear_march = -1
 	if hard and not hard_available(index):
 		return false
 	hard_mode = hard
@@ -725,6 +731,16 @@ func _recognize_nearby_camp() -> void:
 
 # Must stay synchronous when budget is null; live callers do not await it.
 func select_site(index: int, march := false, budget: BuildBudget = null) -> void:
+	if march and index == active + 1 and active == Sites.index_of("charcoal_kilns") and cleared_sites.has("charcoal_kilns") \
+			and not guide.seen("tip/atlas_double_click_teleport"):
+		# Unlock the next camp before the optional detour.  This keeps the
+		# campaign selectable if the player uses free travel from the tutorial.
+		chapter = maxi(chapter, index)
+		_refresh_map_access()
+		if _offer_teleport_tip():
+			_pending_third_clear_march = index
+			Checkpoint.write(self, "day")
+			return
 	cancel_pointer_charge()
 	if build_mode: _set_build_mode(false, true)
 	if next_camp: escort.stop(world.walker)
@@ -805,7 +821,7 @@ func _arrive() -> void:
 	if marched and not restoring:
 		current.play_cue("burn")
 		notice("营火已点亮", current.manifest.title, "", 3)
-		if not _offer_teleport_tip():
+		if not guide.seen("tip/atlas_double_click_teleport"):
 			show_catalog_tip("atlas_travel")
 	elif not restoring and (active != 0 or not first_visit): announce("已抵达" + str(current.manifest.title))
 	if not restoring and not survey: _offer_supply_run()
@@ -843,6 +859,11 @@ func step(delta: float) -> void:
 	if finished or is_instance_valid(ending):
 		return
 	if survey:
+		return
+	if _pending_third_clear_march >= 0 and not world.in_overview and not modal_open():
+		var destination := _pending_third_clear_march
+		_pending_third_clear_march = -1
+		select_site(destination, true)
 		return
 	_locked_tip_cd = maxf(0.0, _locked_tip_cd - delta)
 	lesson_beat_left = maxf(0., lesson_beat_left - delta)
@@ -982,13 +1003,26 @@ func present(delta: float) -> void:
 					works[active].set_build_hover(hover_idx, can_afford)
 				else:
 					works[active].set_build_hover(-1, true)
-		var boss = current.active_boss() if (current.night and not current.ended) else null
+		var bosses: Array = []
+		if current.night and not current.ended:
+			for foe in current.combat.enemies:
+				if not foe.removed and foe.is_boss:
+					bosses.append(foe)
+		var boss = bosses.front() if not bosses.is_empty() else null
 		if is_instance_valid(world.minimap):
-			if boss != null and not boss.removed:
-				var bp: Vector3 = current.floor_at(boss.position, 0.0)
-				world.minimap.set_boss_world(Vector2(bp.x, bp.z))
-			else:
-				world.minimap.set_boss_world(Vector2.INF)
+			var enemy_marks: Array[Vector2] = []
+			var boss_marks: Array[Vector2] = []
+			if current.night and not current.ended:
+				for foe in current.combat.enemies:
+					if foe.removed:
+						continue
+					var foe_world := current.xz_origin + foe.position / current.UNITS
+					if foe.is_boss:
+						boss_marks.append(foe_world)
+					else:
+						enemy_marks.append(foe_world)
+			world.minimap.set_night_enemies(enemy_marks, current.night and not current.ended)
+			world.minimap.set_boss_worlds(boss_marks)
 		_sync_campfire_overhead(delta)
 		chronicle.sync_world_chips(world.guide_camera, world.walker.global_position)
 		var auto_night: bool = not modal_open() and current.night and not current.ended and not failed and not finished and not next_camp
@@ -1030,11 +1064,6 @@ func collect(index: int) -> bool:
 	var receipt := PackedStringArray()
 	if not pickup.loose:
 		gear[str(pickup.camp)+"/"+pickup.name] = true
-		receipt.append(pickup.name)
-	if bones > 0:
-		receipt.append("骨材 +%d" % bones)
-	if embers > 0:
-		receipt.append("余烬 +%d" % embers)
 	var gained_potion := false
 	if not pickup.loose:
 		if run.potions < RunState.MAX_POTIONS:
@@ -1046,12 +1075,12 @@ func collect(index: int) -> bool:
 			run.potions += 1
 			gained_potion = true
 	if gained_potion:
-		receipt.append("疗伤药 +1")
+		receipt.append("获得疗伤药")
 	if first_fence and run.bone >= fence_price and (pickup.loose or bone_before < fence_price):
 		receipt.append("按 T 进入建造，用方向键选择西侧围栏，Enter 放置")
 	guide.update_route()
 	mark_hint_used("pickup")
-	announce("已拾取  " + "  ·  ".join(receipt))
+	notice("已拾取物资" if pickup.loose else "已拾取%s" % pickup.name, "\n".join(receipt), "", 0, "pickup")
 	if gained_potion and active == 0 and chapter == 0:
 		show_once_tip("first_potion_pickup", "获得疗伤药水",
 			"你在补给中拾取了「疗伤药水」（最多随身携带 3 瓶）。\n夜晚守夜血量危急时，按 [Q] 键或点击右下角药水按钮，可立刻回复约 40% 最大生命（冷却 5 秒）。\n继续探索营地补给堆与野外物资可补充药水。")
@@ -1362,14 +1391,14 @@ func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(tip_overlay) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
 const TIP_CATALOG := [
-	["day_prep", "白昼整备", "WASD 自行探索，按 B 抵达营火。移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。\n搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事；第三关起按 E 建造、修缮和升级。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
+	["day_prep", "白昼整备", "WASD 自行探索，按 B 抵达营火。移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。\n搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事；第三关起按 E 建造、修缮和升级。每段围栏至少建到一级，再回营火旁按 Enter 守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
 	["build_mode", "围栏建造", "前两关可用鼠标左键，或用 ← → 选位按 Enter 摆放围栏。第三关起用 ← → 切段，按 E 建造或升级。\n拾取物资或互动前，按 T 退出建造。按 Space 翻越围栏。"],
 	["night_combat", "守夜难度与战斗", "今夜难度已锁定。白天按 Esc 打开「设置」，即可调整「守夜难度」。\n难度越高，守成获得的余烬和骨材越多。\n\n按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "火势剩余 20 点或更低时会告警。到营火旁按 I 添火，按 O 补充灯油。\n火势显示在营火正上方。鼠标移到右下角的灯油图标，可查看剩余灯油。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
 	["locked_zone", "未解锁区域与快速归营", "此处为未解锁区域，可自由游览河谷风光，但物资与互动需先守住当前营火后开放。\n随时按 B 可一键快速返回当前营火整备。"],
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n白天可在大地图为守过的营地选择困难挑战，赢取更多补给与独特誓言。"],
-	["atlas_double_click_teleport", "自由传送已解锁", "白天点击右上角的小地图打开总图，再双击已点亮区域的目的地，即可传送。"],
+	["atlas_double_click_teleport", "自由传送已解锁", "已为你打开总图。白天双击地图上已点亮区域的任意地点，即可传送至此。之后可点击右上角小地图，随时打开总图。"],
 	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"]
 ]
 
@@ -2728,7 +2757,14 @@ func begin_night(_from_trial := false) -> bool:
 		return false
 	_recognize_nearby_camp()
 	current.player = current.field_point(world.walker.global_position)
-	if current.player.length() > HEARTH_REACH or not first_night_ready():
+	if current.player.length() > HEARTH_REACH:
+		return false
+	if not first_night_ready():
+		var ring := current.ring_progress()
+		if ring.x < ring.y:
+			notice("请先建造围栏", "还差 %d 段。按 T 建造或修复，围齐营火后即可守夜。" % (ring.y - ring.x), "refused", 1)
+		else:
+			notice("请先修好旧弩床", "备好弩机零件，靠近旧弩床修缮。", "refused", 1)
 		return false
 	_set_build_mode(false, true)
 	if is_instance_valid(world.trail_guide) and world.trail_guide.difficulty_tier > 0:
@@ -2921,10 +2957,17 @@ func _reward_night(field: Field) -> void:
 		if relic not in previous_relics: bullets.append("取得" + relic)
 	if unlocked_ghost:
 		bullets.append("结伴幻想生物「烛影小灵」")
+	var groups := {}
 	for mat_id: String in new_specials:
-		var m_item: Dictionary = Specials.get_item(mat_id)
-		if not m_item.is_empty():
-			bullets.append("获得%s「%s」" % [Specials.category_label(str(m_item.category)), str(m_item.name)])
+		var item := Specials.get_item(mat_id)
+		var category := str(item.category)
+		if not groups.has(category): groups[category] = PackedStringArray()
+		groups[category].append(str(item.name))
+	var reward_lines := PackedStringArray()
+	for category: String in groups:
+		var label := "皮肤" if category == "skin" else Specials.category_label(category)
+		reward_lines.append("获得%s　%s" % [label, "、".join(groups[category])])
+	bullets.append_array(reward_lines)
 	var summary := "　·　".join(bullets) + "。"
 	if hard_mode:
 		if id == "ossuary_hunt":
@@ -2933,19 +2976,17 @@ func _reward_night(field: Field) -> void:
 			summary += "增援敌潮挑战达成。"
 		if best.has("fire"): summary += "最佳火势 %d。" % ceili(best.fire)
 	rewarded[night_key()] = {"summary":summary,"oath":gained_oath}
-	if not march_on:
-		notice("守成补给", "余烬 +%d · 骨材 +%d" % [supplies.x, supplies.y], "dawn", 2, "camp_settlement")
 	for index: int in Sites.SIDE_CLUES:
 		if first_clear and Sites.SIDE_CLUES[index][0] == active:
 			quest_notice("side/%d" % index, "支线线索 · " + str(Sites.SIDE_CLUES[index][2]), "白天靠近标记位置后按 E 调查。")
-	if unlocked_ghost:
-		show_once_tip("ghost_companion_unlock", "新同伴结伴 · 烛影小灵", "一团暖融融的小灯灵从旧圆塔飞了出来，认出了父亲的提灯！\n白天它会一直浮在你肩旁同行，夜晚会自动向附近来敌发射灵火助战。\n\n可在「守夜手册 → 随身行囊 → 特殊材料」更换配色。")
-	else:
-		for mat_id: String in new_specials:
-			var m_item: Dictionary = Specials.get_item(mat_id)
-			if str(m_item.get("category", "")) == "lore":
-				show_once_tip("lore_" + mat_id, "隐藏叙事解锁 · " + str(m_item.name), str(m_item.body) + "\n\n（已收录至「守夜手册 → 巡夜记录」）")
-				break
+	if not march_on:
+		var can_equip_skin := legacy.ghost_companion and (unlocked_ghost or groups.has("skin"))
+		if learned_plan: reward_lines.append("解锁图纸　二阶围栏")
+		for relic: String in run.relics:
+			if relic not in previous_relics and not unlocked_ghost:
+				reward_lines.append("获得遗物　" + relic)
+		notice("结伴幻想生物「烛影小灵」" if unlocked_ghost else "%s守成" % field.manifest.title,
+			"\n".join(reward_lines), "dawn", 2, "outfit_reward" if can_equip_skin else "camp_settlement")
 	if first_clear and id == "obsidian_wall":
 		_record_history("凯旋")
 		_begin_stele_walk()
@@ -3252,7 +3293,7 @@ func _render_bulletin() -> void:
 		else:
 			body = "剩余火势 %d/100" % _shown_fire_hp
 	chronicle.bulletin.visible = notice_left > 0.
-	chronicle.set_notice(title, body, notice_key == "commission_complete")
+	chronicle.set_notice(title, body, notice_key == "commission_complete", notice_key == "outfit_reward")
 
 func _on_field_interaction(title: String, body: String, field: Field) -> void:
 	if field == current:
@@ -3300,7 +3341,8 @@ func needs_first_watch_lesson() -> bool:
 	return not survey and active == 0 and run.cycle == 1 and legacy.history.is_empty() and not legacy.journal.has("fire") and not cleared_sites.has(Sites.CAMPS[0].id)
 
 func first_night_ready() -> bool:
-	return not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0)
+	var ring := current.ring_progress()
+	return ring.y > 0 and ring.x == ring.y and (not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0))
 
 func nearest_open_bones() -> Vector3:
 	var nearest := Vector3.INF
@@ -3354,10 +3396,7 @@ func _ensure_camp_baseline_supplies(index: int) -> void:
 	if add_bone > 0 or add_embers > 0:
 		baseline_granted[cid] = true
 		run.gain_materials(add_embers, add_bone)
-		var parts := PackedStringArray()
-		if add_bone > 0: parts.append("骨材 +%d" % add_bone)
-		if add_embers > 0: parts.append("余烬 +%d" % add_embers)
-		announce("前哨旧存应急补给已启封（%s）· 足够修好本关一阶围栏与基础工事，后续请留意物资分配" % " / ".join(parts))
+		notice("应急补给已启封", "可修建本关的一阶围栏与基础工事。", "", 1)
 
 func _refresh_map_access() -> void:
 	if survey or not world or works.size() != Sites.CAMPS.size(): return
@@ -3857,21 +3896,20 @@ func _refresh_hud() -> void:
 			if rp.x == rp.y: build_text = "T  升级围栏"
 			chronicle.show_corner_hint("hearth_build", build_text, world.location_name, world.trail_guide.bearing)
 
-		if area_unlocked and not is_focus_mode() and current.player.length() < HEARTH_REACH:
+		if current.night and area_unlocked and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var fire_world: Vector3 = current.floor_at(Vector2.ZERO, .11)
-			if current.night or ceili(current.fire_hp) < 100 or ceili(current.oil) < 100:
-				var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
-				var fuel_title := "I   O"
-				var fuel_sub := ""
-				if not can_fuel and (ceili(current.fire_hp) < 100 or ceili(current.oil) < 100):
-					if active < 2:
-						fuel_title = "I 添火 · O 补油（缺 余烬 ×%d）" % (9 - run.embers)
-					if tracked_kind != "embers" or tracked_price != Vector2i(9, 0):
-						_track_missing_material("embers", "", Vector2i(9, 0))
-				elif active < 2:
-					fuel_title = "I  添火   O  补油"
-					fuel_sub = _fuel_price() if not guide.seen("used/hearth_fuel") else ""
-				chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), fuel_title, fuel_sub, -1.0, Vector2(0, 16))
+			var can_fuel: bool = wood_carried > 0 or int(run.embers) >= 9
+			var fuel_title := "I   O"
+			var fuel_sub := ""
+			if not can_fuel and (ceili(current.fire_hp) < 100 or ceili(current.oil) < 100):
+				if active < 2:
+					fuel_title = "I 添火 · O 补油（缺 余烬 ×%d）" % (9 - run.embers)
+				if tracked_kind != "embers" or tracked_price != Vector2i(9, 0):
+					_track_missing_material("embers", "", Vector2i(9, 0))
+			elif active < 2:
+				fuel_title = "I  添火   O  补油"
+				fuel_sub = _fuel_price() if not guide.seen("used/hearth_fuel") else ""
+			chronicle.set_world_chip("hearth_fuel", fire_world + Vector3(0.0, 0.30, 1.75), fuel_title, fuel_sub, -1.0, Vector2(0, 16))
 	_check_first_tips(discovery)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
@@ -4030,7 +4068,7 @@ func _release_anvil_forge(idx: int, charge_ratio: float) -> void:
 	var title := str(gp.title).split("·")[0]
 	if is_instance_valid(gp.get("badge")):
 		(gp.badge as Label3D).text = "%s\n【长按蓄力松手 · 还差 %d 锤】" % [title, remaining]
-	interaction_feedback("完美锻锤 · 余烬 +3" if sweet else title + "重锤锻打",
+	interaction_feedback("完美锻锤" if sweet else title + "重锤锻打",
 		"还差 %d 锤" % remaining if sweet else "还差 %d 锤（60%%–92%% 松手出完美锻锤）" % remaining)
 
 func _on_plunge_landed(world_pos: Vector3) -> void:
@@ -4267,12 +4305,12 @@ func _resolve_giant_poi(idx: int) -> bool:
 		"oil_jar":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.play_cue("fuel")
-			interaction_feedback("已登上%s" % title, "余烬 +%d、骨材 +%d" % [int(gp.embers), int(gp.bone)])
+			interaction_feedback("已登上%s" % title)
 		"shield":
 			run.gain_materials(0, int(gp.bone))
 			pending_shield_rivet = true
 			current.play_cue("wall")
-			interaction_feedback("已撬下%s青铜铆钉" % title, "骨材 +%d，下座围栏耐久 +25%%" % int(gp.bone))
+			interaction_feedback("已撬下%s青铜铆钉" % title, "下座围栏耐久 +25%。")
 		"war_horn":
 			pending_horn_dread = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
@@ -4282,36 +4320,36 @@ func _resolve_giant_poi(idx: int) -> bool:
 			var xp_amt := 16 if str(gp.id) == "wall_helm" else 12
 			legacy.award("giant_helm/" + str(gp.id) + "/" + str(run.cycle), xp_amt)
 			current.play_cue("fuel")
-			interaction_feedback("已探查%s" % title, "远征经验 +%d · %s" % [xp_amt, current.sign_text()])
+			interaction_feedback("已探查%s" % title, current.sign_text())
 		"cauldron":
 			run.gain_materials(int(gp.embers), 0)
 			wood_carried += 1
 			chronicle.gain_label.record(0, 0, 1)
 			current.play_cue("simmer")
-			interaction_feedback("已备好守夜补给", "干柴 +1 · 余烬 +%d · 经验 +%d" % [int(gp.embers), practice_xp])
+			interaction_feedback("已备好守夜补给", "干柴已收好，入夜可回营火使用。")
 			Checkpoint.write(self, "day")
 		"wine_jar":
 			run.gain_materials(int(gp.embers), 0)
 			pending_wine_flame = true
 			current.play_cue("burn")
-			interaction_feedback("已启封%s「HOME」烈酒" % title, "余烬 +%d，下夜前 35 秒剑锋淬火灼烧" % int(gp.embers))
+			interaction_feedback("已启封%s「HOME」烈酒" % title, "下夜前 35 秒剑锋附带淬火灼烧。")
 		"oar":
 			wood_carried += 1
 			chronicle.gain_label.record(0,0,1)
 			current.play_cue("wood")
-			interaction_feedback("已拆取%s防水柏木" % title, "获得 1 捆干柴（营火按 I 免费添柴）")
+			interaction_feedback("已拆取%s防水柏木" % title, "干柴已收好，营火旁按 I 添火。")
 		"millstone":
 			run_millstone_stacks = mini(2, run_millstone_stacks + 1)
 			current.millstone_stacks = run_millstone_stacks
 			current.play_cue("hammer")
-			interaction_feedback("已借%s砺剑生花" % title, "本轮剑伤 +%d%%，经验 +%d" % [run_millstone_stacks * 12, practice_xp])
+			interaction_feedback("已借%s砺剑生花" % title, "本轮剑伤提升 %d%%。" % (run_millstone_stacks * 12))
 		"broken_spear":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			pending_shield_rivet = true
 			_reveal_nearby_supplies_from_horn(gp.world_xz)
 			world.giant_relics.Fire.forge_sparks(world.giant_relics, Vector3(gp.world_xz.x, world.walker.global_position.y + 1.5, gp.world_xz.y))
 			current.play_cue("hammer")
-			interaction_feedback("已撬下%s青铜矛箍" % title, "余烬 +%d、骨材 +%d，下座围栏耐久 +25%% 并标出周边补给" % [int(gp.embers), int(gp.bone)])
+			interaction_feedback("已撬下%s青铜矛箍" % title, "下座围栏耐久 +25%，周边补给已标出。")
 		"war_drum":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			pending_horn_dread = true
@@ -4324,12 +4362,12 @@ func _resolve_giant_poi(idx: int) -> bool:
 			wood_carried += 1
 			chronicle.gain_label.record(0,0,1)
 			current.play_cue("fuel")
-			interaction_feedback("已登上%s顶端" % title, "余烬 +%d、骨材 +%d、干柴 +1，经验 +%d" % [int(gp.embers), int(gp.bone), practice_xp])
+			interaction_feedback("已登上%s顶端" % title, "干柴已收好，视野开阔。")
 		"stone_boot":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			run.speed_bonus = maxf(run.speed_bonus, 0.15)
 			current.play_cue("fuel")
-			interaction_feedback("已提灯探明%s" % title, "余烬 +%d、骨材 +%d，经验 +%d，本轮移速 +15%%" % [int(gp.embers), int(gp.bone), practice_xp])
+			interaction_feedback("已提灯探明%s" % title, "本轮移速提升 15%。")
 		"tent_frame":
 			run.gain_materials(int(gp.embers), int(gp.bone))
 			current.combat.player_hp = current.combat.player_hp_max
@@ -4508,7 +4546,7 @@ func _detonate_jar_index(idx: int) -> void:
 	current.play_cue("jar_burst")
 	if is_instance_valid(lighting.impact):
 		lighting.impact.kick_on_kill(blast_2d.direction_to(current.player),4.5)
-	announce("裂纹油罐已炸开，%d 名敌人着火。经验 +18" % hits if hits > 0 else "裂纹油罐已炸开。经验 +18")
+	announce("裂纹油罐已炸开，%d 名敌人着火。" % hits if hits > 0 else "裂纹油罐已炸开。")
 
 func _standing_drum(feet: Vector3) -> int:
 	if not is_instance_valid(world.giant_relics): return -1
@@ -4721,14 +4759,22 @@ func _onboarding_step() -> String:
 	if _in_locked_zone and is_instance_valid(current) and not current.night and not current.ended and not next_camp and not failed and not finished:
 		return "B  归营"
 	guide.update_route()
-	if not world.trail_guide.lesson_title.is_empty() and guide.route_kind in ["bone", "fence", "part", "bow_bone", "bow"]:
+	if not world.trail_guide.lesson_title.is_empty() and guide.route_kind in ["bone", "fence", "part", "bow_bone", "bow", "ring"]:
 		return world.trail_guide.lesson_title
 	return ""
 
 func _offer_teleport_tip() -> bool:
-	if world.in_overview: return false
 	if not cleared_sites.has("charcoal_kilns") or guide.seen("tip/atlas_double_click_teleport") or not _can_choose_camp():
 		return false
+	var args := OS.get_cmdline_user_args()
+	if (DisplayServer.get_name() == "headless" and "--test-tips" not in args) or "--no-tips" in args:
+		# Match show_once_tip's noninteractive behavior without opening the
+		# map and halting a headless march.
+		return show_catalog_tip("atlas_double_click_teleport")
+	# The first opportunity comes immediately after the third watch.  Keep the
+	# atlas behind the tutorial card so closing it lands the player in the map
+	# with the double-click interaction ready to try.
+	world.set_atlas_open(true)
 	return show_catalog_tip("atlas_double_click_teleport")
 
 func _check_first_tips(discovery: int) -> void:

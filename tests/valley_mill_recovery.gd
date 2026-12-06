@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 
 var failures := 0
 
@@ -27,6 +28,7 @@ func run() -> void:
 	walker.place_at_world(field.floor_at(Vector2.ZERO, .11))
 	field.combat.towers[0].install("barricade", 1, 160.0)
 	field.combat.towers[1].install("barricade", 1, 160.0)
+	TestSupport.prepare_complete_ring(field)
 	check(campaign.begin_night(), "Watermill starts from the player position")
 	check(field.night, "Watermill is guarding before recovery")
 	var rescue: Vector3 = campaign.safe_camp_stand(field)

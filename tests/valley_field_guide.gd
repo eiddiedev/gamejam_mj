@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 
 # Run with -- --test-guide to exercise the same journal flow as the graphical campaign.
 const Legacy := preload("res://scripts/valley/VigilLegacy.gd")
@@ -181,6 +182,7 @@ func check_restart_watch() -> void:
 	c.cleared_sites["fallen_king"] = 1
 	c.run.bone = 73
 	c.current.combat.towers[0].install("barricade",2,160.)
+	TestSupport.prepare_complete_ring(c.current)
 	var seed_before: int = c.legacy.seed_value
 	check(c.begin_night(), "Start a later camp after building in daylight")
 	c.run.bone = 10
@@ -421,7 +423,7 @@ func test() -> void:
 	check(c.chronicle.prompt.source.begins_with("长按 E 或右键  修复"), "Leaving construction restores the bow repair prompt")
 	c.interact()
 	c._step_work(2.6,false)
-	check(guide.route_kind=="hearth" and c.first_night_ready(),"Both repairs unlock the fire")
+	check(guide.route_kind=="ring" and not c.first_night_ready(),"Both repairs redirect the lesson to the remaining ring segments")
 	var reserve = c.works[0].caches.back()
 	world.walker.global_position = reserve.node.global_position
 	c.collect(c.works[0].caches.size()-1)

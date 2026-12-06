@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Legacy := preload("res://scripts/valley/VigilLegacy.gd")
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 
 var world
 var campaign
@@ -79,6 +80,7 @@ func check_growth() -> void:
 			campaign.select_site(4, true)
 			world.walker.place_at_world(campaign.current.floor_at(Vector2.ZERO, 0.11))
 			campaign._arrive()
+			TestSupport.prepare_complete_ring(campaign.current)
 			check(campaign.chapter == 4 and campaign.travel_to_site(0) and campaign.begin_night(), "reaching camp five opens the final rank")
 			leave_hearth()
 		combat.player_hp = 80.0
@@ -141,7 +143,9 @@ func check_saves() -> void:
 		check(campaign.load_manual_save(), "reload manual save")
 		hp(73, "reload preserves missing health")
 		check(is_equal_approx(campaign.current.combat.player_hp_max, 180.0), "reload preserves combined cap")
-	check(campaign.travel_to_site(1) and campaign.begin_night(), "start next camp with expedition equipment")
+	check(campaign.travel_to_site(1), "reach next camp with expedition equipment")
+	TestSupport.prepare_complete_ring(campaign.current)
+	check(campaign.begin_night(), "start next camp with expedition equipment")
 	field = campaign.current
 	check(is_equal_approx(field.combat.player_hp_max, 180.0), "new camp combines iron and charm")
 	leave_hearth()
@@ -173,6 +177,7 @@ func run() -> void:
 	var combat = campaign.current.combat
 	combat.towers[0].install("barricade", 1, 160.0)
 	combat.towers[1].install("ballista", 1, 160.0)
+	TestSupport.prepare_complete_ring(campaign.current)
 	if check(campaign.begin_night(), "begin the first watch"):
 		await check_growth()
 		if campaign.legacy.strength("vitality") == 6:

@@ -138,7 +138,7 @@ func close_story() -> void:
 	elif not campaign.current.night and campaign.active == 0 and campaign.cleared_sites.is_empty():
 		if not seen("tip/day_prep"):
 			if not campaign.show_catalog_tip("day_prep"):
-				campaign.notice("白昼整备", "移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。白天搜集物资、修缮工事，回营火旁按 Enter 入夜", "", 3, "day_prep_tip")
+				campaign.notice("白昼整备", "移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。白天搜集物资，建齐围栏、修好旧弩床后回营火守夜", "", 3, "day_prep_tip")
 			else:
 				campaign.notice_key = "day_prep_tip"
 
@@ -185,7 +185,11 @@ func update_route() -> void:
 					action = "长按 E 或右键 修旧弩床"
 		if stops.is_empty() and goal.is_empty():
 			goal = "hearth"
-			action = "先沿路搜集物资、升级工事；备妥后回营火按 Enter 入夜"
+			if c.first_night_ready():
+				action = "回营火旁按 Enter 入夜"
+			else:
+				goal = "ring"
+				action = "按 T 补齐营火四周的一级围栏"
 			stops.append(f.floor_at(Vector2.ZERO))
 	var trail = c.world.trail_guide
 	if goal == route_kind and stops == trail.lesson_stops and action == trail.lesson_title: return

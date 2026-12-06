@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 ## Exercise the playable rig through the campaign input and combat clocks.
 var world
 var campaign
@@ -232,6 +233,7 @@ func run() -> void:
 	key(KEY_F)
 	present()
 	check(not field.lantern_on and not figure.layer.carrying_lantern, "F stows the daytime lantern")
+	TestSupport.prepare_complete_ring(field)
 	check(campaign.begin_night(), "Night starts at the hearth")
 	check_sword_lock(field)
 	for fps in [30, 60]:

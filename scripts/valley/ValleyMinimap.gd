@@ -31,6 +31,9 @@ var tracked_materials: Array[Dictionary] = []
 var giant_pois: Array[Dictionary] = []
 var living_pois: Array[Dictionary] = []
 var boss_world := Vector2.INF
+var boss_worlds: Array[Vector2] = []
+var enemy_worlds: Array[Vector2] = []
+var night_combat := false
 var show_progress := false
 var coordinates := Vector2.ZERO
 var view_center := Vector2.ZERO
@@ -422,8 +425,30 @@ func set_living_pois(items: Array[Dictionary]) -> void:
 	queue_redraw()
 
 func set_boss_world(pos: Vector2) -> void:
-	if boss_world != pos:
-		boss_world = pos
+	set_boss_worlds([] if not pos.is_finite() else [pos])
+
+func set_boss_worlds(points: Array[Vector2]) -> void:
+	var changed := boss_worlds.size() != points.size()
+	if not changed:
+		for i in points.size():
+			if boss_worlds[i] != points[i]:
+				changed = true
+				break
+	boss_worlds.assign(points)
+	boss_world = boss_worlds[0] if not boss_worlds.is_empty() else Vector2.INF
+	if changed:
+		queue_redraw()
+
+func set_night_enemies(items: Array[Vector2], active := false) -> void:
+	var changed := night_combat != active or enemy_worlds.size() != items.size()
+	if not changed:
+		for i in items.size():
+			if enemy_worlds[i] != items[i]:
+				changed = true
+				break
+	night_combat = active
+	enemy_worlds.assign(items)
+	if changed:
 		queue_redraw()
 
 func focus_filter() -> void:
@@ -523,6 +548,10 @@ func update_view(feet: Vector3, facing: float) -> void:
 
 func _draw() -> void:
 	if not guide:
+		return
+	if night_combat:
+		_draw_night_enemies()
+		_draw_boss_marker()
 		return
 	if guide.lesson_stops.is_empty():
 		_draw_route()
@@ -753,9 +782,11 @@ func _draw_tracked_materials() -> void:
 		draw_polyline(arrow, INK, 1.3, true)
 
 func _draw_boss_marker() -> void:
-	if not boss_world.is_finite():
-		return
-	var radial := (boss_world - view_center) * pixels_per_meter
+	for world_pos: Vector2 in boss_worlds:
+		_draw_boss_at(world_pos)
+
+func _draw_boss_at(world_pos: Vector2) -> void:
+	var radial := (world_pos - view_center) * pixels_per_meter
 	var lim := RADIUS - 9.0
 	if radial.length_squared() <= lim * lim:
 		var at := MID + radial
@@ -776,6 +807,18 @@ func _draw_boss_marker() -> void:
 		draw_circle(badge, 7.2, Color("#240d0de8"), true, -1, true)
 		draw_arc(badge, 7.2, 0.0, TAU, 18, Color("#ff5a4a"), 1.8, true)
 		draw_string(font, badge + Vector2(-4.5, 3.5), "首", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#fff2cc"))
+
+func _draw_night_enemies() -> void:
+	for world_pos: Vector2 in enemy_worlds:
+		var radial := (world_pos - view_center) * pixels_per_meter
+		var limit := RADIUS - 7.0
+		if radial.length_squared() > limit * limit:
+			continue
+		var at := MID + radial
+		var triangle := PackedVector2Array([at + Vector2(0, -4.8), at + Vector2(4.2, 3.4), at + Vector2(-4.2, 3.4)])
+		draw_colored_polygon(triangle, Color("#e84a3d"))
+		triangle.append(triangle[0])
+		draw_polyline(triangle, Color("#260d0d"), 1.1, true)
 
 func _project_world(point: Vector3) -> Vector2:
 	return MID + (Vector2(point.x,point.z)-view_center)*pixels_per_meter

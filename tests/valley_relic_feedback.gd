@@ -254,7 +254,7 @@ func run() -> void:
 		check(c.chronicle.dispatch.text == "再敲 1 下", "The oar hit displays current progress over the ongoing briefing")
 		key(KEY_E, true)
 		key(KEY_E, false)
-		check(oar.collected and c.wood_carried == wood_before + 1 and "1 捆干柴" in c.chronicle.dispatch.text, "The second E press shows the reward in the same frame as granting the wood")
+		check(oar.collected and c.wood_carried == wood_before + 1 and "干柴已收好" in c.chronicle.dispatch.text and "1 捆干柴" not in c.chronicle.dispatch.text, "The second E press shows the reward in the same frame as granting the wood")
 		check(c.chronicle.headline.text.begins_with("已拆取"), "The oar reward immediately replaces its progress prompt")
 		c.step(2.1)
 		check(not "再敲" in c.chronicle.dispatch.text, "Expired progress never reappears after the reward")

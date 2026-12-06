@@ -85,6 +85,7 @@ var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
 var _force_boss_spawn := false
 var _taunt_wait := 0.0
+const CLIMAX_MIN_ATTACKERS := 8
 const MAX_ACTIVE_ENEMIES := 22
 const MAX_ACTIVE_ENEMIES_HARD := 26
 const MAX_ACTIVE_ENEMIES_EXTREME := 32
@@ -951,7 +952,8 @@ func step_guard(delta: float) -> void:
 			var warning: Array = CampWaves.WARNINGS[manifest.id]
 			if not wave_warned and night_age >= float(warning[0]) * watch_length:
 				wave_warned = true
-				stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
+				if spawner.remaining() > 0:
+					stage.campaign.notice("敌潮将近", warning[1], "wave", 2, "wave")
 			if night_age >= spawn_retry_at and spawner.remaining() > 0 and night_age >= float(spawner.schedule[spawner.cursor][0]):
 				var next_row: Array = spawner.schedule[spawner.cursor]
 				var next_is_boss: bool = next_row.size() > 3 and next_row[3] == true
@@ -998,7 +1000,6 @@ func step_guard(delta: float) -> void:
 				if _taunt_wait <= 0.0:
 					_taunt_wait = 0.12
 					_step_lantern_taunt()
-		_step_wave_phase_notices()
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
 			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10)) * (1.15 if stage.campaign.extreme_mode else 1.0)
@@ -1010,6 +1011,8 @@ func step_guard(delta: float) -> void:
 				return
 	refresh_lights()
 	combat.tick(delta)
+	if night and not ended:
+		_step_wave_phase_notices()
 	if not staged_pursuits.is_empty():
 		staged_pursuits.clear()
 	if night and not ended and fire_hp <= 0.0:
@@ -1216,13 +1219,13 @@ func record_defeat(foe, amount: int) -> void:
 		var b_bon := 20 if is_ext else (14 if is_hrd else 10)
 		run.gain_materials(b_emb, b_bon)
 		play_cue("dawn")
-		var echo := "斩杀%s · 夺回余烬 +%d、骨材 +%d！" % [foe.boss_title, b_emb, b_bon]
+		var echo := "击败%s" % foe.boss_title
 		if "断剑骸将" in foe.boss_title:
-			echo = "断剑骸将轰然跪倒（+%d 余烬 / +%d 骨材）：「重链已断……族人快退回北谷……」" % [b_emb, b_bon]
+			echo = "断剑骸将轰然跪倒 · 「重链已断……族人快退回北谷……」"
 		elif "鸣钟沙主" in foe.boss_title:
-			echo = "鸣钟沙主铜钟碎裂（+%d 余烬 / +%d 骨材）：「雾散了……听见归乡的钟声了吗……」" % [b_emb, b_bon]
+			echo = "鸣钟沙主铜钟碎裂 · 「雾散了……听见归乡的钟声了吗……」"
 		elif "渡潮影魁" in foe.boss_title:
-			echo = "渡潮影魁沉归河底（+%d 余烬 / +%d 骨材）：「水门开了……别再困在黑水里了……」" % [b_emb, b_bon]
+			echo = "渡潮影魁沉归河底 · 「水门开了……别再困在黑水里了……」"
 		announce(echo)
 	if foe.receipt != "":
 		var legacy = stage.campaign.legacy
@@ -1298,33 +1301,47 @@ func lane_bearing(lane: int) -> String:
 	return ("东" if offset.x > 0.0 else "西") if absf(offset.x) > absf(offset.y) else ("南" if offset.y > 0.0 else "北")
 
 func _step_wave_phase_notices() -> void:
-	if wave_phases.is_empty() or combat.enemy_sys.dawn_light:
+	if wave_phases.is_empty() or stage.campaign.current != self:
+		return
+	var final_phase: Dictionary = wave_phases.back()
+	if int(final_phase.lane) < 0 and night_age >= float(final_phase.at):
+		var shown: bool = stage.campaign.notice_key == "phase_climax" and stage.campaign.notice_left > 0.
+		if not final_phase.warned or shown:
+			var attackers := 0
+			var lanes := {}
+			if not combat.enemy_sys.dawn_light:
+				for foe in combat.enemies:
+					if foe.removed or foe.health <= 0. or not foe.receipt.is_valid_int(): continue
+					var index := int(foe.receipt)
+					if index < 0 or index >= spawner.schedule.size() or float(spawner.schedule[index][0]) < float(final_phase.at): continue
+					attackers += 1
+					lanes[foe.lane] = true
+			if attackers >= CLIMAX_MIN_ATTACKERS and lanes.size() >= 2:
+				if not final_phase.warned:
+					final_phase.warned = true
+					stage.campaign.notice("敌群合围", "敌人正从多路逼近营火。", "wave", 3, "phase_climax")
+			elif shown:
+				stage.campaign._clear_announcements()
+		return
+	if combat.enemy_sys.dawn_light or spawner.remaining() == 0:
 		return
 	for i in wave_phases.size():
 		var phase: Dictionary = wave_phases[i]
-		if phase.get("warned", false):
+		if int(phase.lane) < 0 or phase.get("warned", false):
 			continue
 		var lead := 0.2 if i == 0 else 4.0
 		if night_age >= maxf(0.0, float(phase.at) - lead):
 			phase["warned"] = true
 			var ln: int = int(phase.lane)
-			if ln < 0:
-				if has_tangent_corridor:
-					var b0 := lane_bearing(0)
-					var b1 := lane_bearing(1)
-					stage.campaign.notice("走廊双端总攻", "夜色最深处，敌群正沿走廊【%s端】与【%s端】双向夹击！" % [b0, b1], "wave", 3, "phase_climax")
-				else:
-					stage.campaign.notice("总攻将至", "夜色最深处，各路余孽即将合围营火！", "wave", 3, "phase_climax")
+			var bearing := lane_bearing(ln)
+			var road := enemy_path(ln)
+			if not road.is_empty():
+				var marker := corridor_turn if has_tangent_corridor else road[mini(road.size() - 1, maxi(0, road.size() / 3))]
+				combat.add_ring(marker, 46.0, Color("#ff6b4a"), 1.2)
+			if i == 0:
+				announce("第一波主攻来自【%s侧】· 可沿走廊迎前举灯引怪。" % bearing)
 			else:
-				var bearing := lane_bearing(ln)
-				var road := enemy_path(ln)
-				if not road.is_empty():
-					var marker := corridor_turn if has_tangent_corridor else road[mini(road.size() - 1, maxi(0, road.size() / 3))]
-					combat.add_ring(marker, 46.0, Color("#ff6b4a"), 1.2)
-				if i == 0:
-					announce("第一波主攻来自【%s侧】· 可沿走廊迎前举灯引怪。" % bearing)
-				else:
-					stage.campaign.notice("敌潮转向 · %s端来袭" % bearing, "下一波主攻将从走廊【%s侧】压境，先经营火外侧拐入。" % bearing, "wave", 3, "phase_%d" % i)
+				stage.campaign.notice("敌潮转向 · %s端来袭" % bearing, "下一波主攻将从走廊【%s侧】压境，先经营火外侧拐入。" % bearing, "wave", 3, "phase_%d" % i)
 
 func _step_lantern_taunt() -> void:
 	var reach := lamp_reach()

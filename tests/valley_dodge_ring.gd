@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 ## Real valley collider, enemy hit test, skill orbit and independent clocks.
 var failures := 0
 var landings: Array[Vector2] = []
@@ -29,6 +30,7 @@ func run() -> void:
 	c.step(.016)
 	f.combat.towers[0].install("barricade",1,160.)
 	f.combat.towers[1].install("ballista",1,160.)
+	TestSupport.prepare_complete_ring(f)
 	check(c.begin_night(),"Night opens in the actual valley")
 	f.spawner.schedule = []
 	var start: Vector2 = f.player

@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 ## Check authored encounters and late skill transitions against the actual campaign fields.
 var failures := 0
 var contacts := 0
@@ -17,6 +18,7 @@ func verify_opening(campaign) -> void:
 	campaign.travel_to_site(0)
 	combat.towers[0].install("barricade",1,160.)
 	combat.towers[1].install("ballista",1,140.)
+	TestSupport.prepare_complete_ring(field)
 	check(campaign.begin_night(), "Start first watch at the defended hearth")
 	check(combat.towers[1].cooldown == 2., "The old bow is ready to fire two seconds into the watch")
 	for tick in 26:

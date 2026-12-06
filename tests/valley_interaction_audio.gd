@@ -1,4 +1,5 @@
 extends SceneTree
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
 # Exercise the live input handler and capture mixed PCM, including in an exported PCK.
 var world
 var campaign
@@ -216,6 +217,7 @@ func run() -> void:
 	campaign._set_build_mode(false,true)
 	press(KEY_TAB)
 	check(not world.in_overview,"Tab does not open the map")
+	TestSupport.prepare_complete_ring(campaign.current)
 	check(campaign.begin_night(),"Both first-camp works and the hearth allow nightfall")
 	for i in 10:
 		press(KEY_M)

@@ -269,7 +269,7 @@ func open_relic_choice(i: int, relic_id: String) -> void:
 		finish(i,"已收下双刃遗物 · " + relic_id),true)
 	Atlas.button(panel,"拒绝 · 换取 15 余烬",Rect2(28,270,508,42),func():
 		campaign.run.gain_materials(15, 0)
-		finish(i,"拒绝双刃遗物 · 余烬 +15"),false)
+		finish(i,"已将遗物换成余烬"),false)
 	Atlas.button(panel,"返回",Rect2(28,326,508,38),open.bind(i,false),false)
 	take.grab_focus()
 
@@ -295,10 +295,10 @@ func accept(i: int, reward: String) -> void:
 			words = "逃兵将在下一夜出营巡守"
 		"rations":
 			campaign.run.gain_materials(60, 0)
-			words = "获得 60 余烬"
+			words = "已带走干粮"
 		"smith":
 			campaign.run.gain_materials(0, 32)
-			words = "拆取炉架 · 骨材 +32"
+			words = "已拆取炉架"
 		"relic":
 			if campaign.current.fire_hp <= 40.: return
 			var relic: String = campaign.run.grant_next_relic()
@@ -308,11 +308,11 @@ func accept(i: int, reward: String) -> void:
 		"keep":
 			campaign.current.heal_fire(20.)
 			campaign.run.gain_materials(25, 0)
-			words = "守灯小憩 · 火势 +20、余烬 +25"
+			words = "守灯小憩 · 火势 +20"
 		"oil":
 			campaign.current.oil = 100.
 			campaign.run.gain_materials(35, 0)
-			words = "灯油已满 · 余烬 +35"
+			words = "灯油已满"
 		"raid":
 			campaign.run.gain_materials(55, 40)
 			campaign.run.speed_bonus = maxf(campaign.run.speed_bonus,.15)
@@ -320,7 +320,7 @@ func accept(i: int, reward: String) -> void:
 		"skim":
 			campaign.current.heal_fire(25.)
 			campaign.run.gain_materials(0, 15)
-			words = "带回柴薪 · 火势 +25、骨材 +15"
+			words = "带回柴薪 · 火势 +25"
 		_: return
 	finish(i,words)
 

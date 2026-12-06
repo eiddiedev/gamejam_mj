@@ -1533,7 +1533,7 @@ func step(delta: float, player_pos: Vector3, lantern_on: bool, sprinting: bool, 
 					var xp_gain := 24 + 4 * int(cr.biome)
 					campaign.legacy.award("wisp_shrine/" + str(cr.id), xp_gain)
 					campaign.current.play_cue("burn")
-					campaign.quest_notice(cr.id, "暗灯龛已点亮", "%s绕着你告别 · 余烬 +%d、经验 +%d" % [cr.title, e_gain, xp_gain], true)
+					campaign.quest_notice(cr.id, "暗灯龛已点亮", "%s绕着你告别，暖光留在河谷。" % cr.title, true)
 					_markers_dirty = true
 
 	# 3) Auto-claim climbed reef platform chests when standing on top deck!
@@ -1662,7 +1662,7 @@ func _step_stag_touch(cr: Dictionary, campaign, delta: float) -> void:
 	var embers := 4 + int(cr.biome) * 2
 	campaign.run.gain_materials(embers, bones)
 	campaign.current.play_cue("fuel")
-	campaign.quest_notice(cr.id, "%s已获安抚" % cr.title, "白鹿低首赠角 · 骨材 +%d、余烬 +%d" % [bones, embers], true)
+	campaign.quest_notice(cr.id, "%s已获安抚" % cr.title, "白鹿低首赠角，悄然回到林间。" , true)
 	_markers_dirty = true
 
 func _set_creature_opacity(cr: Dictionary, opacity: float) -> void:
@@ -1877,7 +1877,7 @@ func _claim_action_reward(act: Dictionary, campaign: Node) -> void:
 	if act.kind == "platform": campaign.world.walker.reach_for(act.top_pos)
 	var verb := "登顶开启" if act.kind == "platform" else "敲开"
 	campaign.mark_hint_used("living_platform_top" if act.kind == "platform" else "living_break")
-	campaign.interaction_feedback("已%s%s" % [verb, str(act.title)], "骨材 +%d、余烬 +%d · %s" % [b_gain, e_gain, str(act.lore)])
+	campaign.interaction_feedback("已%s%s" % [verb, str(act.title)], str(act.lore))
 	_markers_dirty = true
 
 func _queue_day_strike(target: Node3D, record: Dictionary, campaign: Node) -> bool:
@@ -2035,7 +2035,7 @@ func try_interact_e(player_pos: Vector3, campaign: Node, area_unlocked: bool) ->
 				campaign.run.gain_materials(e_gain, b_gain)
 				campaign.current.play_cue("fuel")
 				campaign.mark_hint_used("living_raven_cache")
-				campaign.quest_notice(cr.id, "渡鸦暗匣已开启", "%s展翅离去 · 骨材 +%d、余烬 +%d" % [cr.title, b_gain, e_gain], true)
+				campaign.quest_notice(cr.id, "渡鸦暗匣已开启", "%s展翅离去，留下了它守着的旧物。" % cr.title, true)
 				_markers_dirty = true
 				return true
 	# 3) Climb platform chest (if standing near top) & Ghost Companion Shrines

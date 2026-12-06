@@ -70,6 +70,15 @@ func run() -> void:
 				check(payout.x > previous.x and payout.y > previous.y, "%s tier %d supplies strictly exceed tier %d: %s > %s" % [camp_id, tier, tier - 1, payout, previous])
 			rewards.append(payout)
 			rewards_by_camp[camp_id] = rewards
+			if camp_id == "wood_outpost":
+				var hud = camp.chronicle
+				check(hud.headline.text == "结伴幻想生物「烛影小灵」", "The headline names the new companion")
+				check(not hud.dispatch.text.contains("余烬") and not hud.dispatch.text.contains("骨材") and hud.dispatch.text.count("获得皮肤") == 1, "Skin names are grouped and supplies stay in the resource feed")
+				for skin in ["樱粉灯霞", "紫藤星雾", "薄荷萤露", "蜜糖南瓜灯"]:
+					check(hud.dispatch.text.contains(skin), "The companion reward names " + skin)
+				check(hud.dispatch.text.contains("获得隐藏叙事") and hud.outfit_hint.visible and hud.outfit_hint.get_theme_color("font_color") != hud.dispatch.get_theme_color("font_color"), "Lore and the colored wardrobe shortcut are visible")
+				camp.notice("拾取完成", "", "", 0)
+				check(not hud.outfit_hint.visible, "A newer notice clears the wardrobe shortcut")
 			if camp_id == "wreck":
 				check(camp.cleared_sites.has("wreck") and camp.legacy.has_special_material("father_log_wreck"), "Every difficulty preserves first-clear story")
 				check(camp.legacy.has_special_material("second_watch_note") == (tier > 0), "Hard-mode side story threshold")
