@@ -119,6 +119,7 @@ var _tracked_pickups: Array[Dictionary] = []
 var _in_locked_zone := false
 var _locked_tip_cd := 0.0
 var build_mode := false
+var first_build_session := false
 var _pickup_visibility_passes := 0
 
 func setup(valley: Node3D, budget: BuildBudget = null) -> void:
@@ -1138,6 +1139,7 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 	if target == build_mode:
 		return
 	build_mode = target
+	first_build_session = build_mode and not guide.seen("used/hearth_build") and not guide.seen("tip/build_mode")
 	keyboard_build_slot = -1
 	if build_mode:
 		mark_hint_used("hearth_build")
@@ -1155,12 +1157,8 @@ func _set_build_mode(enabled: bool, silent := false) -> void:
 		_sync_focus_markers()
 	if not silent and is_instance_valid(current):
 		current.play_cue("ui_confirm" if build_mode else "ui_back")
-		if build_mode:
-			var rp: Vector2i = current.ring_progress()
-			if rp.x >= rp.y:
-				interaction_feedback(_ring_build_instruction(), "如要拾取或交互，请先按 T 退出建造模式")
-			else:
-				show_catalog_tip("build_mode", "环营围栏需【逐边/逐段】建造和升级！\n鼠标移到金色虚影点左键，或用 ← → 切换不同边按 Enter 建造/升一级（%d 骨材/段）。\n如要拾取物资或互动，请先按 T 退出建造模式。" % current.ring_segment_cost())
+		if first_build_session:
+			show_catalog_tip("build_mode")
 	next_hud_tick = 0.0
 
 func _ring_build_instruction() -> String:
@@ -1294,7 +1292,7 @@ func _try_place_ring_slot(index: int) -> bool:
 		guide.repaired(index)
 		var prog: Vector2i = current.ring_progress()
 		var seg_no: int = current.ring_segment_index(index)
-		var detail := "每段围栏需逐边建造与升级 · 如要拾取，请先按 T 退出建造模式。"
+		var detail := "每段围栏需逐边建造与升级 · 如要拾取，请先按 T 退出建造模式。" if first_build_session else ""
 		interaction_feedback("已建第 %d/%d 段围栏（全圈已建 %d/%d 段）" % [seg_no, prog.y, prog.x, prog.y], detail)
 		next_hud_tick = 0.0
 	return built
@@ -1350,7 +1348,7 @@ func modal_open() -> bool:
 
 const TIP_CATALOG := [
 	["day_prep", "白昼整备", "白天搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
-	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏（1 骨材/段）。\n选中已建围栏可升一级。按 T 退出，按 Space 翻越。"],
+	["build_mode", "围栏建造", "鼠标移到金色虚影点 左键，或用 ← → 选位按 Enter 摆放围栏。\n选中已建围栏可升一级。拾取物资或互动前，按 T 退出建造。按 Space 翻越围栏。"],
 	["night_combat", "夜间迎敌与生存", "按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "火势低于 40！到营火旁按 I 添火，按 O 补充灯油。\n火势显示在营火正上方。鼠标移到右下角的灯油图标，可查看剩余灯油。"],
 	["discovery", "河谷遗迹", "靠近发亮的遗迹残迹时，按 G 可展开调查并择一领取奖励。\n遗迹带来的加成或补给会在本轮远征中持续生效。"],
@@ -2250,7 +2248,7 @@ func handle(event: InputEvent) -> bool:
 				current.play_cue("refused")
 				var rp: Vector2i = current.ring_progress()
 				if rp.x >= rp.y:
-					interaction_feedback(_ring_build_instruction())
+					interaction_feedback("请选择围栏地段")
 				else:
 					interaction_feedback("选择围栏", "← → 选段，Enter 确认")
 			return true
@@ -3508,9 +3506,10 @@ func _refresh_hud() -> void:
 			chronicle.set_world_chip("object", wpos, txt, "松开取消", progress, Vector2(0, -34))
 		elif build_mode:
 			has_world_target = true
-			var rp: Vector2i = current.ring_progress()
-			action.append(_ring_build_instruction())
-			action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
+			if first_build_session:
+				var rp: Vector2i = current.ring_progress()
+				action.append(_ring_build_instruction())
+				action.append("T  退出建造（已建 %d/%d · 如要拾取请退出建造模式）" % [rp.x, rp.y])
 			var b_hover := keyboard_build_slot if keyboard_build_slot >= 0 else _ring_slot_under_mouse(get_viewport().get_mouse_position())
 			var b_slot_idx := b_hover if b_hover >= 0 else fixture
 			if b_slot_idx >= 0 and b_slot_idx < current.manifest.sites.size():
@@ -4713,6 +4712,7 @@ func _sync_onboarding_beacon(target_px: Vector2, label: String) -> void:
 func _onboarding_step() -> String:
 	if guide.campaign == null or walking_to_stele or finished: return ""
 	if build_mode and is_instance_valid(current) and not current.night:
+		if not first_build_session: return ""
 		var rp: Vector2i = current.ring_progress()
 		var mx: Vector2i = current.ring_maxed_count()
 		if current.ring_fully_upgraded():
