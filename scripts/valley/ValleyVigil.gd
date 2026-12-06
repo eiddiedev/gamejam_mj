@@ -463,6 +463,10 @@ func sync_ghost_companion(snap := false) -> void:
 		if perch != Vector3.ZERO and (snap or not was_visible or ghost_companion.global_position.distance_to(perch) > 2.5):
 			ghost_companion.snap_to_perch(perch)
 
+func _follow_during_travel(delta: float) -> void:
+	if legacy.ghost_companion and is_instance_valid(ghost_companion):
+		ghost_companion.step(delta, world.walker, null)
+
 func apply_active_skin() -> void:
 	var skin_id: String = legacy.active_skin
 	for w in works:
@@ -793,6 +797,7 @@ func select_site(index: int, march := false, budget: BuildBudget = null) -> void
 func _finish_march_at_fire() -> void:
 	world.walker.place_at_world(safe_camp_stand(current))
 	world.walker.face_point(current.floor_at(Vector2.ZERO))
+	sync_ghost_companion(true)
 	world.focus = world.walker.global_position
 	world.update_camera(1.)
 	_arrive()
@@ -848,6 +853,7 @@ func step(delta: float) -> void:
 			chronicle.bulletin.hide()
 	notification_time = maxf(0., notification_time - delta)
 	if walking_to_stele:
+		_follow_during_travel(delta)
 		if escort.advance(world.walker, delta) or escort.is_stalled(world.walker.global_position, delta):
 			_show_stele_ending()
 		else:
@@ -888,6 +894,7 @@ func step(delta: float) -> void:
 				_reward_night(current)
 				if walking_to_stele: return
 	elif next_camp and not reading:
+		_follow_during_travel(delta)
 		current.player = current.field_point(world.walker.global_position)
 		if escort.advance(world.walker,delta):
 			_arrive()
@@ -3023,6 +3030,7 @@ func _show_stele_ending() -> void:
 	finished = true
 	world.walker.place_at_world(_stele_stand())
 	world.walker.face_point(_stele_point())
+	sync_ghost_companion(true)
 	world.walker.reading_atlas = true
 	world.focus = world.walker.position
 	world.update_camera(1.)

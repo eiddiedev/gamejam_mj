@@ -3,9 +3,14 @@ extends SceneTree
 ## salvage and repair, real combat hits, checkpoint rollback and progression.
 
 const Layout := preload("res://scripts/valley/ValleyLayout.gd")
+const TestSupport := preload("res://tests/ValleyTestSupport.gd")
+const Enemy := preload("res://scripts/entities/EnemyController.gd")
 var world
 var campaign
 var problems := 0
+
+func prepare_watch_ring() -> void:
+	TestSupport.prepare_complete_ring(campaign.current)
 
 
 func _initialize() -> void:
@@ -160,7 +165,7 @@ func verify_preparation() -> void:
 	campaign.run.relics.append("残薪灰钵")
 	var prior_embers: int = campaign.run.embers
 	check(campaign.collect(1),"Loose bones can be collected by their real scene prop")
-	check(campaign.notification.contains("按 T") and campaign._onboarding_step().contains("西侧围栏"),"Picking up the starter bone teaches build mode and points to the west fence")
+	check(campaign.notice_body.contains("按 T") and campaign._onboarding_step().contains("西侧围栏"),"Picking up the starter bone teaches build mode and points to the west fence")
 	check(not campaign.collect(1) and campaign.run.bone == case_before+1,"Salvage was duplicated")
 	check(campaign.run.embers == prior_embers,"A single bone may not also award fuel under the ash relic")
 	campaign.run.relics.erase("残薪灰钵")
@@ -183,6 +188,7 @@ func verify_preparation() -> void:
 	place(field.manifest.sites[1][1])
 	check(campaign.repair_installation(1),"Bone bow could not be repaired using its local part")
 	place(field.manifest.fire+Vector2(3,0))
+	prepare_watch_ring()
 	check(campaign.begin_night(),"The first camp cannot start its night")
 	var watcher = world.walker.figure.get_node("FieldWatcher")
 	campaign.lighting.step(.12)
@@ -278,6 +284,7 @@ func verify_journey() -> void:
 			campaign.works[chapter].sync()
 			place(field.manifest.fire+Vector2(2,0))
 		for watch in field.manifest.nights:
+			prepare_watch_ring()
 			check(campaign.begin_night(),"Could not start %s watch %d" % [field.manifest.id,watch+1])
 			check(field.spawner.remaining() > 0,"The night has no scheduled enemies")
 			nights += 1
@@ -320,6 +327,7 @@ func verify_journey() -> void:
 			check(campaign.unlock_side_clue(id), "Patrol notes locate optional camp")
 		check(campaign.travel_to_site(id), "The discovered camp is available for travel")
 		var side = campaign.current
+		prepare_watch_ring()
 		check(campaign.begin_night(),"The optional encounter starts at the fire")
 		side.spawner.cursor = side.spawner.schedule.size()
 		side.night_age = side.watch_length-.005
@@ -429,6 +437,7 @@ func verify_exploration_and_gifts() -> void:
 	field.fire_hp = 42.
 	field.oil = 50.
 	campaign.run.relics.assign(["巡夜油芯"])
+	prepare_watch_ring()
 	check(campaign.begin_night(),"Can start night after road events")
 	check(field.combat.ally != null and field.fire_hp == 82. and field.oil == 66. and is_equal_approx(campaign.run.speed_bonus,.15),
 		"Rations, patrol, curse and wick apply to the next night")
@@ -466,6 +475,7 @@ func verify_relics() -> void:
 	place(field.manifest.cache[0][0])
 	check(campaign.collect(0) and campaign.run.bone == bone + stash.bone + 3 and campaign.run.embers == embers + stash.embers + 4,"Ash bowl salvage bonus")
 	place(field.manifest.fire)
+	prepare_watch_ring()
 	check(campaign.begin_night() and field.combat.player_hp_max == hp + 20. and field.combat.xp == 6,"Equipped relics applied when entering the watch")
 	var oil: float = field.oil
 	field.step_guard(.5)
@@ -474,6 +484,7 @@ func verify_relics() -> void:
 	campaign.step(campaign.RETREAT_SECONDS)
 	if campaign.forge: campaign._receive_oath(campaign.forced_oath())
 	campaign.step(campaign.DAWN_SECONDS)
+	prepare_watch_ring()
 	check(campaign.begin_night() and field.combat.player_hp_max == hp + 20. and field.combat.xp == 12,"Second night reapplies flute without stacking max health")
 
 func verify_jaw_echo() -> void:
@@ -497,6 +508,7 @@ func verify_jaw_echo() -> void:
 	check(campaign.repair_installation(0) and works.jaw_line.visible,"Fitting the old rope should connect the skull and winding post")
 	check(not f.ring_jaw(),"The bone cannot be rung in daylight")
 	place(f.manifest.fire)
+	prepare_watch_ring()
 	campaign.begin_night()
 	campaign.step(.016)
 	if campaign.training:
@@ -515,8 +527,16 @@ func verify_jaw_echo() -> void:
 	key.pressed = true
 	campaign.handle(key)
 	check(f.echo_age==0. and not f.ring_jaw(),"Right-click rings once per recovery period")
-	var walker = f.combat.spawn(0,0)
-	var moth = f.combat.spawn(f.combat.Enemy.MOTH,0)
+	# This fixture exercises the echo reaction itself, independent of the
+	# encounter's live spawn routing conditions.
+	var walker := Enemy.new()
+	walker.kind = Enemy.CRAWLER
+	f.combat.add_child(walker)
+	f.combat.enemies.append(walker)
+	var moth := Enemy.new()
+	moth.kind = Enemy.MOTH
+	f.combat.add_child(moth)
+	f.combat.enemies.append(moth)
 	walker.position = f.echo_center + Vector2.RIGHT*8.*f.UNITS
 	moth.position = walker.position
 	walker.tell = .3
