@@ -1016,11 +1016,13 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					var is_b: bool = (not foe.boss_title.is_empty()) or foe.kind == combat.Enemy.HERALD
 					combat.damage_enemy(foe, dmg * (0.80 if is_b else 1.0), false, false, false)
 					foe.burned = maxf(foe.burned, 2.2)
+					foe.hit_hold = maxf(foe.hit_hold, 0.05)
+					var push_dir: Vector2 = (foe.position - center_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.velocity_hit = push_dir
 					if not is_b:
 						foe.stagger = maxf(foe.stagger, 0.30)
-						var push_dir: Vector2 = (foe.position - center_2d).normalized()
-						if push_dir.is_zero_approx(): push_dir = facing
-						foe.position = motion_against_world(foe.position, push_dir * 38.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+						foe.knock += push_dir * 42.0
 					hits += 1
 			weapon_impact.emit(facing, 5.2)
 			if hits > 0:
@@ -1043,11 +1045,15 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					var armored: bool = (not foe.boss_title.is_empty()) or foe.kind in [combat.Enemy.COLOSSUS, combat.Enemy.BELL, combat.Enemy.HERALD]
 					combat.damage_enemy(foe, dmg * (1.28 if armored else 1.0) * (0.80 if is_b else 1.0), false, true, false)
 					foe.stagger = maxf(foe.stagger, 0.25 if is_b else 0.75)
+					foe.hit_hold = maxf(foe.hit_hold, 0.09)
 					chill(foe, 0.30, 2.8)
+					var push_dir: Vector2 = (foe.position - impact_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.velocity_hit = push_dir
 					if not is_b:
-						var push_dir: Vector2 = (foe.position - impact_2d).normalized()
-						if push_dir.is_zero_approx(): push_dir = facing
-						foe.position = motion_against_world(foe.position, push_dir * 48.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+						foe.tell = 0.0
+						foe.attack_pose = 0.0
+						foe.knock += push_dir * 54.0
 			weapon_impact.emit(facing, 9.2)
 		2: # [3] 提灯耀闪: 大范围破隐 + 震退控场 + 灼烧
 			var center_2d := player
@@ -1070,12 +1076,16 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					var bonus := 1.70 if foe.kind in [combat.Enemy.SHADE, combat.Enemy.MOTH] else 1.0
 					combat.damage_enemy(foe, dmg * bonus * (0.75 if is_b else 1.0), true, false, false)
 					foe.burned = maxf(foe.burned, 2.5)
+					foe.hit_hold = maxf(foe.hit_hold, 0.07)
 					chill(foe, 0.35, 3.0)
+					var push_dir: Vector2 = (foe.position - center_2d).normalized()
+					if push_dir.is_zero_approx(): push_dir = facing
+					foe.velocity_hit = push_dir
 					if not is_b:
 						foe.stagger = maxf(foe.stagger, 0.85)
-						var push_dir: Vector2 = (foe.position - center_2d).normalized()
-						if push_dir.is_zero_approx(): push_dir = facing
-						foe.position = motion_against_world(foe.position, push_dir * 72.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+						foe.tell = 0.0
+						foe.attack_pose = 0.0
+						foe.knock += push_dir * 78.0
 			weapon_impact.emit(facing, 6.2)
 
 func step_guard(delta: float) -> void:

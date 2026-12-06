@@ -354,18 +354,18 @@ func _ready() -> void:
 	art_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	art_bar.offset_left = -102
 	art_bar.offset_right = 102
-	art_bar.offset_top = -72
+	art_bar.offset_top = -78
 	art_bar.offset_bottom = -20
 	var art_defs := [
-		["1", "回旋斩", Color("#ffd46b"), "按 1 挥剑 360° 旋转横扫周围一圈敌人（冷却 5 秒）"],
-		["2", "裂地斩", Color("#ff7c44"), "按 2 跃步高举重劈地面，前方重甲破甲与强打断（冷却 7.5 秒）"],
-		["3", "耀闪", Color("#fff09c"), "按 3 高举提灯爆发强光，大范围破隐、震退与灼烧（冷却 9 秒）"],
+		["1", "回旋斩", Color("#e8b864"), "按 1 挥剑 360° 旋转横扫周围一圈敌人（冷却 5 秒）"],
+		["2", "裂地斩", Color("#d96838"), "按 2 跃步高举重劈地面，前方重甲破甲与强打断（冷却 7.5 秒）"],
+		["3", "耀闪", Color("#8ecae6"), "按 3 高举提灯爆发强光，大范围破隐、震退与灼烧（冷却 9 秒）"],
 	]
 	for ai in art_defs.size():
 		var def: Array = art_defs[ai]
 		var btn := Button.new()
 		btn.name = "CombatArt%d" % (ai + 1)
-		btn.custom_minimum_size = Vector2(60, 52)
+		btn.custom_minimum_size = Vector2(64, 58)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.tooltip_text = str(def[3])
@@ -383,30 +383,16 @@ func _ready() -> void:
 		art_styles.append(st)
 		var icon := Control.new()
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		icon.position = Vector2(14, 4)
-		icon.size = Vector2(32, 28)
-		var tint: Color = def[2]
-		icon.draw.connect(func():
-			var c := Vector2(16, 14)
-			if idx == 0:
-				icon.draw_arc(c, 10.5, -0.4, TAU - 1.1, 22, tint, 2.4, true)
-				icon.draw_line(c + Vector2(-7, 6), c + Vector2(9, -8), Color("#fff5d4"), 2.2, true)
-			elif idx == 1:
-				icon.draw_line(c + Vector2(0, -11), c + Vector2(0, 7), Color("#fff0cc"), 2.6, true)
-				icon.draw_line(c + Vector2(-5, -5), c + Vector2(5, -5), tint, 2.0, true)
-				icon.draw_arc(c + Vector2(0, 8), 10.0, PI * 1.1, PI * 1.9, 14, tint, 2.4, true)
-			else:
-				icon.draw_circle(c, 5.5, tint, true, -1, true)
-				for k in 8:
-					var a := float(k) * TAU / 8.0
-					icon.draw_line(c + Vector2(cos(a), sin(a)) * 7.0, c + Vector2(cos(a), sin(a)) * 12.0, Color("#fff7cc"), 1.7, true))
+		icon.position = Vector2(9, 4)
+		icon.size = Vector2(46, 36)
+		icon.draw.connect(_draw_combat_art_icon.bind(icon, idx))
 		btn.add_child(icon)
 		var key_lbl := Atlas.label(btn, str(def[0]), Rect2(5, 2, 16, 16), 12, def[2], true)
 		outline(key_lbl)
-		var nm_lbl := Atlas.label(btn, str(def[1]), Rect2(2, 33, 56, 16), 11, PAPER, true)
+		var nm_lbl := Atlas.label(btn, str(def[1]), Rect2(2, 39, 60, 16), 11, PAPER, true)
 		nm_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		outline(nm_lbl)
-		var cd_lbl := Atlas.label(btn, "", Rect2(2, 10, 56, 26), 16, Color("#fff2b8"), true)
+		var cd_lbl := Atlas.label(btn, "", Rect2(2, 12, 60, 26), 16, Color("#fff2b8"), true)
 		cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		outline(cd_lbl)
@@ -904,7 +890,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 				art_btns[ai].queue_redraw()
 		art_bar.visible = combat_hud_on and any_art
 		if art_bar.visible:
-			var half_w := float(vis_count * 60 + maxi(0, vis_count - 1) * 10) * 0.5
+			var half_w := float(vis_count * 64 + maxi(0, vis_count - 1) * 10) * 0.5
 			art_bar.offset_left = -half_w
 			art_bar.offset_right = half_w
 	clock_plate.visible = not camp.finished
@@ -1614,3 +1600,109 @@ func sync_campfire_overhead(cam: Camera3D, fire_world: Vector3, fire_hp: float, 
 	campfire_plate.queue_redraw()
 	_campfire_glow.queue_redraw()
 	_campfire_icon.queue_redraw()
+
+
+static func _draw_taper_arc(ctrl: Control, center: Vector2, r: float, a0: float, a1: float, width: float, fill: Color, rim: Color) -> void:
+	var pts := PackedVector2Array()
+	const STEPS := 20
+	for i in STEPS + 1:
+		var t := float(i) / float(STEPS)
+		pts.append(center + Vector2.from_angle(lerpf(a0, a1, t)) * r)
+	for i in range(STEPS, -1, -1):
+		var t := float(i) / float(STEPS)
+		var w := width * sin(clampf(t, 0.02, 0.98) * PI * 0.85) * lerpf(0.25, 1.0, t)
+		pts.append(center + Vector2.from_angle(lerpf(a0, a1, t)) * maxf(1.5, r - w))
+	ctrl.draw_colored_polygon(pts, fill)
+	pts.append(pts[0])
+	ctrl.draw_polyline(pts, rim, 1.0, true)
+
+
+func _draw_combat_art_icon(ctrl: Control, idx: int) -> void:
+	var ink := Color("#161918")
+	var steel := Color("#bdd0cc")
+	var shade := Color("#536c70")
+	var brass := Color("#b98550")
+	var gold := Color("#e8be76")
+	var ivory := Color("#faecc8")
+	var ember := Color("#df6d36")
+	var rust := Color("#8f291c")
+	var ice := Color("#9fd8ec")
+	var c := Vector2(23.0, 18.0)
+	match idx:
+		0: # [1] 回旋斩 — 炽炭与冷钢双弯月旋弧 + 居中斜斩阔剑
+			_draw_taper_arc(ctrl, c + Vector2(0, 1), 15.5, -2.55, 0.55, 5.8, rust, ink)
+			_draw_taper_arc(ctrl, c + Vector2(0, 1), 15.5, -2.20, 0.55, 3.6, ember, gold)
+			_draw_taper_arc(ctrl, c + Vector2(0, 1), 11.8, 0.50, 3.15, 4.4, shade, ink)
+			_draw_taper_arc(ctrl, c + Vector2(0, 1), 11.8, 0.85, 3.15, 2.2, ice, ivory)
+			# Forged angled greatsword cutting through the vortex
+			var blade := PackedVector2Array([
+				c + Vector2(13.5, -13.5), c + Vector2(8.2, -10.8), c + Vector2(-4.5, 2.0),
+				c + Vector2(-2.0, 4.5), c + Vector2(10.8, -8.2)
+			])
+			ctrl.draw_colored_polygon(blade, steel)
+			ctrl.draw_colored_polygon(PackedVector2Array([c + Vector2(13.5, -13.5), c + Vector2(-3.2, 3.2), c + Vector2(-2.0, 4.5), c + Vector2(10.8, -8.2)]), shade)
+			var b_rim := blade.duplicate(); b_rim.append(blade[0])
+			ctrl.draw_polyline(b_rim, ink, 1.2, true)
+			ctrl.draw_line(c + Vector2(12.2, -12.2), c + Vector2(-2.5, 2.5), ivory, 1.1, true)
+			# Crossguard & hilt
+			ctrl.draw_line(c + Vector2(-7.8, -0.8), c + Vector2(0.8, 7.8), ink, 4.2, true)
+			ctrl.draw_line(c + Vector2(-7.4, -0.4), c + Vector2(0.4, 7.4), gold, 2.2, true)
+			ctrl.draw_line(c + Vector2(-4.0, 4.0), c + Vector2(-9.5, 9.5), brass, 2.4, true)
+			ctrl.draw_circle(c + Vector2(-10.0, 10.0), 2.2, gold)
+			# Ember sparks
+			for sp: Vector2 in [Vector2(-12, -9), Vector2(15, 2), Vector2(4, 13)]:
+				ctrl.draw_circle(c + sp, 1.4, ivory)
+		1: # [2] 跃步裂地斩 — 竖直重剑劈裂黑曜岩地脉，熔岩与幽蓝灵焰迸发
+			# Shattered obsidian ground slabs + glowing magma/ice fissure
+			var rock_l := PackedVector2Array([Vector2(4, 33), Vector2(7, 24), Vector2(16, 22), Vector2(21, 29), Vector2(17, 33)])
+			var rock_r := PackedVector2Array([Vector2(42, 33), Vector2(39, 24), Vector2(30, 22), Vector2(25, 29), Vector2(29, 33)])
+			ctrl.draw_colored_polygon(rock_l, Color("#2f3940"))
+			ctrl.draw_colored_polygon(rock_r, Color("#2f3940"))
+			var rl := rock_l.duplicate(); rl.append(rock_l[0])
+			var rr := rock_r.duplicate(); rr.append(rock_r[0])
+			ctrl.draw_polyline(rl, ink, 1.3, true)
+			ctrl.draw_polyline(rr, ink, 1.3, true)
+			# Glowing fissure burst (ember + spirit-blue)
+			ctrl.draw_colored_polygon(PackedVector2Array([Vector2(23, 33), Vector2(17, 25), Vector2(23, 18), Vector2(29, 25)]), ember)
+			ctrl.draw_colored_polygon(PackedVector2Array([Vector2(23, 31), Vector2(20, 25), Vector2(23, 21), Vector2(26, 25)]), ivory)
+			ctrl.draw_line(Vector2(15, 25), Vector2(8, 17), ice, 1.8, true)
+			ctrl.draw_line(Vector2(31, 25), Vector2(38, 17), ice, 1.8, true)
+			ctrl.draw_line(Vector2(19, 24), Vector2(12, 13), gold, 1.5, true)
+			ctrl.draw_line(Vector2(27, 24), Vector2(34, 13), gold, 1.5, true)
+			# Vertical plunging greatsword
+			var sb := PackedVector2Array([Vector2(23, 29), Vector2(19.5, 22), Vector2(20.2, 9), Vector2(25.8, 9), Vector2(26.5, 22)])
+			ctrl.draw_colored_polygon(sb, steel)
+			ctrl.draw_colored_polygon(PackedVector2Array([Vector2(23, 29), Vector2(23, 9), Vector2(25.8, 9), Vector2(26.5, 22)]), shade)
+			var sr := sb.duplicate(); sr.append(sb[0])
+			ctrl.draw_polyline(sr, ink, 1.3, true)
+			ctrl.draw_line(Vector2(23, 10), Vector2(23, 26), ivory, 1.1, true)
+			ctrl.draw_line(Vector2(14.5, 9.5), Vector2(31.5, 9.5), ink, 4.2, true)
+			ctrl.draw_line(Vector2(15.5, 9.5), Vector2(30.5, 9.5), gold, 2.2, true)
+			ctrl.draw_line(Vector2(23, 3.0), Vector2(23, 8.5), brass, 2.8, true)
+			ctrl.draw_circle(Vector2(23, 2.6), 2.2, gold)
+		2: # [3] 提灯耀闪 — 锻铁守夜提灯 + 幽蓝与暖金星芒放射
+			# Outer engraved astrolabe ring & alternating gold/ice rays
+			ctrl.draw_arc(c + Vector2(0, 1), 15.2, 0.0, TAU, 24, Color("#608596aa"), 1.2, true)
+			for k in 8:
+				var a := float(k) * TAU / 8.0
+				var r_in := 9.2 if (k % 2 == 0) else 10.5
+				var r_out := 17.5 if (k % 2 == 0) else 14.5
+				ctrl.draw_line(c + Vector2(0, 1) + Vector2.from_angle(a) * r_in, c + Vector2(0, 1) + Vector2.from_angle(a) * r_out, gold if (k % 2 == 0) else ice, 2.1 if (k % 2 == 0) else 1.5, true)
+			# Lantern glow glass chamber
+			var glass := PackedVector2Array([Vector2(17, 13), Vector2(29, 13), Vector2(27.5, 26), Vector2(18.5, 26)])
+			ctrl.draw_colored_polygon(glass, Color("#4c8ba8"))
+			ctrl.draw_colored_polygon(PackedVector2Array([Vector2(23, 14.5), Vector2(27, 20), Vector2(23, 25), Vector2(19, 20)]), gold)
+			ctrl.draw_colored_polygon(PackedVector2Array([Vector2(23, 16.5), Vector2(25.2, 20.5), Vector2(23, 23.5), Vector2(20.8, 20.5)]), ivory)
+			# Wrought iron cage, roof cap, handle ring & base
+			var roof := PackedVector2Array([Vector2(15, 13), Vector2(23, 7.5), Vector2(31, 13)])
+			ctrl.draw_colored_polygon(roof, Color("#3a464a"))
+			var rr2 := roof.duplicate(); rr2.append(roof[0])
+			ctrl.draw_polyline(rr2, ink, 1.3, true)
+			ctrl.draw_arc(Vector2(23, 5.8), 2.5, 0.0, TAU, 12, gold, 1.5, true)
+			ctrl.draw_line(Vector2(17, 13), Vector2(18.5, 26), ink, 1.6, true)
+			ctrl.draw_line(Vector2(29, 13), Vector2(27.5, 26), ink, 1.6, true)
+			ctrl.draw_line(Vector2(23, 13), Vector2(23, 26), Color("#252d30aa"), 1.0, true)
+			var base := PackedVector2Array([Vector2(16, 26), Vector2(30, 26), Vector2(31, 29), Vector2(15, 29)])
+			ctrl.draw_colored_polygon(base, brass)
+			var br := base.duplicate(); br.append(base[0])
+			ctrl.draw_polyline(br, ink, 1.2, true)

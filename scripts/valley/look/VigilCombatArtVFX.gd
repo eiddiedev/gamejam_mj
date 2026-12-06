@@ -252,11 +252,10 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			)
 			shader_mats.append_array([fire_slash_mat, cyan_slash_mat, helix_mat])
 
-			# Layer A: 3 multi-height X-crossed conical 3D blade waves
+			# Layer A: 2 crisp X-crossed conical 3D blade waves (clean & readable!)
 			var wave_specs := [
-				{"ro": 3.35, "ri": 1.45, "arc": PI * 1.72, "rise": 0.42, "amp": 0.12, "y": 0.96, "rot": Vector3(0.24, 0.0, -0.20), "spin": -17.5, "mat": fire_slash_mat},
-				{"ro": 3.05, "ri": 1.30, "arc": PI * 1.58, "rise": 0.38, "amp": 0.10, "y": 1.22, "rot": Vector3(-0.28, PI * 0.72, 0.24), "spin": -22.0, "mat": cyan_slash_mat},
-				{"ro": 2.10, "ri": 0.82, "arc": PI * 1.65, "rise": 0.24, "amp": 0.08, "y": 0.68, "rot": Vector3(0.14, PI * 1.35, 0.15), "spin": -26.0, "mat": fire_slash_mat},
+				{"ro": 3.25, "ri": 1.65, "arc": PI * 1.62, "rise": 0.34, "amp": 0.09, "y": 0.96, "rot": Vector3(0.20, 0.0, -0.16), "spin": -17.5, "mat": fire_slash_mat},
+				{"ro": 2.85, "ri": 1.55, "arc": PI * 1.42, "rise": 0.28, "amp": 0.07, "y": 1.16, "rot": Vector3(-0.22, PI * 0.78, 0.18), "spin": -21.5, "mat": cyan_slash_mat},
 			]
 			for ws: Dictionary in wave_specs:
 				var pivot := Node3D.new()
@@ -268,18 +267,17 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				mi.material_override = ws.mat
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				pivot.add_child(mi)
-				spinners.append({"node": pivot, "vel": Vector3(0.0, float(ws.spin), 0.0), "scale_from": 0.68, "scale_to": 1.16})
+				spinners.append({"node": pivot, "vel": Vector3(0.0, float(ws.spin), 0.0), "scale_from": 0.70, "scale_to": 1.14})
 
-			# Layer B: 3 rising 3D corkscrew tornado ribbons wrapping from ground (0.15m) up above head (2.45m)
-			for hi in 3:
-				var hpiv := Node3D.new()
-				holder.add_child(hpiv)
-				var hmi := MeshInstance3D.new()
-				hmi.mesh = _build_helix_ribbon_mesh(1.15, 2.85, 0.14, 2.45, 1.15, 0.26, TAU * float(hi) / 3.0)
-				hmi.material_override = helix_mat if (hi % 2 == 0) else cyan_slash_mat
-				hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				hpiv.add_child(hmi)
-				spinners.append({"node": hpiv, "vel": Vector3(0.0, -14.0 - float(hi) * 2.5, 0.0), "scale_from": 0.72, "scale_to": 1.18})
+			# Layer B: 1 rising 3D wind-ember spiral ribbon
+			var hpiv := Node3D.new()
+			holder.add_child(hpiv)
+			var hmi := MeshInstance3D.new()
+			hmi.mesh = _build_helix_ribbon_mesh(1.25, 2.65, 0.18, 2.05, 0.92, 0.22, 0.4)
+			hmi.material_override = helix_mat
+			hmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hpiv.add_child(hmi)
+			spinners.append({"node": hpiv, "vel": Vector3(0.0, -14.5, 0.0), "scale_from": 0.74, "scale_to": 1.14})
 
 			# Layer C: Crisp cutout dual-tone hearthfire & cold-steel cyclone sickles on ground
 			var g_mat := _make_sigil_mat(
@@ -295,30 +293,30 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			gmi.mesh = _ground_quad
 			gmi.material_override = g_mat
 			gmi.position.y = 0.08
-			gmi.scale = Vector3(3.45, 1.0, 3.45)
+			gmi.scale = Vector3(3.25, 1.0, 3.25)
 			gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(gmi)
 			ground_node = gmi
 
-			# Layer D: 30 tangential velocity-stretched sparks in Hearth-Amber, Cold-Steel & Ember-Rust!
+			# Layer D: 14 tangential velocity-stretched sparks in Hearth-Amber, Cold-Steel & Ember-Rust
 			var sp_gold := _make_glow_mat(Color("#ebb45b"), 2.1, 0.95, true)
 			var sp_cyan := _make_glow_mat(Color("#8cc8e4"), 2.0, 0.92, true)
 			var sp_rose := _make_glow_mat(Color("#c94a24"), 2.1, 0.94, true)
 			glow_mats.append_array([sp_gold, sp_cyan, sp_rose])
-			for i in 30:
-				var a := TAU * float(i) / 30.0
-				var r0 := 1.15 + float(i % 4) * 0.48
+			for i in 14:
+				var a := TAU * float(i) / 14.0
+				var r0 := 1.25 + float(i % 3) * 0.48
 				var sn := MeshInstance3D.new()
 				sn.mesh = _needle_mesh
 				sn.material_override = sp_gold if (i % 3 == 0) else (sp_cyan if (i % 3 == 1) else sp_rose)
-				sn.position = Vector3(cos(a) * r0, 0.35 + float(i % 5) * 0.36, sin(a) * r0)
+				sn.position = Vector3(cos(a) * r0, 0.42 + float(i % 4) * 0.34, sin(a) * r0)
 				sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var tang := Vector3(-sin(a), 0.0, cos(a))
 				var outw := Vector3(cos(a), 0.0, sin(a))
-				var vel := tang * (6.2 + float(i % 3) * 1.6) + outw * 3.4 + Vector3.UP * (1.8 + float(i % 4) * 0.75)
-				_orient_along_velocity(sn, vel, 1.0, 1.35)
+				var vel := tang * (5.8 + float(i % 3) * 1.4) + outw * 3.1 + Vector3.UP * (1.5 + float(i % 3) * 0.65)
+				_orient_along_velocity(sn, vel, 0.95, 1.25)
 				holder.add_child(sn)
-				sparks.append({"node": sn, "vel": vel, "grav": 1.6, "swirl": 5.5, "r_sc": 1.0, "l_sc": 1.45})
+				sparks.append({"node": sn, "vel": vel, "grav": 1.8, "swirl": 5.0, "r_sc": 0.95, "l_sc": 1.3})
 
 			light = OmniLight3D.new()
 			light.light_color = Color("#ffbe6b")
@@ -349,39 +347,27 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			)
 			shader_mats.append_array([cleave_main_mat, cleave_wing_mat])
 
-			# Layer A: Towering 3.7m Vertical Overhead Sky-Cleave Crescent + Twin ±38° Diagonal X-Wing Cleaves!
+			# Layer A: Clean 3.3m Vertical Overhead Sky-Cleave Crescent + Low Spirit-Blue Shock-Shear!
 			var main_arc := MeshInstance3D.new()
-			main_arc.mesh = _build_vertical_cleave_mesh(3.25, 1.25, -0.46 * PI, 0.52 * PI, 0.52, -0.35)
+			main_arc.mesh = _build_vertical_cleave_mesh(3.05, 1.35, -0.44 * PI, 0.50 * PI, 0.48, -0.32)
 			main_arc.material_override = cleave_main_mat
 			main_arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(main_arc)
-			spinners.append({"node": main_arc, "vel": Vector3.ZERO, "scale_from": 0.78, "scale_to": 1.08})
-
-			for wi in 2:
-				var side := -1.0 if wi == 0 else 1.0
-				var wing_piv := Node3D.new()
-				wing_piv.rotation = Vector3(0.0, side * 0.26, side * 0.64)
-				holder.add_child(wing_piv)
-				var wmi := MeshInstance3D.new()
-				wmi.mesh = _build_vertical_cleave_mesh(2.65, 1.08, -0.38 * PI, 0.50 * PI, 0.42, -0.15)
-				wmi.material_override = cleave_wing_mat if wi == 0 else cleave_main_mat
-				wmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				wing_piv.add_child(wmi)
-				spinners.append({"node": wing_piv, "vel": Vector3.ZERO, "scale_from": 0.72, "scale_to": 1.14})
+			spinners.append({"node": main_arc, "vel": Vector3.ZERO, "scale_from": 0.80, "scale_to": 1.06})
 
 			# Layer B: Low horizontal shock-shear slash ring sweeping outward around crater
 			var shock_piv := Node3D.new()
-			shock_piv.position.y = 0.34
-			shock_piv.rotation = Vector3(0.10, 0.0, -0.08)
+			shock_piv.position.y = 0.32
+			shock_piv.rotation = Vector3(0.08, 0.0, -0.06)
 			holder.add_child(shock_piv)
 			var shock_mi := MeshInstance3D.new()
-			shock_mi.mesh = _build_conical_slash_mesh(3.10, 1.65, PI * 1.85, 0.25, 0.10)
+			shock_mi.mesh = _build_conical_slash_mesh(2.90, 1.65, PI * 1.75, 0.22, 0.08)
 			shock_mi.material_override = cleave_wing_mat
 			shock_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			shock_piv.add_child(shock_mi)
-			spinners.append({"node": shock_piv, "vel": Vector3(0.0, 14.0, 0.0), "scale_from": 0.48, "scale_to": 1.32})
+			spinners.append({"node": shock_piv, "vel": Vector3(0.0, 13.0, 0.0), "scale_from": 0.50, "scale_to": 1.25})
 
-			# Layer C: 8 Billboarded Roaring Procedural Flame Plumes (Warm Brazier Fire + Campfire Spirit-Blue Fire!)
+			# Layer C: 4 Billboarded Roaring Procedural Flame Plumes (2 Warm Brazier + 2 Campfire Spirit-Blue)
 			var magma_flame := _make_flame_mat(
 				Vector3(0.95, 0.16, 0.05),
 				Vector3(1.75, 0.54, 0.08),
@@ -394,12 +380,12 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				Vector3(1.25, 1.88, 2.25),
 				Vector3(0.75, 1.45, 1.85)
 			)
-			for fi in 8:
-				var fa := TAU * float(fi) / 8.0 + 0.2
-				var fr := 0.28 if fi < 2 else (0.95 + float(fi % 3) * 0.52)
+			for fi in 4:
+				var fa := TAU * float(fi) / 4.0 + 0.35
+				var fr := 0.25 if fi == 0 else 1.05
 				var qm := QuadMesh.new()
-				var fh := 2.45 if fi < 2 else (1.55 + float(fi % 3) * 0.35)
-				var fw := 1.35 if fi < 2 else 0.95
+				var fh := 2.15 if fi == 0 else 1.45
+				var fw := 1.15 if fi == 0 else 0.85
 				qm.size = Vector2(fw, fh)
 				qm.center_offset = Vector3(0.0, fh * 0.46, 0.0)
 				var fmi := MeshInstance3D.new()
@@ -408,9 +394,9 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 				fmi.position = Vector3(cos(fa) * fr, 0.02, sin(fa) * fr)
 				fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				holder.add_child(fmi)
-				plumes.append({"node": fmi, "max_s": 1.15 if fi < 2 else 0.95, "delay": 0.0 if fi < 2 else 0.05 * float(fi % 3)})
+				plumes.append({"node": fmi, "max_s": 1.05 if fi == 0 else 0.92, "delay": 0.0 if fi == 0 else 0.04 * float(fi)})
 
-			# Layer D: 12 Erupting 3D Gradient Obsidian-Magma & Amethyst-Cyan Crystal Spikes!
+			# Layer D: 6 Erupting 3D Gradient Obsidian-Magma & Frost-Slate Spikes
 			var spire_vcol_mat := StandardMaterial3D.new()
 			spire_vcol_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			spire_vcol_mat.vertex_color_use_as_albedo = true
@@ -420,26 +406,23 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			var spire_violet := _make_glow_mat(Color("#7ec8e8"), 2.0, 0.94, true)
 			var spire_gold := _make_glow_mat(Color("#ebb95e"), 2.2, 0.96, true)
 			glow_mats.append_array([spire_vcol_mat, spire_violet, spire_gold])
-			for si in 12:
-				var ring_idx := 0 if si < 5 else 1
-				var cnt := 5 if ring_idx == 0 else 7
-				var local_i := si if ring_idx == 0 else (si - 5)
-				var sa := TAU * float(local_i) / float(cnt) + float(ring_idx) * 0.35
-				var sr := 0.82 if ring_idx == 0 else 1.85
-				var sh := (1.62 if ring_idx == 0 else 1.20) + float(si % 3) * 0.24
-				var tilt := 0.28 if ring_idx == 0 else 0.54
+			for si in 6:
+				var sa := TAU * float(si) / 6.0 + 0.28
+				var sr := 1.15 + float(si % 2) * 0.55
+				var sh := 1.28 + float(si % 3) * 0.22
+				var tilt := 0.36 + float(si % 2) * 0.16
 				var sp_piv := Node3D.new()
 				sp_piv.position = Vector3(cos(sa) * sr, -0.05, sin(sa) * sr)
-				sp_piv.rotation = Vector3(sin(sa) * tilt, float(si) * 0.5, -cos(sa) * tilt)
+				sp_piv.rotation = Vector3(sin(sa) * tilt, float(si) * 0.6, -cos(sa) * tilt)
 				holder.add_child(sp_piv)
 				var smi := MeshInstance3D.new()
 				smi.mesh = _spire_magma_mesh if (si % 2 == 0) else _spire_amethyst_mesh
-				smi.scale = Vector3(1.0, sh, 1.0)
+				smi.scale = Vector3(0.95, sh, 0.95)
 				smi.material_override = spire_vcol_mat
 				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				sp_piv.add_child(smi)
 				sp_piv.scale = Vector3(1.0, 0.01, 1.0)
-				spires.append({"node": sp_piv, "delay": float(ring_idx) * 0.07 + float(local_i) * 0.014})
+				spires.append({"node": sp_piv, "delay": float(si) * 0.018})
 
 			# Layer E: Crisp fractal volcanic fissures + spirit-blue lightning veins on ground
 			var g_slam := _make_sigil_mat(
@@ -455,27 +438,27 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			gs_mi.mesh = _ground_quad
 			gs_mi.material_override = g_slam
 			gs_mi.position.y = 0.07
-			gs_mi.scale = Vector3(3.85, 1.0, 3.85)
+			gs_mi.scale = Vector3(3.65, 1.0, 3.65)
 			gs_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(gs_mi)
 			ground_node = gs_mi
 
-			# Layer F: 26 Ballistic High-Velocity Sparks (Hearth-Amber, Ember-Rust, Spirit-Blue)
+			# Layer F: 14 Ballistic High-Velocity Sparks (Hearth-Amber, Ember-Rust, Spirit-Blue)
 			var sp_c := _make_glow_mat(Color("#8cd6f2"), 2.2, 0.94, true)
 			glow_mats.append(sp_c)
-			for bi in 26:
-				var ba := TAU * float(bi) / 26.0
+			for bi in 14:
+				var ba := TAU * float(bi) / 14.0
 				var bn := MeshInstance3D.new()
 				bn.mesh = _needle_mesh
-				bn.material_override = spire_gold if (bi % 3 == 0) else (sp_c if (bi % 4 == 1) else spire_violet)
-				bn.position = Vector3(cos(ba) * 0.55, 0.32, sin(ba) * 0.55)
+				bn.material_override = spire_gold if (bi % 3 == 0) else (sp_c if (bi % 2 == 1) else spire_violet)
+				bn.position = Vector3(cos(ba) * 0.55, 0.30, sin(ba) * 0.55)
 				bn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				var h_spd := 3.8 + float(bi % 4) * 1.45
-				var v_spd := 5.6 + float(bi % 5) * 1.35
+				var h_spd := 3.6 + float(bi % 3) * 1.35
+				var v_spd := 5.2 + float(bi % 4) * 1.25
 				var bvel := Vector3(cos(ba) * h_spd, v_spd, sin(ba) * h_spd)
-				_orient_along_velocity(bn, bvel, 1.1, 1.5)
+				_orient_along_velocity(bn, bvel, 1.0, 1.4)
 				holder.add_child(bn)
-				sparks.append({"node": bn, "vel": bvel, "grav": 15.5, "swirl": 0.0, "r_sc": 1.1, "l_sc": 1.55})
+				sparks.append({"node": bn, "vel": bvel, "grav": 15.5, "swirl": 0.0, "r_sc": 1.0, "l_sc": 1.4})
 
 			light = OmniLight3D.new()
 			light.light_color = Color("#ff884d")
@@ -513,37 +496,31 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			)
 			shader_mats.append_array([aurora_gold_rose, aurora_cyan_violet, aurora_orchid_mint])
 
-			# Layer A: 3-Axis 3D Spinning Celestial Armillary Sphere (centered at chest/lantern y = 1.35m, expanding outward!)
-			var gyro_specs := [
-				{"rot": Vector3(0.66, 0.0, 0.22), "vel": Vector3(1.8, 9.5, -1.2), "mat": aurora_gold_rose, "ro": 1.65, "ri": 1.15},
-				{"rot": Vector3(-0.62, 1.05, -0.42), "vel": Vector3(-2.1, -10.5, 1.6), "mat": aurora_cyan_violet, "ro": 1.58, "ri": 1.10},
-				{"rot": Vector3(0.28, 2.15, -0.92), "vel": Vector3(1.5, 8.8, 2.4), "mat": aurora_orchid_mint, "ro": 1.52, "ri": 1.06},
-			]
-			for gs: Dictionary in gyro_specs:
-				var gpiv := Node3D.new()
-				gpiv.position = Vector3(0.0, 1.35, 0.0)
-				gpiv.rotation = Vector3(gs.rot)
-				holder.add_child(gpiv)
-				var g_ring := MeshInstance3D.new()
-				g_ring.mesh = _build_conical_slash_mesh(float(gs.ro), float(gs.ri), PI * 1.88, 0.16, 0.06)
-				g_ring.material_override = gs.mat
-				g_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				gpiv.add_child(g_ring)
-				spinners.append({"node": gpiv, "vel": Vector3(gs.vel), "scale_from": 0.52, "scale_to": 2.45})
+			# Layer A: 1 clean tilted Brass-Gold Astrolabe Halo expanding around lantern
+			var gpiv := Node3D.new()
+			gpiv.position = Vector3(0.0, 1.38, 0.0)
+			gpiv.rotation = Vector3(0.42, 0.0, 0.18)
+			holder.add_child(gpiv)
+			var g_ring := MeshInstance3D.new()
+			g_ring.mesh = _build_conical_slash_mesh(1.68, 1.26, PI * 1.82, 0.14, 0.05)
+			g_ring.material_override = aurora_gold_rose
+			g_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			gpiv.add_child(g_ring)
+			spinners.append({"node": gpiv, "vel": Vector3(0.8, 7.5, -0.6), "scale_from": 0.55, "scale_to": 2.25})
 
-			# Layer B: 4 Tall Rising Iridescent Aurora Helix Curtains spiraling from 0.12m up to 3.25m!
-			var h_mats := [aurora_gold_rose, aurora_cyan_violet, aurora_orchid_mint, aurora_cyan_violet]
-			for hi in 4:
+			# Layer B: 2 gentle rising Spirit-Ice & Verdigris light ribbons
+			var h_mats := [aurora_cyan_violet, aurora_orchid_mint]
+			for hi in 2:
 				var hp := Node3D.new()
 				holder.add_child(hp)
 				var hm := MeshInstance3D.new()
-				hm.mesh = _build_helix_ribbon_mesh(0.75, 3.65, 0.12, 3.25, 0.95, 0.30, TAU * float(hi) / 4.0)
+				hm.mesh = _build_helix_ribbon_mesh(0.85, 3.25, 0.18, 2.55, 0.85, 0.24, PI * float(hi))
 				hm.material_override = h_mats[hi]
 				hm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				hp.add_child(hm)
-				spinners.append({"node": hp, "vel": Vector3(0.0, 7.5 + float(hi % 2) * 2.2, 0.0), "scale_from": 0.55, "scale_to": 1.32})
+				spinners.append({"node": hp, "vel": Vector3(0.0, 6.8, 0.0), "scale_from": 0.58, "scale_to": 1.24})
 
-			# Layer C: Raised Lantern 3D Brass-Gold & Spirit-Ice Starburst Corona at y = 2.05m!
+			# Layer C: Clean 8-ray Lantern Starburst Corona at y = 2.05m
 			var m_ivory := _make_glow_mat(Color("#fff2cc"), 2.3, 0.96, true)
 			var m_gold := _make_glow_mat(Color("#e3b04b"), 2.1, 0.92, true)
 			var m_cyan := _make_glow_mat(Color("#82cbe8"), 2.0, 0.92, true)
@@ -555,41 +532,20 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			corona_node = Node3D.new()
 			corona_node.position = Vector3(0.0, 2.05, 0.0)
 			holder.add_child(corona_node)
-			for ri in 16:
-				var ra := TAU * float(ri) / 16.0
-				var elev := 0.42 if (ri % 4 == 0) else (-0.32 if (ri % 4 == 2) else (0.14 if (ri % 2 == 1) else -0.10))
+			for ri in 8:
+				var ra := TAU * float(ri) / 8.0
+				var elev := 0.28 if (ri % 2 == 0) else -0.18
 				var ray := MeshInstance3D.new()
 				ray.mesh = _needle_mesh
-				ray.material_override = pal[ri % pal.size()]
+				ray.material_override = m_ivory if (ri % 2 == 0) else m_cyan
 				var rdir := Vector3(cos(ra) * cos(elev), sin(elev), sin(ra) * cos(elev)).normalized()
-				var len_s := 3.8 if (ri % 2 == 0) else 2.4
-				ray.position = rdir * (len_s * 0.28)
-				_orient_along_velocity(ray, rdir, 1.35 if (ri % 2 == 0) else 0.95, len_s)
+				var len_s := 3.1 if (ri % 2 == 0) else 2.1
+				ray.position = rdir * (len_s * 0.26)
+				_orient_along_velocity(ray, rdir, 1.15 if (ri % 2 == 0) else 0.85, len_s)
 				ray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				corona_node.add_child(ray)
 
-			# Layer D: 8 Ascending Vertical Starlight Pillars sweeping outward with floating prism diamonds!
-			for pi in 8:
-				var pa := TAU * float(pi) / 8.0
-				var ppiv := Node3D.new()
-				holder.add_child(ppiv)
-				var shaft := MeshInstance3D.new()
-				shaft.mesh = _needle_mesh
-				shaft.material_override = pal[(pi + 1) % pal.size()]
-				shaft.position.y = 1.55
-				shaft.scale = Vector3(1.5, 5.4, 1.5)
-				shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				ppiv.add_child(shaft)
-				var gem := MeshInstance3D.new()
-				gem.mesh = _diamond_mesh
-				gem.material_override = m_ivory if (pi % 2 == 0) else pal[pi % pal.size()]
-				gem.position.y = 1.85 + float(pi % 2) * 0.45
-				gem.scale = Vector3(1.4, 1.8, 1.4)
-				gem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				ppiv.add_child(gem)
-				pillars.append({"node": ppiv, "gem": gem, "angle": pa, "r_from": 0.75, "r_to": 5.15})
-
-			# Layer E: Crisp Scalloped Brass-Gold & Spirit-Ice Celestial Astrolabe on ground
+			# Layer D: Crisp Scalloped Brass-Gold & Spirit-Ice Celestial Astrolabe on ground
 			var g_nova := _make_sigil_mat(
 				2,
 				Vector3(1.88, 1.58, 0.92),
@@ -603,26 +559,26 @@ static func spawn(parent: Node3D, art: StringName, world_pos: Vector3, facing_ya
 			gn_mi.mesh = _ground_quad
 			gn_mi.material_override = g_nova
 			gn_mi.position.y = 0.08
-			gn_mi.scale = Vector3(5.6, 1.0, 5.6)
+			gn_mi.scale = Vector3(5.2, 1.0, 5.2)
 			gn_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(gn_mi)
 			ground_node = gn_mi
 
-			# Layer F: 36 Buoyant Swirling 4-Color Starlight Streaks!
-			for mi_i in 36:
-				var ma := TAU * float(mi_i) / 36.0
-				var mr := 0.85 + float(mi_i % 4) * 0.55
+			# Layer E: 16 Buoyant Swirling Starlight Motes
+			for mi_i in 16:
+				var ma := TAU * float(mi_i) / 16.0
+				var mr := 0.95 + float(mi_i % 3) * 0.58
 				var mn := MeshInstance3D.new()
 				mn.mesh = _needle_mesh if (mi_i % 2 == 0) else _diamond_mesh
 				mn.material_override = pal[mi_i % pal.size()]
-				mn.position = Vector3(cos(ma) * mr, 0.35 + float(mi_i % 5) * 0.42, sin(ma) * mr)
+				mn.position = Vector3(cos(ma) * mr, 0.45 + float(mi_i % 4) * 0.42, sin(ma) * mr)
 				mn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				var tang := Vector3(-sin(ma), 0.0, cos(ma))
 				var outw := Vector3(cos(ma), 0.0, sin(ma))
-				var mvel := outw * (4.6 + float(mi_i % 3) * 1.6) + tang * 2.8 + Vector3.UP * (1.6 + float(mi_i % 4) * 0.65)
-				_orient_along_velocity(mn, mvel, 1.0, 1.25)
+				var mvel := outw * (4.2 + float(mi_i % 3) * 1.4) + tang * 2.4 + Vector3.UP * (1.4 + float(mi_i % 3) * 0.55)
+				_orient_along_velocity(mn, mvel, 0.95, 1.15)
 				holder.add_child(mn)
-				sparks.append({"node": mn, "vel": mvel, "grav": -1.8, "swirl": 3.2, "r_sc": 1.0, "l_sc": 1.25})
+				sparks.append({"node": mn, "vel": mvel, "grav": -1.5, "swirl": 2.8, "r_sc": 0.95, "l_sc": 1.15})
 
 			light = OmniLight3D.new()
 			light.light_color = Color("#fff0b8")
