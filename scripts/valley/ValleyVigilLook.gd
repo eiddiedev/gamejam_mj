@@ -198,7 +198,8 @@ func step(delta: float) -> void:
 		impact.show()
 		figures.sync(delta)
 		impact.step(delta)
-		impact.trace_blade(delta,valley.walker.figure.sword,field.combat.watcher.swing > 0.,field.combat.strike_heavy)
+		var art_swing: bool = guard.combat_art_left > 0.0 and guard.combat_art in [&"whirlwind", &"leap_slam"]
+		impact.trace_blade(delta,valley.walker.figure.sword,field.combat.watcher.swing > 0. or art_swing,field.combat.strike_heavy or art_swing)
 
 	elif impact.visible:
 		figures.clear_night_actors()

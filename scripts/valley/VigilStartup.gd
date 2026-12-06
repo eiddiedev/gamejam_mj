@@ -6,6 +6,7 @@ const VALLEY := "res://scenes/valley/ValleyVigil.tscn"
 # Resolve the largest branches before their parent scripts, one per frame.
 const SCRIPT_BRANCHES := [
 	"res://scripts/valley/watcher/WatcherPose.gd",
+	"res://scripts/valley/look/VigilCombatArtVFX.gd",
 	"res://scripts/valley/SurveyWatcher.gd",
 	"res://scripts/valley/ValleyClimbing.gd",
 	"res://scripts/valley/ValleyWalker.gd",

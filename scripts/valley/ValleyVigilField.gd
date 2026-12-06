@@ -1011,7 +1011,7 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					if push_dir.is_zero_approx(): push_dir = facing
 					foe.position = motion_against_world(foe.position, push_dir * 48.0, foe.radius, foe.kind == combat.Enemy.MOTH)
 					hits += 1
-			combat.add_ring(center_2d, rad, Color("#ffcf6b"), 0.38)
+			weapon_impact.emit(facing, 5.2)
 			if hits > 0:
 				play_cue("hit")
 		1: # [2] 跃步裂地斩: 前方重击破甲 + 打断
@@ -1035,7 +1035,7 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					var push_dir: Vector2 = (foe.position - impact_2d).normalized()
 					if push_dir.is_zero_approx(): push_dir = facing
 					foe.position = motion_against_world(foe.position, push_dir * 60.0, foe.radius, foe.kind == combat.Enemy.MOTH)
-			combat.add_ring(impact_2d, rad, Color("#ff6b38"), 0.48)
+			weapon_impact.emit(facing, 9.2)
 		2: # [3] 提灯耀闪: 大范围破隐 + 震退控场 + 灼烧
 			var center_2d := player
 			if is_instance_valid(stage) and is_instance_valid(stage.walker):
@@ -1061,7 +1061,7 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					var push_dir: Vector2 = (foe.position - center_2d).normalized()
 					if push_dir.is_zero_approx(): push_dir = facing
 					foe.position = motion_against_world(foe.position, push_dir * 96.0, foe.radius, foe.kind == combat.Enemy.MOTH)
-			combat.add_ring(center_2d, rad, Color("#ffea92"), 0.52)
+			weapon_impact.emit(facing, 6.2)
 
 func step_guard(delta: float) -> void:
 	if ended:
