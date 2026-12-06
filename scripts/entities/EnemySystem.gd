@@ -8,7 +8,8 @@ const EnemyDef = preload("res://scripts/data/EnemyData.gd")
 const HERALD_INTERVAL := 10.0
 const HERALD_WARNING := 0.68
 const OSSUARY_SLAM_REACH := 86.
-const PLAYER_SIGHT := 178.0
+const PLAYER_SIGHT := 158.0
+const MAX_PLAYER_CHASERS := 4
 const BOSS_PLAYER_SIGHT := 220.0
 const MOTH_PLAYER_SIGHT := 190.0
 
@@ -184,10 +185,17 @@ func footing(foe: Enemy) -> float:
 
 func step_enemy(foe: Enemy, delta: float) -> void:
 	if foe.dawn_burn_left > 0.0:
+		var prev_slot := int(foe.dawn_burn_left * 5.0)
 		var remaining := maxf(0.0, foe.dawn_burn_left - delta)
 		foe.health *= remaining / foe.dawn_burn_left
 		foe.dawn_burn_left = remaining
-		foe.removed = remaining <= 0.0
+		if remaining > 0.0 and int(remaining * 5.0) != prev_slot:
+			combat.add_ring(foe.position, foe.radius * 1.45, Color("#ffbe5c"), 0.28)
+		if remaining <= 0.0:
+			foe.removed = true
+			combat.add_ring(foe.position, foe.radius * 2.1, Color("#ffe39b"), 0.42)
+			if int(foe.get_instance_id()) % 3 == 0:
+				battle.play_cue("burn")
 		return
 	var motion_delta := maxf(0.0, delta - maxf(foe.hit_hold,foe.frozen_left))
 	foe.lamp_frost_left = maxf(0.,foe.lamp_frost_left-delta)
@@ -304,13 +312,16 @@ func step_camp_walker(foe: Enemy, speed: float, delta: float) -> void:
 	var focus: Vector2 = battle.player if chase else battle.fire_point
 	var fire_reach := maxf(24.0, foe.radius + 12.0) if foe.is_boss else 24.0
 	if not chase:
-		var barrier: int = battle.navigation.wall_on_segment(foe.position, focus, foe.radius)
-		if barrier >= 0:
-			var contact := tower_sys.towers[barrier].rail_contact(foe.position)
-			if foe.position.distance_squared_to(contact) <= (foe.radius + 24.0) ** 2:
-				if foe.cooldown <= 0.0:
-					prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
-				return
+		var clear_detour: bool = speed > 0.0 and foe.waypoint < foe.path.size() \
+				and int(battle.navigation.wall_on_segment(foe.position, foe.path[foe.waypoint], foe.radius)) < 0
+		if not clear_detour:
+			var barrier: int = battle.navigation.wall_on_segment(foe.position, focus, foe.radius)
+			if barrier >= 0:
+				var contact := tower_sys.towers[barrier].rail_contact(foe.position)
+				if foe.position.distance_squared_to(contact) <= (foe.radius + 24.0) ** 2:
+					if foe.cooldown <= 0.0:
+						prepare_enemy_attack(foe, Enemy.TARGET_WALL, contact, barrier)
+					return
 	if not chase and foe.position.distance_squared_to(focus) <= fire_reach * fire_reach and combat.move_in_world(foe.position, focus - foe.position, 1.5).is_equal_approx(focus):
 		if foe.cooldown <= 0.0:
 			prepare_enemy_attack(foe, foe.objective, focus)
@@ -369,7 +380,7 @@ func choose_camp_target(foe: Enemy) -> void:
 	var toward_player := foe.position.distance_to(battle.player)
 	var angry := foe.aggro_player > 0.0
 	var sight := BOSS_PLAYER_SIGHT if foe.is_boss or foe.kind == Enemy.HERALD else PLAYER_SIGHT
-	var leash := sight + (84.0 if chasing else 0.0) + (185.0 if angry else 0.0)
+	var leash := sight + (48.0 if chasing else 0.0) + (90.0 if angry else 0.0)
 	var eligible: bool = can_see_player(foe, leash) or (angry and combat.player_hp > 0.0 and toward_player <= leash)
 	var radius := minf(foe.radius, 15.0) if foe.is_boss or foe.kind == Enemy.HERALD else foe.radius
 	var same_path := chasing and not stale and not foe.path.is_empty() and foe.path[-1].distance_to(battle.player) < 12.0
@@ -379,7 +390,15 @@ func choose_camp_target(foe: Enemy) -> void:
 	if eligible and not same_path:
 		player_path = battle.find_motion_path(foe.position, battle.player, radius)
 	var length: float = battle.navigation.pursuit_distance(foe.position, player_path, radius)
-	var pursue := eligible and not player_path.is_empty() and length <= leash * 1.40
+	var is_priority := foe.is_boss or foe.kind == Enemy.HERALD
+	var chaser_room := true
+	if not is_priority and not chasing:
+		var active_chasers := 0
+		for other in enemies:
+			if other != foe and not other.removed and not other.is_boss and other.kind != Enemy.HERALD and other.objective == Enemy.TARGET_PLAYER:
+				active_chasers += 1
+		chaser_room = active_chasers < MAX_PLAYER_CHASERS
+	var pursue := chaser_room and eligible and not player_path.is_empty() and length <= leash * 1.32
 	if pursue:
 		foe.objective = Enemy.TARGET_PLAYER
 		foe.target_lock = 1.1
@@ -448,14 +467,20 @@ func update_enemy_attack(foe: Enemy, delta: float) -> bool:
 				var camp_mult := float(battle.camp_damage_scale()) if battle.has_method("camp_damage_scale") else 1.0
 				var scaled := damage * camp_mult * (1.0 + 0.08 * float(battle.run.cycle - 1))
 				# Anti-oneshot guardrail: keeps late-game tense and fair without cheap instant kills.
-				var hit_cap: float = float(combat.player_hp_max) * (0.38 if foe.is_boss else 0.30)
+				var is_ext: bool = is_instance_valid(battle.stage) and battle.stage.campaign != null and battle.stage.campaign.extreme_mode
+				var is_hard: bool = is_instance_valid(battle.stage) and battle.stage.campaign != null and battle.stage.campaign.hard_mode
+				var cap_frac := (0.42 if is_ext else (0.38 if is_hard else 0.34)) if foe.is_boss else (0.35 if is_ext else (0.30 if is_hard else 0.26))
+				var hit_cap: float = float(combat.player_hp_max) * cap_frac
 				if combat.hurt_player(minf(scaled, hit_cap), foe.position):
 					combat.enemy_contact.emit(origin, foe.facing, heavy)
 		Enemy.TARGET_FIRE:
 			var fire: Vector2 = battle.fire_point
 			var fire_hit_reach := maxf(24.0, foe.radius + 14.0) if foe.is_boss else 24.0
 			if attack_reaches(foe, fire, fire_hit_reach):
-				battle.hurt_fire(foe.power, true)
+				var is_ext_f: bool = is_instance_valid(battle.stage) and battle.stage.campaign != null and battle.stage.campaign.extreme_mode
+				var is_hard_f: bool = is_instance_valid(battle.stage) and battle.stage.campaign != null and battle.stage.campaign.hard_mode
+				var fire_scale := 1.28 if is_ext_f else (1.12 if is_hard_f else 1.0)
+				battle.hurt_fire(foe.power * fire_scale, true)
 				combat.add_ring(fire, 23.0, Color("#fb8b62"), 0.27)
 				combat.enemy_contact.emit(fire, foe.facing, heavy)
 		Enemy.TARGET_WALL:
@@ -609,7 +634,7 @@ func damage_enemy(foe: Enemy, amount: float, flame := false, ignores_armor := fa
 	var multiplier: float = oath_book.damage_modifier(foe.marked > 0.0, foe.wrapped > 0.0, flame)
 	foe.health -= amount * sunder * multiplier * (1.0 - armor)
 	if from_melee:
-		foe.provoke()
+		foe.provoke(3.5)
 	if amount >= 2.0:
 		foe.hit = 0.13
 		if not from_melee:

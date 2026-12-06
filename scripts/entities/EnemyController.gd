@@ -107,7 +107,7 @@ func ignite_at_dawn() -> void:
 func is_ossuary_champion() -> bool:
 	return kind == COLOSSUS and is_boss
 
-func provoke(duration := 6.0) -> void:
+func provoke(duration := 3.5) -> void:
 	if aggro_player <= 0.0:
 		decision_left = 0.0
 	aggro_player = maxf(aggro_player, duration)

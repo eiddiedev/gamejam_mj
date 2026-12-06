@@ -115,8 +115,8 @@ const BEATS := {
 		[.85,0,[G,C,H,C,C,C]],[.89,1,[C,M,S,C]]],
 	"wreck":[[.01,0,FOOT],[.15,3,[S,C,C]],[.29,1,[M,M,C]],[.42,0,[C,C,C,C,C]],
 		[.54,1,AIR],[.69,0,[G,C,C]],[.80,2,[S,C,C,M]],[.89,3,FOOT]],
-	"wood_outpost":[[.01,0,FOOT],[.13,1,[H,C,C]],[.26,1,[S,M,C,C]],[.38,0,[H,C,H,C]],
-		[.52,1,[G,C,C,C]],[.64,1,[M,S,M,S]],[.76,0,[H,H,C,C]],[.88,1,[S,C,C,G,C]]],
+	"wood_outpost":[[.01,0,FOOT],[.13,0,[H,C,C]],[.26,0,[S,M,C,C]],[.38,1,[H,C,H,C]],
+		[.52,0,[G,C,C,C]],[.64,1,[M,S,M,S]],[.76,0,[H,H,C,C]],[.88,1,[S,C,C,G,C]]],
 	"snow_stele":[[.01,0,[S,C,S,C]],[.13,3,[G,C,C]],[.25,1,[M,H,M]],[.39,2,SHADOW],
 		[.53,3,[G,C,C,C]],[.65,1,[H,S,C,M]],[.76,0,[S,S,S,S,S]],[.89,2,[C,G,C,S,C]]]
 }
@@ -138,13 +138,13 @@ const WATCH_XP := {"fallen_king":160,"ossuary_hunt":256,"charcoal_kilns":325,"sa
 	"wreck":82,"wood_outpost":102,"snow_stele":122}
 # Ember and bone budgets for ordinary troops, on normal and hard watches.
 const PACK_SALVAGE := {
-	"fallen_king":[Vector2i(24,31),Vector2i(34,45)],
-	"ossuary_hunt":[Vector2i(16,21),Vector2i(21,28)]
+	"fallen_king":[Vector2i(20,26),Vector2i(28,38)],
+	"ossuary_hunt":[Vector2i(14,18),Vector2i(18,24)]
 }
 const LATE_SALVAGE_BUDGET := {
-	"charcoal_kilns":[Vector2i(20,26),Vector2i(25,33)], "sandstone":[Vector2i(18,23),Vector2i(24,28)],
-	"watermill":[Vector2i(20,29),Vector2i(26,34)], "root_keep":[Vector2i(20,28),Vector2i(26,31)],
-	"high_bridge":[Vector2i(21,31),Vector2i(26,36)], "obsidian_wall":[Vector2i(22,29),Vector2i(25,34)]
+	"charcoal_kilns":[Vector2i(18,23),Vector2i(22,29)], "sandstone":[Vector2i(16,20),Vector2i(21,25)],
+	"watermill":[Vector2i(18,25),Vector2i(23,30)], "root_keep":[Vector2i(18,24),Vector2i(23,27)],
+	"high_bridge":[Vector2i(19,27),Vector2i(23,32)], "obsidian_wall":[Vector2i(19,26),Vector2i(22,30)]
 }
 # Later camps add a rearguard to existing formations. Keep the same roads,
 # warning windows and XP/salvage budgets as the original watch.
@@ -248,9 +248,10 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 	# Keep a last, fast-arriving squad in play near dawn even on short approach routes.
 	var final_lane := distances.find(distances.min())
 	var approach_time := distances[final_lane] / float(field.combat.enemy_sys.get_def(C).base_speed)
+	var final_lead := clampf(approach_time * 0.55 + 4.0, 7.0, 13.0)
 	if not opening:
 		for j in 5:
-			result.append([field.watch_length - approach_time - 8. + .44*j,C,final_lane,false])
+			result.append([field.watch_length - final_lead + .44*j,C,final_lane,false])
 	var roster: Array = LATE_INFANTRY.get(camp, [])
 	var infantry_slot := 0
 	for row: Array in result:
@@ -261,7 +262,7 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 			if row.size() < 5: row.append(0.)
 		if row[0] < field.watch_length * .70: continue
 		var speed: float = field.combat.enemy_sys.get_def(row[1]).base_speed
-		var travel := maxf(4., distances[row[2]] / speed + 5.)
+		var travel := clampf(distances[row[2]] / speed * 0.45 + 3.0, 5.0, 11.0)
 		var adjusted := minf(row[0], field.watch_length - travel + fmod(float(row[0]), 1.))
 		# Even along the longer bridge approach, late ground troops follow the moth wave.
 		if camp == "watermill" and row[1] != M:
@@ -275,6 +276,7 @@ static func arrange(field, rng: RandomNumberGenerator, hard: bool) -> Array:
 		reinforce(field,result,distances,hard)
 	_apply_difficulty_roster(field, result, hard)
 	_unify_phase_lanes(field, result, hard)
+	_ensure_schedule_coverage(field, result, hard)
 	return result
 
 
@@ -283,9 +285,9 @@ static func _cap_wave_density(field, schedule: Array, hard: bool) -> void:
 	if camp == "fallen_king":
 		return
 	var extreme: bool = hard and is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
-	var per_sec := 1.05 if extreme else (0.86 if hard else 0.72)
-	var min_cap := 92 if extreme else (78 if hard else 68)
-	var max_cap := 176 if extreme else (142 if hard else 118)
+	var per_sec := 1.20 if extreme else (0.92 if hard else 0.72)
+	var min_cap := 105 if extreme else (82 if hard else 68)
+	var max_cap := 196 if extreme else (150 if hard else 118)
 	var max_total: int = clampi(int(round(float(field.watch_length) * per_sec)), min_cap, max_cap)
 	if schedule.size() <= max_total:
 		return
@@ -325,14 +327,15 @@ static func _apply_difficulty_roster(field, schedule: Array, hard: bool) -> void
 			if slot % stride == 0:
 				row[1] = pool[(slot / stride) % pool.size()]
 	# Ensure Hard & especially Extreme mode late camps (e.g. obsidian_wall) have thrilling extra wave density!
-	var target_total: int = clampi(int(round(float(field.watch_length) * (0.98 if extreme else 0.78))), 86 if extreme else 70, 172 if extreme else 136)
+	var target_total: int = clampi(int(round(float(field.watch_length) * (1.10 if extreme else 0.84))), 96 if extreme else 74, 190 if extreme else 144)
 	if camp != "fallen_king" and schedule.size() < target_total:
-		var extra_need := mini(target_total - schedule.size(), 52 if extreme else 24)
+		var extra_need := mini(target_total - schedule.size(), 60 if extreme else 28)
 		var wl := float(field.watch_length)
 		for ei in extra_need:
-			var t := lerpf(wl * 0.08, wl * 0.86, float(ei) / float(maxi(1, extra_need - 1)))
+			var t := lerpf(wl * 0.08, wl * 0.94, float(ei) / float(maxi(1, extra_need - 1)))
 			var k: int = pool[ei % pool.size()] if (ei % 3 == 0) else C
-			schedule.append([t, k, ei % 2, false])
+			var ln := 0 if (camp == "wood_outpost" and t <= 22.0) else (ei % 2)
+			schedule.append([t, k, ln, false])
 	if HARD_EXCLUSIVE_BOSS.has(camp):
 		var boss_kind: int = int(HARD_EXCLUSIVE_BOSS[camp])
 		var boss_time: float = float(field.watch_length) * (0.62 if extreme else 0.66)
@@ -393,16 +396,33 @@ static func _unify_phase_lanes(field, schedule: Array, hard: bool) -> void:
 				row[2] = posmod(int(row[2]), 2)
 			continue
 		var t: float = float(row[0])
+		if camp == "wood_outpost" and t <= 22.0:
+			row[2] = 0
+			continue
 		if t >= cuts[3]:
-			if use_corridor:
-				row[2] = (idx % 2) if (hard or extreme) else phase_lanes[2]
+			if use_corridor or lane_count >= 2:
+				row[2] = idx % lane_count
 			continue
 		var p := 0 if t < cuts[1] else (1 if t < cuts[2] else 2)
 		var main_ln: int = phase_lanes[p]
-		# Keep watermill moth wave on its authored bridge lane; unify all other non-boss squads onto the active straight-corridor front.
+		# Keep watermill moth wave on its authored bridge lane; spread squads across main + flanking lanes.
 		if not (camp == "watermill" and int(row[1]) == M):
-			if (extreme or (hard and p == 2)) and (idx % 4 == 0):
-				row[2] = (main_ln + 1) % lane_count
+			var flank := false
+			if lane_count >= 2:
+				if extreme:
+					flank = (p == 0 and t >= wl * 0.08 and (idx % 5 == 1 or idx % 5 == 3)) \
+						or (p == 1 and idx % 2 == 1) \
+						or p == 2
+				elif hard:
+					flank = (p == 0 and t >= wl * 0.22 and idx % 4 == 0) \
+						or (p == 1 and idx % 3 == 0) \
+						or (p == 2 and idx % 2 == 1)
+				else:
+					flank = (p == 1 and idx % 4 == 0) \
+						or (p == 2 and idx % 3 == 0)
+			if flank:
+				var shift := (1 + (idx % maxi(1, lane_count - 1))) if (lane_count >= 3 and (extreme or p == 2)) else 1
+				row[2] = (main_ln + shift) % lane_count
 			else:
 				row[2] = main_ln
 		# Create a clean ~5.5s breather before each phase front-shift so players can reposition/kite.
@@ -418,6 +438,68 @@ static func _unify_phase_lanes(field, schedule: Array, hard: bool) -> void:
 		{"at": cuts[3], "lane": -1, "warned": false},
 	]
 	field.wave_phases = phases
+
+static func _ensure_schedule_coverage(field, schedule: Array, hard: bool) -> void:
+	var camp: String = field.manifest.id
+	if camp == "fallen_king" and not hard:
+		return
+	var wl := float(field.watch_length)
+	if wl <= 20.0:
+		return
+	var use_corridor: bool = field.get("has_tangent_corridor") == true
+	var lane_count: int = 2 if use_corridor else maxi(1, field.paths.size())
+	var extreme: bool = hard and is_instance_valid(field.stage) and field.stage.campaign.extreme_mode
+	var squad_size := 5 if extreme else (4 if hard else 3)
+	var pool: Array = HARD_SPECIALISTS.get(camp, [C, S, H])
+	var times: Array[float] = []
+	for row: Array in schedule:
+		if not (row.size() > 3 and row[3]):
+			times.append(float(row[0]))
+	times.sort()
+	var end_t := wl - 5.5
+	times.append(end_t)
+	var additions: Array = []
+	var prev_t := 4.0
+	var squad_idx := 0
+	for next_t in times:
+		if next_t > end_t:
+			next_t = end_t
+		var is_tail := is_equal_approx(next_t, end_t)
+		var max_gap := 6.5 if is_tail else 8.5
+		if next_t - prev_t > max_gap:
+			var cursor_t := prev_t + 6.5
+			var limit_t := end_t if is_tail else next_t - 2.0
+			while cursor_t <= limit_t:
+				var lane := squad_idx % lane_count
+				if field.wave_phases.size() > 0:
+					var active_lane := int(field.wave_phases[0].lane)
+					for ph: Dictionary in field.wave_phases:
+						if cursor_t >= float(ph.at):
+							active_lane = int(ph.lane)
+					if active_lane >= 0:
+						lane = posmod(active_lane, lane_count)
+				var moth_window: bool = camp == "watermill" and cursor_t >= 0.45 * wl and cursor_t <= 0.66 * wl
+				for j in squad_size:
+					var kind := M if moth_window else C
+					if not moth_window:
+						if hard and (j % 2 == 1):
+							kind = int(pool[(squad_idx + j) % pool.size()])
+						elif not hard and j == 0 and field.biome >= 1:
+							kind = S if squad_idx % 2 == 0 else H
+						elif not hard and j == 1:
+							kind = S
+					var spawn_lane := lane
+					if lane_count >= 2 and not (camp == "watermill" and moth_window) and not (camp == "wood_outpost" and cursor_t <= 22.0):
+						if (cursor_t >= 0.34 * wl or (hard and cursor_t >= 0.22 * wl)) and (j % 2 == 1):
+							spawn_lane = (lane + 1) % lane_count
+					additions.append([cursor_t + 0.38 * float(j), kind, spawn_lane, false, 0.0, Vector2i.ZERO])
+				squad_idx += 1
+				cursor_t += 7.0
+		if next_t > prev_t:
+			prev_t = next_t
+	if not additions.is_empty():
+		schedule.append_array(additions)
+		schedule.sort_custom(func(a, b): return a[0] < b[0])
 
 static func rank_member(at: float, kinds: Array, lane: int, j: int, spacing: float) -> Array:
 	var rank_start := j - j % 3
@@ -469,7 +551,7 @@ static func reinforce(field, schedule: Array, distances: Array[float], hard := f
 					kinds[j] = roster[infantry_slot % roster.size()]
 					infantry_slot += 1
 				speed = minf(speed, field.combat.enemy_sys.get_def(kinds[j]).base_speed)
-		var latest: float = maxf(6.0, field.watch_length - distances[lane]/speed - 9.)
+		var latest: float = maxf(6.0, field.watch_length - clampf(distances[lane] / speed * 0.45 + 4.0, 6.0, 12.0))
 		var at := minf(float(group[0]) * ratio, latest)
 		for j in kinds.size():
 			schedule.append(rank_member(at,kinds,lane,j,spacing))

@@ -24,12 +24,12 @@ const WATCH_LENGTH := {"fallen_king":90., "ossuary_hunt":90., "charcoal_kilns":1
 # Non-boss unit compensation balanced in lockstep with lifted wave density (keeps fights brisk & thrilling).
 const SLIM_GRUNT_HP := {"ossuary_hunt":1.20, "charcoal_kilns":1.14, "sandstone":1.14, "watermill":1.14, "root_keep":1.12, "high_bridge":1.10, "obsidian_wall":1.10}
 const SLIM_GRUNT_POWER := {"ossuary_hunt":1.06, "charcoal_kilns":1.05, "sandstone":1.05, "watermill":1.05, "root_keep":1.04, "high_bridge":1.04, "obsidian_wall":1.04}
-const LATE_HEALTH := {"charcoal_kilns":1.14, "sandstone":1.48, "watermill":1.72, "root_keep":3.10, "high_bridge":3.70, "obsidian_wall":4.30, "wreck":1.28, "wood_outpost":1.48, "snow_stele":3.20}
+const LATE_HEALTH := {"charcoal_kilns":1.24, "sandstone":1.56, "watermill":1.84, "root_keep":3.25, "high_bridge":3.90, "obsidian_wall":4.55, "wreck":1.36, "wood_outpost":1.58, "snow_stele":3.40}
 # Progressive damage pressure from Camp 1 (welcoming) through Camp 8 (climactic flow challenge).
 const CAMP_DAMAGE_SCALE := {"fallen_king":1.00, "ossuary_hunt":1.12, "charcoal_kilns":1.20, "sandstone":1.28, "watermill":1.36, "root_keep":1.45, "high_bridge":1.54, "obsidian_wall":1.65, "wreck":1.22, "wood_outpost":1.30, "snow_stele":1.48}
 const CAMP_FIRE_BURN := {"fallen_king":0.85, "ossuary_hunt":1.02, "charcoal_kilns":1.05, "sandstone":1.12, "watermill":1.14, "root_keep":1.20, "high_bridge":1.24, "obsidian_wall":1.30, "wreck":1.08, "wood_outpost":1.12, "snow_stele":1.22}
 # These named bosses have their own base health before the normal biome and cycle scaling.
-const LATE_BOSS_BASE_HEALTH := {"root_keep":9200., "obsidian_wall":25500.}
+const LATE_BOSS_BASE_HEALTH := {"root_keep":13500., "obsidian_wall":36000.}
 const BOW_READY := 2.
 const CampWaves := preload("res://scripts/valley/VigilWaves.gd")
 const Combat := preload("res://scripts/entities/Combat.gd")
@@ -85,6 +85,9 @@ var corridor_turn := Vector2.ZERO
 var corridor_paths: Array[PackedVector2Array] = []
 var _force_boss_spawn := false
 var _taunt_wait := 0.0
+var _last_spawn_age := 0.0
+var _quiet_spawn_timer := 0.0
+var _floor_spawn_serial := 0
 const CLIMAX_MIN_ATTACKERS := 8
 const MAX_ACTIVE_ENEMIES := 22
 const MAX_ACTIVE_ENEMIES_HARD := 26
@@ -95,6 +98,7 @@ var hard_giants_slain := 0
 var rescued := false
 var herald_slain := false
 var stage_boss_spawned := false
+var boss_slain_title := ""
 var main_lane := 0
 var threat := 0
 const PrimaryArms := preload("res://scripts/valley/VigilPrimaryArms.gd")
@@ -102,7 +106,7 @@ const Lessons := preload("res://scripts/valley/VigilLessons.gd")
 var primary := PrimaryArms.new(self)
 const ART_IDS: Array[StringName] = [&"whirlwind", &"leap_slam", &"lantern_nova"]
 const ART_NAMES: Array[String] = ["回旋斩", "裂地斩", "提灯耀闪"]
-const ART_COOLDOWNS: Array[float] = [5.0, 7.5, 9.0]
+const ART_COOLDOWNS: Array[float] = [6.0, 9.0, 11.0]
 var art_cooldowns: Array[float] = [0.0, 0.0, 0.0]
 var _art_pending: Array[Dictionary] = []
 var ring_origin := Vector2.INF
@@ -608,7 +612,6 @@ func outside_spawn_view(at: Vector2) -> bool:
 		if camera.get_viewport().get_visible_rect().grow(SPAWN_MARGIN).intersects(silhouette, true):
 			return false
 	return true
-
 func assault_path(start: Vector2, lane: int, radius: float, siege := false) -> PackedVector2Array:
 	# Rejoin the assigned approach from the current position after an interruption.
 	# Near the camp the weighted grid chooses the gap or the rail to breach.
@@ -757,7 +760,6 @@ func sword_reaches(origin: Vector2, target: Vector2) -> bool:
 	if River.depth_at(end) > River.WADE_LIMIT:
 		return false
 	return not rail_transparent_ray_blocked(floor_at(origin,.37),end + Vector3.UP*.37)
-
 func rail_transparent_ray_blocked(start: Vector3, end: Vector3) -> bool:
 	sight_ray.from = start
 	sight_ray.to = end
@@ -825,7 +827,6 @@ func toggle_crossing() -> bool:
 	hazards.bridge_cooldown = 15.
 	combat.reroute()
 	return true
-
 func announce(words: String) -> void:
 	report.emit(words)
 
@@ -838,6 +839,7 @@ func begin_guard(number: int) -> void:
 	rescued = false
 	herald_slain = false
 	stage_boss_spawned = false
+	boss_slain_title = ""
 	next_hearth_hit_sound = 0.0
 	dawn_warned = false
 	primary = PrimaryArms.new(self)
@@ -877,13 +879,21 @@ func begin_guard(number: int) -> void:
 	watch_defeats = 0
 	spawner.cursor = 0
 	spawn_retry_at = 0.0
+	_last_spawn_age = 0.0
+	_quiet_spawn_timer = 0.0
+	_floor_spawn_serial = 0
 	if teaching_watch():
 		combat.towers[1].cooldown = BOW_READY
 	play_cue("wave")
 
 func camp_damage_scale() -> float:
 	var base := float(CAMP_DAMAGE_SCALE.get(manifest.id, 1.0))
-	return base * 1.22 if is_instance_valid(stage) and stage.campaign.extreme_mode else base
+	if is_instance_valid(stage):
+		if stage.campaign.extreme_mode:
+			return base * 1.25
+		if stage.campaign.hard_mode:
+			return base * 1.05
+	return base * 0.85
 
 func teaching_watch() -> bool:
 	return manifest.id == "fallen_king" and run.cycle == 1
@@ -917,7 +927,6 @@ func boss_still_expected() -> bool:
 		if spawner.schedule[i][3]:
 			return true
 	return false
-
 func _release_remaining_bosses() -> void:
 	while spawner.remaining() > 0:
 		var row: Array = spawner.schedule[spawner.cursor]
@@ -987,9 +996,9 @@ func cast_combat_art(index: int, dir := Vector2.ZERO) -> bool:
 func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 	var walker_pos: Vector3 = stage.walker.global_position if (is_instance_valid(stage) and is_instance_valid(stage.walker)) else floor_at(player, 0.0)
 	var yaw := atan2(facing.x, facing.y)
-	var base_dmg := 26.0 + float(skill("blade")) * 6.5
+	var base_dmg := 22.0 + float(skill("blade")) * 5.0
 	if is_instance_valid(stage) and stage.campaign != null:
-		base_dmg += float(stage.campaign.legacy.stat_bonus_blade_damage())
+		base_dmg += float(stage.campaign.legacy.stat_bonus_blade_damage()) * 0.85
 	match index:
 		0: # [1] 回旋斩: 360° 周围横扫
 			var center_2d := player
@@ -997,19 +1006,21 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 				stage.walker.figure.spawn_art_vfx(&"whirlwind", walker_pos, yaw)
 			if not night or ended or combat == null:
 				return
-			var rad := 3.45 * UNITS
-			var dmg := maxf(42.0, base_dmg * 1.48)
+			var rad := 3.15 * UNITS
+			var dmg := maxf(34.0, base_dmg * 1.32)
 			var hits := 0
 			for foe in combat.enemies:
 				if foe.removed or foe.health <= 0.0:
 					continue
 				if foe.position.distance_squared_to(center_2d) <= (rad + foe.radius) ** 2:
-					combat.damage_enemy(foe, dmg, true, false, false)
-					foe.burned = maxf(foe.burned, 2.6)
-					foe.stagger = maxf(foe.stagger, 0.38)
-					var push_dir: Vector2 = (foe.position - center_2d).normalized()
-					if push_dir.is_zero_approx(): push_dir = facing
-					foe.position = motion_against_world(foe.position, push_dir * 48.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+					var is_b: bool = (not foe.boss_title.is_empty()) or foe.kind == combat.Enemy.HERALD
+					combat.damage_enemy(foe, dmg * (0.80 if is_b else 1.0), false, false, false)
+					foe.burned = maxf(foe.burned, 2.2)
+					if not is_b:
+						foe.stagger = maxf(foe.stagger, 0.30)
+						var push_dir: Vector2 = (foe.position - center_2d).normalized()
+						if push_dir.is_zero_approx(): push_dir = facing
+						foe.position = motion_against_world(foe.position, push_dir * 38.0, foe.radius, foe.kind == combat.Enemy.MOTH)
 					hits += 1
 			weapon_impact.emit(facing, 5.2)
 			if hits > 0:
@@ -1022,19 +1033,21 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 			play_cue("heavy_hit")
 			if not night or ended or combat == null:
 				return
-			var rad := 3.75 * UNITS
-			var dmg := maxf(66.0, base_dmg * 2.25)
+			var rad := 3.45 * UNITS
+			var dmg := maxf(54.0, base_dmg * 1.95)
 			for foe in combat.enemies:
 				if foe.removed or foe.health <= 0.0:
 					continue
 				if foe.position.distance_squared_to(impact_2d) <= (rad + foe.radius) ** 2:
+					var is_b: bool = (not foe.boss_title.is_empty()) or foe.kind == combat.Enemy.HERALD
 					var armored: bool = (not foe.boss_title.is_empty()) or foe.kind in [combat.Enemy.COLOSSUS, combat.Enemy.BELL, combat.Enemy.HERALD]
-					combat.damage_enemy(foe, dmg * (1.40 if armored else 1.0), true, true, false)
-					foe.stagger = maxf(foe.stagger, 0.95)
-					chill(foe, 0.35, 3.5)
-					var push_dir: Vector2 = (foe.position - impact_2d).normalized()
-					if push_dir.is_zero_approx(): push_dir = facing
-					foe.position = motion_against_world(foe.position, push_dir * 60.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+					combat.damage_enemy(foe, dmg * (1.28 if armored else 1.0) * (0.80 if is_b else 1.0), false, true, false)
+					foe.stagger = maxf(foe.stagger, 0.25 if is_b else 0.75)
+					chill(foe, 0.30, 2.8)
+					if not is_b:
+						var push_dir: Vector2 = (foe.position - impact_2d).normalized()
+						if push_dir.is_zero_approx(): push_dir = facing
+						foe.position = motion_against_world(foe.position, push_dir * 48.0, foe.radius, foe.kind == combat.Enemy.MOTH)
 			weapon_impact.emit(facing, 9.2)
 		2: # [3] 提灯耀闪: 大范围破隐 + 震退控场 + 灼烧
 			var center_2d := player
@@ -1042,25 +1055,27 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 				stage.walker.figure.spawn_art_vfx(&"lantern_nova", walker_pos, yaw)
 			if not night or ended or combat == null:
 				return
-			var reveal_rad := 7.6 * UNITS
-			var rad := 6.2 * UNITS
-			var dmg := maxf(30.0, base_dmg * 1.05)
+			var reveal_rad := 7.0 * UNITS
+			var rad := 5.4 * UNITS
+			var dmg := maxf(24.0, base_dmg * 0.90)
 			for foe in combat.enemies:
 				if foe.removed or foe.health <= 0.0:
 					continue
 				var d_sq: float = foe.position.distance_squared_to(center_2d)
 				if d_sq <= (reveal_rad + foe.radius) ** 2:
 					foe.lit = true
-					foe.revealed_left = maxf(foe.revealed_left, 6.0)
+					foe.revealed_left = maxf(foe.revealed_left, 5.2)
 				if d_sq <= (rad + foe.radius) ** 2:
-					var bonus := 2.0 if foe.kind in [combat.Enemy.SHADE, combat.Enemy.MOTH] else 1.0
-					combat.damage_enemy(foe, dmg * bonus, true, false, false)
-					foe.burned = maxf(foe.burned, 3.0)
-					foe.stagger = maxf(foe.stagger, 1.10)
-					chill(foe, 0.40, 3.5)
-					var push_dir: Vector2 = (foe.position - center_2d).normalized()
-					if push_dir.is_zero_approx(): push_dir = facing
-					foe.position = motion_against_world(foe.position, push_dir * 96.0, foe.radius, foe.kind == combat.Enemy.MOTH)
+					var is_b: bool = (not foe.boss_title.is_empty()) or foe.kind == combat.Enemy.HERALD
+					var bonus := 1.70 if foe.kind in [combat.Enemy.SHADE, combat.Enemy.MOTH] else 1.0
+					combat.damage_enemy(foe, dmg * bonus * (0.75 if is_b else 1.0), true, false, false)
+					foe.burned = maxf(foe.burned, 2.5)
+					chill(foe, 0.35, 3.0)
+					if not is_b:
+						foe.stagger = maxf(foe.stagger, 0.85)
+						var push_dir: Vector2 = (foe.position - center_2d).normalized()
+						if push_dir.is_zero_approx(): push_dir = facing
+						foe.position = motion_against_world(foe.position, push_dir * 72.0, foe.radius, foe.kind == combat.Enemy.MOTH)
 			weapon_impact.emit(facing, 6.2)
 
 func step_guard(delta: float) -> void:
@@ -1103,6 +1118,7 @@ func step_guard(delta: float) -> void:
 					refresh_lights()
 					if not spawner.release(night_age, scheduled_spawn):
 						spawn_retry_at = night_age + 1.0
+			_step_floor_spawner(delta)
 		step_bone_drops(delta)
 		if horn_dread_left > 0.0:
 			horn_dread_left = maxf(0.0, horn_dread_left - delta)
@@ -1138,7 +1154,8 @@ func step_guard(delta: float) -> void:
 					_step_lantern_taunt()
 		var boss_overtime: bool = active_boss() != null and night_age > watch_length + 1.5
 		if fire_hp > 0.0 and not ended and (not combat.enemy_sys.dawn_light or boss_overtime):
-			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10)) * (1.15 if stage.campaign.extreme_mode else 1.0)
+			var burn_scale := 1.15 if stage.campaign.extreme_mode else (1.04 if stage.campaign.hard_mode else 1.0)
+			var burn_rate := float(CAMP_FIRE_BURN.get(manifest.id, 1.10)) * burn_scale
 			if boss_overtime:
 				burn_rate *= 0.40
 			fire_hp = maxf(0.0, fire_hp - burn_rate * delta)
@@ -1175,7 +1192,6 @@ func ring_jaw() -> bool:
 	echo_cooldown = 16.
 	announce("颌骨震鸣 · 趁地面敌人失衡出剑")
 	return true
-
 func _clear_echo() -> void:
 	echo_age = -1.
 	echo_cooldown = 0.
@@ -1262,7 +1278,8 @@ func finish_guard(won: bool) -> void:
 	_clear_echo()
 	if won:
 		combat.clear_enemies()
-		combat.effects_layer.effects.clear()
+		if boss_slain_title.is_empty() and not combat.enemy_sys.dawn_light:
+			combat.effects_layer.effects.clear()
 		combat.effects_layer.spirits.clear()
 	else:
 		play_cue("lost")
@@ -1304,7 +1321,8 @@ func skill(id: String) -> int:
 	return stage.campaign.legacy.strength(id)
 
 func damage_from_weapon(foe, amount: float, flame := false, weapon_tag := "", rank := 0) -> void:
-	foe.provoke()
+	if weapon_tag in ["", "blade", "hook", "quake"]:
+		foe.provoke(3.0)
 	var final_dmg := amount
 	var ignore_armor := false
 	if not weapon_tag.is_empty() and is_instance_valid(foe):
@@ -1314,30 +1332,35 @@ func damage_from_weapon(foe, amount: float, flame := false, weapon_tag := "", ra
 		var is_swarm: bool = foe.kind in [Enemy.CRAWLER, Enemy.SHADE]
 		if weapon_tag in ["blade", "bolt", "hook", "quake"]:
 			if is_heavy:
-				final_dmg *= 1.40 if weapon_tag == "quake" else 1.32
+				final_dmg *= 1.22 if weapon_tag == "quake" else 1.16
 				if rank >= 7 or (weapon_tag == "quake" and rank >= 4):
 					ignore_armor = true
 				if weapon_tag == "quake" and rank >= 4:
 					foe.sundered = maxf(foe.sundered, 3.5)
 			elif foe.kind == Enemy.MOTH:
-				final_dmg *= 0.82
+				final_dmg *= 0.80
 		elif weapon_tag in ["ring", "oil", "step"]:
 			if is_swarm and rank >= 7:
-				final_dmg *= 1.30
+				final_dmg *= 1.16
 			elif foe.kind in [Enemy.COLOSSUS, Enemy.MOTH]:
-				final_dmg *= 0.74
+				final_dmg *= 0.68
 		elif weapon_tag in ["spark", "lamp", "frost"]:
 			if is_air_or_shadow:
-				final_dmg *= 1.45 if weapon_tag == "frost" else 1.38
+				final_dmg *= 1.24 if weapon_tag == "frost" else 1.18
 			elif foe.kind == Enemy.COLOSSUS:
-				final_dmg *= 0.76
+				final_dmg *= 0.70
 		elif weapon_tag == "reaper":
 			if foe.kind in [Enemy.HEXER, Enemy.BELL]:
-				final_dmg *= 1.45
+				final_dmg *= 1.22
 			elif foe.kind == Enemy.CRAWLER:
-				final_dmg *= 0.85
+				final_dmg *= 0.80
 			if rank >= 4 and foe.health < foe.max_health * 0.40:
-				final_dmg *= 1.35
+				final_dmg *= 1.18
+		if not str(foe.boss_title).is_empty() or foe.kind == Enemy.HERALD:
+			if weapon_tag in ["ring", "spark", "bolt", "hook", "oil", "step", "quake", "frost", "reaper"]:
+				final_dmg *= 0.62
+			elif weapon_tag == "blade":
+				final_dmg *= 0.78
 	combat.damage_enemy(foe, final_dmg, flame, ignore_armor)
 
 func record_defeat(foe, amount: int) -> void:
@@ -1347,12 +1370,16 @@ func record_defeat(foe, amount: int) -> void:
 		hard_giants_slain += 1
 	if foe.kind == combat.Enemy.HERALD:
 		herald_slain = true
+		boss_slain_title = foe.boss_title if not foe.boss_title.is_empty() else "永夜先驱"
+		combat.add_ring(foe.position, 92.0, Color("#ffd479"), 0.75)
 		announce("永夜先驱随晨风消散：「北山……终于不再冷了……」")
 	elif not foe.boss_title.is_empty():
+		boss_slain_title = foe.boss_title
+		combat.add_ring(foe.position, 92.0, Color("#ffd479"), 0.75)
 		var is_ext: bool = is_instance_valid(stage) and stage.campaign.extreme_mode
 		var is_hrd: bool = is_instance_valid(stage) and stage.campaign.get("hard_mode") == true
-		var b_emb := 32 if is_ext else (22 if is_hrd else 16)
-		var b_bon := 20 if is_ext else (14 if is_hrd else 10)
+		var b_emb := 18 if is_ext else (12 if is_hrd else 7)
+		var b_bon := 12 if is_ext else (8 if is_hrd else 5)
 		run.gain_materials(b_emb, b_bon)
 		play_cue("dawn")
 		var echo := "击败%s" % foe.boss_title
@@ -1480,9 +1507,15 @@ func _step_wave_phase_notices() -> void:
 				stage.campaign.notice("敌潮转向 · %s端来袭" % bearing, "下一波主攻将从走廊【%s侧】压境，先经营火外侧拐入。" % bearing, "wave", 3, "phase_%d" % i)
 
 func _step_lantern_taunt() -> void:
-	var reach := lamp_reach()
+	var reach := lamp_reach() * 0.68
 	var player_out := player.distance_to(fire_point) >= 135.0
 	var turn_r := corridor_turn.distance_to(fire_point) if has_tangent_corridor else 0.0
+	var provoked_count := 0
+	for existing in combat.enemies:
+		if not existing.removed and not existing.is_boss and existing.kind != combat.Enemy.HERALD and existing.aggro_player > 0.0:
+			provoked_count += 1
+	if provoked_count >= 4:
+		return
 	for foe in combat.enemies:
 		if foe.removed or foe.is_boss or foe.kind == combat.Enemy.MOTH:
 			continue
@@ -1490,9 +1523,12 @@ func _step_lantern_taunt() -> void:
 			continue
 		if lamp_reaches(foe.position, reach):
 			var fresh: bool = foe.aggro_player <= 0.2
-			foe.provoke(6.0)
+			foe.provoke(3.0)
 			if fresh:
 				combat.add_ring(foe.position, 22.0, Color("#ffd166"), 0.30)
+				provoked_count += 1
+				if provoked_count >= 4:
+					break
 
 func sign_text() -> String:
 	var bearing := lane_bearing(main_lane)
@@ -1502,17 +1538,24 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 	var row: Array = spawner.schedule[spawner.cursor] if spawner.cursor < spawner.schedule.size() else []
 	var is_boss_row: bool = row.size() > 3 and row[3] == true
 	var foe = combat.spawn(kind, lane, row[4] if row.size() > 4 else 0.0)
+	var lane_count := maxi(1, corridor_paths.size() if has_tangent_corridor else paths.size())
 	if not foe and is_boss_row:
 		# Never let a Boss fail to enter due to camera angle or brazier light at the entrance.
 		_force_boss_spawn = true
-		var lane_count := maxi(1, corridor_paths.size() if has_tangent_corridor else paths.size())
 		for off in lane_count:
 			foe = combat.spawn(kind, (lane + off) % lane_count, 0.0)
 			if foe:
 				break
 		_force_boss_spawn = false
+	elif not foe and not teaching_watch() and (not is_instance_valid(stage) or not stage.in_overview):
+		for off in range(1, lane_count):
+			foe = combat.spawn(kind, (lane + off) % lane_count, 0.0)
+			if foe:
+				break
 	if not foe:
 		return false
+	_last_spawn_age = night_age
+	_quiet_spawn_timer = 0.0
 	foe.receipt = str(spawner.cursor)
 	# Distribute ordinary salvage over a group. Bosses keep their own spoils.
 	if kind in [combat.Enemy.CRAWLER,combat.Enemy.SHADE,combat.Enemy.MOTH]:
@@ -1524,60 +1567,50 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 			foe.reward = row[5]
 		if spawner.cursor < watch_xp.size():
 			foe.set_meta("vigil_xp", watch_xp[spawner.cursor])
-	if biome > 0:
-		var health_scale := float(LATE_HEALTH.get(manifest.id, 1.))
-		if boss_entry and LATE_BOSS_BASE_HEALTH.has(manifest.id):
-			health_scale = float(LATE_BOSS_BASE_HEALTH[manifest.id]) / combat.enemy_sys.get_def(kind).base_health
-		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
-		foe.health = foe.max_health
-	if not boss_entry and SLIM_GRUNT_HP.has(manifest.id):
-		foe.max_health *= float(SLIM_GRUNT_HP[manifest.id])
-		foe.health = foe.max_health
-		foe.power *= float(SLIM_GRUNT_POWER.get(manifest.id, 1.0))
-	if stage.campaign.extreme_mode:
-		foe.max_health *= 1.28
-		foe.health = foe.max_health
-		foe.speed *= 1.12
-		foe.power *= 1.18
-		if foe.affliction == 0 and (boss_entry or spawner.cursor % 3 == 0):
-			foe.affliction = 1 + (spawner.cursor % 3)
-			if foe.affliction == 2:
-				foe.armor = minf(0.68, foe.armor + 0.12)
-			elif foe.affliction == 3:
-				foe.power *= 1.22
-	elif stage.campaign.hard_mode:
-		foe.max_health *= 1.06
-		foe.health = foe.max_health
-		foe.power *= 1.06
+	_apply_spawn_scaling(foe, kind, boss_entry, spawner.cursor)
 	var is_ext_boss: bool = stage.campaign.extreme_mode
 	var is_hard_boss: bool = stage.campaign.get("hard_mode") == true
 	if kind == combat.Enemy.HERALD:
-		foe.boss_title = "极难终局 · 永夜狂化先驱" if is_ext_boss else ("困难终局 · 永夜先驱" if is_hard_boss else "终局首领 · 永夜先驱")
+		foe.boss_title = "困难终局 · 永夜狂化先驱" if is_ext_boss else ("普通终局 · 永夜先驱" if is_hard_boss else "终局首领 · 永夜先驱")
+		if is_ext_boss:
+			foe.max_health *= 1.45
+			foe.health = foe.max_health
+			foe.power *= 1.32
+		elif is_hard_boss:
+			foe.max_health *= 1.25
+			foe.health = foe.max_health
+			foe.power *= 1.20
 		stage_boss_spawned = true
 		combat.enemy_sys.choose_camp_target(foe)
 		announce("%s降临北墙 · 它盯上了你，引它离开营火！" % foe.boss_title)
 	elif not stage_boss_spawned and boss_entry:
 		if manifest.id == "ossuary_hunt" and kind == combat.Enemy.COLOSSUS:
 			stage_boss_spawned = true
-			foe.boss_title = "极难首领 · 狂化断剑骸将" if is_ext_boss else ("困难首领 · 断剑骸将" if is_hard_boss else "第一境首领 · 断剑骸将")
-			foe.max_health *= (6.4 if is_ext_boss else 5.8)
+			foe.boss_title = "困难首领 · 狂化断剑骸将" if is_ext_boss else ("普通首领 · 断剑骸将" if is_hard_boss else "第一境首领 · 断剑骸将")
+			foe.max_health *= (8.8 if is_ext_boss else (7.2 if is_hard_boss else 5.8))
 			foe.health = foe.max_health
-			foe.power *= 1.45
+			foe.power *= (1.60 if is_ext_boss else (1.40 if is_hard_boss else 1.25))
 			foe.elite = true
 			announce("首领「%s」现身 · 他举剑时绕到背后，或拉响颌骨鸣索震开残盾。" % foe.boss_title)
 		elif manifest.id == "sandstone" and kind == combat.Enemy.BELL:
 			stage_boss_spawned = true
-			foe.boss_title = "极难首领 · 狂化鸣钟沙主" if is_ext_boss else ("困难首领 · 鸣钟沙主" if is_hard_boss else "第二境首领 · 鸣钟沙主")
-			foe.max_health *= (3.2 if is_ext_boss else 2.8)
+			foe.boss_title = "困难首领 · 狂化鸣钟沙主" if is_ext_boss else ("普通首领 · 鸣钟沙主" if is_hard_boss else "第二境首领 · 鸣钟沙主")
+			foe.max_health *= (6.6 if is_ext_boss else (5.2 if is_hard_boss else 4.2))
 			foe.health = foe.max_health
-			foe.power *= 1.45
+			foe.power *= (1.60 if is_ext_boss else (1.40 if is_hard_boss else 1.28))
 			foe.elite = true
 			announce("首领「%s」现身沙暴 · 留意钟声催动的兵群" % foe.boss_title)
 		elif manifest.id == "root_keep" and kind == combat.Enemy.SHADE:
 			stage_boss_spawned = true
-			foe.boss_title = "极难首领 · 狂化渡潮影魁" if is_ext_boss else ("困难首领 · 渡潮影魁" if is_hard_boss else "第三境首领 · 渡潮影魁")
-			foe.armor = 0.18 if is_ext_boss else 0.12
-			foe.power *= 1.55
+			foe.boss_title = "困难首领 · 狂化渡潮影魁" if is_ext_boss else ("普通首领 · 渡潮影魁" if is_hard_boss else "第三境首领 · 渡潮影魁")
+			if is_ext_boss:
+				foe.max_health *= 1.45
+				foe.health = foe.max_health
+			elif is_hard_boss:
+				foe.max_health *= 1.25
+				foe.health = foe.max_health
+			foe.armor = 0.28 if is_ext_boss else (0.22 if is_hard_boss else 0.16)
+			foe.power *= (1.65 if is_ext_boss else (1.45 if is_hard_boss else 1.30))
 			foe.elite = true
 			announce("首领「%s」潜入水门 · 点亮火盆或开闸泄水逼出真身" % foe.boss_title)
 		elif is_hard_boss:
@@ -1592,18 +1625,106 @@ func scheduled_spawn(kind: int,lane: int) -> bool:
 				"snow_stele": "雪碑影主",
 			}
 			var base_name: String = str(hard_titles.get(manifest.id, "永夜镇守者"))
-			foe.boss_title = ("极难首领 · 狂化" if is_ext_boss else "困难首领 · ") + base_name
-			var hp_mult := 4.4 if kind == combat.Enemy.COLOSSUS else 5.2
+			foe.boss_title = ("困难首领 · 狂化" if is_ext_boss else "普通首领 · ") + base_name
+			var hp_mult := 5.6 if kind == combat.Enemy.COLOSSUS else 6.8
 			if is_ext_boss:
-				hp_mult *= 1.25
+				hp_mult *= 1.30
 			foe.max_health *= hp_mult
 			foe.health = foe.max_health
-			foe.power *= 1.40
-			foe.armor = maxf(foe.armor, 0.16 if is_ext_boss else 0.10)
+			foe.power *= (1.55 if is_ext_boss else 1.35)
+			foe.armor = maxf(foe.armor, 0.24 if is_ext_boss else 0.16)
 			foe.elite = true
 			announce("【%s】压阵登场！击溃首领方可迎来破晓！" % foe.boss_title)
 
 	return true
+
+func _apply_spawn_scaling(foe, kind: int, boss_entry: bool, cursor_idx: int) -> void:
+	if biome > 0:
+		var health_scale := float(LATE_HEALTH.get(manifest.id, 1.))
+		if boss_entry and LATE_BOSS_BASE_HEALTH.has(manifest.id):
+			health_scale = float(LATE_BOSS_BASE_HEALTH[manifest.id]) / combat.enemy_sys.get_def(kind).base_health
+		foe.max_health *= (1.0 + float(biome) * 0.17) * health_scale
+		foe.health = foe.max_health
+	if not boss_entry and SLIM_GRUNT_HP.has(manifest.id):
+		foe.max_health *= float(SLIM_GRUNT_HP[manifest.id])
+		foe.health = foe.max_health
+		foe.power *= float(SLIM_GRUNT_POWER.get(manifest.id, 1.0))
+	if stage.campaign.extreme_mode:
+		foe.max_health *= 1.45
+		foe.health = foe.max_health
+		foe.speed *= 1.10
+		foe.power *= 1.28
+		foe.armor = minf(0.62, foe.armor + 0.08)
+		if foe.affliction == 0 and (boss_entry or cursor_idx % 2 == 0):
+			foe.affliction = 1 + (cursor_idx % 3)
+			if foe.affliction == 2:
+				foe.armor = minf(0.72, foe.armor + 0.16)
+			elif foe.affliction == 3:
+				foe.power *= 1.22
+	elif stage.campaign.hard_mode:
+		foe.max_health *= 1.15
+		foe.health = foe.max_health
+		foe.speed *= 1.02
+		foe.power *= 1.12
+		foe.armor = minf(0.48, foe.armor + 0.03)
+
+func _step_floor_spawner(delta: float) -> void:
+	if teaching_watch() or spawner.schedule.is_empty() or night_age >= watch_length - 4.0:
+		return
+	if is_instance_valid(stage) and stage.in_overview:
+		return
+	var live := combat.count_enemies()
+	_quiet_spawn_timer = (_quiet_spawn_timer + delta) if live == 0 else 0.0
+	var is_ext: bool = is_instance_valid(stage) and stage.campaign.extreme_mode
+	var is_hard: bool = is_instance_valid(stage) and stage.campaign.hard_mode
+	var low_cap := 8 if is_ext else (6 if is_hard else 4)
+	if not ((live == 0 and _quiet_spawn_timer >= 2.5) or (night_age - _last_spawn_age >= 9.0 and live < low_cap)):
+		return
+	var lane_count := maxi(1, corridor_paths.size() if has_tangent_corridor else paths.size())
+	var lane := _floor_spawn_serial % lane_count
+	if not wave_phases.is_empty():
+		var active_lane := int(wave_phases[0].lane)
+		for ph: Dictionary in wave_phases:
+			if night_age >= float(ph.at):
+				active_lane = int(ph.lane)
+		if active_lane >= 0:
+			lane = posmod(active_lane, lane_count)
+	var count := 4 if is_ext else (3 if is_hard else 2)
+	var kinds: Array[int] = [combat.Enemy.CRAWLER, combat.Enemy.SHADE]
+	if is_ext or is_hard:
+		kinds.append(combat.Enemy.HEXER)
+	var split_flank: bool = lane_count >= 2 and (is_hard or is_ext or night_age >= watch_length * 0.34) and not (manifest.id == "wood_outpost" and night_age <= 22.0)
+	var spawned := 0
+	for i in count:
+		var k: int = kinds[(i + _floor_spawn_serial) % kinds.size()]
+		var base_lane := (lane + (i % 2)) % lane_count if split_flank else lane
+		var foe = null
+		for off in lane_count:
+			foe = combat.spawn(k, (base_lane + off) % lane_count, float(i - 1) * 20.0)
+			if foe:
+				break
+		if not foe:
+			_force_boss_spawn = true
+			var best_lane := lane
+			var best_dist := -1.0
+			for cand in lane_count:
+				var p: PackedVector2Array = enemy_path(cand)
+				if not p.is_empty():
+					var d := p[0].distance_squared_to(player)
+					if d > best_dist:
+						best_dist = d
+						best_lane = cand
+			foe = combat.spawn(k, best_lane, float(i - 1) * 20.0)
+			_force_boss_spawn = false
+		if foe:
+			foe.reward = Vector2i.ZERO
+			foe.receipt = ""
+			_apply_spawn_scaling(foe, k, false, _floor_spawn_serial + i)
+			spawned += 1
+	_floor_spawn_serial += 1
+	if spawned > 0:
+		_last_spawn_age = night_age
+		_quiet_spawn_timer = 0.0
 
 func lamp_reach() -> float:
 	var rank_scale := 1.0 + 0.15 * mini(skill("lamp"), 3)
@@ -1681,7 +1802,8 @@ func _advance_skills(delta: float) -> void:
 				continue
 			foe.ring_ready[i] = night_age+.65
 			if burst: primary.spoke_hits[foe] = true
-			damage_from_weapon(foe,(30.+3.*skill("ring"))*(1.45 if burst else 1.),true)
+			var r_rank := skill("ring")
+			damage_from_weapon(foe, (22. + 2.4 * r_rank) * Lessons.rank_power_scale(r_rank) * (1.35 if burst else 1.), true, "ring", r_rank)
 			if Engine.get_meta("vigil_original_feedback", false):
 				combat.add_shot(before,foe.position,Color("#f1aa53"),.17)
 				play_cue("shear")
@@ -1721,7 +1843,6 @@ func _advance_skills(delta: float) -> void:
 					foe.frost_immunity = foe.frozen_left + 2.
 					foe.frost_exposure = 0.
 		if brand > 0.:
-			foe.provoke()
 			foe.lamp_brand_left = maxf(foe.lamp_brand_left, 4. if lamp_rank >= 5 else 1.5)
 			foe.lamp_brand_dps = maxf(foe.lamp_brand_dps, brand)
 
@@ -1845,7 +1966,6 @@ func operate_industry() -> bool:
 	play_cue("wall")
 	announce("水轮已启动，向后拖拽栈道上的敌人")
 	return true
-
 func _blow_bellows(lane: int) -> void:
 	channel = lane
 	next_bellows_lane = 1 - lane

@@ -34,6 +34,10 @@ func run() -> void:
 	check(field.player.is_equal_approx(field.field_point(start.origin)), "Combat starts at the player’s actual position")
 	for row: Array in field.spawner.schedule:
 		check(int(row[2]) >= 0 and int(row[2]) < 2, "Every authored assault uses a right-side entrance")
+	var early: Array = field.spawner.schedule.filter(func(r: Array): return float(r[0]) <= 15.0)
+	check(not early.is_empty() and early.all(func(r: Array): return int(r[2]) == 0), "Opening wood outpost spawns arrive along the eastern road (lane 0)")
+	var mid: Array = field.spawner.schedule.filter(func(r: Array): return float(r[0]) > 25.0 and int(r[2]) == 1)
+	check(not mid.is_empty(), "Northern hill (lane 1) enters only after opening road pressure")
 	spawn_each_kind(field, world.camera)
 	campaign.hard_mode = true
 	field.combat.clear_enemies()

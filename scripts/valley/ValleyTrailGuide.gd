@@ -48,7 +48,7 @@ var camp_pixels := PackedVector2Array()
 var unlocked: Array[int] = []
 var explored: Array[int] = []
 var challenges: Array[int] = []
-var difficulty_tier := 0 # 0=普通, 1=困难, 2=极困难
+var difficulty_tier := 0 # 0=简单, 1=普通, 2=困难
 var teleport_unlocked := false
 var _tp_hint: Label
 var cleared: Array[int] = []
@@ -232,7 +232,7 @@ func _build_atlas_sidebar() -> void:
 	challenge_button.toggle_mode = true
 	box.add_child(challenge_button)
 	challenge_button.hide()
-	difficulty_hint.text = "白天可为守过的营地切换 3 档难度：普通 / 困难 / 极困难（极难掉落专属小灵皮肤、强化核与秘录）。"
+	difficulty_hint.text = "白天可为守过的营地切换 3 档难度：简单 / 普通 / 困难（困难掉落专属小灵皮肤、强化核与秘录）。"
 	difficulty_hint.add_theme_font_override("font", atlas_font)
 	difficulty_hint.add_theme_font_size_override("font_size", 13)
 	difficulty_hint.add_theme_color_override("font_color", CAMP)
@@ -306,10 +306,10 @@ func set_difficulty_tier(tier: int) -> void:
 
 func _refresh_sidebar_buttons() -> void:
 	if challenge_button:
-		var mode_txt := "极困难" if difficulty_tier == 2 else ("困难" if difficulty_tier == 1 else "普通")
+		var mode_txt := "困难" if difficulty_tier == 2 else ("普通" if difficulty_tier == 1 else "简单")
 		challenge_button.text = "守夜难度　" + mode_txt
 		challenge_button.add_theme_color_override("font_color", Color("#ff8870") if difficulty_tier == 2 else GOLD)
-		challenge_button.tooltip_text = "白天点击循环切换：普通 → 困难 → 极困难（当前：%s）" % mode_txt
+		challenge_button.tooltip_text = "白天点击循环切换：简单 → 普通 → 困难（当前：%s）" % mode_txt
 	for row: Dictionary in FILTER_ROWS:
 		var k := str(row.key)
 		var btn: Button = _sidebar_buttons.get(k)
@@ -603,7 +603,7 @@ func update_camp_preview(i: int) -> void:
 	elif not travel_available:
 		line += "　·　白天自由行动时可前往"
 	elif hard and i not in challenges:
-		line += "　·　先在普通难度守住这座营火"
+		line += "　·　先在简单难度守住这座营火"
 	elif hard:
 		line += "　·　" + sites.challenge_title(i)
 	var reward := ""
@@ -632,7 +632,7 @@ func _position_button(i: int) -> void:
 	var locked_tip := "曾到访 · 本次远征尚未点亮" if i in explored else ("先守成「%s」后点亮" % str(destinations[i - 1]) if (i > 0 and i < destinations.size() - 3) else "沿主路守成后点亮")
 	button.tooltip_text = "白天自由行动时可前往" if not travel_available else (locked_tip if button.disabled else ("前往营火" if campaign_map else "标记路线"))
 	if campaign_map and travel_available and i in unlocked and challenge_button.button_pressed:
-		button.tooltip_text = "前往营火，按 Enter 挑战困难守夜" if i in challenges else "先在普通难度守住这座营火"
+		button.tooltip_text = "前往营火，按 Enter 挑战普通守夜" if i in challenges else "先在简单难度守住这座营火"
 	button.add_theme_color_override("font_disabled_color", Color("#c5c0b4") if i in explored else Color("#928e84"))
 
 func _choose_camp(i: int) -> void:

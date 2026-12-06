@@ -52,6 +52,30 @@ func run() -> void:
 			await process_frame
 			field = camp.current
 			var camp_id: String = field.manifest.id
+			field.begin_guard(1)
+			if not (camp_id == "fallen_king" and tier == 0):
+				var sched_times: Array[float] = []
+				for srow: Array in field.spawner.schedule:
+					sched_times.append(float(srow[0]))
+				sched_times.sort()
+				var max_gap := 0.0
+				var prev_t := 6.0
+				for st in sched_times:
+					if st > field.watch_length - 6.0:
+						break
+					if st > prev_t:
+						max_gap = maxf(max_gap, st - prev_t)
+						prev_t = st
+				var last_t: float = sched_times.back() if not sched_times.is_empty() else 0.0
+				check(max_gap <= 10.5 and last_t >= field.watch_length - 12.0, "%s tier %d continuous schedule coverage: max_gap=%.2f, last=%.2f/%.1f" % [camp_id, tier, max_gap, last_t, field.watch_length])
+			if camp_id == "charcoal_kilns":
+				field.combat.clear_enemies()
+				field.spawner.cursor = field.spawner.schedule.size()
+				field.night_age = field.watch_length - 20.0
+				for _ft in 6:
+					field.step_guard(0.5)
+				check(field.combat.count_enemies() >= 2, "charcoal_kilns tier %d runtime floor spawner keeps late night active" % tier)
+			field.combat.clear_enemies()
 			var before := Vector2i(camp.run.embers, camp.run.bone)
 			field.fire_hp = 60.0
 			# The settlement formula only needs a successfully closed watch.  Set the
@@ -60,6 +84,15 @@ func run() -> void:
 			field.ended = true
 			field.night = false
 			camp._reward_night(field)
+			if camp_id == "obsidian_wall" and is_instance_valid(camp.ending_score):
+				if camp.ending_score.fade_in:
+					camp.ending_score.fade_in.kill()
+					camp.ending_score.fade_in = null
+				if is_instance_valid(camp.ending_score.player):
+					camp.ending_score.player.stop()
+					camp.ending_score.player.stream = null
+					camp.ending_score.player.free()
+					camp.ending_score.player = null
 			var after := Vector2i(camp.run.embers, camp.run.bone)
 			var payout := after - before
 			if not rewards_by_camp.has(camp_id):
@@ -90,11 +123,21 @@ func run() -> void:
 				camp._grant_night_supplies(field)
 				check(Vector2i(camp.run.embers, camp.run.bone) == after, "A settled watch cannot pay supplies twice")
 			print("Tier %d %s settled %s" % [tier, camp_id, payout])
-		world.queue_free()
+		if is_instance_valid(camp.ending_score):
+			if camp.ending_score.fade_in:
+				camp.ending_score.fade_in.kill()
+				camp.ending_score.fade_in = null
+			if is_instance_valid(camp.ending_score.player):
+				camp.ending_score.player.stop()
+				camp.ending_score.player.stream = null
+				camp.ending_score.player.free()
+				camp.ending_score.player = null
+		world.free()
 		await process_frame
 		if FileAccess.file_exists(profile): DirAccess.remove_absolute(profile)
 	for camp_id: String in rewards_by_camp:
 		var payouts: Array = rewards_by_camp[camp_id]
 		check(payouts.size() == 3, "%s has payouts for every difficulty tier" % camp_id)
 	print("Difficulty settlement failures: ", failures)
+	await create_timer(0.08).timeout
 	quit(int(failures != 0))

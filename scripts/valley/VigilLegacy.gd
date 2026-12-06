@@ -145,7 +145,7 @@ func threshold() -> int:
 		return 40
 	if selections == 1:
 		return 82
-	return mini(108, 76 + selections)
+	return mini(132, 82 + selections * 3)
 
 func bank_experience() -> void:
 	if fully_trained():

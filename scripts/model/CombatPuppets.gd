@@ -109,7 +109,8 @@ func sync(delta: float) -> void:
 				(rig.rite as Node3D).hide()
 			if root.visible:
 				fallen.append({"rig": rig, "time": 0.0, "ground": root.position,
-					"size": root.scale, "turn": root.rotation.y})
+					"size": root.scale, "turn": root.rotation.y,
+					"duration": 1.05 if rig.has("boss_crowned") else 0.45})
 			else:
 				_release_rig(rig)
 			actors.erase(source)
@@ -127,6 +128,28 @@ func sync(delta: float) -> void:
 		if show_echoes: echoes.observe(enemy,rig)
 	if show_echoes: echoes.finish_frame()
 
+func has_fallen() -> bool:
+	return not fallen.is_empty()
+
+func sync_post_night(delta: float) -> void:
+	for source in actors.keys():
+		var rig: Dictionary = actors[source]
+		if not is_instance_valid(source) or (source is Enemy and source.removed):
+			var root: Node3D = rig.root
+			if rig.has("rite"):
+				(rig.rite as Node3D).hide()
+			if root.visible:
+				fallen.append({"rig": rig, "time": 0.0, "ground": root.position,
+					"size": root.scale, "turn": root.rotation.y,
+					"duration": 1.05 if rig.has("boss_crowned") else 0.45})
+			else:
+				_release_rig(rig)
+			actors.erase(source)
+		else:
+			_release_rig(rig)
+			actors.erase(source)
+	step_fallen(delta)
+
 func clear_night_actors() -> void:
 	if echoes: echoes.clear()
 	for source in actors.keys():
@@ -143,11 +166,12 @@ func step_fallen(delta: float) -> void:
 		pose.time += delta
 		var rig: Dictionary = pose.rig
 		var root: Node3D = rig.root
-		if pose.time > 0.45:
+		var duration := float(pose.get("duration", 0.45))
+		if pose.time > duration:
 			_release_rig(rig)
 			fallen.remove_at(index)
 			continue
-		var slip := ease(clampf(pose.time / 0.43, 0.0, 1.0), 0.53)
+		var slip := ease(clampf(pose.time / maxf(0.05, duration - 0.02), 0.0, 1.0), 0.53)
 		var sink := smoothstep(0.48, 1.0, slip)
 		var begin: Vector3 = pose.ground
 		var size: Vector3 = pose.size
@@ -156,6 +180,11 @@ func step_fallen(delta: float) -> void:
 		root.rotation = Vector3(-0.79 * slip, pose.turn, 0.43 * slip)
 		root.scale = size * (1.0 - sink * 0.80)
 		flash(rig, (1.0 - slip) * 0.77)
+		if rig.has("boss_crowned"):
+			var paint: StandardMaterial3D = rig.material
+			var fade := 1.0 - smoothstep(0.25, 1.0, slip)
+			paint.emission = paint.emission.lerp(Color("#ffd27d"), fade)
+			paint.emission_energy_multiplier = maxf(paint.emission_energy_multiplier, 2.2 * fade)
 		if rig.has("fall_direction"):
 			var travel: Vector3 = rig.fall_direction
 			var side := travel.dot(Vector3(cos(pose.turn), 0, -sin(pose.turn)))
@@ -238,7 +267,7 @@ func _release_rig(rig: Dictionary) -> void:
 	if rig.has("boss_crowned") or not rig.has("kind") or spare_rigs[rig.kind].size() >= SPARES_PER_KIND:
 		root.queue_free()
 		return
-	for key in ["moth_dive","rake_feet","reveal","frost","scorch","fall_direction","echo_hp","echo_cooldown"]:
+	for key in ["moth_dive","rake_feet","reveal","frost","scorch","fall_direction","echo_hp","echo_cooldown","dawn_burn","base_scale"]:
 		rig.erase(key)
 	var rest: Dictionary = enemy_templates[rig.kind]
 	for key in ["stride","last","velocity","pace_peak","placed","reset_feet"]:
@@ -265,6 +294,7 @@ func _crown_boss_rig(enemy: Enemy, rig: Dictionary) -> void:
 	if "狂化" in enemy.boss_title:
 		boost *= 1.12
 	root.scale *= boost
+	rig["base_scale"] = root.scale
 	if not boss_aura_template:
 		boss_aura_template = _build_boss_aura()
 	var aura := boss_aura_template.duplicate(0) as Node3D
@@ -758,6 +788,16 @@ func pose_enemy(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 
 func _pose_enemy_joints(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var root: Node3D = rig.root
+	if not rig.has("base_scale"):
+		rig["base_scale"] = root.scale
+	if enemy.dawn_burn_left > 0.0:
+		var burn_p := clampf(1.0 - enemy.dawn_burn_left / Enemy.DAWN_BURN_SECONDS, 0.0, 1.0)
+		rig["dawn_burn"] = burn_p
+		root.scale = (rig["base_scale"] as Vector3) * (1.0 - smoothstep(0.55, 1.0, burn_p) * 0.65)
+	else:
+		rig.erase("dawn_burn")
+		if root.scale != rig["base_scale"]:
+			root.scale = rig["base_scale"]
 	if enemy.kind == Enemy.SHADE:
 		var target := 1.0 if enemy.lit else 0.0
 		var reveal := move_toward(float(rig.get("reveal",0.0)),target,delta*(2.8 if enemy.lit else 4.2))
@@ -824,6 +864,8 @@ func _pose_enemy_joints(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 	var cloth: Node3D = rig.capes
 	cloth.rotation.x = gait*(0.18+0.12*sin(stride)) - withdrawal*0.09 + thrust*0.34
 	cloth.rotation.z = sin(stride+0.6)*gait*0.14
+	if rig.has("dawn_burn"):
+		chest.rotation.z += sin(enemy.dawn_burn_left * 34.0) * 0.14 * (1.0 - float(rig.dawn_burn) * 0.4)
 	plant_legs(rig, hips, speed, delta if enemy.hit_hold <= 0.0 else 0.0)
 	var arms: Array = rig.arms
 	var elbows: Array = rig.elbows
@@ -1096,9 +1138,14 @@ func paint_status(enemy: Enemy, rig: Dictionary, delta: float) -> void:
 		rig.scorch = scorch
 
 func flash(rig: Dictionary, fraction: float) -> void:
+	var paint: StandardMaterial3D = rig.material
+	if rig.has("dawn_burn"):
+		var bp := float(rig.dawn_burn)
+		paint.emission = Color("#ff8a34").lerp(Color("#fff2c2"), bp)
+		paint.emission_energy_multiplier = lerpf(1.4, 4.8, bp)
+		return
 	if rig.has("boss_crowned"):
 		fraction = 0.0
-	var paint: StandardMaterial3D = rig.material
 	var base_em := Color("#4f231b") if rig.has("boss_crowned") else Color("#273643")
 	var base_e := 0.22 if rig.has("boss_crowned") else 0.11
 	if rig.has("scorch"):

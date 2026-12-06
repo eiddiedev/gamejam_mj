@@ -19,9 +19,29 @@ func run() -> void:
 	world.set_process(false)
 	world.set_physics_process(false)
 	var c = world.campaign
+	c.select_site(0)
+	var intro_f = c.current
+	world.walker.place_at_world(c.safe_camp_stand(intro_f))
+	intro_f.player = intro_f.field_point(world.walker.global_position)
+	c.legacy.journal.erase("fire")
+	c.cleared_sites.clear()
+	c.chapter = 0
+	c.run.cycle = 1
+	for idx in [0, 1]:
+		intro_f.combat.towers[idx].level = 0
+		intro_f.combat.towers[idx].health = 0.
+	c._refresh_hud()
+	var intro_chip: Dictionary = c.chronicle.world_chips.hearth_night
+	check(not intro_chip.active and not c.begin_night() and c.notice_title == "请先建造围栏", "Camp 1 tutorial still requires its tutorial barricade")
+	intro_f.combat.towers[0].install("barricade", 1, 160.)
+	c._refresh_hud()
+	check(not intro_chip.active and not c.begin_night() and c.notice_title == "请先修好旧弩床", "Camp 1 tutorial still requires its ballista")
+	intro_f.combat.towers[1].install("ballista", 1, 140.)
+	c._refresh_hud()
+	check(intro_chip.active, "Camp 1 tutorial unlocks night once tutorial fence and ballista exist")
+
 	c.chapter = c.Sites.MAIN_COUNT - 1
 	c.legacy.journal["fire"] = true
-	c.run.gain_materials(5000, 5000)
 	for index in c.Sites.CAMPS.size():
 		c.select_site(index)
 		var f = c.current
@@ -32,25 +52,7 @@ func run() -> void:
 			f.combat.towers[slot_index].health = 0.
 		c._refresh_hud()
 		var chip: Dictionary = c.chronicle.world_chips.hearth_night
-		check(not chip.active and not c.begin_night() and c.notice_title == "请先建造围栏", "%s blocks an empty perimeter" % f.manifest.title)
-		c._set_build_mode(true, true)
-		for slot_index in f.ring_slot_indices:
-			if slot_index == f.ring_slot_indices.back(): break
-			check(c._try_place_ring_slot(slot_index), "Can build a perimeter segment at " + str(f.manifest.title))
-		c._set_build_mode(false, true)
-		c._refresh_hud()
-		check(not chip.active and not c.begin_night() and c.notice_body.contains("还差 1 段"), "One missing segment still blocks night")
-		c._set_build_mode(true, true)
-		check(c._try_place_ring_slot(f.ring_slot_indices.back()), "Can finish the last segment")
-		c._set_build_mode(false, true)
-		var last = f.combat.towers[f.ring_slot_indices.back()]
-		last.health = 0.
-		check(not c.begin_night(), "A destroyed segment needs repair")
-		c._set_build_mode(true, true)
-		check(c._try_place_ring_slot(f.ring_slot_indices.back()), "Can repair the destroyed segment")
-		c._set_build_mode(false, true)
-		c._refresh_hud()
-		check(chip.active and c.begin_night() and f.night, "%s permits nightfall with a complete perimeter" % f.manifest.title)
+		check(chip.active and c.begin_night() and f.night, "%s permits nightfall without building a full barricade ring" % f.manifest.title)
 		f.player = Vector2.ZERO
 		c._refresh_hud()
 		check(c.chronicle.world_chips.hearth_fuel.active, "Fuel controls appear at night")

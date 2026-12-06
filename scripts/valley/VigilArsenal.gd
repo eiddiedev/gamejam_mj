@@ -40,30 +40,30 @@ func advance(delta: float) -> void:
 	if hook_rank:
 		hook_wait -= delta
 		if hook_wait <= 0.:
-			hook_wait = 2.4 if cast_hooks(hook_rank) else .24
+			hook_wait = 2.6 if cast_hooks(hook_rank) else .24
 	if bolt_rank:
 		bolt_wait -= delta
 		if bolt_wait <= 0.:
-			bolt_wait = 1.65
+			bolt_wait = 1.80
 			shoot_volley(bolt_rank)
 	if oil_rank:
 		oil_wait -= delta
 		if oil_wait <= 0.:
-			oil_wait = (3.1 if oil_rank >= 5 else 3.9) if toss_flasks(oil_rank) else .35
+			oil_wait = (3.4 if oil_rank >= 5 else 4.2) if toss_flasks(oil_rank) else .35
 	if quake_rank:
 		quake_wait -= delta
 		if quake_wait <= 0.:
-			var q_cd := maxf(2.0, 3.4 - 0.14 * float(quake_rank - 1))
+			var q_cd := maxf(2.3, 3.7 - 0.13 * float(quake_rank - 1))
 			quake_wait = q_cd if trigger_quake(quake_rank) else .30
 	if frost_rank:
 		frost_wait -= delta
 		if frost_wait <= 0.:
-			var f_cd := maxf(1.75, 2.8 - 0.11 * float(frost_rank - 1))
+			var f_cd := maxf(2.0, 3.1 - 0.11 * float(frost_rank - 1))
 			frost_wait = f_cd if trigger_frost(frost_rank) else .28
 	if reaper_rank:
 		reaper_wait -= delta
 		if reaper_wait <= 0.:
-			var r_cd := maxf(1.35, 2.25 - 0.09 * float(reaper_rank - 1))
+			var r_cd := maxf(1.6, 2.5 - 0.09 * float(reaper_rank - 1))
 			reaper_wait = r_cd if launch_reapers(reaper_rank) else .25
 	if not hooks.is_empty(): reel_hooks(delta)
 	if not bolts.is_empty(): advance_bolts(delta)
@@ -119,7 +119,7 @@ func reel_hooks(delta: float) -> void:
 			line.attached = true
 			if field.consume_skill_debut("hook"):
 				field.combat.add_shot(field.player,foe.position,Color("#9bafb6"),.18)
-			field.damage_from_weapon(foe, (23. + line.rank * 3.) * Lessons.rank_power_scale(line.rank), false, "hook", line.rank)
+			field.damage_from_weapon(foe, (19. + line.rank * 2.4) * Lessons.rank_power_scale(line.rank), false, "hook", line.rank)
 			if foe.removed or is_boss(foe):
 				hooks.remove_at(i)
 				continue
@@ -183,7 +183,7 @@ func advance_bolts(delta: float) -> void:
 				bolt.hit[foe.get_instance_id()] = true
 				if field.consume_skill_debut("bolt"):
 					field.combat.add_shot(start-bolt.dir*24.,foe.position,Color("#e1f4ff"),.19)
-				var b_base := (104. if bolt.giant else 42.) * Lessons.rank_power_scale(bolt.rank)
+				var b_base := (84. if bolt.giant else 35.) * Lessons.rank_power_scale(bolt.rank)
 				field.damage_from_weapon(foe, b_base, false, "bolt", bolt.rank)
 				if bolt.rank >= 4 and not foe.removed and not is_boss(foe) and foe.kind not in [Enemy.COLOSSUS,Enemy.BELL]:
 					foe.position = field.motion_against_world(foe.position,bolt.dir*22.,foe.radius)
@@ -208,7 +208,7 @@ func splinter(at: Vector2, dir: Vector2, pending_impact: bool) -> void:
 				pending_impact = false
 				field.weapon_impact.emit(dir, 8.6)
 			var b_rank: int = field.skill("bolt")
-			field.damage_from_weapon(foe, 34. * Lessons.rank_power_scale(b_rank), false, "bolt", b_rank)
+			field.damage_from_weapon(foe, 28. * Lessons.rank_power_scale(b_rank), false, "bolt", b_rank)
 
 func toss_flasks(rank: int) -> bool:
 	var target := target_along(-field.aim,310.,[],false)
@@ -287,7 +287,7 @@ func advance_fire(delta: float) -> void:
 					if foe.removed or foe.position.distance_squared_to(mark.at)>32.**2 or foe.get_meta("boot_flame_id",-1) == mark.id: continue
 					foe.set_meta("boot_flame_id",mark.id)
 					var st_rank: int = field.skill("step")
-					field.damage_from_weapon(foe, 52. * Lessons.rank_power_scale(st_rank), true, "step", st_rank)
+					field.damage_from_weapon(foe, 43. * Lessons.rank_power_scale(st_rank), true, "step", st_rank)
 		if mark.left <= 0.: prints.remove_at(i)
 	ground_wait -= delta
 	if ground_wait > 0.: return
@@ -299,11 +299,11 @@ func advance_fire(delta: float) -> void:
 		var damage := 0.
 		for pool in pools:
 			if pool.wait <= 0. and pool.at.distance_squared_to(foe.position) <= pool.radius**2:
-				damage = 11.
+				damage = 9.5
 				break
 		for mark in prints:
 			if mark.at.distance_squared_to(foe.position)<=23.**2:
-				damage += 4.
+				damage += 3.2
 				break
 		if damage > 0.:
 			if foe.burned <= 0. and foe.lamp_brand_left <= 0.:
@@ -354,7 +354,7 @@ func advance_quakes(delta: float) -> void:
 		q.age += delta
 		var frac := clampf(float(q.age) / float(q.duration), 0.0, 1.0)
 		var cur_r := float(q.radius) * frac
-		var dmg := (46.0 + 6.0 * float(q.rank)) * Lessons.rank_power_scale(int(q.rank))
+		var dmg := (38.0 + 4.8 * float(q.rank)) * float(q.get("scale", 1.0)) * Lessons.rank_power_scale(int(q.rank))
 		for foe in field.combat.enemies:
 			if foe.removed or q.hit.has(foe.get_instance_id()):
 				continue
@@ -373,7 +373,7 @@ func advance_quakes(delta: float) -> void:
 			var rnk: int = int(q.rank)
 			quakes.remove_at(i)
 			if do_after:
-				quakes.append({"at": origin, "radius": rad, "rank": rnk, "age": 0.0, "duration": 0.38, "hit": {}, "aftershock": false})
+				quakes.append({"at": origin, "radius": rad, "rank": rnk, "age": 0.0, "duration": 0.38, "hit": {}, "aftershock": false, "scale": 0.75})
 				field.combat.add_ring(origin, rad, Color("#ff8f45"), 0.38)
 
 func trigger_frost(rank: int) -> bool:
@@ -390,7 +390,7 @@ func trigger_frost(rank: int) -> bool:
 		var pb := 0 if b.kind in [Enemy.MOTH, Enemy.SHADE] else 1
 		if pa != pb: return pa < pb
 		return field.player.distance_squared_to(a.position) < field.player.distance_squared_to(b.position))
-	var nova_dmg := (26.0 + 4.0 * float(rank)) * Lessons.rank_power_scale(rank)
+	var nova_dmg := (22.0 + 3.2 * float(rank)) * Lessons.rank_power_scale(rank)
 	field.combat.add_ring(field.player, radius, Color("#8ce0ff"), 0.55)
 	frost_novas.append({"at": field.player, "radius": radius, "rank": rank, "age": 0.0, "duration": 0.62})
 	for foe in field.combat.enemies:
@@ -430,7 +430,7 @@ func advance_frost_shards(delta: float) -> void:
 				hit_foe = foe
 				break
 		if hit_foe != null:
-			var sdmg := (30.0 + 4.5 * float(s.rank)) * Lessons.rank_power_scale(int(s.rank))
+			var sdmg := (25.0 + 3.6 * float(s.rank)) * Lessons.rank_power_scale(int(s.rank))
 			if hit_foe.kind == Enemy.SHADE:
 				hit_foe.revealed_left = maxf(hit_foe.revealed_left, 2.2)
 			field.chill(hit_foe, 0.45, 2.0)
@@ -481,7 +481,7 @@ func advance_reapers(delta: float) -> void:
 		r.at = anchor + r.dir * out_dist + side * curve
 		var returning := t >= 0.5
 		var hit_map: Dictionary = r.hit_back if returning else r.hit_out
-		var dmg := (38.0 + 5.0 * float(r.rank)) * Lessons.rank_power_scale(int(r.rank))
+		var dmg := (32.0 + 4.2 * float(r.rank)) * Lessons.rank_power_scale(int(r.rank))
 		for foe in field.combat.enemies:
 			if foe.removed or hit_map.has(foe.get_instance_id()):
 				continue

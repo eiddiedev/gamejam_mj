@@ -161,10 +161,10 @@ static func rank_power_scale(rank: int) -> float:
 	if rank <= 6:
 		return 1.0
 	match rank:
-		7: return 1.15
-		8: return 1.30
-		9: return 1.46
-		_: return 1.65
+		7: return 1.10
+		8: return 1.20
+		9: return 1.32
+		_: return 1.45
 
 static func choice_effect(id: String, rank: int) -> String:
 	return FORMS[id][rank - 1][1]

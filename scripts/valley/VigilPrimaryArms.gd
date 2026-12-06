@@ -34,7 +34,7 @@ func blade_cut(origin: Vector2, dir: Vector2, rank: int, combo: int, heavy: bool
 		waves.append({"origin":origin,"dir":forward,"age":0.,"heavy":heavy,"terminal":terminal,"rank":rank,
 			"width":(92. if terminal else 58. if heavy else 35.) * (1.15 if rank >= 8 else 1.0),
 			"distance":(320. if terminal else 248. if heavy else 196.) * (1.12 if rank >= 9 else 1.0),
-			"damage":damage*(.94 if terminal else .63 if heavy else .45)*scale,
+			"damage":damage*(.82 if terminal else .56 if heavy else .40)*scale,
 			"accent":heavy and not connected,"hit":{}})
 
 static func front(wave: Dictionary, fraction: float, side: float) -> Vector2:
@@ -152,7 +152,7 @@ func prime() -> bool:
 	else:
 		next_flint = (next_flint+1)%count
 		salvo_due = next_flint==0
-	field.spark_wait = 2.2 if count == 1 else 3.2 / count
+	field.spark_wait = 2.3 if count == 1 else 3.4 / count
 	return true
 
 func projectile(at: Vector2, dir: Vector2, rank: int, salvo: bool, branch: bool, excluded: Dictionary) -> void:
@@ -196,7 +196,7 @@ func step_bolts(delta: float) -> void:
 			if not bolt.branch:
 				field.missile_contact.emit(victim.position,bolt.dir,true,bolt.salvo)
 			var s_rank: int = field.skill("spark")
-			var s_base := (17. if bolt.branch else 32. if bolt.salvo else 24.) * Lessons.rank_power_scale(s_rank)
+			var s_base := (14. if bolt.branch else 27. if bolt.salvo else 20.) * Lessons.rank_power_scale(s_rank)
 			field.damage_from_weapon(victim, s_base, true, "spark", s_rank)
 			field.consume_skill_debut("spark")
 			if bolt.pierce <= 0:

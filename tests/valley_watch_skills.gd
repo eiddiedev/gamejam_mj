@@ -386,7 +386,7 @@ func verify_terminal_arms(f,c,foe) -> void:
 		f.night_age = age + (tick+1)/60.
 		f._advance_skills(1./60.)
 	var loss: float = 1000.-foe.health
-	check(is_equal_approx(loss,2.*48.*1.45),"Release and recall deal exactly one spoke hit per leg")
+	check(is_equal_approx(loss,2.*36.4*1.35),"Release and recall deal exactly one spoke hit per leg")
 	check(c.lighting.orbit.imprints.any(func(mark): return mark.style == 1.),"The terminal spoke stamps its split seal on a real hit")
 	f.primary.charges.clear()
 	f.primary.bolts.clear()

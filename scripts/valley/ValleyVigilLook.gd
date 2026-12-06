@@ -182,7 +182,8 @@ func step(delta: float) -> void:
 		squall.color = Color("#cba87d80") if sand else Color("#cfdef2c2")
 		var quad := squall.mesh as QuadMesh
 		quad.size = Vector2(.19,.052) if sand else Vector2(.095,.085)
-	figures.visible = is_night
+	var post_night_fx: bool = (not is_night) and (figures.has_fallen() or not figures.actors.is_empty() or not field.combat.effects_layer.effects.is_empty())
+	figures.visible = is_night or post_night_fx
 	var guard = valley.walker.figure
 	guard.global_position = feet
 	guard.work_time = valley.campaign.active_hammer_time()
@@ -200,7 +201,11 @@ func step(delta: float) -> void:
 		impact.step(delta)
 		var art_swing: bool = guard.combat_art_left > 0.0 and guard.combat_art in [&"whirlwind", &"leap_slam"]
 		impact.trace_blade(delta,valley.walker.figure.sword,field.combat.watcher.swing > 0. or art_swing,field.combat.strike_heavy or art_swing)
-
+	elif post_night_fx:
+		impact.show()
+		field.combat.effects_layer.step(delta, field.combat.enemies)
+		figures.sync_post_night(delta)
+		impact.step(delta)
 	elif impact.visible:
 		figures.clear_night_actors()
 		impact.clear_night_effects()
@@ -238,6 +243,23 @@ func draw_effects(delta: float = 0.0) -> void:
 	marks.place_emitter()
 	if not field.night:
 		orbit.clear_transients()
+		if not active.is_empty():
+			writing_strokes = false
+			for entry: Dictionary in active:
+				var paint: Color = entry.tint
+				paint.a *= clampf(entry.left/entry.duration,0.,1.)*.82
+				if entry.has("b"):
+					stroke(screen_floor(entry.a,.96),screen_floor(entry.b,.76),.037,paint)
+				else:
+					var scale_factor: float = 1.-float(entry.left)/entry.duration
+					var radius: float = entry.radius/field.UNITS*lerpf(.61,1.0,scale_factor)
+					var center := screen_floor(entry.a,.11)
+					for i in 24:
+						var a := Vector2.from_angle(i*TAU/24.)*radius
+						var b := Vector2.from_angle((i+1)*TAU/24.)*radius
+						stroke(center+Vector3(a.x,0,a.y),center+Vector3(b.x,0,b.y),.035,paint)
+			marks.elements.finish_frame()
+			if writing_strokes: effects.surface_end()
 		return
 	var original: bool = Engine.get_meta("vigil_original_feedback", false)
 	if original:

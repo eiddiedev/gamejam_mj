@@ -59,7 +59,7 @@ func hooks() -> void:
 	book.levels = {"hook":6}
 	gear.hook_wait = 0.
 	gear.advance(0.)
-	check(gear.hooks.size() == 3 and is_equal_approx(gear.hook_wait,2.4),"Three terminal hooks fan out every 2.4 seconds")
+	check(gear.hooks.size() == 3 and is_equal_approx(gear.hook_wait,2.6),"Three terminal hooks fan out every 2.6 seconds")
 	for tick in 65: gear.reel_hooks(1./60.)
 	check(normal.position.distance_to(field.player) <= 60., "The normal foe is drawn into the sword arc")
 	check(heavy.chill_fraction > 0. and heavy.position == field.player+Vector2(134,26),"A heavy is slowed in place")
@@ -102,7 +102,7 @@ func oil() -> void:
 	book.levels = {"oil":6}
 	gear.oil_wait = 0.
 	gear.advance(0.)
-	check(gear.flasks.size() == 3 and is_equal_approx(gear.oil_wait,3.1),"Three terminal flasks start a fire lane every 3.1 seconds")
+	check(gear.flasks.size() == 3 and is_equal_approx(gear.oil_wait,3.4),"Three terminal flasks start a fire lane every 3.4 seconds")
 	for tick in 60:
 		gear.advance_flasks(1./60.)
 		gear.advance_fire(1./60.)
@@ -112,7 +112,7 @@ func oil() -> void:
 	var hp: float = victim.health
 	gear.ground_wait = 0.
 	gear.advance_fire(.016)
-	check(is_equal_approx(hp-victim.health,11.),"Overlapping oil fields have one damage tick")
+	check(is_equal_approx(hp-victim.health,9.5),"Overlapping oil fields have one damage tick")
 	field.combat.clear_enemies()
 
 func boots(rank: int) -> void:
@@ -126,7 +126,7 @@ func boots(rank: int) -> void:
 	check(gear.dash_alight and gear.prints.size() >= 5,"Three contacts ignite the travelled path")
 	var victim = foe(Vector2(45,0))
 	for tick in 30: gear.advance_fire(1./60.)
-	check(victim.has_meta("boot_flame_id") and victim.health<1450.,"Fire advances along the actual dash")
+	check(victim.has_meta("boot_flame_id") and victim.health<1460.,"Fire advances along the actual dash")
 	field.combat.clear_enemies()
 
 func frost() -> void:

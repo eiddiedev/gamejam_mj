@@ -1441,7 +1441,7 @@ func modal_open() -> bool:
 	return is_instance_valid(guide.overlay) or is_instance_valid(training) or is_instance_valid(settings) or is_instance_valid(tip_overlay) or is_instance_valid(discoveries.overlay) or is_instance_valid(forge)
 
 const TIP_CATALOG := [
-	["day_prep", "白昼整备", "WASD 自行探索，按 B 抵达营火。移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。\n搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事；第三关起按 E 建造、修缮和升级。每段围栏至少建到一级，再回营火旁按 Enter 守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
+	["day_prep", "白昼整备", "WASD 自行探索，按 B 抵达营火。移动时按住 Shift 奔跑，夜间按 Shift 冲刺闪避。\n搜集骨材与余烬，按 T 建围栏，长按 E 或右键修工事；第三关起按 E 建造、修缮和升级。回营火旁按 Enter 开始守夜。\n受伤后回到营火旁，稍候就会自动回血。\n按 F 举灯照出影潜者，弩床就能瞄准它。"],
 	["build_mode", "围栏建造", "前两关可用鼠标左键，或用 ← → 选位按 Enter 摆放围栏。第三关起用 ← → 切段，按 E 建造或升级。\n拾取物资或互动前，按 T 退出建造。按 Space 翻越围栏。"],
 	["night_combat", "守夜难度与战斗", "今夜难度已锁定。白天按 Esc 打开「设置」，即可调整「守夜难度」。\n难度越高，守成获得的余烬和骨材越多。\n\n按 J 或 左键 挥剑（长按蓄力横扫），按 Shift 冲刺闪避，按 F 开关提灯照出暗处敌人。\n营火火势归零即失守；每夜首次倒下若火势不低于 25，会耗火救回半血。晨光会焚尽普通敌人。有首领的夜晚，须击败首领才能破晓。"],
 	["low_fire", "营火告急与补给", "火势剩余 20 点或更低时会告警。到营火旁按 I 添火，按 O 补充灯油。\n火势显示在营火正上方。鼠标移到右下角的灯油图标，可查看剩余灯油。"],
@@ -1450,9 +1450,9 @@ const TIP_CATALOG := [
 	["atlas_travel", "河谷大地图与多营地", "滚轮缩放、左键拖拽地图；点击已点亮的营火可快速传送，右侧可筛选图标图层。\n白天可在大地图为守过的营地选择困难挑战，赢取更多补给与独特誓言。"],
 	["atlas_double_click_teleport", "自由传送已解锁", "已为你打开总图。白天双击地图上已点亮区域的任意地点，即可传送至此。之后可点击右上角小地图，随时打开总图。"],
 	["supply_budget", "跨关物资分配提醒", "后续每座营火仍需骨材与余烬修建一阶围栏和核心工事。\n前期营火不必急着全部升至满级，建议优先留足骨材应对下一站，必要时可回访旧营火补给。"],
-	["combat_art_1", "习得战技 · 回旋斩", "第 2 关入夜，你领悟了主动战技「回旋斩」。\n\n按 1 键或点击下方战技图标，挥剑 360° 旋身横扫周围一圈敌人，附带灼烧与击退（冷却 5 秒），被围攻时尤为有效。"],
-	["combat_art_2", "习得战技 · 跃步裂地斩", "第 3 关入夜，你领悟了主动战技「跃步裂地斩」。\n\n按 2 键或点击下方战技图标，向前跃步高举重剑劈裂地面，对前方重甲敌人与首领造成高额破甲伤害并强力打断（冷却 7.5 秒）。"],
-	["combat_art_3", "习得战技 · 提灯耀闪", "第 5 关入夜，你领悟了主动战技「提灯耀闪」。\n\n按 3 键或点击下方战技图标，高举提灯爆发大范围圣火辉光，立刻照破潜行影怪、震退周身敌群并施加灼烧与减速（冷却 9 秒）。"]
+	["combat_art_1", "习得战技 · 回旋斩", "第 2 关入夜，你领悟了主动战技「回旋斩」。\n\n按 1 键或点击下方战技图标，挥剑 360° 旋身横扫周围一圈敌人，附带灼烧与击退（冷却 6 秒），被围攻时尤为有效。"],
+	["combat_art_2", "习得战技 · 跃步裂地斩", "第 3 关入夜，你领悟了主动战技「跃步裂地斩」。\n\n按 2 键或点击下方战技图标，向前跃步高举重剑劈裂地面，对前方重甲敌人与首领造成高额破甲伤害并强力打断（冷却 9 秒）。"],
+	["combat_art_3", "习得战技 · 提灯耀闪", "第 5 关入夜，你领悟了主动战技「提灯耀闪」。\n\n按 3 键或点击下方战技图标，高举提灯爆发大范围圣火辉光，立刻照破潜行影怪、震退周身敌群并施加灼烧与减速（冷却 11 秒）。"]
 ]
 
 func show_catalog_tip(id: String, body_override := "") -> bool:
@@ -1460,11 +1460,11 @@ func show_catalog_tip(id: String, body_override := "") -> bool:
 		if str(row[0]) == id:
 			var body := body_override if not body_override.is_empty() else str(row[2])
 			if id == "night_combat":
-				var difficulty := "简单模式（普通难度）"
+				var difficulty := "简单模式"
 				if extreme_mode:
-					difficulty = "极困难模式"
-				elif hard_mode:
 					difficulty = "困难模式"
+				elif hard_mode:
+					difficulty = "普通模式"
 				body = "当前为%s。%s" % [difficulty, body]
 			return show_once_tip(id, str(row[1]), body)
 	return false
@@ -1658,9 +1658,9 @@ func _open_settings() -> void:
 	Atlas.label(diff_bar, "守夜难度", Rect2(16, 8, 96, 26), 17, Atlas.GOLD, true, true)
 	var cur_tier: int = world.trail_guide.difficulty_tier if is_instance_valid(world) and is_instance_valid(world.trail_guide) else 0
 	var tier_specs := [
-		[0, "普通", "标准敌潮与原版节奏"],
-		[1, "困难", "精英兵种混编 + 困难专属首领 · 经验与战利品提升"],
-		[2, "极困难", "永夜词缀编队 + 全关狂化首领 · 解锁极难专属皮肤与秘录"],
+		[0, "简单", "标准敌潮与完整守夜 · 需修筑围栏与工事御敌"],
+		[1, "普通", "强化精英混编 + 普通专属首领 · 高压攻势，余烬与骨材加成"],
+		[2, "困难", "永夜词缀狂潮 + 全关狂化首领 · 极限挑战，解锁专属皮肤与秘录"],
 	]
 	var description := str(tier_specs[cur_tier][2]) if can_change_difficulty() else "当前难度已锁定，白天可调整。"
 	Atlas.label(diff_bar, description, Rect2(16, 36, 788, 22), 13, Atlas.CREAM)
@@ -2848,9 +2848,8 @@ func begin_night(_from_trial := false) -> bool:
 	if current.player.length() > HEARTH_REACH:
 		return false
 	if not first_night_ready():
-		var ring := current.ring_progress()
-		if ring.x < ring.y:
-			notice("请先建造围栏", "还差 %d 段。按 T 建造或修复，围齐营火后即可守夜。" % (ring.y - ring.x), "refused", 1)
+		if current.combat.towers[0].level <= 0:
+			notice("请先建造围栏", "靠近西侧缺口或按 T 修好一阶围栏，再备战守夜。", "refused", 1)
 		else:
 			notice("请先修好旧弩床", "备好弩机零件，靠近旧弩床修缮。", "refused", 1)
 		return false
@@ -2909,7 +2908,10 @@ func _finish_night(success: bool,field: Field) -> void:
 func _begin_retreat() -> void:
 	retreat_left = RETREAT_SECONDS
 	Checkpoint.write(self, "retreat")
-	notice("守住了", "父亲守过的这团火，今夜你守住了。" if active == 0 and not cleared_sites.has(current.manifest.id) else "敌潮退去，营火仍亮。", "")
+	if not current.boss_slain_title.is_empty():
+		notice("首领已伏诛 · 破晓守成", "【%s】已被击溃，晨光驱散残夜。" % current.boss_slain_title, "", 0, "守住了")
+	else:
+		notice("守住了", "父亲守过的这团火，今夜你守住了。" if active == 0 and not cleared_sites.has(current.manifest.id) else "敌潮退去，营火仍亮。", "")
 
 func _finish_retreat() -> void:
 	var reward := forced_oath()
@@ -2929,7 +2931,7 @@ func _begin_dawn() -> void:
 
 func _difficulty_clear_bonus() -> Vector2i:
 	var tier := 2 if extreme_mode else int(hard_mode)
-	return Vector2i(2 * tier, tier)
+	return Vector2i(8 * tier, 5 * tier)
 
 func _grant_night_supplies(field: Field) -> void:
 	var receipt := night_key()
@@ -2944,10 +2946,10 @@ func _grant_night_supplies(field: Field) -> void:
 	run.speed_bonus = 0.
 	field.combat.set_watch_ally(false)
 	var replay := cleared_sites.has(field.manifest.id)
-	var biome_embers: int = field.biome * 5 + (24 if replay else 0)
-	var biome_bones: int = field.biome * 4 + (6 if replay else 0)
+	var biome_embers: int = field.biome * 3 + (10 if replay else 0)
+	var biome_bones: int = field.biome * 2 + (3 if replay else 0)
 	var bonus := _difficulty_clear_bonus()
-	run.gain_materials(bonus.x + (28 if field.elite else 16) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0), bonus.y + (13 if field.elite else 9) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0))
+	run.gain_materials(bonus.x + (16 if field.elite else 10) + biome_embers + (10 if "极北余辉" in run.relics else 0) + (18 if "空壳骨匣" in run.relics else 0), bonus.y + (8 if field.elite else 6) + biome_bones + (10 if "骨匠契印" in run.relics else 0) + (12 if "空壳骨匣" in run.relics else 0))
 	if "守火铜环" in run.relics:
 		field.heal_fire(12.)
 
@@ -2963,7 +2965,7 @@ func grant_main_clear_training() -> int:
 	for id: String in completed_watches:
 		var main_first := int(Sites.index_of(id) < Sites.MAIN_COUNT and cleared_sites.has(id))
 		bonus_watches += maxi(0, int(completed_watches[id]) - main_first)
-	target += mini(6, floori(relics_found / 4.0)) + 2 * mini(2, bonus_watches)
+	target += mini(6, floori(relics_found / 4.0)) + mini(2, bonus_watches)
 	target = mini(legacy.Lessons.SLOT_COUNT * legacy.Lessons.MAX_RANK, target)
 	var missing := maxi(0, target - legacy.respec_cost - legacy.total_ranks())
 	legacy.pending += missing
@@ -2980,7 +2982,7 @@ func _reward_night(field: Field) -> void:
 	var learned_plan := first_clear and id == "wreck" and int(run.blueprints.get("barricade",1)) < 2
 	var met_goal := hard_goal_met()
 	_grant_night_supplies(field)
-	completed_watches[id] = watch_serial
+	completed_watches[id] = int(completed_watches.get(id, 0)) + 1
 	if first_clear or not hard_mode:
 		cleared_sites[id] = int(cleared_sites.get(id,0)) + 1
 	var growth := grant_main_clear_training()
@@ -3034,11 +3036,11 @@ func _reward_night(field: Field) -> void:
 	_refresh_map_access()
 	var fire_grade := "★ 金火守成" if surviving_fire >= 70.0 else ("暖火守成" if surviving_fire >= 40.0 else "残火守成")
 	if surviving_fire >= 70.0:
-		run.gain_materials(8, 0)
+		run.gain_materials(4, 0)
 	var bullets := PackedStringArray(["%s · 守成火势 %d" % [fire_grade, ceili(surviving_fire)]])
 	var supplies := Vector2i(run.embers,run.bone) - previous_supplies
 	if supplies != Vector2i.ZERO:
-		bullets.append("余烬 +%d%s" % [supplies.x, "（含金火奖励 +8）" if surviving_fire >= 70.0 else ""])
+		bullets.append("余烬 +%d%s" % [supplies.x, "（含金火奖励 +4）" if surviving_fire >= 70.0 else ""])
 		bullets.append("骨材 +%d" % supplies.y)
 		if hard_mode:
 			var bonus := _difficulty_clear_bonus()
@@ -3436,8 +3438,7 @@ func needs_first_watch_lesson() -> bool:
 	return not survey and active == 0 and run.cycle == 1 and legacy.history.is_empty() and not legacy.journal.has("fire") and not cleared_sites.has(Sites.CAMPS[0].id)
 
 func first_night_ready() -> bool:
-	var ring := current.ring_progress()
-	return ring.y > 0 and ring.x == ring.y and (not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0))
+	return not needs_first_watch_lesson() or (current.combat.towers[0].level > 0 and current.combat.towers[1].level > 0)
 
 func nearest_open_bones() -> Vector3:
 	var nearest := Vector3.INF
@@ -3979,7 +3980,7 @@ func _refresh_hud() -> void:
 		if area_unlocked and not current.night and not is_focus_mode() and current.player.length() < HEARTH_REACH:
 			var canopy_anchor: Vector3 = current.floor_at(Vector2.ZERO, .11) + Vector3(0.0, 2.85, 0.0)
 			if first_night_ready():
-				var n_full := "Enter  开始极困难守夜（永夜）" if extreme_mode else ("Enter  开始困难守夜" if hard_mode else "Enter  开始守夜")
+				var n_full := "Enter  开始困难守夜（永夜）" if extreme_mode else ("Enter  开始普通守夜" if hard_mode else "Enter  开始守夜")
 				var n_sub := ""
 				if hard_mode:
 					var reward := Sites.oath_for(active, true)
