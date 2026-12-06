@@ -32,6 +32,9 @@ const CUE_GAIN_DB := {
 	"hearth_hit": -5.5,
 	"burn": -7.5,
 	"hit": -16.0,
+	"art_whirlwind": -6.5,
+	"art_leap_slam": -4.5,
+	"art_lantern_nova": -5.5,
 	"player_hurt": -5.0,
 	"moth": -15.0,
 	"shadow": -15.0,
@@ -41,11 +44,12 @@ const CUE_GAIN_DB := {
 	"dawn": -12.0,
 	"lost": -12.0,
 }
-const PITCHED_CUES := ["map_zoom", "pickup", "wood", "wall", "fuel", "burn", "hit", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
+const PITCHED_CUES := ["map_zoom", "pickup", "wood", "wall", "fuel", "burn", "hit", "art_whirlwind", "art_leap_slam", "art_lantern_nova", "moth", "shadow", "hammer", "bowstring", "swish", "shear", "bone", "iron", "thud"]
 const CUE_COOLDOWN_MS := 45
 const VOICE_PRIORITY := {
 	"hearth_hit": 5,
 	"player_hurt": 6,
+	"art_whirlwind": 5, "art_leap_slam": 5, "art_lantern_nova": 5,
 	"jaw_strike": 5, "jar_burst": 4, "map_reveal": 4, "map_travel": 3, "level_up": 5, "skill_confirm": 5, "elite_kill": 5,
 	"kill": 4, "charge_ready": 4, "dash": 4, "swish": 3, "shear": 3,
 	"iron": 3, "bone": 3, "thud": 3, "hammer": 2, "rite": 2,
@@ -87,7 +91,11 @@ func setup() -> void:
 		add_child(voice)
 		cue_pool.append(voice)
 	cue = cue_pool[0]
-	for clip in ["charge_ready", "ring_contact", "dash", "dash_alt", "skill_confirm", "kill", "elite_kill", "map_reveal"]:
+	for art_cue in ["art_whirlwind", "art_leap_slam", "art_lantern_nova"]:
+		stream_cache[art_cue] = _synth_art_sound(art_cue)
+	for clip in ["charge_ready", "ring_contact", "dash", "dash_alt", "skill_confirm", "kill", "elite_kill", "map_reveal",
+			"hit", "burn", "hearth_hit", "player_hurt", "wave", "fuel", "wood", "wall", "moth", "shadow", "bowstring", "hammer",
+			"pickup", "level_up", "jaw_strike", "jar_burst", "dusk", "dawn", "lost"]:
 		resolve_stream(clip)
 
 
@@ -160,6 +168,10 @@ func _exit_tree() -> void:
 func resolve_stream(cue_name: String) -> AudioStream:
 	if stream_cache.has(cue_name):
 		return stream_cache[cue_name]
+	if cue_name in ["art_whirlwind", "art_leap_slam", "art_lantern_nova"]:
+		var synth := _synth_art_sound(cue_name)
+		stream_cache[cue_name] = synth
+		return synth
 	var path := "res://audio/%s.wav" % ("wood" if cue_name == "refused" else cue_name)
 	if not ResourceLoader.exists(path):
 		return null
@@ -167,6 +179,59 @@ func resolve_stream(cue_name: String) -> AudioStream:
 	if loaded != null:
 		stream_cache[cue_name] = loaded
 	return loaded
+
+
+static func _synth_art_sound(title: String) -> AudioStreamWAV:
+	const SAMPLE_RATE := 22050
+	var duration := 0.42 if title == "art_whirlwind" else (0.52 if title == "art_leap_slam" else 0.56)
+	var count := roundi(duration * SAMPLE_RATE)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	var bytes := PackedByteArray()
+	bytes.resize(count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 91831 + title.hash()
+	var low := 0.0
+	var mid := 0.0
+	var phase := 0.0
+	var phase_sub := 0.0
+	for s in range(count):
+		var t := float(s) / SAMPLE_RATE
+		var frac := float(s) / float(count)
+		var raw := rng.randf_range(-1.0, 1.0)
+		low += (raw - low) * 0.14
+		mid += (raw - mid) * 0.34
+		var band := mid - low
+		var out := 0.0
+		if title == "art_whirlwind":
+			var sweep := sin(PI * frac) ** 1.15
+			var spin_mod := 0.72 + 0.28 * sin(TAU * 7.5 * t)
+			var wind := (low * 1.45 + band * 1.15) * sweep * spin_mod * 0.65
+			var steel := (sin(TAU * 1180.0 * t) * 0.18 + sin(TAU * 1740.0 * t) * 0.11) * exp(-t * 11.0) * sin(PI * clampf(t / 0.26, 0.0, 1.0))
+			var crackle := (raw - mid) * exp(-maxf(0.0, t - 0.10) * 14.0) * 0.22
+			out = wind + steel + crackle
+		elif title == "art_leap_slam":
+			var bass_freq := lerpf(145.0, 36.0, clampf(t / 0.18, 0.0, 1.0))
+			phase += TAU * bass_freq / SAMPLE_RATE
+			var impact_env := smoothstep(0.0, 0.008, t) * exp(-t * 8.5)
+			var sub := sin(phase) * impact_env * 0.78
+			var stone := (low * 1.4 + band * 0.9 + (raw - mid) * 0.55) * exp(-t * 16.0) * 0.65
+			var ring := (sin(TAU * 540.0 * t) * 0.22 + sin(TAU * 820.0 * t) * 0.14) * exp(-t * 13.0)
+			var rumble := low * exp(-t * 4.8) * 0.42
+			out = sub + stone + ring + rumble
+		else:
+			var bloom := smoothstep(0.0, 0.04, t) * exp(-t * 5.2)
+			phase += TAU * 587.33 / SAMPLE_RATE
+			phase_sub += TAU * 880.0 / SAMPLE_RATE
+			var bell := (sin(phase) * 0.36 + sin(phase_sub) * 0.26 + sin(TAU * 1174.66 * t) * 0.16) * bloom
+			var flame := (low * 1.2 + band * 0.85) * smoothstep(0.0, 0.05, t) * exp(-t * 6.8) * 0.55
+			var sparkle := (raw - mid) * exp(-t * 12.0) * (0.28 + 0.16 * sin(TAU * 28.0 * t))
+			out = bell + flame + sparkle
+		var fade := minf(1.0, t * 400.0) * (1.0 - smoothstep(0.84, 1.0, frac))
+		bytes.encode_s16(s * 2, roundi(clampf(out * fade, -0.92, 0.92) * 32767.0))
+	stream.data = bytes
+	return stream
 
 
 func acquire_voice(priority: int = 1) -> AudioStreamPlayer:

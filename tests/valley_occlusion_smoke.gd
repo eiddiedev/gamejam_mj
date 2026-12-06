@@ -145,6 +145,14 @@ func check_trunks_during_walk() -> void:
 	var branch: MeshInstance3D = keep.find_child("AncientOakOverhang",true,false)
 	var woodland: Node = game.get_node("ValleyLandmarks/ValleyEcology/WoodlandEdgesAndRockShelf")
 	var trunks := woodland.find_children("Trunk_*","MultiMeshInstance3D",false,false)
+	for surface: String in ["Trunk", "Branch", "Foliage"]:
+		for near: MultiMeshInstance3D in woodland.find_children(surface + "_*", "MultiMeshInstance3D", false, false):
+			if String(near.name).ends_with("_Distant"):
+				continue
+			var distant := woodland.get_node_or_null(String(near.name) + "_Distant") as MultiMeshInstance3D
+			check(distant != null and near.visibility_range_end - near.visibility_range_end_margin >=
+				distant.visibility_range_begin + distant.visibility_range_begin_margin,
+				"A newly visible tree cell always has a mesh at the detail transition: " + String(near.name))
 	trunks.append_array(keep.find_children("GroveTrunk_*","MultiMeshInstance3D",true,false))
 	trunks.append(oak)
 	check(branch != null and branch.mesh.get_surface_count() > 0 and trunks.size() > 10 and oak != null,

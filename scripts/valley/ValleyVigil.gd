@@ -867,6 +867,8 @@ func step(delta: float) -> void:
 		return
 	if survey:
 		return
+	if active == 0 and not restoring and not current.night and not current.ended:
+		current.navigation.warm_walkability(Field.Combat.Enemy.INFANTRY_RADIUS)
 	if _pending_third_clear_march >= 0 and not world.in_overview and not modal_open():
 		var destination := _pending_third_clear_march
 		_pending_third_clear_march = -1
@@ -3587,6 +3589,7 @@ func _refresh_hud() -> void:
 	var canonical_detail := ""
 	var day_no: int = elapsed_day_number()
 	var phase := ("第 %d 天 · 白天" % day_no) if active < Sites.MAIN_COUNT else ("第 %d 天 · 支线" % day_no)
+	var clock_region := ""
 	var area_unlocked := _pos_unlocked(world.walker.global_position)
 	_sync_side_clue_signs()
 	var side := _near_side() if area_unlocked else -1
@@ -3623,8 +3626,9 @@ func _refresh_hud() -> void:
 			phase = "距天亮 %d:%02d" % [floori(left/60.),left%60]
 		elif not area_unlocked:
 			var lock_info := _region_lock_info(world.walker.global_position)
-			phase = "未解锁区 · %s" % lock_info.title
-			detail = lock_info.reason
+			phase = "未解锁区"
+			clock_region = str(lock_info.title)
+			detail = "%s · 按 B 归营" % lock_info.reason
 		var fixture := _near_fixture() if area_unlocked else -1
 		if fixture >= 0 and fixture < current.manifest.sites.size() and str(current.manifest.sites[fixture][4]) == "ring_gate":
 			if current.player.length() < 1.85 * Field.UNITS and not (current.night and current.combat.towers[fixture].is_destroyed()):
@@ -4011,7 +4015,7 @@ func _refresh_hud() -> void:
 	_check_first_tips(discovery)
 	var loot_prog := _unlocked_loot_progress()
 	chronicle.set_loot_progress(loot_prog.x, loot_prog.y)
-	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,"",progress,_onboarding_step())
+	chronicle.refresh(current,phase,detail,"    ".join(action),night_number,next_camp,active in visited_camps,"",progress,_onboarding_step(),clock_region)
 	if action.is_empty() and not canonical_prompt.is_empty():
 		chronicle.prompt.source = canonical_prompt
 		if not canonical_detail.is_empty():

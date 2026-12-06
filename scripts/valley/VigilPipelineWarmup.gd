@@ -3,6 +3,7 @@ extends SubViewport
 # One small offscreen view, rendered only on request. The coin and the real
 # camera never see the samples. Use the field's attachment formats and shaders.
 const MapTexture := preload("res://scripts/valley/ValleyMapTexture.gd")
+const CombatArtVFX := preload("res://scripts/valley/look/VigilCombatArtVFX.gd")
 const SUBMIT_USEC := 1500
 var filter_requested := false
 var lens := Camera3D.new()
@@ -177,14 +178,75 @@ func _combat_samples(stage: Node3D, look: Node3D) -> void:
 		var paint: Material = part.material_override
 		if kind == figures.Enemy.SHADE:
 			paint = paint.duplicate()
-			paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+			if figures.enemy_edge != null:
+				paint.next_pass = figures.enemy_edge
 		var figure := _sample(part.mesh,paint)
 		figure.global_position = stage.walker.global_position + Vector3.UP
 		await _draw_batch()
+	var frost_rig: Dictionary = figures.enemy_templates[0]
+	var frost_part: MeshInstance3D = frost_rig.root.find_children("*","MeshInstance3D",true,false)[0]
+	var frost_paint: Material = frost_part.material_override.duplicate()
+	frost_paint.albedo_texture = figures.FROST_VEINS
+	_sample(frost_part.mesh, frost_paint).global_position = at
 	var impact = look.impact
-	for paint: Material in [impact.warm_materials[0],impact.chalk_materials[0],impact.curse_pigment]:
+	for paint: Material in [impact.warm_materials[0],impact.chalk_materials[0],impact.curse_pigment,impact.remains_materials[0]]:
 		var chip := _sample(impact.fragments[0].body.mesh,paint)
 		chip.global_position = stage.walker.global_position + Vector3.UP
+	await _draw_batch()
+	var crescent := ImmediateMesh.new()
+	crescent.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for vi in 4:
+		crescent.surface_set_color(Color.WHITE)
+		crescent.surface_set_uv(Vector2(float(vi / 2), float(vi % 2)))
+		crescent.surface_add_vertex(Vector3(float(vi / 2) * 0.4, 0.0, float(vi % 2) * 0.4))
+	crescent.surface_end()
+	var crescent_sample := _sample(crescent, look.marks.blade_material)
+	crescent_sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	crescent_sample.global_position = at
+	var rune_batch := MultiMesh.new()
+	rune_batch.transform_format = MultiMesh.TRANSFORM_3D
+	rune_batch.use_custom_data = true
+	rune_batch.mesh = look.orbit.ink.mesh
+	rune_batch.instance_count = 1
+	rune_batch.set_instance_transform(0, Transform3D.IDENTITY)
+	rune_batch.set_instance_custom_data(0, Color(0.5, 0.5, 0.5, 1.0))
+	var rune_view := MultiMeshInstance3D.new()
+	rune_view.multimesh = rune_batch
+	rune_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rune_view)
+	rune_view.global_position = at
+	if not look.orbit.rings.is_empty():
+		var ring_sample := _sample(look.orbit.rings[0].mesh, null)
+		ring_sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring_sample.global_position = at
+	if not look.marks.flints.is_empty():
+		for child in look.marks.flints[0].find_children("*", "MeshInstance3D", true, false):
+			var fm := child as MeshInstance3D
+			if fm and fm.mesh:
+				var f_mat := fm.material_override if fm.material_override else fm.get_active_material(0)
+				var f_sample := _sample(fm.mesh, f_mat)
+				f_sample.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				f_sample.global_position = at
+	await _draw_batch()
+	CombatArtVFX._ensure_shared_meshes()
+	var art_samples: Array[Array] = [
+		[CombatArtVFX._build_conical_slash_mesh(1.8, 0.5, PI, 0.25, 0.08, 8), CombatArtVFX._make_slash_mat(Vector3(1.0, 0.8, 0.4), Vector3(0.9, 0.5, 0.2), Vector3(0.5, 0.2, 0.1), Vector3(1.0, 0.9, 0.7))],
+		[CombatArtVFX._ground_quad, CombatArtVFX._make_sigil_mat(0, Vector3.ONE, Vector3.ONE, Vector3.ONE, Vector3.ONE)],
+		[CombatArtVFX._ground_quad, CombatArtVFX._make_flame_mat(Vector3.ONE, Vector3.ONE, Vector3.ONE, Vector3.ONE)],
+		[CombatArtVFX._needle_mesh, CombatArtVFX._make_glow_mat(Color.WHITE, 2.0, 0.9, true)],
+		[CombatArtVFX._needle_mesh, CombatArtVFX._make_glow_mat(Color.WHITE, 2.0, 0.9, false)],
+	]
+	var spire_vcol_mat := StandardMaterial3D.new()
+	spire_vcol_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spire_vcol_mat.vertex_color_use_as_albedo = true
+	spire_vcol_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spire_vcol_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	art_samples.append([CombatArtVFX._spire_magma_mesh, spire_vcol_mat])
+	for pair: Array in art_samples:
+		var art_s := _sample(pair[0], pair[1])
+		art_s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		art_s.global_position = at
 	await _draw_batch()
 	for style: Array in [[Mesh.PRIMITIVE_TRIANGLES,look.traces],[Mesh.PRIMITIVE_TRIANGLE_STRIP,impact.ribbon_view.material_override]]:
 		var stroke := ImmediateMesh.new()

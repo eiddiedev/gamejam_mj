@@ -250,6 +250,19 @@ func check_interaction_layout() -> void:
 	hud.size.x = original_width
 	c._refresh_hud()
 
+func check_locked_region_clock() -> void:
+	var hud = c.chronicle
+	var start: Vector3 = world.walker.global_position
+	world.walker.place_at(Vector2(766, 585))
+	c._refresh_hud()
+	check(hud.phase_text.text == "未解锁区" and hud.chapter.text == "断桨水磨", "Locked region shows the status and location on separate lines")
+	check(hud.phase_text.get_rect().end.y <= hud.chapter.position.y, "The clock title does not overlap the location")
+	for row: Label in [hud.phase_text, hud.chapter]:
+		var width := row.get_theme_font("font").get_string_size(row.text, HORIZONTAL_ALIGNMENT_LEFT, -1, row.get_theme_font_size("font_size")).x
+		check(row.get_line_count() == 1 and width <= row.size.x, "The full clock text fits on one line")
+	world.walker.place_at_world(start)
+	c._refresh_hud()
+
 func load_world() -> void:
 	world = load("res://scenes/valley/ValleyVigil.tscn").instantiate()
 	root.add_child(world)
@@ -386,6 +399,7 @@ func test() -> void:
 	check_map_input()
 	check_bulletins()
 	check_interaction_layout()
+	check_locked_region_clock()
 	world.walker.global_position = c.works[0].caches[1].node.global_position
 	c.pick_up()
 	check(c.run.bone==8 and guide.route_kind=="fence","Pickup changes the route")

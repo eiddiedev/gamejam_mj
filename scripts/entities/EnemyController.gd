@@ -9,6 +9,7 @@ const HEXER := 4
 const HERALD := 5
 const BELL := 6
 const HERALD_BODY_SCALE := 2.0
+const INFANTRY_RADIUS := 10.0
 const DAWN_BURN_SECONDS := 1.0
 var receipt := ""
 var boss_title := ""
@@ -89,7 +90,7 @@ var radius: float:
 			return 8.0
 		if kind == HERALD:
 			return 15.0 * HERALD_BODY_SCALE
-		return 15.0 if kind == COLOSSUS else 10.0
+		return 15.0 if kind == COLOSSUS else INFANTRY_RADIUS
 
 func ignite_at_dawn() -> void:
 	if removed or is_boss or dawn_burn_left > 0.0:

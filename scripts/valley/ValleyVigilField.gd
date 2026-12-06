@@ -977,10 +977,10 @@ func cast_combat_art(index: int, dir := Vector2.ZERO) -> bool:
 		stage.walker.figure.trigger_combat_art(art_id, dur)
 	match index:
 		0: # [1] 回旋斩 — immediate 360-degree spin slash!
-			play_cue("swing")
+			play_cue("art_whirlwind")
 			_resolve_combat_art_impact(0, facing)
 		1: # [2] 跃步裂地斩 — short forward lunge + heavy slam at 0.28s!
-			play_cue("swing")
+			play_cue("shear")
 			if is_instance_valid(stage) and is_instance_valid(stage.walker):
 				var lunge_m := 2.0
 				var target_2d := motion_against_world(player, facing * (lunge_m * UNITS), 15.0, false)
@@ -1026,13 +1026,13 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 					hits += 1
 			weapon_impact.emit(facing, 5.2)
 			if hits > 0:
-				play_cue("hit")
+				play_cue("iron" if hits >= 2 else "bone")
 		1: # [2] 跃步裂地斩: 前方重击破甲 + 打断
 			var impact_2d := player + facing * (1.25 * UNITS)
 			var impact_world := floor_at(impact_2d, 0.0)
 			if is_instance_valid(stage) and is_instance_valid(stage.walker):
 				stage.walker.figure.spawn_art_vfx(&"leap_slam", impact_world, yaw)
-			play_cue("heavy_hit")
+			play_cue("art_leap_slam")
 			if not night or ended or combat == null:
 				return
 			var rad := 3.45 * UNITS
@@ -1059,6 +1059,7 @@ func _resolve_combat_art_impact(index: int, facing: Vector2) -> void:
 			var center_2d := player
 			if is_instance_valid(stage) and is_instance_valid(stage.walker):
 				stage.walker.figure.spawn_art_vfx(&"lantern_nova", walker_pos, yaw)
+			play_cue("art_lantern_nova")
 			if not night or ended or combat == null:
 				return
 			var reveal_rad := 7.0 * UNITS

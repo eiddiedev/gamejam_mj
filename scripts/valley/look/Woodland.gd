@@ -358,7 +358,8 @@ func _emit(parent:Node3D) -> void:
 				var rock := key.begins_with("Rock")
 				var threshold := 44.0 if rock else TREE_MID_RANGE
 				piece.visibility_range_end=threshold
-				piece.visibility_range_end_margin=2.5
+				# On the first visible frame, separate ranges with hysteresis can both reject a tree.
+				piece.visibility_range_end_margin = 2.5 if rock else 0.0
 				var low:=MultiMesh.new()
 				low.transform_format=MultiMesh.TRANSFORM_3D
 				low.use_colors=batch.use_colors
@@ -378,7 +379,7 @@ func _emit(parent:Node3D) -> void:
 				if key=="Trunk":
 					far.set_meta("occlusion_opaque",true)
 				far.visibility_range_begin=threshold
-				far.visibility_range_begin_margin=2.5
+				far.visibility_range_begin_margin = piece.visibility_range_end_margin
 				far.visibility_range_end = 170.0 if rock else TREE_FAR_RANGE
 				far.visibility_range_end_margin = 8.0 if rock else 0.0
 				if rock or key == "Branch":

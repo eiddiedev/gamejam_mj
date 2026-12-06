@@ -6,6 +6,7 @@ const CELL := 24.0
 const TILE := 12
 const RAIL_DEPTH_M := 0.44
 const INVALID_CELL := Vector2i(2147483647, 2147483647)
+const WARMUP_USEC := 1_500
 
 # A thin collider may separate two walkable cell centres. Remember such
 # edges when validating a route so the next search can go around either end.
@@ -32,6 +33,8 @@ class Map:
 	var components: Dictionary[Vector2i, int] = {}
 	var full := false
 	var radius: float
+	var warm_cursor := 0
+	var warm_cells := PackedByteArray()
 
 class Rail:
 	var start: Vector2
@@ -205,6 +208,24 @@ func map_for(radius: float) -> Map:
 	maps[key] = map
 	return map
 
+func warm_walkability(radius: float) -> void:
+	var map := map_for(radius)
+	var cell_count := region.get_area()
+	if map.full or map.warm_cursor >= cell_count:
+		return
+	if map.warm_cells.is_empty():
+		map.warm_cells.resize(cell_count)
+	var deadline := Time.get_ticks_usec() + WARMUP_USEC
+	while map.warm_cursor < cell_count:
+		var index := map.warm_cursor
+		var row := floori(float(index) / region.size.x)
+		var cell := region.position + Vector2i(index % region.size.x, row)
+		# Keep grid activation in sample() so the search order and routes stay the same.
+		map.warm_cells[index] = int(walkable(Vector2(cell) * CELL, map.radius))
+		map.warm_cursor += 1
+		if map.warm_cursor % 16 == 0 and Time.get_ticks_usec() >= deadline:
+			return
+
 func sample(map: Map, area: Rect2i) -> void:
 	var bounds := area.intersection(region)
 	if not bounds.has_area():
@@ -221,7 +242,9 @@ func sample(map: Map, area: Rect2i) -> void:
 			for y in range(cells.position.y, cells.end.y):
 				for x in range(cells.position.x, cells.end.x):
 					var id := Vector2i(x, y)
-					if walkable(Vector2(id) * CELL, map.radius):
+					var index := (y - region.position.y) * region.size.x + x - region.position.x
+					var clear := bool(map.warm_cells[index]) if index < map.warm_cursor else walkable(Vector2(id) * CELL, map.radius)
+					if clear:
 						map.grid.set_point_solid(id, false)
 
 func connected_cell(map: Map, p: Vector2) -> Vector2i:

@@ -204,8 +204,11 @@ func _ready() -> void:
 	emblem.position = Vector2(38,29)
 	clock_plate.add_child(emblem)
 	emblem.draw.connect(draw_emblem)
-	phase_text = Atlas.label(clock_plate,"",Rect2(68,4,182,30),21,PAPER,true,true)
+	phase_text = Atlas.label(clock_plate,"",Rect2(68,1,182,32),21,PAPER,true,true)
 	chapter = Atlas.label(clock_plate,"",Rect2(72,33,176,20),13,Atlas.MUTED)
+	for row: Label in [phase_text, chapter]:
+		row.autowrap_mode = TextServer.AUTOWRAP_OFF
+		row.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	hearth = gauge(clock_plate,"营火",Rect2(20,52,218,4),Color("#ffae51"))
 	hearth.hide()
 	watcher = Control.new()
@@ -856,7 +859,7 @@ func refresh_skills(levels: Dictionary, night: bool) -> void:
 		empty.custom_minimum_size = Vector2(42, 36)
 		empty.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "") -> void:
+func refresh(field: Node2D,mode: String,status: String,action: String,_night_number: int,marching: bool,opened: bool,_notice: String,progress: float,guide_text := "",clock_region := "") -> void:
 	var camp = field.stage.campaign
 	var finale: bool = camp.walking_to_stele or camp.finished
 	pack.visible = not finale
@@ -905,7 +908,7 @@ func refresh(field: Node2D,mode: String,status: String,action: String,_night_num
 	var active_boss = field.active_boss() if field.night else null
 	phase_text.text = mode
 	var day_label := ("第%d夜 · " % (field.stage.campaign.active + 1)) if field.night and field.stage.campaign.active < field.stage.campaign.Sites.MAIN_COUNT else ""
-	chapter.text = "%s%s" % [day_label, field.manifest.title]
+	chapter.text = clock_region if not clock_region.is_empty() else "%s%s" % [day_label, field.manifest.title]
 	if field.night and field.combat.enemy_sys.dawn_light:
 		if active_boss != null or field.spawner.remaining() > 0:
 			phase_text.text = "长夜未尽"

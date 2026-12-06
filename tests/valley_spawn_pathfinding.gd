@@ -147,6 +147,15 @@ func test_navigation() -> bool:
 	field.navigation.invalidate_terrain()
 	route = field.find_motion_path(a, b, 10.0)
 	check(route.size() >= 2 and route[-1].is_equal_approx(b), "Layer-1 obstacle produces a complete detour")
+	var nav = field.navigation
+	nav.invalidate_terrain()
+	var map = nav.map_for(Enemy.INFANTRY_RADIUS)
+	for _cell in nav.region.get_area():
+		nav.warm_walkability(Enemy.INFANTRY_RADIUS)
+		if map.warm_cursor == nav.region.get_area():
+			break
+	check(map.warm_cursor == nav.region.get_area() and map.sampled.is_empty(), "Daytime warmup records terrain without expanding the active search grid")
+	check(field.find_motion_path(a, b, Enemy.INFANTRY_RADIUS) == route, "Warmed terrain keeps the same obstacle detour")
 	var pursuit: Enemy = field.combat.spawn(Enemy.CRAWLER, 0)
 	if not pursuit:
 		return false
